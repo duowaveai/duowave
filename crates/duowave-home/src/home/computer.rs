@@ -29,6 +29,20 @@ pub trait ComputerHome: Send + Sync {
     /// The owner's answer to the voice waiting here; None — nothing waits here.
     fn answer_voice<'a>(&'a self, answer: &'a str, actor: Option<Actor>)
         -> BoxFuture<'a, Option<Result<(), ApiError>>>;
+    /// How a character's voice would stand on this computer, for the plan's request (`character.rs`); None — it has no
+    /// voice server of its own, so its voice is a Турбо's.
+    fn voice_plan<'a>(&'a self, parts: &'a Parts, request: &'a Value) -> BoxFuture<'a, Option<Value>>;
+    /// A voice model that would not fit on this computer's disk is refused; Ok where this computer gives no voice.
+    fn voice_room<'a>(&'a self, engine: &'a str) -> BoxFuture<'a, Result<(), ApiError>>;
+    /// The model the owner chose for a character's voice, taken here: kept for it, and for the one who answers now
+    /// put in and switched on.
+    fn take_voice_model<'a>(
+        &'a self,
+        parts: &'a Parts,
+        character: &'a str,
+        engine: &'a str,
+        actor: Option<Actor>,
+    ) -> BoxFuture<'a, Result<(), ApiError>>;
     /// A station this computer put DuoWave on joins the home as the centre's ear.
     fn join_station<'a>(&'a self, station: &'a str) -> BoxFuture<'a, Result<(), ApiError>>;
     /// The home this computer is the Turbo of over the link, as /health tells the panel.

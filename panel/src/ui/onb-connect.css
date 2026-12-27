@@ -41,6 +41,7 @@
 .onb .onb-cx-mode .radio { margin: 0; }
 .onb .onb-cx-ex { display: flex; flex-direction: column; gap: 6px; width: 100%; padding-top: 8px; border-top: 1px solid var(--line-soft); }
 .onb .onb-cx-ex > span { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; line-height: 18px; }
+.onb .onb-cx-ex > span > :last-child { flex: none; }
 .onb .onb-cx-model { display: flex; flex-direction: column; gap: 12px; }
 .onb .onb-cx-model-row { display: flex; align-items: center; gap: 14px; }
 .onb .onb-cx-model-row > .h3 { width: 150px; flex: none; }

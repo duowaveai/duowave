@@ -1,0 +1,156 @@
+/* The first steps → «Кто делает работу» (screens/onb/work-scene.tsx): the moving picture, 1152 × 232, scaled to the
+   width it has, its four frames for a phone, and the small pictures of the two agents. A dark screen in both themes, as «Как это работает»
+   (kit/areas/how-example.css). Nine seconds in a loop, begun near its end, so the whole story stands at once. Only
+   opacity and transform move. */
+
+.ws { --ws-lime: #b6f36a; --ws-ink: #0b0f0a; --ws-text: #f5f3f7; position: relative; width: 100%; height: calc(232px * var(--ws-scale, 1)); border-radius: 16px; overflow: hidden; background: linear-gradient(160deg, #1f2a22, #111813); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08); color: var(--ws-text); }
+.ws-in { position: absolute; left: 0; top: 0; width: 1152px; height: 232px; transform: scale(var(--ws-scale, 1)); transform-origin: 0 0; font-size: 13px; line-height: 16px; }
+.ws-in > * { position: absolute; box-sizing: border-box; }
+.ws svg { display: block; flex: none; }
+.ws i, .ws em { font-style: normal; flex: none; display: flex; align-items: center; justify-content: center; }
+.ws b { font-weight: 600; }
+
+.ws-ask { left: 24px; top: 56px; width: 194px; padding: 10px 12px; border-radius: 16px 16px 4px 16px; background: var(--ws-text); color: #14161b; font-size: 14px; line-height: 20px; }
+.ws-wire { height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.16); }
+.ws-wire::after { content: ''; position: absolute; left: 0; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--ws-lime); box-shadow: 0 0 14px var(--ws-lime); animation: ws-go-1 9s -6.6s infinite both; }
+.ws-wire.is-ask { left: 226px; top: 96px; width: 48px; --go: 38px; }
+.ws-wire.is-plan { left: 813px; top: 68px; width: 53px; --go: 43px; }
+.ws-wire.is-site { left: 813px; top: 145px; width: 53px; --go: 43px; }
+.ws-wire.is-plan::after, .ws-wire.is-site::after { animation-name: ws-go-3; }
+.ws-ring { left: 286px; top: 48px; width: 96px; height: 96px; border-radius: 50%; background: rgba(182, 243, 106, 0.1); animation: ws-ring 9s -6.6s infinite both; }
+.ws-divi { left: 282px; top: 44px; width: 104px; height: 104px; }
+/* The devices stand on a circle around DiVi, clear of the wires at its sides. */
+.ws-hears { position: absolute; left: calc(50% - 13px); top: calc(50% - 13px); display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #1b251d; box-shadow: 0 0 0 1px rgba(182, 243, 106, 0.4); color: var(--ws-lime); translate: var(--x) var(--y); animation: ws-hears 9s infinite both; }
+.ws-hears.is-1 { --x: 0px; --y: -66px; animation-delay: -9s; }
+.ws-hears.is-2 { --x: 44px; --y: -50px; animation-delay: -7.2s; }
+.ws-hears.is-3 { --x: 44px; --y: 50px; animation-delay: -5.4s; }
+.ws-hears.is-4 { --x: -44px; --y: 50px; animation-delay: -3.6s; }
+.ws-hears.is-5 { --x: -44px; --y: -50px; animation-delay: -1.8s; }
+.ws-fork { left: 386px; top: 22px; }
+.ws-fork path, .ws-agent > svg path { fill: none; stroke: rgba(182, 243, 106, 0.55); stroke-width: 1.5; stroke-linecap: round; }
+
+.ws-agent { left: 458px; top: 20px; width: 346px; height: 98px; border-radius: 14px; background: rgba(182, 243, 106, 0.07); box-shadow: 0 0 0 1px rgba(182, 243, 106, 0.3); }
+.ws-agent > svg { position: absolute; left: 68px; top: 0; }
+.ws-agent-who { position: absolute; left: 6px; top: 12px; width: 62px; display: flex; flex-direction: column; align-items: center; gap: 5px; font-weight: 600; overflow: hidden; white-space: nowrap; }
+.ws-agent-who i { width: 50px; height: 50px; border-radius: 15px; background: var(--ws-lime); color: var(--ws-ink); }
+.ws-hands { position: absolute; left: 101px; right: 10px; top: 9px; display: flex; flex-direction: column; gap: 7px; }
+.ws-hand { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 10px 0 6px; box-sizing: border-box; border-radius: 10px; background: rgba(255, 255, 255, 0.1); white-space: nowrap; }
+.ws-hand i { width: 24px; height: 24px; border-radius: 7px; background: #17181a; color: var(--ws-lime); }
+.ws-hand span, .ws-program > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: rgba(245, 243, 247, 0.72); }
+.ws-hand em, .ws-program em { width: 16px; height: 16px; border-radius: 50%; background: var(--ws-lime); color: var(--ws-ink); }
+
+.ws-program { left: 458px; top: 125px; width: 346px; height: 42px; padding: 0 20px 0 27px; display: flex; align-items: center; gap: 9px; border-radius: 14px; background: rgba(182, 243, 106, 0.07); box-shadow: 0 0 0 1px rgba(182, 243, 106, 0.3); white-space: nowrap; }
+.ws-program i { width: 30px; height: 30px; margin-right: 2px; border-radius: 9px; background: #17181a; }
+
+.ws-plan { left: 874px; top: 20px; width: 250px; height: 98px; border-radius: 14px; overflow: hidden; background: #fdfcf9; color: #14161b; }
+.ws-day { position: absolute; left: 7px; top: 7px; height: 18px; padding: 0 7px; border-radius: 9px; background: rgba(255, 255, 255, 0.94); font-size: 11px; line-height: 18px; font-weight: 600; }
+.ws-day.is-second { left: 132px; }
+.ws-days { display: flex; height: 48px; }
+.ws-days > span { flex: 1; min-width: 0; padding: 8px 4px 0 10px; }
+.ws-days > span + span { border-left: 1px solid #e7e4dc; }
+.ws-days b, .ws-days small { display: block; font-size: 12px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-days small { font-size: 11px; line-height: 15px; color: #5c5866; }
+.ws-fixed { left: 874px; top: 125px; width: 250px; height: 42px; padding: 0 12px 0 8px; display: flex; align-items: center; gap: 9px; border-radius: 14px; background: #fdfcf9; color: #14161b; }
+.ws-fixed i { width: 28px; height: 28px; border-radius: 8px; background: #17181a; color: var(--ws-text); }
+.ws-fixed > span { flex: 1; min-width: 0; }
+.ws-fixed small, .ws-fixed b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-fixed small { font-size: 11px; line-height: 14px; color: #5c5866; font-weight: 500; }
+.ws-fixed em { width: 18px; height: 18px; border-radius: 50%; background: #2e7d32; color: #fff; }
+
+.ws-stop { top: 176px; text-align: center; font-size: 12px; line-height: 16px; color: rgba(245, 243, 247, 0.68); }
+.ws-stop b { display: block; font-size: 14px; line-height: 20px; color: var(--ws-text); }
+
+/* The marks of the programs keep their own colours on the dark tile (brand-icons.css follows the theme). */
+.ws .ws-program i, .ws .ws-fixed i { color: var(--ws-text); --brand-claude: #d97757; --brand-codex: #f5f3f7; --brand-opencode: #f5f3f7; --brand-junie: #f5f3f7; }
+
+.ws .at-a { animation: ws-a 9s -6.6s infinite both; }
+.ws .at-c { animation: ws-c 9s -6.6s infinite both; }
+.ws .at-d { animation: ws-d 9s -6.6s infinite both; }
+.ws .at-e { animation: ws-e 9s -6.6s infinite both; }
+.ws .at-f { animation: ws-f 9s -6.6s infinite both; }
+@keyframes ws-a { 0% { opacity: 0; transform: translateY(6px); } 4%, 95% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes ws-c { 0%, 30% { opacity: 0; transform: translateY(6px); } 34%, 95% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes ws-d { 0%, 41% { opacity: 0; transform: translateY(6px); } 45%, 95% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes ws-e { 0%, 52% { opacity: 0; transform: translateY(6px); } 56%, 95% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes ws-f { 0%, 68% { opacity: 0; transform: translateY(8px) scale(0.96); } 73%, 95% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes ws-go-1 { 0%, 6% { opacity: 0; transform: none; } 8% { opacity: 1; } 14% { opacity: 1; transform: translateX(var(--go)); } 16%, 100% { opacity: 0; transform: translateX(var(--go)); } }
+@keyframes ws-go-3 { 0%, 59% { opacity: 0; transform: none; } 61% { opacity: 1; } 67% { opacity: 1; transform: translateX(var(--go)); } 69%, 100% { opacity: 0; transform: translateX(var(--go)); } }
+@keyframes ws-hears { 0%, 22%, 100% { opacity: 0.45; transform: none; } 4%, 18% { opacity: 1; transform: scale(1.2); } }
+@keyframes ws-ring { 0%, 13%, 30%, 66%, 82%, 100% { transform: scale(1); } 18%, 72% { transform: scale(1.32); } }
+
+/* ─── The two agents' small pictures ─── */
+.ws-pic { position: relative; flex: none; display: block; box-sizing: border-box; width: 132px; height: 88px; border-radius: 10px; overflow: hidden; background: #161617; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); color: #a9a5af; }
+.ws-pic-bar { display: flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.ws-pic-bar i { flex: 1; height: 9px; border-radius: 5px; background: rgba(255, 255, 255, 0.1); }
+.ws-pic-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; padding: 8px; }
+.ws-pic-tiles i { height: 24px; border-radius: 4px; background: #3e5c7a; }
+.ws-pic-tiles i:nth-child(2) { background: #7a5a3e; }
+.ws-pic-tiles i:nth-child(3) { background: #5e3e7a; }
+.ws-pic-button { position: absolute; left: 8px; bottom: 9px; width: 44px; height: 12px; border-radius: 6px; background: #b6f36a; }
+.ws-pic.is-full > svg { position: absolute; left: 92px; top: 34px; animation: ws-cursor 5s -2s ease-in-out infinite both; }
+.ws-pic.is-full > svg path { fill: #f5f3f7; stroke: #161617; }
+.ws-pic.is-light { display: flex; flex-direction: column; gap: 11px; padding: 14px 12px; }
+.ws-pic.is-light > span { display: flex; align-items: center; gap: 7px; height: 13px; }
+.ws-pic.is-light svg path { fill: none; stroke: #b6f36a; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.ws-pic.is-light i { height: 6px; width: 62px; border-radius: 3px; background: #a9a5af; transform-origin: left; animation: ws-type-1 5s -3.6s infinite both; }
+.ws-pic.is-light i.is-2 { width: 84px; animation-name: ws-type-2; }
+.ws-pic.is-light i.is-3 { width: 46px; background: #b6f36a; animation-name: ws-type-3; }
+@keyframes ws-cursor { 0%, 12% { transform: none; } 40% { transform: translate(-62px, 34px); } 46% { transform: translate(-62px, 34px) scale(0.82); } 52%, 74% { transform: translate(-62px, 34px); } 100% { transform: none; } }
+@keyframes ws-type-1 { 0% { transform: scaleX(0); } 14%, 94% { transform: none; } 100% { transform: scaleX(0); } }
+@keyframes ws-type-2 { 0%, 20% { transform: scaleX(0); } 42%, 94% { transform: none; } 100% { transform: scaleX(0); } }
+@keyframes ws-type-3 { 0%, 54% { transform: scaleX(0); } 68%, 94% { transform: none; } 100% { transform: scaleX(0); } }
+
+
+/* ─── A phone: the same story in four frames ─── */
+.ws.is-frames { height: auto; }
+.wf { display: flex; flex-direction: column; padding: 12px 14px 14px; cursor: pointer; font-size: 13px; line-height: 16px; -webkit-tap-highlight-color: transparent; user-select: none; }
+.wf-bars { display: flex; gap: 5px; width: 100%; max-width: 420px; margin: 0 auto; }
+.wf-bars i { flex: 1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
+.wf-bars .is-past { background: var(--ws-lime); }
+.wf-bars u { align-self: stretch; width: 100%; background: var(--ws-lime); transform-origin: left; animation: wf-fill linear both; }
+.wf-frame { display: flex; justify-content: center; box-sizing: border-box; width: 100%; max-width: 420px; height: 182px; margin: 0 auto; padding: 12px 0; animation: wf-in 0.28s ease-out both; }
+.wf-words { text-align: center; font-size: 13px; line-height: 18px; color: rgba(245, 243, 247, 0.72); animation: wf-in 0.28s ease-out both; }
+.wf-words b { display: block; font-size: 16px; line-height: 22px; color: var(--ws-text); }
+
+.wf-frame.is-1 { align-items: flex-end; gap: 12px; padding-bottom: 20px; }
+.wf-frame.is-1 > svg { order: -1; }
+.wf-ask { padding: 14px 16px; margin-bottom: 34px; border-radius: 20px 20px 5px 20px; background: var(--ws-text); color: #14161b; font-size: 17px; line-height: 24px; animation: wf-pop 0.42s 0.15s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; transform-origin: 100% 100%; }
+.wf-frame.is-2 { align-items: center; gap: 6px; }
+.wf-divi { position: relative; flex: none; display: grid; place-items: center; width: 116px; height: 116px; border-radius: 50%; background: radial-gradient(circle, rgba(182, 243, 106, 0.16) 60%, transparent 61%); animation: wf-pulse 1.3s 0.2s ease-out both; }
+.wf-frame .ws-fork { position: static; }
+.wf-frame .ws-fork path { stroke-dasharray: 90; animation: wf-draw 0.5s 0.35s ease-out both; }
+.wf-who { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.wf-who > span { display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 16px 0 6px; border-radius: 14px; background: rgba(182, 243, 106, 0.07); box-shadow: 0 0 0 1px rgba(182, 243, 106, 0.3); font-size: 14px; white-space: nowrap; animation: wf-pop 0.36s 0.7s ease-out both; }
+.wf-who > span + span { animation-delay: 0.95s; }
+.wf-who b { overflow: hidden; text-overflow: ellipsis; }
+.ws .wf-who i { width: 38px; height: 38px; border-radius: 11px; background: #17181a; color: var(--ws-text); --brand-claude: #d97757; --brand-codex: #f5f3f7; --brand-opencode: #f5f3f7; --brand-junie: #f5f3f7; }
+.ws .wf-who i.is-agent { background: var(--ws-lime); color: var(--ws-ink); }
+/* The working ones and the results are the wide picture's own cards, at their full size. */
+.wf-frame.is-3, .wf-frame.is-4 { flex-direction: column; gap: 8px; }
+.wf-frame > .ws-agent, .wf-frame > .ws-program, .wf-frame > .ws-plan, .wf-frame > .ws-fixed { position: relative; left: auto; top: auto; flex: none; width: 100%; box-sizing: border-box; }
+.wf-frame > .ws-program { padding: 0 14px 0 10px; }
+.wf-frame .ws-agent-who { left: 1px; }
+.wf-frame .ws-agent > svg { left: 61px; }
+.wf-frame .ws-hands { left: 94px; right: 6px; }
+.wf-frame .ws-hand { gap: 7px; padding: 0 8px 0 6px; }
+.wf-frame .at-c, .wf-frame .at-d, .wf-frame .at-e, .wf-frame .at-f { animation: wf-pop 0.36s 0.25s ease-out both; }
+.wf-frame .at-d { animation-delay: 0.75s; }
+.wf-frame .at-e { animation-delay: 1.25s; }
+.wf-frame .ws-fixed { animation-delay: 0.7s; }
+.wf-frame .ws-plan svg { width: 100%; }
+.wf-frame .ws-day.is-second { left: calc(50% + 7px); }
+@keyframes wf-fill { from { transform: scaleX(0); } to { transform: none; } }
+@keyframes wf-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes wf-pop { from { opacity: 0; transform: translateY(8px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes wf-pulse { 0% { transform: scale(0.9); } 45% { transform: scale(1.1); } 100% { transform: none; } }
+@keyframes wf-draw { from { stroke-dashoffset: 90; } to { stroke-dashoffset: 0; } }
+@media (max-width: 380px) {
+    .wf-ask { font-size: 15px; line-height: 21px; }
+    .ws-hand span { display: none; }
+    .ws-hand b { flex: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ws *, .ws *::after, .ws-pic * { animation: none !important; }
+    .ws-wire::after { display: none; }
+}

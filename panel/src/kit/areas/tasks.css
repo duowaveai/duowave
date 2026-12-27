@@ -153,6 +153,8 @@
 .k-tk-blank > p { margin: 0; }
 .k-tk-bar1 { flex: none; display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 2px 14px 0 20px; color: var(--k-sub); }
 .k-tk-gap { flex: 1 1 auto; }
+/* What the button «Открыть в …» answered, under it. */
+.k-tk-opened { flex: none; margin: 4px 0 6px; padding: 0 20px; font-size: 14px; line-height: 20px; text-align: right; color: var(--k-sub); }
 .k-tk-step { display: inline-flex; align-items: center; }
 .k-tk-bar1 .k-icon-btn, .k-rs-head .k-icon-btn { width: 34px; height: 34px; background: none; color: var(--k-text); }
 :is(.k-tk-bar1, .k-rs-head) .k-icon-btn:not(:disabled):hover { background: var(--k-chat-btn); }
@@ -175,7 +177,7 @@
 .k-tk-col > .k-tk-heard { margin-top: 20px; padding: 12px 16px; border-radius: 14px; background: var(--k-chip); }
 .k-tk-verbs { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 6px; }
 .k-tk-h { margin: 22px 0 10px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--k-sub); }
-.k-tk-pane .k-plan-entry { padding-left: 0; padding-right: 0; background: none; }
+.k-tk-pane .k-plan-entry { margin-inline: 0; padding-inline: 0; background: none; }
 .k-tk-pane .k-plan { margin-inline: 0; }
 
 .k-tk-bar { flex: none; width: 34px; height: 4px; border-radius: 99px; background: color-mix(in srgb, var(--k-text) 16%, transparent); overflow: hidden; }
@@ -183,7 +185,9 @@
 .k-tk-name .k-tk-chip { height: 26px; color: var(--k-text); font-variant-numeric: tabular-nums; }
 .k-tk-name .k-tk-chip > svg { transition: transform 0.15s ease; }
 .k-tk-name .k-tk-chip[aria-expanded='true'] > svg { transform: rotate(180deg); }
-.k-tk-steps1 { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; padding: 10px 14px; border-radius: 14px; background: var(--k-chip); }
+.k-tk-steps1 { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; padding: 18px; border-radius: 16px; background: var(--k-chip); }
+/* The rows of a plan bring 10px of their own above and under: the box is as wide at the top as at its sides. */
+.k-tk-steps1 > .k-plan { margin-block: -10px; }
 .k-tk-ask { margin-top: 18px; }
 .k-tk-ask > .k-ask { width: 100%; max-width: none; box-sizing: border-box; }
 .k-tk-ask .k-chat-under, .k-tk-ask .k-chat-work { max-width: none; }

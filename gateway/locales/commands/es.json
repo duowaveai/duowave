@@ -84,7 +84,7 @@
       "(pon|enciende|reproduce) (algo de )?(música|canciones|una canción|una pista|mi lista|una lista|la lista)( {query})?",
       "pon (algo de )?{query}"
     ],
-    "tale": ["(cuéntame|cuéntanos|cuenta|lee|ponme) (un )?(cuento de hadas|cuento|historia)( de {topic})?"],
+    "tale": ["(ponme|pon|reproduce) (un |el )?(cuento de hadas|cuento)( de {topic})?"],
     "audiobook": ["(pon|enciende|reproduce) (un |el |mi )?audiolibro( {query})?"],
     "weather": [
       "(qué tiempo hace|cómo está el tiempo|qué tal el tiempo)( {asked})?",
@@ -196,7 +196,7 @@
     "radio": ["pon la radio", "pon la radio rock fm", "sintoniza los 40 radio"],
     "favorites": ["pon mis favoritos"],
     "music": ["pon algo de música", "pon queen", "pon una canción de shakira"],
-    "tale": ["cuéntame un cuento", "lee un cuento de un dragón"],
+    "tale": ["pon un cuento", "ponme un cuento de un dragón"],
     "audiobook": ["pon un audiolibro"],
     "weather": ["qué tiempo hace mañana", "va a llover hoy", "tiempo"],
     "news": ["cuáles son las noticias", "dime las noticias de fútbol"],
@@ -520,6 +520,8 @@
       "list": "Recordatorios: {items}.",
       "item": "{text} {when}",
       "cancelled": "Recordatorios cancelados.",
+      "cancelled_one": "Recordatorio cancelado: {text}.",
+      "no_such": "No hay ningún recordatorio así: {text}.",
       "fired": "Recordatorio: {text}."
     },
     "later": {

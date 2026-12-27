@@ -24,6 +24,7 @@ import onbConnect from './onbConnect';
 import onbTry from './onbTry';
 import onbComputer from './onbComputer';
 import onbHub from './onbHub';
+import onbSteps from './onbSteps';
 import variants from './variants';
 import now from './now';
 import projects from './projects';
@@ -102,6 +103,7 @@ import sets from './sets';
 import hub from './hub';
 import tasks from './tasks';
 import results from './results';
+import marks from './marks';
 import appPlaces from './appPlaces';
 import rights from './rights';
 import appPage from './appPage';
@@ -129,6 +131,7 @@ const words: PartialTranslation<Messages> = {
     onbTry,
     onbComputer,
     onbHub,
+    onbSteps,
     variants,
     now,
     projects,
@@ -207,6 +210,7 @@ const words: PartialTranslation<Messages> = {
     hub,
     tasks,
     results,
+    marks,
     appPlaces,
     rights,
     appPage,

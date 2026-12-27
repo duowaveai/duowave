@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { api, type TalkAt } from '../api';
+import { LOCAL_HOST } from '../local-host';
 import { runtimeOnly } from '../plugins/versions';
 import { appPlaceOf } from '../plugins/words';
 import { askTouchSetup } from '../voice/touch';
@@ -292,7 +293,10 @@ const askedListeners = new Set<(place: PlaceId, project?: string) => void>();
  * its own chat (`origin.thread`).
  */
 export function noteTalkOpen(name: string, subject?: string | null, change?: string | null): void {
-    if (name !== 'talk.open' || !subject || onPhone()) return;
+    // A yes said aloud to a question nobody sees: the window in front on the hub's own computer goes to it. With no
+    // such window the strip opens it (screens/voice-strip.tsx).
+    const unseen = name === 'work.changed' && change === 'look' && LOCAL_HOST && document.hasFocus();
+    if ((name !== 'talk.open' && !unseen) || !subject || onPhone()) return;
     if (change === 'place') {
         if (subject === 'chat') goPlace('chat');
         else openProject(subject);

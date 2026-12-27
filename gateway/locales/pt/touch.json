@@ -24,6 +24,7 @@
   "only_app_scrolls": "Só o app DuoWave pode rolar a tela.",
   "only_app_permits": "Só o app DuoWave dá as permissões.",
   "only_app_types": "Só o app DuoWave pode digitar.",
+  "last_screenshot": "Última captura de tela.jpg",
   "this_is_password": "Este é um campo de senha: só você digita senhas.",
   "no_field_has": "Nenhum campo está em foco: toque no campo primeiro.",
   "focus_moved_to": "O foco passou para outro campo durante a digitação.",

@@ -70,6 +70,7 @@
     "calls": "calls",
     "music_recognition": "what's playing",
     "morning_show": "morning show",
-    "recall": "memory"
+    "recall": "memory",
+    "use_skill": "skills"
   }
 }

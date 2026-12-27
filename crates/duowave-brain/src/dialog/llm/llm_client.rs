@@ -18,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 use super::anthropic::AnthropicLlm;
 use super::echo::EchoLlm;
 pub use super::limits::ProviderCell;
+use super::openai_by_model::OpenAiByModelLlm;
 use super::openai_chat::{tokens_field_for, OpenAiChatLlm, OPENAI_BASE_URL};
 use super::openai_responses::OpenAiResponsesLlm;
 use crate::config::{DialogConfig, DialogProvider, ModelPair};
@@ -29,6 +30,9 @@ pub enum LlmApi {
     #[default]
     Chat,
     Responses,
+    /// OpenAI's own key: GPT-6 and later through /responses, the only place their functions work, the older ones
+    /// through /chat/completions (openai_by_model.rs).
+    ByModel,
 }
 
 /// How a provider's refusals are said (`ProviderPreset.errors`): as they come, or DuoWave's own codes in words.
@@ -192,13 +196,17 @@ pub struct ToolCall {
     pub written: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolResult {
     pub id: String,
     pub content: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_error: bool,
+    /// The pictures the tool gave (docs/plans/show-in-chat.md, section 2): only to a model that sees them, and only in
+    /// the turn they came in. Nothing that keeps a turn keeps them.
+    #[serde(skip)]
+    pub pictures: Vec<LlmPicture>,
 }
 
 /// Tokens of one model turn: the base floor's word (core/llm.rs), the request journal sums them.
@@ -324,6 +332,27 @@ pub struct LlmRequest {
     /// them as any tool.
     pub deferred: Vec<String>,
     pub tool_search: bool,
+}
+
+impl LlmRequest {
+    /// The instructions as they go to a service: the stable part and what changes, each only when it has words. A
+    /// request may have none (an agent asking about a picture, `vision_analyze`), and an empty one is not sent: Claude
+    /// refuses a text block without words. Every client takes them from here.
+    pub fn instructions(&self) -> (Option<&str>, Option<&str>) {
+        let worded = |text: &str| !text.trim().is_empty();
+        (
+            Some(self.system.as_str()).filter(|text| worded(text)),
+            self.system_tail.as_deref().filter(|text| worded(text)),
+        )
+    }
+
+    /// Both parts as one text, for a service that takes one; None: no instructions at all.
+    pub fn instructions_as_one(&self) -> Option<String> {
+        match self.instructions() {
+            (Some(stable), Some(tail)) => Some(format!("{stable}\n\n{tail}")),
+            (stable, tail) => stable.or(tail).map(str::to_string),
+        }
+    }
 }
 
 /// A turn cut off by its output limit in the middle of a tool call. The call is not run: its input is cut short.
@@ -498,6 +527,9 @@ pub fn create_llm(settings: &LlmSettings) -> Option<Arc<dyn LlmClient>> {
         DialogProvider::Anthropic => Some(Arc::new(AnthropicLlm::new(settings.clone()))),
         DialogProvider::OpenAi if settings.api == LlmApi::Responses => {
             Some(Arc::new(OpenAiResponsesLlm::new(settings.clone())))
+        }
+        DialogProvider::OpenAi if settings.api == LlmApi::ByModel => {
+            Some(Arc::new(OpenAiByModelLlm::new(settings.clone())))
         }
         DialogProvider::OpenAi => Some(Arc::new(OpenAiChatLlm::new(settings.clone()))),
         DialogProvider::Echo => Some(Arc::new(EchoLlm)),

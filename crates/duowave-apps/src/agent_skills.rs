@@ -10,7 +10,8 @@
 //!   agents', and switches the built-in and catalog skills off and on; those are never removed.
 //! - **Who reads.** Every agent by `skills_list` and `skill_open` on the home line, an agent that speaks MCP's Skills
 //!   extension by `skills/list`, `skills/get` and `resources/read` of `skill://`, and the boxes by their files
-//!   (`write_into`). The face gets no skills.
+//!   (`write_into`). The talking model gets the skills made for it: `metadata.talk` says when one is needed,
+//!   `metadata.long: true` lets the answer be long (mcp/talk_skill.rs). An agent's skill is never one of them.
 //! - **The log.** Each change is a `skill.change` (rule 4).
 
 use std::collections::BTreeMap;
@@ -21,11 +22,16 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::plugins::recipes::Recipes;
+use crate::talk::layer::QuickAnswer;
 
 /// The skill's entry file.
 pub const SKILL_MD: &str = "SKILL.md";
 /// Hermes's model sees this many characters of a description; the list is read by it.
 pub const DESCRIPTION_MAX: usize = 60;
+/// The mark of a skill for the talk: when it is needed.
+const TALK: &str = "metadata.talk";
+/// What the talking model is told of when it needs a skill, in characters.
+const TALK_WHEN_MAX: usize = 300;
 /// A skill's files at most, and its bytes in all.
 pub const FILES_MAX: usize = 40;
 pub const BYTES_MAX: usize = 512 * 1024;
@@ -69,7 +75,8 @@ impl Origin {
     }
 }
 
-/// What a skill makes of an answer (docs/plans/task-threads.md, section 16): a page, a table, a PDF, a widget, a window.
+/// What a skill makes of an answer (docs/plans/task-threads.md, section 16): a card, a page, a table, a PDF, a widget, a
+/// window, a thing to see or hear.
 /// Only the build's skills are one: their line goes into the note of every task.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(transparent)]
@@ -100,6 +107,19 @@ pub struct SkillInfo {
     /// It is a kind of answer: on, the agent takes it by itself; off, only when it is asked for by name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answer: Option<Answer>,
+    /// The talking model uses it too (`metadata.talk`, `for_the_talk`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub talk: bool,
+}
+
+/// A skill the talking model may use (`metadata.talk`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TalkSkill {
+    pub name: String,
+    /// When it is needed, a line for the model.
+    pub when: String,
+    /// `metadata.long: true`: the answer by it may be long.
+    pub long: bool,
 }
 
 /// A connection of the home, by its category (docs/plans/connections.md, §4 «~~»): a skill of a set that says
@@ -148,12 +168,12 @@ const BUILTIN: &[Builtin] = &[
         description: None,
         files: &[(SKILL_MD, include_str!("../../../skills/duowave-memory/SKILL.md"))],
     },
+    // The kinds of answers (`Answer`), in the order the task's note and the screens name them.
     Builtin {
         name: "duowave-cards",
         description: None,
         files: &[(SKILL_MD, include_str!("../../../skills/duowave-cards/SKILL.md"))],
     },
-    // The kinds of answers (`Answer`), in the order the task's note and the screens name them.
     Builtin {
         name: "duowave-pages",
         description: None,
@@ -178,6 +198,17 @@ const BUILTIN: &[Builtin] = &[
         name: "duowave-windows",
         description: None,
         files: &[(SKILL_MD, include_str!("../../../skills/duowave-windows/SKILL.md"))],
+    },
+    Builtin {
+        name: "duowave-show",
+        description: None,
+        files: &[(SKILL_MD, include_str!("../../../skills/duowave-show/SKILL.md"))],
+    },
+    // What the agent's machine does with films and sound: not a kind of answer, its result is shown by `duowave-show`.
+    Builtin {
+        name: "duowave-media",
+        description: None,
+        files: &[(SKILL_MD, include_str!("../../../skills/duowave-media/SKILL.md"))],
     },
     // The Workshop's skill and its references, as files of it (docs/plugins/).
     Builtin {
@@ -496,6 +527,7 @@ impl SkillStore {
                 on: !off.iter().any(|name| name == builtin.name),
                 set: None,
                 answer: answer.map(|(kind, when)| Answer { kind: kind.clone(), when: when.clone() }),
+                talk: fields.contains_key(TALK),
             });
         }
         if let Some(files) = self.recipes_files() {
@@ -509,6 +541,7 @@ impl SkillStore {
                 on: !off.iter().any(|name| name == RECIPES),
                 set: None,
                 answer: None,
+                talk: false,
             });
         }
         let catalog = self.catalog_skills();
@@ -523,6 +556,7 @@ impl SkillStore {
                 on: !off.contains(name),
                 set: set_of(folder),
                 answer: None,
+                talk: front_matter(&text).contains_key(TALK),
             });
         }
         for (name, folder) in self.on_disk() {
@@ -544,6 +578,7 @@ impl SkillStore {
                 on: !off.contains(&name),
                 set: None,
                 answer: None,
+                talk: origin != Origin::Agent && fields.contains_key(TALK),
                 name,
             });
         }
@@ -555,6 +590,33 @@ impl SkillStore {
         let mut all = self.all();
         all.retain(|skill| skill.answer.is_some());
         all
+    }
+
+    /// The same for the quick model, a few words each (`metadata.quick`): it reads no skills
+    /// (docs/plans/show-in-chat.md, section 7).
+    pub fn quick(&self) -> Vec<QuickAnswer> {
+        let off = self.off();
+        let quick = |builtin: &Builtin| {
+            let mut fields = front_matter(builtin.files[0].1);
+            Some(QuickAnswer {
+                kind: fields.remove("metadata.answer")?,
+                words: fields.remove("metadata.quick")?,
+                on: !off.iter().any(|name| name == builtin.name),
+            })
+        };
+        BUILTIN.iter().filter_map(quick).collect()
+    }
+
+    /// The skills switched on that are made for the talk. An agent's never is: what it wrote is no instruction of the
+    /// talking model.
+    pub fn for_the_talk(&self) -> Vec<TalkSkill> {
+        let marked = |skill: SkillInfo| {
+            let mut fields = front_matter(&self.file(&skill.name, SKILL_MD)?);
+            let when = fields.remove(TALK).filter(|when| !when.is_empty())?;
+            let long = fields.get("metadata.long").is_some_and(|long| long == "true");
+            Some(TalkSkill { name: skill.name, when: when.chars().take(TALK_WHEN_MAX).collect(), long })
+        };
+        self.on().into_iter().filter(|skill| skill.talk).filter_map(marked).collect()
     }
 
     /// The skills switched on: what agents get.
@@ -585,6 +647,7 @@ impl SkillStore {
                     on: false,
                     set: None,
                     answer: None,
+                    talk: false,
                     name,
                 })
             })

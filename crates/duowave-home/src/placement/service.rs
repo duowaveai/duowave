@@ -267,6 +267,7 @@ impl PlacementService {
                         | "desk.card"
                         | "works.run"
                         | "work.path"
+                        | "work.doing"
                         | "home.devices.changed"
                         | "router.deal"
                 );

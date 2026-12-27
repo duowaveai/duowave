@@ -62,6 +62,8 @@ pub enum Source {
     Address(String),
     /// A path in a folder DuoWave shares with the built-in agent (`/opt/data/DuoWave/…`).
     Path(String),
+    /// A thing a tool of a connection gave, by its name `g-…` (talk/given.rs).
+    Given(String),
     /// An item's page, for the picture it names for itself (link_pictures.rs).
     Page(Page),
 }
@@ -82,7 +84,7 @@ impl Source {
     /// The address or the path as the agent gave it.
     pub fn as_str(&self) -> &str {
         match self {
-            Source::Address(address) | Source::Path(address) => address,
+            Source::Address(address) | Source::Path(address) | Source::Given(address) => address,
             Source::Page(page) => page.given.as_deref().map_or(&page.link, Source::as_str),
         }
     }
@@ -115,6 +117,14 @@ pub trait Media: Send + Sync {
     async fn picture(&self, work: &str, from: &Source, own: bool) -> Result<Taken, String>;
     /// A file: copied from an address; a path of the built-in agent's folders stays where it is.
     async fn file(&self, work: &str, from: &Source, own: bool) -> Result<Taken, String>;
+    /// A page an agent with no computer wrote (agent_pages.rs), kept where the work's files go under a free name.
+    async fn page(&self, _work: &str, _name: &str, _html: &str) -> Result<Taken, String> {
+        Err("no way to keep pages here".into())
+    }
+    /// A page kept before, written anew in its place.
+    async fn page_again(&self, _address: &str, _html: &str) -> Result<(), String> {
+        Err("no way to keep pages here".into())
+    }
 }
 
 /// A card in the format, checked: its parts, with the pictures and the file still to take.
@@ -169,6 +179,11 @@ impl Shaped {
         if !self.parts.contains_key("cap") {
             self.parts.insert("cap".into(), Value::String(crate::tr!(own_agent::file_name_stayed, name = name)));
         }
+    }
+
+    /// A file the person has, of a kind a card does not carry: the card has its name.
+    pub fn file_named(&mut self, name: &str) {
+        self.parts.entry("cap").or_insert_with(|| Value::String(name.to_string()));
     }
 
     /// Whether the card shows anything but its words for the voice.
@@ -274,6 +289,9 @@ fn link_of(value: &Value, at: &str) -> Result<Option<String>, String> {
 /// A picture's or a file's place: an `https://` address, or the built-in agent's path in its shared folders.
 fn source_of(value: &str, at: &str, own: bool) -> Result<Source, String> {
     let value = value.trim();
+    if crate::talk::given::whole_id(value) {
+        return Ok(Source::Given(value.to_string()));
+    }
     if value.starts_with('/') {
         if !own {
             return Err(crate::tr!(own_agent::at_give_https, at = at));

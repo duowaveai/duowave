@@ -15,6 +15,7 @@ pub mod tokens;
 pub mod totp;
 pub mod users_repository;
 pub mod users_service;
+mod yes_from;
 
 use std::sync::Arc;
 

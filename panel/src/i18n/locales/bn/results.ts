@@ -1,5 +1,6 @@
 // Bengali: a draft by scripts/i18n/draft-panel.mjs from en/results.ts (a person who checked it writes «// checked» here).
 
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/results';
 
@@ -35,14 +36,27 @@ const words: PartialTranslation<typeof ru> = {
     open: (title: string) => `“${title}” খুলুন`,
     fresh: 'এখনও খোলা হয়নি',
 
-    sorts: { all: 'সব', page: 'পেজ', file: 'ফাইল', plug: 'সংযোগ', chat: 'মেসেজ', apps: 'উইজেট' },
+    sorts: { main: 'প্রধান', page: 'পেজ', file: 'ফাইল', plug: 'সংযোগ', chat: 'মেসেজ', apps: 'উইজেট', shown: 'চ্যাট থেকে' },
     sortsLabel: 'কী দেখাবেন',
     none: 'এখানে এখনও কিছু নেই। আপনার কাজগুলো যা বানায় এবং চ্যাট থেকে আপনি যা রাখেন, সব এখানে আসে।',
     noneOfSort: 'এই ধরনের কিছু এখনও নেই।',
+    noneShown: 'চ্যাটে যা কিছু দেখানো হয়েছে সব এখানে থাকবে: স্ক্রিনশট, ছবি, ভিডিও ও ফাইল।',
+    room: (used: string, most: string) => `${most}-এর মধ্যে ${used} ভরা`,
+    roomTitle: 'দেখানো জিনিসের জন্য জায়গা',
+    roomAbout: 'জায়গা ফুরালে চ্যাটে দেখানো সবচেয়ে পুরোনো জিনিস আগে মুছে যায়। আপনি যা “প্রধান”-এ সরিয়েছেন তা থাকে, এখানে গোনা হয় না।',
+    roomGoes: (size: string) => `${size} পুরোনো জিনিস মুছে যাবে`,
+    roomLess: (size: string) => `কমান ও ${size} মুছুন`,
     earlier: 'আগেরগুলো দেখুন',
     task: 'যে কাজ থেকে',
 
     keep: 'ফলাফলে রাখুন',
+    keepWords: 'শুধু উত্তরের কথা',
+    keepShownSub: '“প্রধান”-এ সরান, যাতে সময়ের সঙ্গে মুছে না যায়',
+    showPicture: 'ছবি দেখান',
+    showFile: 'ফাইল দেখান',
+    playFilm: (title: string) => `“${title}” চালান`,
+    notHeld: 'আর রাখা নেই',
+    heldDay: 'এক দিন রাখা হয়, ফলাফলে যায় না',
     keepSub: 'চ্যাটে এই দিনটি গুটিয়ে গেলেও এটি থাকবে',
     kept: 'ফলাফলে আছে',
     keptSub: 'খুলুন',
@@ -105,10 +119,20 @@ const words: PartialTranslation<typeof ru> = {
     sideWidth: 'কথোপকথনের প্রস্থ',
     changeLabel: (title: string) => `“${title}”-এ কী বদলাবেন`,
     changeEmpty: 'কী বদলাতে হবে বলুন। বদলগুলো নতুন ভার্সন হিসেবে এখানে আসবে।',
-    pick: 'জায়গা দেখান',
-    picking: 'জায়গায় চাপুন',
-    unpick: 'জায়গাটি বাদ দিন',
-    spot: 'এই জায়গা',
+    own: {
+        waits: (folder: string, count: number) => (count > 1 ? `“${folder}”-এ এখনো আগের ফাইলগুলো আছে` : `“${folder}”-এ এখনো আগের ফাইলটা আছে`),
+        changed: 'কী বদলেছে',
+        more: (count: number) => `আরও ${count}টি ${plural(count, { one: 'বদল', other: 'বদল' })}`,
+        put: 'ফোল্ডারে বদলে দিন',
+        putAll: (count: number) => `সব ${count}টি বদলে দিন`,
+        beside: 'পাশে রাখুন',
+        besideAll: 'নতুন ফোল্ডারে রাখুন',
+        anyway: 'তবুও বদলে দিন',
+        didPut: (count: number) => (count > 1 ? `ফোল্ডারে বদলানো হয়েছে: ${count}` : 'ফোল্ডারে বদলানো হয়েছে'),
+        didBeside: (name: string) => `পাশে “${name}” আছে`,
+        back: (count: number) => (count > 1 ? 'আগেরগুলো ফিরিয়ে আনুন' : 'আগেরটা ফিরিয়ে আনুন'),
+        didBack: (count: number) => (count > 1 ? 'ফোল্ডারে আবার আগের ফাইলগুলো আছে' : 'ফোল্ডারে আবার আগের ফাইলটা আছে'),
+    },
     gone: 'এই ফলাফলটি আর নেই।',
 };
 

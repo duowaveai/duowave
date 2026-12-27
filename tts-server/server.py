@@ -701,10 +701,12 @@ def exit_with_parent(engines: Engines) -> None:
     except (OSError, ValueError):
         pass
     log.info("the app is gone: ending")
-    try:
-        engines.close()
-    finally:
-        os._exit(0)
+    # A phrase in work holds its engine: closed on a thread of its own and waited for a moment only. The voices'
+    # workers left behind end by themselves (worker.py).
+    closing = threading.Thread(target=engines.close, daemon=True)
+    closing.start()
+    closing.join(4)
+    os._exit(0)
 
 
 def stop(signum: int, frame: object) -> None:

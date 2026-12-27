@@ -38,6 +38,28 @@ impl Recognizer for Scripted {
     }
 }
 
+/// Each phrase after its own wait; None: that one is not recognised. Counts what it was asked.
+struct Slow(Mutex<VecDeque<(u64, Option<&'static str>)>>);
+
+#[async_trait]
+impl Recognizer for Slow {
+    async fn recognize(&self, _: &[i16], _: u32, _: bool, _: &CancellationToken) -> anyhow::Result<Heard> {
+        let (wait, text) = self.0.lock().unwrap().pop_front().expect("a phrase for each piece");
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        let text = text.ok_or_else(|| anyhow::anyhow!("the cloud is away"))?.to_string();
+        Ok(Heard { text, language: Some("ru".into()), language_by: None, words: Vec::new() })
+    }
+
+    fn ready(&self) -> bool {
+        true
+    }
+}
+
+fn hears_with(service: &DictationService, phrases: &[(u64, Option<&'static str>)]) {
+    let slow: Arc<dyn Recognizer> = Arc::new(Slow(Mutex::new(phrases.iter().copied().collect())));
+    service.set_hearings(Hearings { test: Some((slow, "gigaam-v3-e2e-rnnt".into())), ..Hearings::default() });
+}
+
 struct Rig {
     service: Arc<DictationService>,
     port: Arc<FakePort>,
@@ -76,7 +98,30 @@ fn silence(millis: usize) -> Vec<i16> {
     vec![0; millis * 16]
 }
 
+fn sounds_in(folder: &std::path::Path) -> usize {
+    std::fs::read_dir(folder).map(|files| files.count()).unwrap_or(0)
+}
+
+/// Waits in real time for a thread of the sound's keeping.
+async fn sounds_become(folder: &std::path::Path, count: usize) {
+    let folder = folder.to_path_buf();
+    let waited = tokio::task::spawn_blocking(move || {
+        (0..500).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            sounds_in(&folder) == count
+        })
+    });
+    assert!(waited.await.unwrap(), "{count} sounds in the folder");
+}
+
 impl Rig {
+    /// A dictation by the key held, from the press to the release.
+    async fn dictate(&self) {
+        self.service.act(Gesture::Start(Mode::Hold));
+        self.say(&[tone(1500), silence(100)]).await;
+        self.service.act(Gesture::Finish);
+    }
+
     /// Speaks into the open microphone, a chunk at a time.
     async fn say(&self, parts: &[Vec<i16>]) {
         let frames = self.port.frames().expect("the microphone is open");
@@ -122,7 +167,8 @@ async fn a_held_key_dictates_into_the_field_and_the_last_dictation_stays_in_memo
     rig.say(&[tone(1000), silence(300)]).await;
     rig.service.act(Gesture::Finish);
     let seen = rig.until_end().await;
-    assert!(matches!(seen.first(), Some(Shown::Listening { hands_free: false, trying: false, .. })));
+    assert!(matches!(seen[0], Shown::Opening { hands_free: false, trying: false, .. }), "the microphone opens");
+    assert!(matches!(seen[1], Shown::Listening { hands_free: false, trying: false, .. }), "and then hears");
     assert_eq!(ending(&seen), Ending::Inserted);
     let state = rig.port.state();
     assert_eq!(state.inserted, vec!["Привет, мир.".to_string()]);
@@ -206,7 +252,7 @@ async fn the_test_shows_the_text_and_inserts_nothing() {
     rig.say(&[tone(1500), silence(300)]).await;
     rig.service.finish(false);
     let seen = rig.until_end().await;
-    assert!(matches!(seen.first(), Some(Shown::Listening { hands_free: true, trying: true, .. })));
+    assert!(matches!(seen.first(), Some(Shown::Opening { hands_free: true, trying: true, .. })));
     match seen.last() {
         Some(Shown::Tried { text, at_home, words, .. }) => {
             assert_eq!(text, "Давай в среду в три.");
@@ -324,6 +370,12 @@ async fn the_computer_is_muted_after_the_start_sound_and_given_back_before_the_s
     let settings = Dictation { mute_while_dictating: true, sound_volume: 40, ..on() };
     let mut rig = rig_with(settings, &["Привет."], true);
     rig.service.act(Gesture::Start(Mode::Hold));
+    rig.say(&[silence(200)]).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(rig.port.state().tones.is_empty() && !rig.port.state().muted, "the microphone gives no sound yet");
+    rig.say(&[tone(100)]).await;
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert_eq!(rig.port.state().tones, vec![Tone::Start]);
     assert!(!rig.port.state().muted, "the start's sound plays first");
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(rig.port.state().muted);
@@ -350,8 +402,179 @@ async fn a_dictation_over_before_the_mute_never_mutes() {
 async fn the_gateways_stop_gives_the_sound_back() {
     let rig = rig_with(Dictation { mute_while_dictating: true, ..on() }, &[], true);
     rig.service.act(Gesture::Start(Mode::Hold));
+    rig.say(&[tone(100)]).await;
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(rig.port.state().muted);
     rig.service.shutdown();
     assert!(!rig.port.state().muted);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_microphone_closes_when_the_key_is_let_go_not_when_the_text_comes() {
+    let mut rig = rig(&[]);
+    hears_with(&rig.service, &[(9, Some("Готово."))]);
+    rig.dictate().await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let open = rig.port.state().open.clone();
+    assert_eq!(open.load(Ordering::SeqCst), 0);
+    assert!(rig.port.state().tones.contains(&Tone::Stop));
+    assert!(rig.service.dictating(), "its text is still to come");
+    assert_eq!(ending(&rig.until_end().await), Ending::Inserted);
+}
+
+#[tokio::test(start_paused = true)]
+async fn dictations_follow_one_another_and_go_in_in_the_order_they_were_said() {
+    let mut rig = rig(&[]);
+    // The first is slow, the second is ready long before it.
+    hears_with(&rig.service, &[(8, Some("Первая.")), (1, Some("Вторая."))]);
+    rig.dictate().await;
+    rig.dictate().await;
+    assert_eq!(rig.port.state().opened, 2, "the key begins the next one at once");
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert!(rig.port.state().inserted.is_empty(), "the second waits for the first");
+    let seen = rig.until_end().await;
+    assert_eq!(ending(&seen), Ending::Inserted);
+    assert!(seen.contains(&Shown::Queue { left: 1, ending: None }), "the pill counts the one before");
+    assert!(seen.contains(&Shown::Queue { left: 0, ending: Some(Ending::Inserted) }));
+    let state = rig.port.state();
+    assert_eq!(state.inserted, vec!["Первая.".to_string(), " Вторая.".to_string()], "with a space between them");
+    assert!(state.targets.is_empty(), "no field is remembered any more");
+    drop(state);
+    assert!(!rig.service.dictating());
+    assert_eq!(rig.service.last().unwrap().text, "Вторая.");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_space_between_two_dictations_is_only_for_one_field() {
+    let mut rig = rig(&[]);
+    hears_with(&rig.service, &[(8, Some("Первая.")), (1, Some("Вторая."))]);
+    rig.port.state().one_field = Some(false);
+    rig.dictate().await;
+    rig.dictate().await;
+    rig.until_end().await;
+    assert_eq!(rig.port.state().inserted, vec!["Первая.".to_string(), "Вторая.".to_string()]);
+
+    // The one in the middle is dropped: the third goes after the first.
+    rig.port.state().one_field = None;
+    rig.port.state().inserted.clear();
+    hears_with(&rig.service, &[(8, Some("Раз.")), (1, Some("Три."))]);
+    rig.dictate().await;
+    rig.service.act(Gesture::Start(Mode::Hold));
+    rig.service.act(Gesture::Cancel(duowave_dictation::gesture::Cancelled::Escape));
+    rig.dictate().await;
+    while rig.service.dictating() {
+        rig.until_end().await;
+    }
+    assert_eq!(rig.port.state().inserted, vec!["Раз.".to_string(), " Три.".to_string()]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dictation_that_failed_does_not_hold_the_next_one() {
+    let mut rig = rig(&[]);
+    hears_with(&rig.service, &[(5, None), (1, Some("Вторая."))]);
+    rig.dictate().await;
+    rig.dictate().await;
+    let seen = rig.until_end().await;
+    assert!(seen.contains(&Shown::Queue { left: 0, ending: Some(Ending::Kept) }), "the pill says it beside");
+    assert_eq!(ending(&seen), Ending::Inserted);
+    assert_eq!(rig.port.state().inserted, vec!["Вторая.".to_string()]);
+    assert_eq!(rig.service.kept().len(), 1);
+}
+
+/// In real time: the key's gestures are read by the real clock.
+#[tokio::test]
+async fn a_text_never_goes_in_over_a_held_key() {
+    let mut rig = rig_with(Dictation { key: "OptRight".into(), ..on() }, &[], true);
+    hears_with(&rig.service, &[(1, Some("Первая.")), (0, Some("Вторая."))]);
+    let held = Duration::from_millis(600);
+    rig.port.press(KeyInput::Down);
+    tokio::time::sleep(held).await;
+    rig.say(&[tone(1500), silence(100)]).await;
+    rig.port.press(KeyInput::Up);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // The next one is held while the first is ready.
+    rig.port.press(KeyInput::Down);
+    tokio::time::sleep(held).await;
+    rig.say(&[tone(1500), silence(100)]).await;
+    tokio::time::sleep(Duration::from_millis(1800)).await;
+    assert_eq!(rig.port.state().opened, 2);
+    assert!(rig.port.state().inserted.is_empty(), "the paste over a held key is another shortcut");
+    rig.port.press(KeyInput::Up);
+    assert_eq!(ending(&rig.until_end().await), Ending::Inserted);
+    assert_eq!(rig.port.state().inserted, vec!["Первая.".to_string(), " Вторая.".to_string()]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_sound_not_recognised_is_kept_and_recognised_again_into_the_clipboard() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut rig = rig(&[]);
+    rig.service.keep_in(dir.path().to_path_buf());
+    hears_with(&rig.service, &[(1, None), (1, None), (1, Some("Со второго раза."))]);
+    rig.dictate().await;
+    let seen = rig.until_end().await;
+    assert_eq!(ending(&seen), Ending::Kept);
+    let kept = rig.service.kept();
+    assert_eq!(kept.len(), 1);
+    assert!((kept[0].seconds - 1.6).abs() < 0.3, "all of it: {}", kept[0].seconds);
+    assert!(matches!(seen.last(), Some(Shown::Done { kept: Some(id), .. }) if *id == kept[0].id));
+
+    assert_eq!(rig.service.recognize_kept("1"), None, "no such sound");
+    assert_eq!(rig.service.recognize_kept(&kept[0].id), Some(Ok(())));
+    assert!(rig.service.kept()[0].busy);
+    assert_eq!(rig.service.recognize_kept(&kept[0].id), None, "it is being recognised already");
+    assert_eq!(ending(&rig.until_end().await), Ending::Kept, "it waits on");
+    assert_eq!(sounds_in(dir.path()), 1);
+
+    assert_eq!(rig.service.recognize_kept(&kept[0].id), Some(Ok(())));
+    assert_eq!(ending(&rig.until_end().await), Ending::PasteByHand);
+    assert_eq!(rig.port.state().copied, vec!["Со второго раза.".to_string()]);
+    assert!(rig.port.state().inserted.is_empty(), "its field is long gone");
+    assert_eq!(rig.service.last().unwrap().text, "Со второго раза.");
+    assert!(rig.service.kept().is_empty());
+    assert_eq!(sounds_in(dir.path()), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_delivered_or_dropped_dictation_leaves_no_sound_and_a_test_never_makes_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut rig = rig(&["Готово.", "Проба."]);
+    rig.service.keep_in(dir.path().to_path_buf());
+    rig.dictate().await;
+    assert_eq!(ending(&rig.until_end().await), Ending::Inserted);
+    sounds_become(dir.path(), 0).await;
+
+    rig.service.act(Gesture::Start(Mode::Hold));
+    rig.say(&[tone(1500)]).await;
+    sounds_become(dir.path(), 1).await;
+    rig.service.act(Gesture::Cancel(duowave_dictation::gesture::Cancelled::Escape));
+    assert_eq!(ending(&rig.until_end().await), Ending::Cancelled);
+    sounds_become(dir.path(), 0).await;
+
+    rig.service.try_next(true).unwrap();
+    rig.say(&[tone(1500)]).await;
+    rig.service.finish(false);
+    assert!(matches!(rig.until_end().await.last(), Some(Shown::Tried { .. })));
+    assert!(rig.service.kept().is_empty());
+    assert_eq!(sounds_in(dir.path()), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dictation_cut_by_the_gateways_stop_is_there_at_the_next_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cut = rig(&[]);
+    cut.service.keep_in(dir.path().to_path_buf());
+    cut.service.act(Gesture::Start(Mode::Hold));
+    cut.say(&[tone(3000)]).await;
+    cut.service.shutdown();
+    assert_eq!(ending(&cut.until_end().await), Ending::Cancelled);
+    sounds_become(dir.path(), 1).await;
+
+    let next = rig(&[]);
+    next.service.keep_in(dir.path().to_path_buf());
+    next.service.start();
+    let kept = next.service.kept();
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].seconds >= 2.0);
+    assert!(next.service.delete_kept(&kept[0].id));
+    assert_eq!(sounds_in(dir.path()), 0);
 }

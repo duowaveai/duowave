@@ -74,6 +74,21 @@ kinds! {
         who=person-…, agent-… or household, work: the run its newest version is of, text: its title, data: result (its \
         id), kind (file, page, card, window, message, or a thing with a home of its own), version, what (kept, version, \
         restored: an old version made the newest, refreshed, renamed, removed, back: a removed one put back).";
+    FILE_STEP = "file.step", Hidden => "A step of the files' history was written (docs/plans/file-marks.md, section 9): what \
+        a run changed in its folder, or a change found in a file. how=seen, who=agent-… or household, work for a run, \
+        data: what (run, hand, came, restored), files: how many, leftOut: changed too and not kept in it.";
+    FILE_PUT = "file.put", Shown => "A person's press sent a changed file into their own folder, or beside it, or put back \
+        the one before (docs/plans/file-marks.md, section 10). how=said, who=person-…, work: the run that changed it, \
+        text: the first one's title, data: what (put, beside, returned), files: how many went in this press.";
+    FILE_HEARD = "file.heard", Hidden => "What is said in a film or a recording was put into words by the home's hearing \
+        (docs/plans/chat-attach.md, section 10), for an agent (`hear_file`) or for the chat's model (`look_at`). how=seen, \
+        who=agent-… or person-…, work for a run's, data: kind (the file's extension), from, to (its seconds heard), lines: \
+        how many, place (home, or cloud: the sound left the home). Never the words, nor the file's name.";
+    MARKS_SENT = "marks.sent", Shown => "Marks on files or results went with a phrase (docs/plans/file-marks.md). how=said, \
+        who=person-…, data: count, things: on how many, looks: how many on each kind (film, picture, page…), answers: how \
+        many of them answer a question. Never the words.";
+    MARKS_DONE = "marks.done", Hidden => "A run that got marks ended. how=told (its agent told of them by their numbers), \
+        who=agent-…, work, data: of, done, asks: questions left to the person, left: not done.";
     WORK_PLAN = "work.plan", Shown => "The plan of a work was set or changed, whole (docs/plans/projects-board.md, §2). \
         how=seen (the harness's own, carried from the work before, or the hub's entry) or told (the agent's \
         task_plan), work, system, text: the entry that became current; data: from (native, tool, carried, hub), done, \
@@ -99,7 +114,14 @@ kinds! {
         layer's one way in since 20.12.2026: docs/plans/continuous-talk-b9-fixes.md, layer 3). how=said, work, \
         text: the words; an answer once per question, as the person gave it (the hand check of 11.12, N40): text the \
         option picked or their words, none for a yes or a no, data change answered, reply (yes, no, choice, words); \
-        «Не сейчас» to a gate (docs/plans/projects-board.md, §4): data change later.";
+        «Не сейчас» to a gate (docs/plans/projects-board.md, §4): data change later. A yes to a dangerous question \
+        (docs/plans/dangerous-yes.md) carries danger (its kind), place (window, phone, phone_page, computer_voice, \
+        speaker, outside), way (tap, voice, typed), of a voice's named act by (words, small, model), of a phone \
+        unlocked.";
+    WORK_ANSWER_REFUSED = "work.answer_refused", Shown => "A yes to a dangerous question that did not count: the \
+        question still waits, and it is no answer (docs/plans/dangerous-yes.md). how=said, work (none for a paid run \
+        asked in the talk), data: danger, place, way, why (setting, not_seen, noise, must_read, payment, nobody, other_voice, \
+        not_named, not_unlocked, closed, always).";
     WORK_END = "work.end", Shown => "A work ended. how=told, work, data: outcome (done, failed, unfinished, stopped, \
         handed), end when a person ended it (handback: given back by «Ответить быстро», a quick answer, not a stop; \
         a thing's desk, fitting, parked, declined, removed), yours when a person added words on the way \
@@ -170,8 +192,10 @@ kinds! {
     SENSE_CHECK = "sense.check", Hidden => "A small model was checked for «Чутьё»'s question `agent` (docs/plans/agent-first.md, \
         decision 14), or for `aim` and `act` (docs/plans/continuous-talk-b.md, Б5: data kind aim or act, agent_wrong \
         then its wrong stops); or the seat for `line` (layer 4 of docs/plans/continuous-talk-b9-fixes.md: data kind \
-        line, by model, agent_wrong then its pieces of a result said as news). how=seen, who=duowave, data: provider, \
-        model, lang, right, total, sure_wrong, agent_wrong, passed, ms.";
+        line, by model, agent_wrong then its pieces of a result said as news). A decision model's check \
+        (docs/plans/sense-decision-models.md, stage А4) has decides true, kind agent, screen or act, its bar, one \
+        answer's time and how often each phrase was asked. how=seen, who=duowave, data: provider, model, lang, kind, \
+        right, total, sure_wrong, agent_wrong, passed, ms.";
     SKILL_CHANGE = "skill.change", Shown => "A skill of the home changed: written, removed, put back, switched on or off \
         (docs/plans/agent-first.md, §8). how=said, who=agent-… or person, data: skill, what (saved, removed, restored, \
         on, off), origin.";
@@ -227,10 +251,11 @@ kinds! {
     WINDOW_TAKEN = "window.taken", Shown => "The open window took a phrase heard without the wake word or the button \
         (docs/plans/agent-first-decisions.md, stage 4). how=seen (a rule, a word, the brain's question) or guessed (the \
         reader with the device's picture), who=person-…, work: the work whose result was said last there, text: the \
-        phrase, data: device, to (rules, close, brain, work, face), act (the reader's), why (what opened the window).";
+        phrase, data: device, to (rules, close, brain, work, asked, face), act (the reader's), why (what opened the \
+        window), voice (same, other, unsure, when voices are told apart).";
     WINDOW_DROPPED = "window.dropped", Shown => "The open window did not take a phrase: not said to the home, or nothing \
         could read it. how=guessed (the reader read noise) or seen, who=person-…, work: the work whose result was said \
-        last there, text: the phrase, data: device, why (noise, unread, no_reader), after (what opened the window).";
+        last there, text: the phrase, data: device, why (noise, unread, no_reader), after (what opened the window), voice.";
     PICK = "pick", Hidden => "Where a phrase's words went: a work named, a new task, or nowhere \
         (docs/plans/agent-first-decisions.md, stage 5). how=guessed (a model: «Чутьё», the face, the reader) or seen (a \
         rule), who=person-…, work: the work the words went to, or the one a new task began, text: the phrase, data: by \
@@ -254,6 +279,11 @@ kinds! {
         call of the turn backs it: «Чутьё»'s check of its receipts (docs/plans/agent-first-decisions.md, stage 6). \
         how=guessed, who=duowave, text: the answer, data: claim, receipts (call, ok, why, result), ms (the check's), \
         mode (live: the face took it back aloud; shadow: only kept), device, said (the sentence said, or null).";
+    CARD_CHECK = "card.check", Shown => "An answer came as a list, a table or a few numbers with nothing shown beside it, \
+        so once its words were there its card was asked for, once (docs/plans/chat-flow.md, section 2). how=seen, \
+        who=duowave, work for an agent's task, text: the phrase or the task, data: form (list, table, numbers), by \
+        (agent:<line>, quick), model (an agent's), came (shown: the agent showed it; made: laid out of the answer's own \
+        words; left: the words stay), why for left (declined, slow, failed, gone, asked leave, taken, off), ms.";
     ANSWER_EMPTY = "answer.empty", Shown => "The face's turn ended with no words, so it was asked once more, with no tools \
         and the turn's receipts, to say in a sentence what happened: a turn never ends in silence (the hand check of \
         11.12, finding 13). how=seen, who=duowave, text: the phrase, data: receipts (call, ok, why, result), device, \
@@ -340,7 +370,8 @@ kinds! {
     TALK_JOINED = "talk.joined", Hidden => "A phrase said while the hub thought, in a session (docs/plans/\
         continuous-talk-b.md, Б1): the turn was stopped. how=seen, who=duowave, data: over (the stopped turn), turn (the new one), how \
         (joined — sent as one with the stopped turn's phrase; alone — that turn had begun a work or said a line; \
-        stopped — a stop word, nothing went), device (a phone's; none — this computer's).";
+        stopped — a stop word, nothing went; another — another's voice, the stopped turn's phrase went again without \
+        it), device (a phone's; none — this computer's).";
     TALK_ENDPOINT = "talk.endpoint", Hidden => "Where a thought said to this computer or a phone's ear ended, with Smart \
         Turn (docs/plans/continuous-talk-b9.md, «Along the way»): the model's chance at each pause that the turn was \
         whole, beside «Чутьё»'s verdict on the piece's words. It decides only where the words leave a piece hanging: a \
@@ -349,6 +380,27 @@ kinds! {
         none when the model failed; end — «Чутьё»'s: short, plain, hanging, wait; sound — true when the sound ended a \
         piece the words left hanging}]), ending (silence, short, cap), request (the thought's), device (a phone's; none \
         — this computer's).";
+    TALK_VOICE = "talk.voice", Hidden => "Whose voice a thought said to this computer or a phone's ear was in, with \
+        «Различать голоса» on (docs/plans/voices-apart.md). Numbers alone: neither the voice nor the words are kept. \
+        how=seen, who=duowave, data: as (own — the person opened the microphone themself, same, other, unsure), like \
+        (how alike the two voices are, -1…1; none — nothing to compare), secs (of speech in it; none — too little), \
+        sample (seconds of speech it was held against; none — none yet), request (the thought's), device (a phone's; \
+        none — this computer's).";
+    TALK_WORD = "talk.word", Hidden => "An app's word that woke this computer, heard a second time by the home's own \
+        recognition (docs/architecture/talk-by-voice.md). Numbers alone, no words. how=seen, who=duowave, data: as (word — \
+        it was the word; other — it was not; unsure — recognition failed, was busy, or wrote in letters the check does \
+        not know), like (how like the word the nearest of what was heard is, 0–1), ms (how long the check took), closed \
+        (true — the listening the word opened was closed with nothing sent), over (true — heard over an answer, which \
+        was paused for the check and went on when closed), device (a phone's; none — this computer's).";
+    TALK_OVER = "talk.over", Hidden => "Words heard over what this computer or a phone was saying, and whether they cut \
+        it (docs/plans/voices-apart.md, «Over the answer»). Numbers alone, no words. how=seen, who=duowave, data: as \
+        (cut — the speech stopped for them; on — it went on), why (stop, wait — a stop or «подожди», anybody's; same, other, unsure — \
+        by the voice; short — too little speech to tell; ended — the speech was over first; unknown — no voice to \
+        hold it against, or voices are not told apart; echo — our own words; nod — a listener's), like, secs, sample \
+        (as in talk.voice, when the voice was read), canceller (who takes our own sound out of the microphone: system, \
+        software — docs/plans/echo-canceller.md), taken (by how many dB the software one made it quieter in this \
+        answer; none — it took nothing), request (the thought's that was answered), device (a phone's; \
+        none — this computer's).";
     WORK_STEERED = "work.steered", Hidden => "A phrase said by voice while one work acted on its device stopped it or \
         asked after it, done by the layer from «Чутьё»'s `aim` with no model (docs/plans/continuous-talk-b.md, Б4). \
         how=said, who=person-… or household, work, text: the words, data: pick (stop, status), by (words), device.";
@@ -407,6 +459,9 @@ kinds! {
         6e). how=said, who=person-… or household, data: branch (computer, speaker, server), outcome (finished, \
         skipped), at (the panel's time), lang, picks (what: hearing, voice, brain, agent, wake, sleep, phone, speaker, \
         tools, turbo; advised and picked: ids), tier, os, laptop (a computer's; none on a station).";
+    SETTINGS_YES = "settings.yes", Hidden => "«Кто может разрешать» was changed (docs/plans/dangerous-yes.md): which \
+        places may allow a dangerous step. how=said, who=person-…, data: from and to, each the rows whole (phone, \
+        computer_voice, speaker, outside: none, but_most or all; desk_by_voice).";
     LOG_DROPPED = "log.dropped", Hidden => "The writer's queue was full and dropped events (step events first). \
         how=seen, who=duowave, data: count.";
 }

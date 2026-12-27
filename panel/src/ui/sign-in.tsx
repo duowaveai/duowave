@@ -19,6 +19,8 @@ export interface SignInFlow {
     start: (target: string, service: string, begin: () => Promise<SignInStart>) => void;
     /** Шаги входа под кнопкой: ссылка на страницу, поле для кода, ошибка. */
     steps: JSX.Element | null;
+    /** Give the sign-in up: the panel no longer waits for it. */
+    cancel: () => void;
 }
 
 /**
@@ -120,7 +122,7 @@ export function useSignIn(onDone: (target: string, title: string, note?: string)
         }
     };
 
-    if (!target || (!started && !error)) return { target, starting, start, steps: null };
+    if (!target || (!started && !error)) return { target, starting, start, steps: null, cancel: close };
 
     const mode = started?.mode;
     const code = mode === 'code';
@@ -178,5 +180,5 @@ export function useSignIn(onDone: (target: string, title: string, note?: string)
             )}
         </div>
     );
-    return { target, starting, start, steps };
+    return { target, starting, start, steps, cancel: close };
 }

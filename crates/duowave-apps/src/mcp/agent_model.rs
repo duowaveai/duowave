@@ -128,7 +128,7 @@ async fn completions(
         return Refusal::new(StatusCode::TOO_MANY_REQUESTS, "insufficient_quota", "budget_spent", words).response();
     }
     context.step = step;
-    let Some(turn) = dialog.agent_turn(&key, &context, !asked.request.tools.is_empty()) else {
+    let Some(turn) = dialog.agent_turn(&key, &context, &asked.request) else {
         let words = crate::tr!(plugins::no_model_chosen);
         let refusal = Refusal::new(StatusCode::SERVICE_UNAVAILABLE, "server_error", "model_not_chosen", words);
         return refusal.response();
@@ -280,7 +280,7 @@ fn messages_of(list: &[Value]) -> Result<(String, Vec<LlmMessage>), String> {
             }
             "tool" => {
                 let id = message.get("tool_call_id").and_then(Value::as_str).unwrap_or_default().to_string();
-                let result = ToolResult { id, content: text, is_error: false };
+                let result = ToolResult { id, content: text, is_error: false, ..ToolResult::default() };
                 match messages.last_mut() {
                     Some(LlmMessage::Tool(results)) => results.push(result),
                     _ => messages.push(LlmMessage::Tool(vec![result])),
@@ -1040,9 +1040,11 @@ mod tests {
     /// the row `home` with its `qwen`; or the honest words alone.
     struct Brain {
         fast: Arc<Model>,
-        smart: Arc<Model>,
+        smart: Arc<dyn LlmClient>,
         home: Arc<Model>,
         words: Option<String>,
+        /// The smart one, Claude, sees pictures.
+        sees: bool,
     }
 
     fn slot(client: Arc<dyn LlmClient>, provider: &str, model: &str, kind: DialogProvider) -> ModelSlot {
@@ -1068,7 +1070,10 @@ mod tests {
             }
             Some(match profile {
                 ModelProfile::Fast => slot(self.fast.clone(), "openrouter", "fast-model", DialogProvider::OpenAi),
-                ModelProfile::Smart => slot(self.smart.clone(), "claude", "smart-model", DialogProvider::Anthropic),
+                ModelProfile::Smart => ModelSlot {
+                    pictures: self.sees,
+                    ..slot(self.smart.clone(), "claude", "smart-model", DialogProvider::Anthropic)
+                },
             })
         }
 
@@ -1211,7 +1216,7 @@ mod tests {
     }
 
     fn brain(fast: Arc<Model>, smart: Arc<Model>) -> Brain {
-        Brain { fast, smart, home: quiet(), words: None }
+        Brain { fast, smart, home: quiet(), words: None, sees: true }
     }
 
     /// This computer, and an address outside the home.
@@ -1354,8 +1359,18 @@ mod tests {
             .as_deref()
             .is_some_and(|why| why.starts_with("the arguments are not valid JSON")));
         let results = vec![
-            ToolResult { id: "call_a1".into(), content: "Two trains.".into(), is_error: false },
-            ToolResult { id: "call_b2".into(), content: "error: no clock".into(), is_error: false },
+            ToolResult {
+                id: "call_a1".into(),
+                content: "Two trains.".into(),
+                is_error: false,
+                ..ToolResult::default()
+            },
+            ToolResult {
+                id: "call_b2".into(),
+                content: "error: no clock".into(),
+                is_error: false,
+                ..ToolResult::default()
+            },
         ];
         assert_eq!(request.messages[2], LlmMessage::Tool(results), "the results in a row are one message");
         assert!(
@@ -1540,9 +1555,10 @@ mod tests {
         assert_eq!(fast.count(), 4);
     }
 
-    /// `stream: false`: one `chat.completion` with the turn's words or calls, why it ended and its tokens.
+    /// An agent's picture on the seat of a blind model goes to the chosen one that sees; the agent still hears the
+    /// name it asked by. A model at home stays with its own turn, and is told that a picture is missing.
     #[tokio::test]
-    async fn pictures_go_to_a_model_that_sees_and_a_blind_one_gets_the_words() {
+    async fn pictures_go_to_a_model_that_sees_and_a_blind_one_is_told() {
         let fast = Model::new(Box::new(|_, _| words("Не вижу.")));
         let smart = Model::new(Box::new(|_, _| words("Кот.")));
         let stand = stand(brain(fast.clone(), smart.clone()));
@@ -1562,15 +1578,87 @@ mod tests {
         };
         assert_eq!((text.as_str(), pictures.len()), ("Что тут?", 1));
 
-        let (status, _) = chat(&stand, json!({ "model": "duowave/fast", "messages": picture })).await;
+        let (status, text) = chat(&stand, json!({ "model": "duowave/fast", "messages": picture })).await;
+        assert_eq!((status, fast.count()), (StatusCode::OK, 0), "{text}");
+        assert_eq!(smart.asked(1).messages, asked.messages);
+        assert_eq!(json_of(&text)["model"], "duowave/fast");
+        assert_eq!(stand.deals.lock().unwrap().last().unwrap().by.reason.as_str(), "sight");
+
+        // Without a picture in this turn the fast one answers, and an older picture is named as missing.
+        let mut later = picture.as_array().unwrap().clone();
+        later.extend([
+            json!({ "role": "assistant", "content": "Кот." }),
+            json!({ "role": "user", "content": "А цвет?" }),
+        ]);
+        let (status, _) = chat(&stand, json!({ "model": "duowave/fast", "messages": later })).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(fast.asked(0).messages.last(), Some(&LlmMessage::User("Что тут?".into())));
-        let (status, _) = chat(&stand, json!({ "model": "duowave/fast", "messages": only })).await;
-        assert_eq!(status, StatusCode::OK);
-        let note = crate::dialog::UNSEEN_PICTURES.to_string();
-        assert_eq!(fast.asked(1).messages.last(), Some(&LlmMessage::User(note)), "a picture alone is named as unseen");
+        let note = crate::dialog::UNSEEN_PICTURES;
+        assert_eq!(fast.asked(0).messages[0], LlmMessage::User(format!("Что тут?\n\n{note}")));
+        assert_eq!(fast.asked(0).messages[2], LlmMessage::User("А цвет?".into()));
+
+        // Nobody sees: the model is told, with the words and without.
+        let (quick, slow) = (quiet(), quiet());
+        let mut blind = brain(quick.clone(), slow);
+        blind.sees = false;
+        let stand = self::stand(blind);
+        for (messages, expected) in [(&picture, format!("Что тут?\n\n{note}")), (&only, note.to_string())] {
+            let (status, _) = chat(&stand, json!({ "model": "duowave/fast", "messages": messages })).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(quick.asked(quick.count() - 1).messages, [LlmMessage::User(expected)]);
+        }
     }
 
+    /// Live, 25.12: Hermes asks `vision_analyze` with the words and the picture alone, and with Claude on the seat each
+    /// came back 400, «system: text content blocks must be non-empty». The whole way, to what Claude's API receives.
+    #[tokio::test]
+    async fn a_picture_without_instructions_reaches_claude_without_the_system_field() {
+        type Got = Arc<Mutex<Vec<Value>>>;
+        async fn claude(axum::extract::State(got): axum::extract::State<Got>, body: String) -> impl IntoResponse {
+            let body: Value = serde_json::from_str(&body).unwrap();
+            let empty = body.get("system").is_some();
+            got.lock().unwrap().push(body);
+            if empty {
+                return (StatusCode::BAD_REQUEST, "system: text content blocks must be non-empty".to_string());
+            }
+            let events = [
+                json!({ "type": "message_start", "message": { "content": [], "usage": { "input_tokens": 9, "output_tokens": 1 } } }),
+                json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }),
+                json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": "Кот." } }),
+                json!({ "type": "content_block_stop", "index": 0 }),
+                json!({ "type": "message_delta", "delta": { "stop_reason": "end_turn" }, "usage": { "output_tokens": 2 } }),
+                json!({ "type": "message_stop" }),
+            ];
+            let line = |event: &Value| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap());
+            (StatusCode::OK, events.iter().map(line).collect())
+        }
+        let got = Got::default();
+        let app = Router::new().route("/v1/messages", post(claude)).with_state(got.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let settings = crate::dialog::llm::LlmSettings {
+            provider: DialogProvider::Anthropic,
+            base_url: Some(url),
+            api_key: Some("test-key".into()),
+            explicit: true,
+            ..crate::dialog::llm::openai_chat::tests::settings("")
+        };
+        let smart: Arc<dyn LlmClient> = Arc::new(crate::dialog::llm::anthropic::AnthropicLlm::new(settings));
+        let stand = stand(Brain { smart, ..brain(quiet(), quiet()) });
+        let messages = json!([{ "role": "user", "content": [
+            { "type": "text", "text": "Что на фото?" },
+            { "type": "image_url", "image_url": { "url": "data:image/jpeg;base64,/9j/" } }
+        ] }]);
+        let (status, text) = chat(&stand, json!({ "model": "duowave/smart", "messages": messages })).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        assert_eq!(json_of(&text)["choices"][0]["message"]["content"], "Кот.");
+        let got = got.lock().unwrap();
+        assert!(got[0].get("system").is_none(), "{}", got[0]);
+        let content = &got[0]["messages"][0]["content"];
+        assert_eq!((content[0]["type"].as_str(), content[1]["text"].as_str()), (Some("image"), Some("Что на фото?")));
+    }
+
+    /// `stream: false`: one `chat.completion` with the turn's words or calls, why it ended and its tokens.
     #[tokio::test]
     async fn answers_whole_when_the_agent_asks_for_no_stream() {
         let usage = LlmUsage { input: 120, output: 30, cache_read: Some(100), cache_write: None };
@@ -1757,7 +1845,8 @@ mod tests {
             }))],
             _ => words("Нашла."),
         }));
-        let stand = stand(Brain { fast: fast.clone(), smart: smart.clone(), home: home.clone(), words: None });
+        let stand =
+            stand(Brain { fast: fast.clone(), smart: smart.clone(), home: home.clone(), words: None, sees: true });
         let back = |model: &str, id: &str| {
             json!({ "model": model, "messages": [
                 { "role": "user", "content": "Find trains." },
@@ -1800,7 +1889,12 @@ mod tests {
         let claude = by(DialogProvider::Anthropic);
         let turn = |id: &str| AssistantTurn { tool_calls: vec![search(id)], ..AssistantTurn::default() };
         let tool = |id: &str| {
-            LlmMessage::Tool(vec![ToolResult { id: id.into(), content: format!("found by {id}"), is_error: false }])
+            LlmMessage::Tool(vec![ToolResult {
+                id: id.into(),
+                content: format!("found by {id}"),
+                is_error: false,
+                ..ToolResult::default()
+            }])
         };
         let wrote = |id: &str| AssistantTurn {
             native: Some(json!([{ "type": "thinking", "thinking": "…", "signature": id }])),
@@ -1837,7 +1931,12 @@ mod tests {
 
         // A result folded by the agent after the first turn: the second's thinking no longer fits, the first's does.
         let mut folded = two.clone();
-        folded[2] = LlmMessage::Tool(vec![ToolResult { id: "toolu_1".into(), content: "cut".into(), is_error: false }]);
+        folded[2] = LlmMessage::Tool(vec![ToolResult {
+            id: "toolu_1".into(),
+            content: "cut".into(),
+            is_error: false,
+            ..ToolResult::default()
+        }]);
         let mut changed = request(folded.clone());
         let before = kept.attach("k", &claude, &mut changed);
         assert_eq!(sent(&changed), [true, false]);

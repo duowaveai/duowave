@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use super::asked::Kind;
-use super::origin::Origin;
+use super::origin::{Origin, Voice};
 use super::reader::Verdict;
 use super::rules::{Heard, TalkRules};
 use super::works::Outcome;
@@ -61,6 +61,11 @@ pub fn sift(parts: &Parts, text: &str, origin: &Origin) -> Sift {
     let rules = TalkRules::new(layer);
     let normalized = crate::skills::text::normalize(text);
     let reads = layer.reader().is_some_and(|reader| reader.ready());
+    // Another's voice (docs/plans/voices-apart.md) answers no question here and closes nothing by its words alone: the
+    // reader reads whether it is said to the home at all, and with none it is let go.
+    if origin.voice == Some(Voice::Other) {
+        return if reads { Sift::Read } else { Sift::Drop };
+    }
     // «Нет, не надо» to «Что-то ещё добавить?» closes the window silently: nothing to add, the work goes on (20.11).
     if layer.asked.open(device).is_some_and(|question| question.kind == Kind::Extra)
         && super::ready::extra_answer(super::pack::of(layer.lang(device)), &normalized)
@@ -78,12 +83,12 @@ pub fn sift(parts: &Parts, text: &str, origin: &Origin) -> Sift {
     // window). «Чутьё»'s `act` by its words, against the device's moment (Б9, step 2).
     let moment = layer.moment(origin, false, false);
     if moment.works.len() > 1 {
-        let (_, answer) = crate::sense::home().act(text, Some(layer.lang(device)), &moment, false);
+        let (_, answer) = layer.sense().act(text, Some(layer.lang(device)), &moment, false);
         if matches!(crate::sense::act::read(&answer, &moment), crate::sense::Choice::Which(..)) {
             return Sift::Brain;
         }
     }
-    if crate::sense::home().window(text, None) == crate::sense::Window::Close {
+    if layer.sense().window(text, None) == crate::sense::Window::Close {
         return Sift::Close;
     }
     if layer.asked.open_any(device).is_some_and(|question| question.kind == Kind::Talk) {
@@ -177,6 +182,10 @@ enum Decision {
 /// `window.taken` or `window.dropped` in the course (rule 4): the phrase, the device, the work whose result was said
 /// last there (`TalkLayer::hot_on`; its course, when it has one — the window is that talk's), and what was decided.
 fn decided(parts: &Parts, principal: &Principal, turn: &Turn, decision: Decision, how: course::How) {
+    match &decision {
+        Decision::Taken { .. } => parts.talk.works().taken(&turn.origin.device),
+        Decision::Dropped { .. } => parts.talk.works().let_go(&turn.origin.device),
+    }
     let Some(db) = parts.talk.works().db() else { return };
     let device = &turn.origin.device;
     let hot = parts.talk.hot_on(device);
@@ -185,14 +194,15 @@ fn decided(parts: &Parts, principal: &Principal, turn: &Turn, decision: Decision
         .and_then(|work| work.course.clone())
         .or_else(|| db.course().now_of(device))
         .unwrap_or_else(|| course::NONE.into());
+    let voice = turn.origin.voice.map(Voice::as_str);
     let (kind, data) = match decision {
         Decision::Taken { to, act } => (
             course::kinds::WINDOW_TAKEN,
-            serde_json::json!({ "device": device, "to": to, "act": act.map(|act| format!("{act:?}").to_lowercase()), "why": turn.origin.why }),
+            serde_json::json!({ "device": device, "to": to, "act": act.map(|act| format!("{act:?}").to_lowercase()), "why": turn.origin.why, "voice": voice }),
         ),
         Decision::Dropped { why } => (
             course::kinds::WINDOW_DROPPED,
-            serde_json::json!({ "device": device, "why": why, "after": turn.origin.why }),
+            serde_json::json!({ "device": device, "why": why, "after": turn.origin.why, "voice": voice }),
         ),
     };
     let mut event = course::Event::new(course, kind, course::person(&principal.id), how)
@@ -229,6 +239,9 @@ pub async fn judge(
             let to = Decision::Taken { to: "work", act: Some(read.act) };
             decided(parts, principal, turn, to, course::How::Guessed);
         }
+        Verdict::Asked { .. } => {
+            decided(parts, principal, turn, Decision::Taken { to: "asked", act: None }, course::How::Guessed);
+        }
         Verdict::Talk => {
             tracing::info!(target: "talk", "the window on {device} took a phrase for the conversation");
             decided(parts, principal, turn, Decision::Taken { to: "face", act: None }, course::How::Guessed);
@@ -258,6 +271,7 @@ fn read(parts: &Parts, principal: &Principal, turn: &Turn) -> Talk {
         let since = now_ms();
         let context = DialogContext {
             spoken: true,
+            phrase: Some(turn.origin.clone()),
             profile: Some(ModelProfile::Fast),
             channel: crate::dialog::Channel::Computer,
             language: turn.origin.language.clone(),
@@ -270,6 +284,13 @@ fn read(parts: &Parts, principal: &Principal, turn: &Turn) -> Talk {
             verdict = judge(&parts, &principal, &turn, &key, context, answering.clone()) => verdict,
         };
         let device = turn.origin.device.clone();
+        // A question only shown has no voice on this route: it stands in the chat as any line.
+        let verdict = match verdict {
+            Verdict::Asked { said, .. } => {
+                Verdict::Did(super::reader::Read { said, listen: true, act: super::reader::Act::Add })
+            }
+            verdict => verdict,
+        };
         match verdict {
             Verdict::Did(read) => {
                 let origin = turn.origin.clone().of(&principal);
@@ -278,7 +299,7 @@ fn read(parts: &Parts, principal: &Principal, turn: &Turn) -> Talk {
                 let _ = events.send(TalkEvent::Start { request: trip.id(), by: "home" });
                 super::spoken(&parts, &trip, turn.voice, &read.said);
                 let _ = events.send(TalkEvent::Phrase { text: read.said.clone(), written: None });
-                let work = parts.talk.touched_since(&device, since);
+                let work = parts.talk.touched_since(&turn.origin, since);
                 let ms = started.elapsed().as_millis() as u64;
                 let (asks, remind) = super::closing(&parts, &device, &read.said, turn.voice, false);
                 let _ = events.send(TalkEvent::Done {
@@ -320,7 +341,7 @@ fn read(parts: &Parts, principal: &Principal, turn: &Turn) -> Talk {
                 }
             }
             // `judge` gives no `Unread`: a phrase nothing read is the conversation's.
-            Verdict::Noise | Verdict::Unread => {
+            Verdict::Noise | Verdict::Unread | Verdict::Asked { .. } => {
                 let _ = events.send(dropped_or_closed(true));
             }
         }
@@ -349,5 +370,81 @@ mod tests {
             work.updated_at = now_ms() - 60_000;
         });
         assert_eq!(unread(&layer, "ну что, пойдём обедать", &voice()), Sift::Drop);
+    }
+
+    /// The window's reader over a phrase in a voice, the model reading it as `act`.
+    async fn read_as(layer: &std::sync::Arc<super::super::TalkLayer>, act: &str, voice: Option<Voice>) -> Verdict {
+        use crate::dialog::dialog_service::tests::{scripted, words};
+        let answer = serde_json::json!({ "act": act }).to_string();
+        let (_model, dialog) = scripted(Box::new(move |_, _| words(&answer)));
+        let reader = super::super::reader::Reader::new(layer, &dialog);
+        let origin = Origin { voice, ..Origin::computer(Activator::Answer) };
+        let key = TalkKey::from("computer".to_string());
+        let (context, cancel) = (DialogContext::default(), CancellationToken::new());
+        reader.read_in(&key, origin, "а он ей и говорит", context, cancel, true).await
+    }
+
+    /// The owner's log of 25.12: the room's talk went into a task, because words the model read as noise were taken
+    /// for more of the wish while a work was near. By the voice (docs/plans/voices-apart.md): another's are let go, the
+    /// person's own are asked about aloud, and where nobody can tell the question is only shown. With voices not told
+    /// apart it is as it was.
+    #[tokio::test]
+    async fn noise_near_a_work_goes_by_whose_voice_it_is() {
+        for (voice, added, expected) in [
+            (Some(Voice::Other), 0, Verdict::Noise),
+            (Some(Voice::Same), 0, Verdict::Asked { said: "Это к «Отели на Пхукете»?".into(), aloud: true }),
+            (Some(Voice::Unsure), 0, Verdict::Asked { said: "Это к «Отели на Пхукете»?".into(), aloud: false }),
+        ] {
+            let (layer, keeper) = layer();
+            going(&layer, "Отели на Пхукете");
+            assert_eq!(read_as(&layer, "noise", voice).await, expected, "{voice:?}");
+            assert_eq!(keeper.added.lock().unwrap().len(), added, "{voice:?}");
+        }
+        let (layer, keeper) = layer();
+        going(&layer, "Отели на Пхукете");
+        assert!(matches!(read_as(&layer, "noise", None).await, Verdict::Did(_)));
+        assert_eq!(*keeper.added.lock().unwrap(), ["а он ей и говорит"]);
+    }
+
+    /// Words the model does read as said for the work: another's wait for the person's yes, the person's go in.
+    #[tokio::test]
+    async fn another_s_words_for_a_work_wait_for_a_yes() {
+        let (layer, keeper) = layer();
+        let work = going(&layer, "Отели на Пхукете");
+        let Verdict::Did(read) = read_as(&layer, "add", Some(Voice::Other)).await else { panic!("the layer's") };
+        assert_eq!(read.said, "Это к «Отели на Пхукете»?");
+        assert!(read.listen && keeper.added.lock().unwrap().is_empty(), "asked, not added");
+        assert_eq!(layer.asked.open("computer").unwrap().kind, Kind::Meant);
+        // The yes itself may come in that voice too: it is not asked about again.
+        let rules = TalkRules::new(&layer);
+        let yes = Origin { voice: Some(Voice::Other), ..Origin::computer(Activator::Answer) };
+        let heard = rules.answer_on("да", "computer").unwrap();
+        rules.act(heard, yes).await.unwrap();
+        assert_eq!(*keeper.added.lock().unwrap(), ["а он ей и говорит"]);
+        assert_eq!(layer.asked.open("computer").map(|question| question.kind), None);
+
+        // A no lets them go.
+        read_as(&layer, "add", Some(Voice::Other)).await;
+        let heard = rules.answer_on("нет", "computer").unwrap();
+        assert_eq!(rules.act(heard, voice()).await.unwrap(), "Хорошо, не добавляю.");
+        assert_eq!(keeper.added.lock().unwrap().len(), 1);
+
+        // The person's own words, and those nobody can tell, go in as they did.
+        for (n, voice) in [(2, Some(Voice::Same)), (3, Some(Voice::Unsure)), (4, None)] {
+            assert!(matches!(read_as(&layer, "add", voice).await, Verdict::Did(_)));
+            assert_eq!(keeper.added.lock().unwrap().len(), n, "{voice:?}");
+        }
+        assert!(layer.works.get(&work.id).unwrap().going());
+    }
+
+    /// A question waiting on the device is not put aside for «Это к …?».
+    #[tokio::test]
+    async fn a_question_waiting_here_is_not_put_aside_for_noise() {
+        let (layer, keeper) = layer();
+        let work = going(&layer, "Отели на Пхукете");
+        layer.asked.ask_with("computer", &work.id, Kind::Extra, super::super::asked::Pending::default());
+        assert_eq!(read_as(&layer, "noise", Some(Voice::Unsure)).await, Verdict::Noise);
+        assert_eq!(layer.asked.open("computer").unwrap().kind, Kind::Extra);
+        assert!(keeper.added.lock().unwrap().is_empty());
     }
 }

@@ -38,6 +38,8 @@ const id: PartialTranslation<typeof ru> = {
         later: 'Nanti saja',
         putOff: 'Ditunda',
         unfold: (head: string) => `Buka: ${head}`,
+        /** Where the home lets no such yes: over the web, on a phone it was taken from. */
+        onlyHome: 'Ini bisa diizinkan di rumah, di jendela DuoWave.',
         tapOnly: 'Hanya dengan ketukan',
         working: 'Mengirim jawaban…',
     },

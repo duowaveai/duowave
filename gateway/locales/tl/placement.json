@@ -73,6 +73,7 @@
   "panel_away_from": "Naka-off ang Panel kapag nasa labas ng bahay (PANEL_REMOTE).",
   "only_from_this": "Mula lang sa computer na ito.",
   "only_from_home": "Mula lang sa home network.",
+  "only_in_window": "Sa bahay lang ito binabago, sa window ng DuoWave.",
   "sign_in_is": "Kailangang mag-sign in.",
   "no_right_right": "Walang karapatan: {right}.",
   "update_key_can": "Hindi mabasa ang update key ({error})",

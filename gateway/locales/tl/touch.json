@@ -24,6 +24,7 @@
   "only_app_scrolls": "DuoWave App lang ang makakapag-scroll.",
   "only_app_permits": "DuoWave App lang ang nagbibigay ng mga permission.",
   "only_app_types": "DuoWave App lang ang makakapag-type.",
+  "last_screenshot": "Huling screenshot.jpg",
   "this_is_password": "Password field ito: ikaw lang ang mag-type ng mga password.",
   "no_field_has": "Walang field ang naka-focus: i-click muna ang field.",
   "focus_moved_to": "Lumipat ang focus sa ibang field habang nagta-type.",

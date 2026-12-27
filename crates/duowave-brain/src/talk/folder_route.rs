@@ -155,6 +155,11 @@ impl WorksPort for Routed {
         all
     }
 
+    /// This hub's own: what is turned off is a setting of the hub.
+    fn turned_off(&self) -> Vec<(String, String)> {
+        self.own.iter().flat_map(|own| own.turned_off()).collect()
+    }
+
     fn start(&self, start: FolderStart) -> Result<String, String> {
         match split(&start.folder) {
             (folder, Some(entry)) => {
@@ -191,6 +196,10 @@ impl WorksPort for Routed {
 
     fn nudge(&self, id: &str) -> bool {
         self.target(id).is_some_and(|(port, id, _)| port.nudge(id))
+    }
+
+    fn open_signin(&self, id: &str) -> bool {
+        self.target(id).is_some_and(|(port, id, _)| port.open_signin(id))
     }
 
     fn told(&self, id: &str) -> Option<FolderTold> {

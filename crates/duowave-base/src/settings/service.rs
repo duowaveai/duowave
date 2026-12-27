@@ -302,7 +302,9 @@ impl SettingsService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::definitions::{KEEP_REQUESTS, ROUTES, VOICE_PROVIDER};
+    use crate::settings::definitions::{
+        default_talk_key, talk_key, KEEP_REQUESTS, ROUTES, SPARE_TALK_KEY, TALK_KEY, VOICE_PROVIDER,
+    };
 
     fn service() -> SettingsService {
         SettingsService::new(Arc::new(Db::memory()), EventBus::new())
@@ -318,6 +320,32 @@ mod tests {
         assert_eq!(settings.entry(&KEEP_REQUESTS), Some(SettingEntry { value: 7, is_default: false }));
         settings.forget(&KEEP_REQUESTS).unwrap();
         assert_eq!(settings.get(&KEEP_REQUESTS, None), None);
+    }
+
+    #[test]
+    fn the_talk_key_is_the_chosen_one_or_the_usual_one_that_dictation_does_not_hold() {
+        let settings = service();
+        assert_eq!(talk_key(&settings), default_talk_key());
+        let dictation = |settings: &SettingsService, value: &str| {
+            settings
+                .db
+                .with(|c| {
+                    c.execute(
+                        "INSERT INTO settings (key, value, is_default, updated_at) VALUES ('dictation', ?1, 0, 'now')
+                         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                        params![value],
+                    )
+                })
+                .unwrap()
+        };
+        dictation(&settings, r#"{"on": false, "key": "AltRight"}"#);
+        assert_eq!(talk_key(&settings), default_talk_key(), "a dictation switched off holds nothing");
+        for held in ["AltRight", "OptRight"] {
+            dictation(&settings, &format!(r#"{{"on": true, "key": "{held}"}}"#));
+            assert_eq!(talk_key(&settings), SPARE_TALK_KEY, "{held} stays the dictation's");
+        }
+        settings.set(&TALK_KEY, &"Control+Alt+K".to_string(), None).unwrap();
+        assert_eq!(talk_key(&settings), "Control+Alt+K");
     }
 
     #[test]

@@ -33,6 +33,7 @@ testing = ["duowave-base/testing", "duowave-rights/testing", "duowave-voice/test
 [dependencies]
 # The floor stands on all the others (their computer's parts come with the feature `pc`).
 duowave-base = { path = "../duowave-base" }
+duowave-files = { path = "../duowave-files" }
 duowave-rights = { path = "../duowave-rights" }
 duowave-voice = { path = "../duowave-voice" }
 duowave-brain = { path = "../duowave-brain" }

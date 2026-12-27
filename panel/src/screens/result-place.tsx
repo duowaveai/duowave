@@ -11,12 +11,14 @@ import { useCameFrom, useOpenTask } from '../chat/open';
 import { noteTalkChange, useTalkVersion } from '../chat/state';
 import { isOver } from '../chat/task';
 import { tr } from '../i18n';
-import { KApps, KBackIcon, KClose, KCopy, KDownload, KExternal, KHistory, KPlug, KRefresh, KSpot, type KIcon } from '../kit/icons';
+import { KApps, KBackIcon, KCheck, KCopy, KDownload, KExternal, KHistory, KPlug, KRefresh, KSpot, type KIcon } from '../kit/icons';
 import { Button } from '../kit/parts';
+import type { Marking } from '../marks/gather';
 import { inPhoneApp } from '../phone-app';
 import { usePoll } from '../poll';
 import { kindWords } from '../results/kinds';
-import { PANEL_AT, type Spot } from '../results/page-frame';
+import { OwnFile, standsAside } from '../results/own-file';
+import { PANEL_AT } from '../results/page-frame';
 import { saveResult } from '../results/save';
 import { Small } from '../results/small';
 import { Whole } from '../results/view';
@@ -29,6 +31,7 @@ import { NameSheet } from '../ui/name-sheet';
 import { MoreMenu, type SheetMenuItem } from '../ui/sheet';
 import { gw } from '../via';
 import { Conversation, TalkLine } from './chat';
+import { useOpenedMarks } from './marks';
 import { CheckStrip } from './task-row';
 
 /** While its task goes the place is read this often besides the live channel's word. */
@@ -68,7 +71,6 @@ export function ResultPlace({ id }: { id: string }) {
         if (from) panel.openItem(from.place.section, from.place.tab ?? '', from.place.item ?? null, from.place.query);
         else panel.openItem('tasks', 'results', null);
     };
-    useEscape(back);
     const way = (
         <button type="button" class="k-tk-back" onClick={back} aria-label={t.back(from?.title ?? t.backAll)}>
             <KBackIcon size={18} />
@@ -78,6 +80,7 @@ export function ResultPlace({ id }: { id: string }) {
     if (!view || (problem?.gone && !result))
         return (
             <div class="k-rs-place">
+                <Leaves back={back} />
                 <div class="k-rs-stage">
                     <header class="k-rs-head">{way}</header>
                     {problem && (
@@ -92,11 +95,21 @@ export function ResultPlace({ id }: { id: string }) {
     return <Opened key={id} view={view} way={way} onBack={back} />;
 }
 
-/** Escape leads back, unless a window or a field is what it closes. */
-function useEscape(back: () => void): void {
+/** Escape takes back the place shown, then ends the marking; false: it had nothing to do there. */
+function leave(marking: Marking): boolean {
+    if (marking.place) marking.unpick();
+    else if (marking.draft || marking.mark) marking.look(null);
+    else if (marking.on) marking.stop();
+    else return false;
+    return true;
+}
+
+/** Escape leads back, unless a window or a field is what it closes. `inLine`: what it does in the field of the line. */
+function useEscape(back: () => unknown, inLine?: () => unknown): void {
     useEffect(() => {
         const listen = (event: KeyboardEvent) => {
             if (event.key !== 'Escape' || event.defaultPrevented) return;
+            if ((event.target as Element | null)?.closest?.('.k-line textarea')) return void inLine?.();
             if ((event.target as Element | null)?.closest?.('input, textarea, select, [contenteditable], [role="dialog"], [role="menu"]')) return;
             if (document.querySelector('[role="dialog"], [role="menu"]')) return;
             back();
@@ -106,7 +119,13 @@ function useEscape(back: () => void): void {
     });
 }
 
-type Side = 'talk' | 'versions';
+/** Escape on a place with nothing in it yet. */
+function Leaves({ back }: { back: () => void }) {
+    useEscape(back);
+    return null;
+}
+
+type Side = 'talk' | 'marks' | 'versions';
 
 function Opened({ view, way, onBack }: { view: ResultOpened; way: ComponentChildren; onBack: () => void }) {
     const t = tr.results;
@@ -115,8 +134,6 @@ function Opened({ view, way, onBack }: { view: ResultOpened; way: ComponentChild
     const [side, setSide] = useState<Side>('talk');
     // On a narrow window the talk stands folded into the line until it is asked for.
     const [up, setUp] = useState(false);
-    const [picking, setPicking] = useState(false);
-    const [spot, setSpot] = useState<Spot | null>(null);
     const [word, setWord] = useState<string | null>(null);
     const old = result.version < result.newest;
     // Its newest version is looked at when it is the one on the screen; the thing takes the window, so any act there counts.
@@ -127,11 +144,37 @@ function Opened({ view, way, onBack }: { view: ResultOpened; way: ComponentChild
             .catch(() => undefined);
     });
     const open = (version: number) => panel.openItem('tasks', 'results', result.id, version === result.newest ? {} : { version: String(version) }, true);
-    // A place shown belongs to the version it was shown in.
+    const { marking, line, list, count } = useOpenedMarks({
+        view,
+        open,
+        listed: side === 'marks',
+        onList: () => {
+            setUp(side !== 'marks' || !up);
+            setSide('marks');
+        },
+        onSent: () => {
+            setSide('talk');
+            setUp(true);
+        },
+    });
+    const showsMarks = marking.on || count > 0;
+    useEscape(
+        () => leave(marking) || onBack(),
+        () => leave(marking),
+    );
+    // Marking begins with its list, and a mark looked at stands in it; on a narrow window the thing is what is seen.
+    const begun = marking.on || !!marking.mark;
     useEffect(() => {
-        setSpot(null);
-        setPicking(false);
-    }, [result.version]);
+        if (!begun) return;
+        setSide('marks');
+        setUp(false);
+    }, [begun]);
+    useEffect(() => {
+        if (marking.layer.now) setUp(false);
+    }, [marking.layer.now, marking.layer.looked]);
+    useEffect(() => {
+        if (!showsMarks) setSide((now) => (now === 'marks' ? 'talk' : now));
+    }, [showsMarks]);
     const how = useHow(view, setWord);
     const menu = useResultMenu(view, how, setWord);
     const talkId = result.project?.id ?? 'main';
@@ -198,6 +241,7 @@ function Opened({ view, way, onBack }: { view: ResultOpened; way: ComponentChild
                             </p>
                         )
                     )}
+                    {!old && !result.removed && standsAside(result) && <OwnFile key={`${result.id}/${result.version}`} view={view} all={false} />}
                     {word && (
                         <p class="k-rs-note" role="status">
                             <span>{word}</span>
@@ -209,13 +253,8 @@ function Opened({ view, way, onBack }: { view: ResultOpened; way: ComponentChild
                             result={result}
                             version={result.version}
                             opens={view.can.open}
-                            picking={picking}
-                            onSpot={(shown) => {
-                                setSpot(shown);
-                                setPicking(false);
-                                setSide('talk');
-                            }}
-                            onEscape={() => (picking ? setPicking(false) : onBack())}
+                            layer={marking.layer}
+                            onEscape={() => leave(marking) || onBack()}
                         />
                     </div>
                 </section>
@@ -224,27 +263,32 @@ function Opened({ view, way, onBack }: { view: ResultOpened; way: ComponentChild
                     <div class="k-rs-tabs">
                         <div class="k-tk-tabs" role="tablist" aria-label={t.side}>
                             {tab('talk', t.talk)}
+                            {showsMarks && tab('marks', tr.marks.title, count)}
                             {tab('versions', t.versions, versions.length)}
                         </div>
                         <span class="k-tk-gap" />
-                        {result.kind === 'page' && !result.removed && (
+                        {view.can.mark && (
                             <button
                                 type="button"
-                                class={`k-tk-chip${picking ? ' is-on' : ''}`}
-                                aria-pressed={picking}
+                                class={`k-tk-chip${marking.on ? ' is-on' : ''}`}
+                                aria-pressed={marking.on}
+                                aria-label={marking.on ? tr.marks.ready : tr.marks.start}
                                 onClick={() => {
-                                    setPicking(!picking);
+                                    if (marking.on) marking.stop();
+                                    else marking.start();
                                     setUp(false);
                                 }}
                             >
-                                <KSpot size={14} />
-                                {picking ? t.picking : t.pick}
+                                {marking.on ? <KCheck size={14} /> : <KSpot size={14} />}
+                                <span>{marking.on ? tr.marks.ready : tr.marks.start}</span>
                             </button>
                         )}
                     </div>
                     <div class="k-rs-said" role="tabpanel">
                         {side === 'talk' ? (
                             <Conversation key={`${talkId}/${task?.id}`} thread={talkId} task={task?.id} about={result.id} title={result.title} empty={<p class="k-chat-system">{t.changeEmpty}</p>} />
+                        ) : side === 'marks' ? (
+                            list
                         ) : (
                             <Versions result={result} versions={versions} open={open} />
                         )}
@@ -253,23 +297,11 @@ function Opened({ view, way, onBack }: { view: ResultOpened; way: ComponentChild
                     <TalkLine
                         thread={result.project?.id}
                         task={task?.id}
-                        about={{ result: result.id, version: result.version, place: spot ?? undefined }}
+                        about={{ result: result.id, version: result.version }}
                         named={{ title: result.title, kind: result.kind }}
                         words={{ placeholder: t.change, label: t.changeLabel(result.title) }}
-                        over={
-                            spot && (
-                                <span class="k-rs-spot">
-                                    <KSpot size={14} />
-                                    <span>{spot.text || t.spot}</span>
-                                    <button type="button" aria-label={t.unpick} title={t.unpick} onClick={() => setSpot(null)}>
-                                        <KClose size={12} />
-                                    </button>
-                                </span>
-                            )
-                        }
+                        marks={line}
                         onSent={() => {
-                            setSpot(null);
-                            setPicking(false);
                             setSide('talk');
                             setUp(true);
                         }}
@@ -422,7 +454,10 @@ function useResultMenu(view: ResultOpened, how: How | null, say: (words: string 
     if (may.save && how?.id !== 'save') items.push({ label: t.save, act: () => saying(saveResult(result)) });
     // Only the computer the file is on has its own window for a folder: the hub says so.
     if (may.reveal && file?.address) items.push({ label: t.reveal, act: () => saying(api.folderReveal(file.address!).then(() => null)) });
+    // Right after the press the same stands over the thing.
+    if (may.unput && !standsAside(result)) items.push({ label: t.own.back(1), act: () => run(api.resultUnput(result.id), () => say(t.own.didBack(1))) });
     if (task) items.push({ label: t.openTask, act: () => openTask(task.id) });
+    if (result.shown && !result.removed) items.push({ label: t.keep, act: () => run(api.keepShown(result.id), () => say(t.kept)) });
     if (may.change) items.push({ label: t.rename, act: () => setNaming(true) });
     if (may.change && !result.removed) items.push({ label: t.remove, danger: true, act: () => run(api.resultRemove(result.id)) });
     const sheet = naming && (

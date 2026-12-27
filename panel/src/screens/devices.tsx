@@ -8,7 +8,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
-import { api, can, ownCall, problemOf, sessionStore } from '../api';
+import { api, can, ownCall, problemOf } from '../api';
 import type { HomeDevice, HomeDevices, Station } from '../api';
 import { useHelpers } from '../helpers';
 import { answerJoin, useHomeJoins } from '../home-join';
@@ -18,10 +18,9 @@ import { Back } from '../kit/frame';
 import { KComputer, KExternal, KGlobe, KPhone, KPlus } from '../kit/icons';
 import { KHomeIcon, KindArt, KOwnDevice, KSpeakerPill } from '../kit/areas/set-home';
 import { Button, Chip, Field, Input, Note, PageHead, Row, Section, SkeletonRows, State, Tile } from '../kit/parts';
-import { forgetPlace, forgetPlaceSoon, rememberPlaceForRestart } from '../return-to';
 import { useLinkedItem, usePanel } from '../shell/context';
 import { clock } from '../time';
-import { useWindowOnly } from '../ui/first-password';
+import { FirstPassword, useWindowOnly } from '../ui/first-password';
 import { Sheet } from '../ui/sheet';
 import { Step, Steps } from '../ui/steps';
 import {  VIA } from '../via';
@@ -429,7 +428,7 @@ function PasswordStep({ windowOnly, onDone, mark = 1 }: { windowOnly: boolean | 
     if (windowOnly !== true) return null;
     return (
         <Step mark={mark} state="now" title={t.stepPassword} sub={t.stepPasswordSub} top>
-            <PasswordForm onDone={onDone} />
+            <FirstPassword onDone={onDone} />
         </Step>
     );
 }
@@ -444,60 +443,8 @@ function OtherWays({ children }: { children: ComponentChildren }) {
     );
 }
 
-/**
- * The form of the first password: two fields and «Задать пароль». With the password the gateway restarts for the home
- * network and the app's window opens the panel again: it comes back here.
- */
-function PasswordForm({ onDone }: { onDone: () => void }) {
-    const t = tr.auth;
-    const [password, setPassword] = useState('');
-    const [repeat, setRepeat] = useState('');
-    const [busy, setBusy] = useState(false);
-    const [problem, setProblem] = useState<string | null>(null);
-    const submit = async (): Promise<void> => {
-        setProblem(null);
-        if (password.length < 8) return setProblem(t.passwordShort);
-        if (password !== repeat) return setProblem(t.passwordsDiffer);
-        setBusy(true);
-        rememberPlaceForRestart();
-        try {
-            const { token } = await api.setFirstPassword(password);
-            const session = sessionStore.get();
-            if (session) sessionStore.set({ ...session, token });
-            forgetPlaceSoon();
-            onDone();
-        } catch (error) {
-            forgetPlace();
-            setProblem(problemOf(error));
-        } finally {
-            setBusy(false);
-        }
-    };
-    return (
-        <form
-            class="k-set-home-step-form"
-            onSubmit={(event) => {
-                event.preventDefault();
-                void submit();
-            }}
-        >
-            <Field label={t.firstPasswordNew}>
-                {(id) => <Input id={id} type="password" autocomplete="new-password" value={password} disabled={busy} onInput={(event) => setPassword((event.currentTarget as HTMLInputElement).value)} />}
-            </Field>
-            <Field label={t.firstPasswordRepeat} note={t.firstPasswordNote} error={problem}>
-                {(id) => <Input id={id} type="password" autocomplete="new-password" value={repeat} disabled={busy} onInput={(event) => setRepeat((event.currentTarget as HTMLInputElement).value)} />}
-            </Field>
-            <div>
-                <Button kind="dark" type="submit" busy={busy}>
-                    {busy ? t.firstPasswordSaving : t.firstPasswordSave}
-                </Button>
-            </div>
-        </form>
-    );
-}
-
 /** The site where DuoWave for a computer is downloaded. */
-const INSTALL_URL = 'https://duowave.app/';
+const INSTALL_URL = 'https://duowave.ai/download';
 
 /**
  * A second computer: the password, DuoWave on it, the code it asks to join with («Есть колонка или дом DuoWave» on that

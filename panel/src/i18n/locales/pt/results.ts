@@ -1,5 +1,6 @@
 // Portuguese: a draft by scripts/i18n/draft-panel.mjs from en/results.ts (a person who checked it writes «// checked» here).
 
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/results';
 
@@ -35,14 +36,27 @@ const words: PartialTranslation<typeof ru> = {
     open: (title: string) => `Abrir “${title}”`,
     fresh: 'Ainda não aberto',
 
-    sorts: { all: 'Todos', page: 'Páginas', file: 'Arquivos', plug: 'Conexões', chat: 'Mensagens', apps: 'Widgets' },
+    sorts: { main: 'Principal', page: 'Páginas', file: 'Arquivos', plug: 'Conexões', chat: 'Mensagens', apps: 'Widgets', shown: 'Do chat' },
     sortsLabel: 'O que mostrar',
     none: 'Ainda não há nada aqui. Tudo o que suas tarefas criam vem para cá, e também o que você guarda do chat.',
     noneOfSort: 'Ainda não há nada desse tipo.',
+    noneShown: 'Aqui ficará tudo o que foi mostrado no chat: capturas de tela, fotos, vídeos e arquivos.',
+    room: (used: string, most: string) => `${used} de ${most} em uso`,
+    roomTitle: 'Espaço para o que foi mostrado',
+    roomAbout: 'Quando o espaço acaba, o mais antigo mostrado no chat sai primeiro. O que você moveu para “Principal” fica e não conta aqui.',
+    roomGoes: (size: string) => `${size} de coisas antigas vão sair`,
+    roomLess: (size: string) => `Reduzir e apagar ${size}`,
     earlier: 'Mostrar anteriores',
     task: 'Da tarefa',
 
     keep: 'Guardar em Resultados',
+    keepWords: 'Só as palavras da resposta',
+    keepShownSub: 'Mover para “Principal” para não sair com o tempo',
+    showPicture: 'Mostrar a imagem',
+    showFile: 'Mostrar o arquivo',
+    playFilm: (title: string) => `Reproduzir “${title}”`,
+    notHeld: 'Não está mais guardado',
+    heldDay: 'Fica guardado por um dia e não entra nos resultados',
     keepSub: 'Fica mesmo quando o chat recolher este dia',
     kept: 'Em Resultados',
     keptSub: 'Abrir',
@@ -105,10 +119,20 @@ const words: PartialTranslation<typeof ru> = {
     sideWidth: 'Largura da conversa',
     changeLabel: (title: string) => `O que mudar em “${title}”`,
     changeEmpty: 'Diga o que mudar. As alterações aparecem aqui como uma nova versão.',
-    pick: 'Indicar local',
-    picking: 'Toque no local',
-    unpick: 'Esquecer o local',
-    spot: 'este local',
+    own: {
+        waits: (folder: string, count: number) => (count > 1 ? `“${folder}” ainda tem os arquivos anteriores` : `“${folder}” ainda tem o arquivo anterior`),
+        changed: 'O que mudou',
+        more: (count: number) => `E mais ${count} ${plural(count, { one: 'mudança', many: 'mudanças', other: 'mudanças' })}`,
+        put: 'Substituir na pasta',
+        putAll: (count: number) => `Substituir os ${count}`,
+        beside: 'Colocar ao lado',
+        besideAll: 'Colocar em uma nova pasta',
+        anyway: 'Substituir mesmo assim',
+        didPut: (count: number) => (count > 1 ? `Substituídos na pasta: ${count}` : 'Substituído na pasta'),
+        didBeside: (name: string) => `“${name}” está ao lado`,
+        back: (count: number) => (count > 1 ? 'Voltar aos anteriores' : 'Voltar ao anterior'),
+        didBack: (count: number) => (count > 1 ? 'A pasta tem de novo os arquivos anteriores' : 'A pasta tem de novo o arquivo anterior'),
+    },
     gone: 'Este resultado não existe mais.',
 };
 

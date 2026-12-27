@@ -15,6 +15,7 @@ const ur: PartialTranslation<typeof ru> = {
     toolsSummary: (on: number, total: number) => `چالیس اوزار: ${total} میں سے ${on}`,
     toolsChanged: (n: number) => `تبدیل ہوئے: ${n}`,
     instructionsWait: 'ہدایات منظوری کا انتظار کر رہی ہیں',
+    windowsWait: 'کھڑکیاں منظوری کا انتظار کر رہی ہیں',
 
     addTitle: 'MCP سرور شامل کریں',
     addAbout: 'تیار شدہ پہلے سے جانچے ہوئے ہیں۔ اپنے آپ جوڑیں، آپ کی اپنی ذمہ داری پر۔',
@@ -158,6 +159,10 @@ const ur: PartialTranslation<typeof ru> = {
     windowNotRead: 'کھڑکی کے پتے اس کے کھلنے پر معلوم ہوں گے۔',
     windowAsked: (list: string) => `کھڑکی نئے پتے مانگتی ہے: ${list}۔ اس وقت تک وہ ان کے بغیر کام کرتی ہے۔`,
     windowApprove: 'پتے کی اجازت دیں',
+    windowWaits: 'اس اوزار کی اب ایک کھڑکی ہے۔ جب تک آپ اجازت نہ دیں، اوزار الفاظ میں جواب دیتا ہے۔',
+    windowAllow: 'کھڑکی کی اجازت دیں',
+    serverWindows: 'اس سرور کی کھڑکیاں ہیں۔ ان کے ساتھ یہ اپنے اوزار بھی بدل دیتا ہے، اس لیے فی الحال الفاظ میں جواب دیتا ہے۔ کھڑکیاں دکھنے لگیں تو بدلے ہوئے اوزار دوبارہ آن کریں۔',
+    serverWindowsShow: 'کھڑکیاں دکھائیں',
     tryIt: 'آزمائیں',
     argsLabel: (title: string) => `${title} کے دورے`,
     call: 'بلائیں',

@@ -24,7 +24,7 @@ use crate::core::events::Actor;
 use crate::models::models_service::{engine_needs, Chosen, EngineState, VoiceRequest, OWN_PREFIX};
 use crate::models::{ModelsService, OwnVoices};
 use crate::platform::http::ApiError;
-use crate::settings::definitions::{VoiceRecipe, TURBO_VOICE_ENGINES};
+use crate::settings::definitions::{VoiceRecipe, HOME_VOICE_ENGINES, TURBO_VOICE_ENGINES};
 use crate::settings::SettingsService;
 use crate::utils::time::now_iso;
 use crate::voice_lab::clone_engines::{same_revision, spec, EngineId};
@@ -107,7 +107,13 @@ impl CharacterVoices {
     /// The model the centre named for this character's voice here (clean-path check 18.11, item 40), if any.
     /// Asked by a package's id (a plan before its character is here), the one named for a character of it.
     pub fn named_engine(&self, character: &str) -> Option<String> {
-        named_in(self.settings.get(&TURBO_VOICE_ENGINES, None)?, character)
+        let named = |setting| named_in(self.settings.get(setting, None)?, character);
+        // A computer that is the home's centre itself: the owner's choice is kept there, by the package too while the
+        // character is not here yet.
+        named(&TURBO_VOICE_ENGINES).or_else(|| named(&HOME_VOICE_ENGINES)).or_else(|| {
+            let (package, _) = character.split_once(':')?;
+            self.settings.get(&HOME_VOICE_ENGINES, None)?.remove(package)
+        })
     }
 
     /// A package removed: the models its centre named for its characters' voices go with it.
@@ -296,15 +302,7 @@ impl CharacterVoices {
         }
         let Some(speaking) = self.speaking() else { return };
         let Some(character) = theirs(&speaking) else { return };
-        let home = crate::locale::current(&self.settings);
-        let usual = self.models.default_cards(&home);
-        let mut wanted = character.fallbacks(&home);
-        wanted.extend(usual.iter().map(String::as_str));
-        if home == crate::locale::SOURCE {
-            wanted.extend(ANY_PIPER);
-        }
-        let card = wanted.into_iter().filter_map(|card| self.card(card)).find(|card| card.installed);
-        let Some(FallbackView { card_id: card, .. }) = card else {
+        let Some(card) = self.stand_in(Some(character), None) else {
             tracing::warn!(target: "characters", "{}: hidden, but no fallback voice is here — its voice keeps speaking", character.id);
             return;
         };
@@ -318,6 +316,28 @@ impl CharacterVoices {
                 }
             }
         });
+    }
+
+    /// The card of a simple voice that is here and may speak for a cloned one: the character's own fallback, a like one
+    /// by its gender, the home language's usual one, else any of the home's language. For a text of other letters than
+    /// the home's (a Russian character in an English home) one of the text's language comes first.
+    pub fn stand_in(&self, character: Option<&Character>, text: Option<&str>) -> Option<String> {
+        let home = crate::locale::current(&self.settings);
+        let cyrillic = |language: &str| matches!(language, "ru" | "uk");
+        let read = text
+            .and_then(crate::locale::letters_to_read)
+            .filter(|letters| cyrillic(letters) != cyrillic(&home))
+            .map(str::to_string);
+        let of = |language: &str| {
+            let usual = self.models.default_cards(language);
+            let mut wanted = character.map(|character| character.fallbacks(language)).unwrap_or_default();
+            wanted.extend(usual.iter().map(String::as_str));
+            if language == crate::locale::SOURCE {
+                wanted.extend(ANY_PIPER);
+            }
+            wanted.into_iter().filter_map(|card| self.card(card)).find(|card| card.installed).map(|card| card.card_id)
+        };
+        read.and_then(|language| of(&language)).or_else(|| of(&home))
     }
 
     /// A package may go only when none of its characters' voices speaks.

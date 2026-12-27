@@ -464,6 +464,7 @@ mod tests {
             task: None,
             side: false,
             about: None,
+            marks: None,
         }
     }
 

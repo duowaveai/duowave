@@ -71,6 +71,8 @@ pub enum FolderDoing {
     WaitsBudget,
     /// «С планом»: the plan waits for «да».
     WaitsPlan,
+    /// Its agent is not signed in: it goes on by itself once the person signed in.
+    WaitsSignin,
 }
 
 /// A check of the folder after the agent: the command, whether it passed, its code, how long, the end of its output.
@@ -195,6 +197,9 @@ pub enum PortEvent {
     Budget { id: String, deal: Box<WorkerDeal> },
     /// «С планом» (stage 6 of docs/plans/work-systems.md): the plan is ready; the work waits for «да».
     Plan { id: String, plan: String },
+    /// Its agent, by name, is not signed in: the work waits for the person's sign-in (docs/plans/agent-sessions.md,
+    /// stage 2).
+    Signin { id: String, agent: String },
     /// The agent's own plan, as its harness keeps it (Claude Code's `TodoWrite`, an ACP agent's plan): its entries
     /// whole (docs/plans/projects-board.md, §2).
     Planned { id: String, entries: Vec<super::plans::PlanEntry> },
@@ -217,6 +222,10 @@ pub trait WorksPort: Send + Sync {
     /// The agents there are, by id and name: Claude Code first, then the cards'. Whether one is ready is its run's to
     /// say.
     fn agents(&self) -> Vec<(String, String)>;
+    /// The agents a person turned off, by id and name: `agents` leaves them out.
+    fn turned_off(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
     /// Begins a work: its id at the helper, or why not.
     fn start(&self, start: FolderStart) -> Result<String, String>;
     /// Words added while it runs: they wait for the run's end. False — nothing runs.
@@ -230,6 +239,11 @@ pub trait WorksPort: Send + Sync {
     fn stop(&self, id: &str) -> bool;
     /// A work waiting on its budget's question: its budget grew, it asks the door again. False — it does not wait.
     fn nudge(&self, id: &str) -> bool;
+    /// Opens the own sign-in of the agent a work waits for, in a terminal of the computer the work is at. False — it has
+    /// none, or the terminal did not open.
+    fn open_signin(&self, _id: &str) -> bool {
+        false
+    }
     fn told(&self, id: &str) -> Option<FolderTold>;
     /// A run's deal, once the router wrote it.
     fn dealt(&self, id: &str, n: u32, deal: i64);
@@ -460,6 +474,7 @@ impl FolderExecutor {
                 layer.folder_budget_asks(&id, &deal);
             }
             PortEvent::Plan { id, plan } => layer.folder_plan_asks(&id, &plan),
+            PortEvent::Signin { id, agent } => layer.folder_signin_asks(&id, &agent),
             PortEvent::Planned { id, entries } => {
                 if let Some(work) = layer.works.of_target(FOLDER_EXECUTOR, &id) {
                     layer.plan_set(&work.id, entries, None, super::plans::PlanFrom::Native);
@@ -533,6 +548,7 @@ pub fn doing_line(words: &FolderWords, doing: &FolderDoing) -> String {
         FolderDoing::Waits(None) => words.waits.to_string(),
         FolderDoing::WaitsBudget => words.waits_budget.to_string(),
         FolderDoing::WaitsPlan => words.waits_plan.to_string(),
+        FolderDoing::WaitsSignin => words.waits_signin.to_string(),
     }
 }
 
@@ -1117,6 +1133,10 @@ impl Executor for FolderExecutor {
         Some(last_of(&told).unwrap_or_else(|| summary_of(words, &told)))
     }
 
+    fn does(&self, work: &Work) -> Option<crate::door::Doing> {
+        super::doing::of_folder(&self.port()?.doing(work.target.as_deref()?)?)
+    }
+
     fn facts<'a>(&'a self, _work: &'a Work) -> BoxFuture<'a, Facts> {
         async { Facts::default() }.boxed()
     }
@@ -1232,16 +1252,13 @@ impl TalkLayer {
         );
         if let Err(refused) = wait {
             // Another work in folders goes on — or, by voice, a new work began on this device a minute ago.
-            let (wait, said) = match refused {
-                super::works::Refused::TooSoon(wait) => {
-                    let say = &pack::of(lang).work.say;
-                    (Some(wait), fill(say.queued_in, &[("in", &say.duration(wait)), ("title", &title)]))
-                }
-                _ => (None, fill(words.queued, &[("title", &title)])),
+            let wait = match refused {
+                super::works::Refused::TooSoon(wait) => Some(wait),
+                _ => None,
             };
             self.enqueue(&work, wait);
             let work = self.works.get(&work.id).unwrap_or(work);
-            return Ok((said, work));
+            return Ok((self.said_waiting(&work, wait, lang), work));
         }
         let work = self.launch(work)?;
         let said = fill(words.started, &[("title", &work.title), ("folder", &folder_name)]);
@@ -1278,6 +1295,14 @@ impl TalkLayer {
         let task = task.trim();
         if task.is_empty() {
             return Err(Refusal::NoBrief);
+        }
+        // A program turned off in «Программы с ИИ», named for this work: said so, and no other takes it in silence.
+        let off = self.systems().and_then(|systems| match agent.filter(|agent| !agent.trim().is_empty()) {
+            Some(agent) => systems.off_named(agent),
+            None => systems.off_asked(task).map(|asked| asked.off),
+        });
+        if let Some(off) = off {
+            return Err(self.off_told(&origin, &off));
         }
         // An agent of its own (docs/plans/own-agent/first-version.md): a task with no folder goes to it, on a hub with
         // folders or without — «попроси Гермеса сравнить три ноутбука».
@@ -1512,7 +1537,9 @@ impl TalkLayer {
             )
         };
         let changed = self.works.update(&work.id, |work| {
-            let mut question = Question::new(text.clone(), now_ms() + ASK_FOR_MS, Kind::Budget);
+            // As much again is money, whatever the budget counts in.
+            let mut question = Question::new(text.clone(), now_ms() + ASK_FOR_MS, Kind::Budget)
+                .risky(Some(crate::core::danger::Danger::Money));
             question.offers = offers.clone();
             super::gates::hold(&mut question, work.plan.as_ref(), super::gates::LIMIT, None);
             work.question = Some(question);
@@ -1572,6 +1599,37 @@ impl TalkLayer {
         }
     }
 
+    /// The work's agent is not signed in: «Открыть вход?». Silence leaves it waiting.
+    pub(super) fn folder_signin_asks(&self, target: &str, agent: &str) {
+        let Some(work) = self.works.of_target(FOLDER_EXECUTOR, target).filter(Work::going) else { return };
+        let words = &pack::of(self.lang_of_work(&work)).work.folder;
+        let text = fill(words.signin_q, &[("agent", agent), ("title", &work.title)]);
+        let changed = self.works.update(&work.id, |work| {
+            let mut question = Question::new(text.clone(), now_ms() + ASK_FOR_MS, Kind::Signin);
+            super::gates::hold(&mut question, work.plan.as_ref(), super::gates::LIMIT, None);
+            work.question = Some(question);
+        });
+        if let Some(work) = changed {
+            self.told(&work, "asks");
+        }
+    }
+
+    /// «Да» to it: the agent's own sign-in opens on the computer the work is at. The question goes; the work goes on by
+    /// itself once the person signed in. The words said.
+    pub(super) fn folder_open_signin(&self, id: &str) -> Option<String> {
+        let work = self.works.get(id).filter(Work::going)?;
+        let words = &pack::of(self.lang_of_work(&work)).work.folder;
+        let port = self.folders().and_then(|executor| executor.port());
+        let opened = port.zip(work.target.as_deref()).is_some_and(|(port, target)| port.open_signin(target));
+        if !opened {
+            return Some(words.signin_failed.to_string());
+        }
+        if let Some(work) = self.works.update(id, |work| work.question = None) {
+            self.told(&work, "answered");
+        }
+        Some(words.signin_open.to_string())
+    }
+
     /// «Да» to the plan: the question goes, the work goes on by the plan. The words said.
     pub(super) fn folder_plan_go(&self, id: &str) -> Option<String> {
         let work = self.works.get(id).filter(Work::going)?;
@@ -1612,10 +1670,11 @@ impl TalkLayer {
         }
     }
 
-    /// The limit's wait is over: the question goes.
+    /// The wait for a limit or for a sign-in is over: the question goes.
     pub(super) fn folder_goes(&self, target: &str) {
         let Some(work) = self.works.of_target(FOLDER_EXECUTOR, target).filter(Work::going) else { return };
-        if work.question.as_ref().and_then(|question| question.kind) != Some(Kind::Wait) {
+        let kind = work.question.as_ref().and_then(|question| question.kind);
+        if !matches!(kind, Some(Kind::Wait | Kind::Signin)) {
             return;
         }
         if let Some(work) = self.works.update(&work.id, |work| work.question = None) {
@@ -1724,6 +1783,8 @@ mod tests {
     /// A helper's works as a test sees them: two folders, two agents; what it was asked to begin; its result.
     #[derive(Default)]
     struct Port {
+        signins: Mutex<Vec<String>>,
+        has_signin: std::sync::atomic::AtomicBool,
         started: Mutex<Vec<FolderStart>>,
         told: Mutex<Option<FolderTold>>,
         listener: Mutex<Option<PortListener>>,
@@ -1738,6 +1799,8 @@ mod tests {
         confirmed: Mutex<Vec<(String, bool)>>,
         /// The files a work changed, as git sees them (the same for every work).
         changed: Mutex<Vec<String>>,
+        /// An agent of a card with Codex, and whether it is turned off.
+        codex: Mutex<Option<bool>>,
     }
 
     impl WorksPort for Port {
@@ -1748,7 +1811,13 @@ mod tests {
             vec![("sayt".into(), "Сайт".into()), ("bot".into(), "Телеграм-бот".into())]
         }
         fn agents(&self) -> Vec<(String, String)> {
-            vec![("claude-code".into(), "Claude Code".into()), ("droid".into(), "Factory Droid".into())]
+            let mut all = vec![("claude-code".into(), "Claude Code".into()), ("droid".into(), "Factory Droid".into())];
+            all.extend((*locked(&self.codex) == Some(false)).then(|| ("p-0000000000c0".into(), "Codex CLI".into())));
+            all
+        }
+        fn turned_off(&self) -> Vec<(String, String)> {
+            let off = *locked(&self.codex) == Some(true);
+            off.then(|| ("p-0000000000c0".into(), "Codex CLI".into())).into_iter().collect()
         }
         fn start(&self, start: FolderStart) -> Result<String, String> {
             let mut started = locked(&self.started);
@@ -1776,6 +1845,10 @@ mod tests {
         }
         fn nudge(&self, _id: &str) -> bool {
             true
+        }
+        fn open_signin(&self, id: &str) -> bool {
+            locked(&self.signins).push(id.to_string());
+            self.has_signin.load(std::sync::atomic::Ordering::Relaxed)
         }
         fn told(&self, _id: &str) -> Option<FolderTold> {
             locked(&self.told).clone()
@@ -1866,6 +1939,56 @@ mod tests {
 
     fn admin() -> Origin {
         said_by(Some(crate::core::identity::Role::Admin))
+    }
+
+    /// Fault 4 of docs/plans/dangerous-yes.md: a said «да» to the gate `publish` went to the executor, which holds no
+    /// such question, and was lost. It is the hub's own question: the yes sends the branch, the no leaves it, and from
+    /// a speaker of a home as it comes only the no is taken.
+    #[tokio::test]
+    async fn a_said_answer_to_the_gate_publish_reaches_it() {
+        use crate::core::danger::{Danger, Place};
+        use crate::talk::ready::Answer;
+        use crate::talk::works::{NewWork, Question, SYSTEM};
+        let layer = TalkLayer::new(None, crate::core::events::EventBus::new());
+        let executor = FolderExecutor::new(&layer);
+        executor.attach(Arc::new(Port::default()));
+        let asking = || {
+            let work = layer.works().create(NewWork {
+                kind: SYSTEM,
+                face: None,
+                executor: FOLDER_EXECUTOR.into(),
+                target: Some("w1".into()),
+                title: "Сайт".into(),
+                brief: "поправь".into(),
+                origin: admin(),
+                again: false,
+            });
+            let mut question = Question::new("…".into(), u64::MAX, Kind::Permission).risky(Some(Danger::Outside));
+            super::super::gates::hold(&mut question, None, super::super::gates::PUBLISH, None);
+            layer.works().update(&work.id, |work| {
+                work.state = super::super::works::WorkState::Done;
+                work.question = Some(question);
+            });
+            let work = layer.works().get(&work.id).unwrap();
+            assert!(TalkLayer::asks_publish(&work));
+            work.id
+        };
+        let by_voice = |place| Origin { via: crate::talk::Via::Voice, ..admin() }.from_place(place);
+        let asks = |id: &str| layer.works().get(id).unwrap().question;
+
+        let id = asking();
+        layer.asks_shown("panel", Some((&asks(&id).unwrap().id, true)));
+        let said = layer.answer(by_voice(Place::COMPUTER_VOICE), &id, Kind::Permission, false, Answer::Yes).await;
+        assert!(
+            said.starts_with("Не вышло отправить ветку"),
+            "it came to the sending, which this port has not: {said}"
+        );
+        let said = layer.answer(by_voice(Place::SpeakerVoice), &id, Kind::Permission, false, Answer::Yes).await;
+        assert_eq!(said, "Ответьте на экране.");
+        assert!(asks(&id).is_some());
+        let said = layer.answer(by_voice(Place::SpeakerVoice), &id, Kind::Permission, false, Answer::No).await;
+        assert_eq!(said, "Хорошо, ветка остаётся у вас в папке.");
+        assert!(asks(&id).is_none());
     }
 
     async fn until(what: &str, check: impl Fn() -> bool) {
@@ -2007,10 +2130,7 @@ mod tests {
         assert_eq!((work.kind.as_str(), work.origin.via), (FOLDER, super::super::origin::Via::Voice));
         // One work in folders at a time: the next waits for its turn.
         let next = said(admin(), Some("сайт"), None);
-        assert_eq!(
-            next,
-            "«Поправь опечатку в README»: в очереди — в папках сейчас идёт другая работа. Скажу, когда будет готово."
-        );
+        assert!(super::super::taken::tests::waits(&next, "Поправь опечатку в README"), "{next}");
         assert_eq!(locked(&port.started).len(), 1);
     }
 
@@ -2112,6 +2232,51 @@ mod tests {
         assert!(task.starts_with("сделай тёмную тему") && task.contains(&note), "{task}");
     }
 
+    /// Codex of a catalog card is an agent of our runner and no system of its own: turned off, it is known by its name
+    /// all the same (turned_off.rs), as speech writes it down too.
+    #[tokio::test]
+    async fn a_card_s_agent_turned_off_is_told_of_and_gets_no_work() {
+        use crate::router::who::{assign, Assign, WorkSystemsSetup, WORK_SYSTEMS};
+
+        let layer = TalkLayer::new(None, crate::core::events::EventBus::new());
+        let executor = FolderExecutor::new(&layer);
+        let port = Arc::new(Port::default());
+        executor.attach(port.clone());
+        let systems = crate::talk::systems::Systems::new();
+        systems.add(Arc::new(Ours));
+        let system_executor = crate::talk::systems::SystemExecutor::new(&layer, &systems, false);
+        let settings = Arc::new(crate::settings::SettingsService::new(
+            Arc::new(crate::storage::Db::memory()),
+            crate::core::events::EventBus::new(),
+        ));
+        system_executor.set_settings(settings.clone());
+        let turn = |off: bool| {
+            let mut setup = WorkSystemsSetup::default();
+            assign(&mut setup, "p-0000000000c0", if off { &Assign::Off } else { &Assign::Named });
+            settings.set(&WORK_SYSTEMS, &setup, None).unwrap();
+            *locked(&port.codex) = Some(off);
+        };
+        turn(true);
+        let told = "Codex CLI выключен. Включить его можно в настройках.";
+        for phrase in ["Пусть Codex починит сайт", "попроси Кодекс починить сайт", "скажи кодексу, пусть починит сайт"]
+        {
+            assert_eq!(layer.asks_without(&admin(), phrase).as_deref(), Some(told), "{phrase}");
+        }
+        assert_eq!(system_executor.off_of("p-0000000000c0").map(|off| off.title).as_deref(), Some("Codex CLI"));
+        // Its switch in the settings takes it, though it is no system; an id of nobody is refused.
+        let runs = |id: &str| crate::talk::systems::runs(&layer, id);
+        assert!(runs("p-0000000000c0") && runs("droid") && !runs("p-ffffffffffff"));
+        let refused = layer.start_folder_said(admin(), "починить сайт", Some("сайт"), Some("Codex"));
+        assert!(matches!(refused, Err(Refusal::Said(said)) if said == told));
+        assert!(locked(&port.started).is_empty());
+
+        turn(false);
+        assert_eq!(layer.asks_without(&admin(), "Пусть Codex починит сайт"), None);
+        assert_eq!(system_executor.off_of("p-0000000000c0"), None);
+        layer.start_folder_said(admin(), "починить сайт", Some("сайт"), Some("Codex")).unwrap();
+        assert_eq!(locked(&port.started)[0].agent.as_deref(), Some("p-0000000000c0"));
+    }
+
     #[tokio::test]
     async fn a_plain_task_goes_to_the_folders_system_and_a_name_gives_one_work_to_another() {
         use crate::talk::system::stand_in::StandIn;
@@ -2152,7 +2317,7 @@ mod tests {
         // Another folder is still ours (in our queue: one work in folders at a time); a name gives one work to another
         // system; our agent's name keeps it ours.
         let said = layer.start_folder_said(admin(), "обнови зависимости", Some("телеграм бот"), None).unwrap();
-        assert!(said.starts_with("«Обнови зависимости»: в очереди"), "{said}");
+        assert!(super::super::taken::tests::waits(&said, "Обнови зависимости"), "{said}");
         let said = layer.start_folder_said(admin(), "проверь ссылки", Some("сайт"), Some("t3")).unwrap();
         assert!(said.contains("у Stand-in t3"), "{said}");
         works_of(&t3, 1).await;
@@ -2167,7 +2332,7 @@ mod tests {
         assert_eq!(said, "Добавить в «Проверь ссылки» или начать новую?", "t3's work goes on there");
         layer.last_heard.lock().unwrap().clear();
         let said = layer.start_folder_said(admin(), "поправь README", Some("сайт"), Some("droid")).unwrap();
-        assert!(said.starts_with("«Поправь README»: в очереди"), "{said}");
+        assert!(super::super::taken::tests::waits(&said, "Поправь README"), "{said}");
         assert_eq!((bb.list().await.len(), t3.list().await.len()), (1, 1), "nothing more in the systems");
 
         // A work of bb goes on in «Сайт»: «Добавить туда или начать новую?»
@@ -2623,6 +2788,34 @@ mod tests {
         assert_eq!(answer("добавь ещё"), Some(super::super::ready::Answer::Raise));
         assert_eq!(answer("стоп"), Some(super::super::ready::Answer::Stop));
         assert_eq!(answer("подожди"), None);
+    }
+
+    /// An agent signed out (docs/plans/agent-sessions.md, stage 2): the work asks, «да» opens the agent's own sign-in,
+    /// «стоп» stops the work, and once the person signed in the question is gone.
+    #[tokio::test]
+    async fn an_agent_signed_out_asks_to_open_its_sign_in() {
+        use super::super::ready::Answer;
+        let layer = TalkLayer::new(None, crate::core::events::EventBus::new());
+        let executor = FolderExecutor::new(&layer);
+        let port = Arc::new(Port::default());
+        executor.attach(port.clone());
+        layer.start_folder_said(admin(), "поправь опечатку", Some("сайт"), None).unwrap();
+        let words = &pack::of(Lang::Ru).work.folder;
+        let id = layer.works.of_target(FOLDER_EXECUTOR, "w1").unwrap().id;
+        let asks = |layer: &TalkLayer| layer.works.get(&id).unwrap().question.and_then(|question| question.kind);
+        layer.folder_signin_asks("w1", "Claude Code");
+        assert_eq!(asks(&layer), Some(Kind::Signin));
+        // Nothing to open here: said so, and the question stays.
+        let said = layer.answer(admin(), &id, Kind::Signin, false, Answer::Yes).await;
+        assert_eq!((said.as_str(), asks(&layer)), (words.signin_failed, Some(Kind::Signin)));
+        port.has_signin.store(true, std::sync::atomic::Ordering::Relaxed);
+        let said = layer.answer(admin(), &id, Kind::Signin, false, Answer::Yes).await;
+        assert_eq!((said.as_str(), asks(&layer)), (words.signin_open, None));
+        assert_eq!(*locked(&port.signins), ["w1", "w1"]);
+        // Signed in by the person's own hand: the question goes with the wait.
+        layer.folder_signin_asks("w1", "Claude Code");
+        layer.folder_goes("w1");
+        assert_eq!(asks(&layer), None);
     }
 
     /// «Готово» says the result and asks whether to read what the agent wrote; «подробнее» reads its last message

@@ -24,6 +24,7 @@
   "only_app_scrolls": "Seule l’application DuoWave peut faire défiler.",
   "only_app_permits": "Seule l’application DuoWave donne les autorisations.",
   "only_app_types": "Seule l’application DuoWave peut saisir du texte.",
+  "last_screenshot": "Dernière capture d’écran.jpg",
   "this_is_password": "C’est un champ de mot de passe : seul vous saisissez les mots de passe.",
   "no_field_has": "Aucun champ n’a le focus : touchez d’abord le champ.",
   "focus_moved_to": "Le focus est passé à un autre champ pendant la saisie.",

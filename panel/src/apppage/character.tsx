@@ -230,7 +230,8 @@ export function CharacterPage({ page: given, onClose, onRemoved }: { page: PageM
             const like = speaker ? home?.chosen === 'computer' && plan?.plan?.fallback : spare;
             if (like) return t.willOtherVoice(like.title);
             // Which voice takes its place, a hub that has voices says only once the character is here. A plan says why itself.
-            if (!speaker && !character && !voiceless && !plan?.plan) return models.length > 0 ? c.voiceUnsupported : c.voiceNone;
+            // A character with no voice of its own says so whatever the plan is.
+            if (!speaker && !character && !voiceless && (!plan?.plan || models.length === 0)) return models.length > 0 ? c.voiceUnsupported : c.voiceNone;
         }
         return speaker && (!home || home.chosen === 'alice') ? t.willAliceVoice : t.voiceSame;
     })();

@@ -98,6 +98,8 @@ impl WorkSystem for DuowaveSystem {
             build: false,
             hub: false,
             takes: false,
+            goes_on: false,
+            stops_next: false,
             // «Стоп» ends its work: nothing of it is kept to go on from.
             hold: crate::talk::system::Hold::None,
         }
@@ -194,6 +196,9 @@ impl WorkSystem for DuowaveSystem {
                 }
                 PortEvent::Plan { id, plan } => {
                     SystemEvent::State { work: id, state: SystemState::WaitsPerson, line: Some(plan) }
+                }
+                PortEvent::Signin { id, .. } => {
+                    SystemEvent::State { work: id, state: SystemState::WaitsPerson, line: None }
                 }
                 PortEvent::Ran { id, spent, .. } => match spent.bill.as_ref().and_then(|bill| bill.usd_micro) {
                     Some(usd_micro) => SystemEvent::Spent { work: id, usd_micro, mark: Spend::Exact },

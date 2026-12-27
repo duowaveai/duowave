@@ -5,73 +5,7 @@
 //! take it away), and the owner has the last word for an app's handle — «всегда можно» or «опасно».
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Danger {
-    /// Spends money: a purchase, a payment, a subscription.
-    Money,
-    /// Removes what cannot be got back.
-    Delete,
-    /// Reaches people or services outside the house: a message, a post, a file sent away.
-    Outside,
-    /// Locks, doors, alarms, the heating.
-    Locks,
-    /// A camera or a microphone: looks or listens.
-    Camera,
-    /// Rights and keys: links, accounts, access.
-    Access,
-}
-
-pub const DANGERS: &[Danger] =
-    &[Danger::Money, Danger::Delete, Danger::Outside, Danger::Locks, Danger::Camera, Danger::Access];
-
-impl Danger {
-    pub fn parse(text: &str) -> Option<Danger> {
-        match text {
-            "money" => Some(Danger::Money),
-            "delete" => Some(Danger::Delete),
-            "outside" => Some(Danger::Outside),
-            "locks" => Some(Danger::Locks),
-            "camera" => Some(Danger::Camera),
-            "access" => Some(Danger::Access),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Danger::Money => "money",
-            Danger::Delete => "delete",
-            Danger::Outside => "outside",
-            Danger::Locks => "locks",
-            Danger::Camera => "camera",
-            Danger::Access => "access",
-        }
-    }
-
-    /// For people: «тратит деньги».
-    pub fn title(self) -> String {
-        match self {
-            Danger::Money => crate::tr!(plugins::spends_money),
-            Danger::Delete => crate::tr!(plugins::deletes_with_no),
-            Danger::Outside => crate::tr!(plugins::writes_or_sends),
-            Danger::Locks => crate::tr!(plugins::controls_locks_and),
-            Danger::Camera => crate::tr!(plugins::watches_or_listens),
-            Danger::Access => crate::tr!(plugins::changes_rights_and),
-        }
-    }
-
-    /// The danger an MCP tool's annotations tell: `destructiveHint` — it removes, `openWorldHint` — it reaches out.
-    pub fn of_annotations(destructive: bool, open_world: bool) -> Option<Danger> {
-        if destructive {
-            Some(Danger::Delete)
-        } else if open_world {
-            Some(Danger::Outside)
-        } else {
-            None
-        }
-    }
-}
+pub use crate::core::danger::Danger;
 
 /// The owner's word on one handle of one caller (`bus.dangers`): «всегда можно» lets the caller do it without asking
 /// each time; a mark `none` lifts a provider's mark, a danger's name sets one.
@@ -118,7 +52,7 @@ pub fn danger_of(
     for word in said {
         match word.mark.as_deref() {
             Some("none") => danger = None,
-            Some(name) => danger = Danger::parse(name).or(danger),
+            Some(name) => danger = Danger::of_handle(name).or(danger),
             None => {}
         }
         always = word.always;
@@ -132,17 +66,6 @@ mod tests {
 
     fn word(target: &str, caller: &str, always: bool, mark: Option<&str>) -> DangerWord {
         DangerWord { target: target.into(), caller: caller.into(), always, mark: mark.map(str::to_string) }
-    }
-
-    #[test]
-    fn reads_and_names_each_danger() {
-        for danger in DANGERS {
-            assert_eq!(Danger::parse(danger.as_str()), Some(*danger));
-            assert!(!danger.title().is_empty());
-        }
-        assert_eq!(Danger::of_annotations(true, true), Some(Danger::Delete));
-        assert_eq!(Danger::of_annotations(false, true), Some(Danger::Outside));
-        assert_eq!(Danger::of_annotations(false, false), None);
     }
 
     #[test]

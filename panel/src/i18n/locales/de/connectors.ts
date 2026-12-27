@@ -179,6 +179,11 @@ const de: PartialTranslation<typeof ru> = {
     signedInKey: 'Erledigt, bezahlt per API-Schlüssel',
     signedOut: (title: string) => `Nicht erledigt. Öffnen Sie „${title}“ in einem Terminal und melden Sie sich an.`,
     signInThere: (title: string) => `„${title}“ prüft die Anmeldung selbst. Melden Sie sich darin in einem Terminal an.`,
+    signedOutShort: 'Nicht erledigt',
+    openSignin: 'Anmeldung öffnen',
+    openSigninAgain: 'Neu anmelden',
+    signinOpened: 'Die Anmeldung ist in einem Terminal auf dem Computer des Zuhauses geöffnet. Melden Sie sich dort an. DuoWave sieht weder das Passwort noch den Code.',
+    signedUntil: (at: string) => `Gültig bis ${at}`,
     signInUnknown: 'Lässt sich nicht prüfen',
     noKey: 'Es gibt keinen Schlüssel. Geben Sie ihn unten ein.',
     factWhy: 'Warum er nicht bereit ist',
@@ -198,18 +203,19 @@ const de: PartialTranslation<typeof ru> = {
     pathPlaceholder: '/usr/local/bin/claude',
     terms: (title: string) => `Bedingungen von „${title}“`,
     byHandTitle: 'Im Terminal',
-    byHandAbout:
-        'DuoWave sieht die Claude-Code-Sitzungen, die Sie selbst starten, und antwortet auf „wie läuft es“. Das DuoWave-Plugin für Claude Code ergänzt den Rest: Berechtigungsfragen per Stimme, das Ende eines Zugs und Ergänzungen zur Aufgabe. Installieren Sie es selbst mit zwei Befehlen im Terminal. Entfernen können Sie es genauso.',
+    byHandAbout: (title: string) =>
+        `DuoWave sieht die ${title}-Sitzungen, die Sie selbst starten, und antwortet auf „wie läuft es“. Das DuoWave-Plugin für ${title} ergänzt den Rest: Berechtigungsfragen per Stimme, das Ende eines Zugs und Ergänzungen zur Aufgabe. Installieren Sie es selbst mit Befehlen im Terminal. Entfernen können Sie es genauso.`,
     byHandShow: 'Befehle anzeigen',
     byHandInstall: 'Plugin installieren',
     byHandRemove: 'Plugin entfernen',
-    byHandElsewhere: (path: string) => `Claude Code kennt bereits ein anderes DuoWave-Plugin aus dem Ordner ${path}. Entfernen Sie es zuerst mit den Befehlen „Plugin entfernen“, dann installieren Sie dieses.`,
+    byHandElsewhere: (title: string, path: string) => `${title} kennt bereits ein anderes DuoWave-Plugin aus dem Ordner ${path}. Entfernen Sie es zuerst mit den Befehlen „Plugin entfernen“, dann installieren Sie dieses.`,
     byHandOldLine: 'Das DuoWave-Plugin braucht ein Update',
-    byHandOld: (heard: string, need: string) =>
-        `Das DuoWave-Plugin für Claude Code ist veraltet: installiert ist Version ${heard}, nötig ist ${need}. Solange es nicht aktualisiert ist, sieht DuoWave die Schritte von Terminal-Sitzungen nicht und kann einen gefährlichen Schritt nicht stoppen, bevor er läuft.`,
+    byHandOld: (title: string, heard: string, need: string) =>
+        `Das DuoWave-Plugin für ${title} ist veraltet: installiert ist Version ${heard}, nötig ist ${need}. Solange es nicht aktualisiert ist, sieht DuoWave die Schritte von Terminal-Sitzungen nicht und kann einen gefährlichen Schritt nicht stoppen, bevor er läuft.`,
     byHandUpdate: 'Plugin aktualisieren',
-    byHandUpdated: 'Das Plugin ist aktualisiert. Es wirkt in Claude-Code-Sitzungen, die danach gestartet werden.',
+    byHandUpdated: (title: string) => `Das Plugin ist aktualisiert. Es wirkt in ${title}-Sitzungen, die danach gestartet werden.`,
     byHandUpdateByHand: 'Von hier ließ es sich nicht aktualisieren. Führen Sie diese Befehle in einem Terminal aus.',
+    byHandInside: (title: string) => `Öffnen Sie dann „${title}“ und geben Sie dort diese Befehle nacheinander ein. Das Programm fragt, ob Sie dem Plugin vertrauen.`,
     agentsMoved: 'Agenten und Arbeitssysteme stehen in „Verbindungen“.',
 };
 

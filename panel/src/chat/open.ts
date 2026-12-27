@@ -4,6 +4,7 @@
 
 import { useMemo } from 'preact/hooks';
 
+import { api } from '../api';
 import { usePanel } from '../shell/context';
 import type { Place } from '../shell/links';
 import { PANE_WIDE } from '../shell/wide';
@@ -28,17 +29,29 @@ let from: CameFrom | null = null;
 /** Where the open result was opened from; none: by its address. */
 export const cameFrom = (): CameFrom | null => from;
 
-/** Opens a result; `title`: the name of the place it stands in now. */
-export type OpenResult = (id: string, version?: number) => void;
+/**
+ * Opens a result; `title`: the name of the place it stands in now. `mark`: with marks (screens/marks.tsx): `1` begins
+ * to make them, `<line>.<n>` shows one that was sent, a key one of the list.
+ */
+export type OpenResult = (id: string, version?: number, mark?: string) => void;
 
 export function useOpenResult(title: string): OpenResult {
     const panel = usePanel();
-    return (id, version) => {
+    return (id, version, mark) => {
         const here = panel.link;
         // From one result to another the way back stays the first one's.
         const inside = here.section === 'tasks' && here.tab === 'results' && !!here.item;
         if (!inside) from = { place: here, title };
-        panel.openItem('tasks', 'results', id, version ? { version: String(version) } : {});
+        panel.openItem('tasks', 'results', id, { ...(version ? { version: String(version) } : {}), ...(mark ? { mark } : {}) });
+    };
+}
+
+/** A file of the home's folders opens to be marked: from then on it is a result as any other. */
+export function useMarkFile(title: string): (address: string) => Promise<void> {
+    const open = useOpenResult(title);
+    return async (address) => {
+        const { id, version } = await api.resultOf(address);
+        open(id, version, '1');
     };
 }
 

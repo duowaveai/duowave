@@ -182,7 +182,8 @@ export function preparedFrom(entry: CatalogEntry, all: CatalogEntry[], voice: Ho
  */
 export async function voiceOfHome(api: InstallApi, of: { character?: string; package?: string }): Promise<{ plan: HomeVoicePlan | null; home: HomeVoice | null }> {
     const [plan, now] = await Promise.all([api.homeVoicePlan(of).catch(() => null), api.homeVoice().catch(() => null)]);
-    return { plan: plan && now?.offered === false ? { ...plan, turbo: null, plan: null } : plan, home: now };
+    // A plan with no Turbo in it is the hub's own: that one stands.
+    return { plan: plan?.turbo && now?.offered === false ? { ...plan, turbo: null, plan: null } : plan, home: now };
 }
 
 /** Reads the catalog and, for a character, its voice's plan. A catalog that did not answer leaves the entry as given. */

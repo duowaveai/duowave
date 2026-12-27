@@ -1,12 +1,9 @@
-//! Our media as skills: radio from our station list, music from our library, tales recorded or told by the model,
+//! Our media as skills: radio from our station list, music from our library, recorded tales,
 //! and the control of what our player plays.
 
-use std::path::PathBuf;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use regex::Regex;
-use tokio_util::sync::CancellationToken;
 
 use super::favorites::Favorites;
 use super::media_types::MediaKind;
@@ -17,12 +14,8 @@ use crate::skills::capabilities::{CapabilityName, Intent};
 use crate::skills::commands::say;
 use crate::skills::js;
 use crate::skills::own::playback_skill::{PlayerAction, PlayerControl};
-use crate::skills::skill::{ExecutionContext, Outcome, OwnSkill, PhraseStream};
-use crate::skills::text::normalize;
+use crate::skills::skill::{ExecutionContext, Outcome, OwnSkill};
 use crate::utils::time::now_ms;
-
-/// Writes a tale as phrases for speech: the model, with a prompt for telling stories.
-pub type TaleWriter = Arc<dyn Fn(Option<String>, String, CancellationToken) -> PhraseStream + Send + Sync>;
 
 /// Radio from the radio sources — our station list, a plugin's catalog: each station's own stream, as Yandex plays
 /// radio.
@@ -155,69 +148,42 @@ impl OwnSkill for MusicSkill {
     }
 }
 
-static NOT_SLUG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\p{L}\p{N}]+").expect("a valid pattern"));
-
-/// A file name for a told tale: its topic's words with dashes.
-fn slug(topic: Option<&str>) -> String {
-    let words = NOT_SLUG.replace_all(&normalize(topic.unwrap_or("любая")), "-").into_owned();
-    let cut: String = words.chars().take(60).collect();
-    if cut.is_empty() {
-        "skazka".into()
-    } else {
-        cut
-    }
-}
-
-/// Tales: a recorded one from our shelf, played by the station's player (pause and "продолжи" work); otherwise the
-/// model tells one in Alice's voice, and its audio is kept so the same tale plays from the shelf next time.
+/// Tales: a recorded one from our shelf, played by the player (pause and "продолжи" work). One nobody recorded is the
+/// talking model's to tell, with the home's skills (28.12: the app «Сказки» and the model's tool for it are gone).
 pub struct TalesSkill {
     /// The tales sources: our recorded tales and audiobooks, a plugin's.
     shelf: Arc<MediaSources>,
     player: Arc<MediaPlayer>,
-    /// CONTENT_DIR/tales/generated.
-    generated_dir: PathBuf,
-    writer: Option<TaleWriter>,
-    /// Whether the model answers now: the panel may switch it off and on without a restart.
-    writing: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl TalesSkill {
-    pub fn new(
-        shelf: Arc<MediaSources>,
-        player: Arc<MediaPlayer>,
-        generated_dir: PathBuf,
-        writer: Option<TaleWriter>,
-        writing: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
-    ) -> TalesSkill {
-        TalesSkill { shelf, player, generated_dir, writer, writing: writing.unwrap_or_else(|| Arc::new(|| true)) }
+    pub fn new(shelf: Arc<MediaSources>, player: Arc<MediaPlayer>) -> TalesSkill {
+        TalesSkill { shelf, player }
     }
 
-    async fn tell(&self, intent: &Intent, context: &ExecutionContext) -> anyhow::Result<Outcome> {
+    async fn play(&self, intent: &Intent, context: &ExecutionContext) -> anyhow::Result<Outcome> {
         let topic = js::string_param(&intent.params, "topic")
             .or_else(|| js::string_param(&intent.params, "query"))
+            .filter(|topic| !topic.is_empty())
             .map(str::to_string);
-        let audiobook = intent.action == "audiobook";
-        if OUR_AUDIO_PLAY_VERIFIED || audiobook {
-            let found = self.shelf.find(MediaKind::Tales, topic.clone(), context.media_base_url.clone()).await;
-            if let Some(recorded) = found.and_then(|(_, items)| items.into_iter().next()) {
-                return Ok(Outcome::commands(self.player.play(&context.device_tag, vec![recorded], 0, 0)));
-            }
-            if audiobook {
-                return Ok(Outcome::speech(match topic.filter(|topic| !topic.is_empty()) {
-                    Some(topic) => say(&context.language, "media.no_audiobook", &[("topic", &topic)]),
-                    None => say(&context.language, "media.no_audiobooks", &[]),
-                }));
-            }
+        let found = self.shelf.find(MediaKind::Tales, topic.clone(), context.media_base_url.clone()).await;
+        let mut found = found.map(|(_, items)| items).unwrap_or_default();
+        // The best match first, and of a shelf kept by languages (`tales/<code>/`) the one in the person's.
+        found.sort_by_key(|item| match item.id.split('/').collect::<Vec<_>>().as_slice() {
+            [_, folder, _, ..] if *folder == context.language => 0,
+            [_, folder, _, ..] if folder.len() == 2 => 2,
+            _ => 1,
+        });
+        if let Some(recorded) = found.into_iter().next() {
+            return Ok(Outcome::commands(self.player.play(&context.device_tag, vec![recorded], 0, 0)));
         }
-        let Some(writer) = self.writer.as_ref().filter(|_| (self.writing)()) else {
-            return Ok(Outcome::speech(say(&context.language, "media.no_tales", &[])));
-        };
-        let record = self.generated_dir.join(format!("{}.ogg", slug(topic.as_deref())));
-        Ok(Outcome {
-            phrases: Some(writer(topic, context.language.clone(), context.cancel.clone())),
-            record_audio: Some(record),
-            ..Outcome::default()
-        })
+        let language = &context.language;
+        Ok(Outcome::speech(match (intent.action.as_str(), topic) {
+            ("audiobook", Some(topic)) => say(language, "media.no_audiobook", &[("topic", &topic)]),
+            ("audiobook", None) => say(language, "media.no_audiobooks", &[]),
+            (_, Some(topic)) => say(language, "media.not_found", &[("query", &topic)]),
+            (_, None) => say(language, "media.no_tales", &[]),
+        }))
     }
 }
 
@@ -226,9 +192,13 @@ impl OwnSkill for TalesSkill {
         CapabilityName::Tales
     }
 
-    fn verified(&self, intent: &Intent) -> bool {
-        // A told tale is speech; a recorded one needs our links to play.
-        intent.action == "tell" || OUR_AUDIO_PLAY_VERIFIED
+    fn verified(&self, _intent: &Intent) -> bool {
+        OUR_AUDIO_PLAY_VERIFIED
+    }
+
+    /// «Включи сказку» in a home with no recordings: the model tells one.
+    fn leaves_to_model(&self, intent: &Intent) -> bool {
+        intent.action == "tell" && !self.shelf.available(MediaKind::Tales)
     }
 
     fn execute<'a>(
@@ -236,7 +206,7 @@ impl OwnSkill for TalesSkill {
         intent: &'a Intent,
         context: &'a ExecutionContext,
     ) -> BoxFuture<'a, anyhow::Result<Outcome>> {
-        Box::pin(self.tell(intent, context))
+        Box::pin(self.play(intent, context))
     }
 }
 
@@ -581,36 +551,36 @@ mod tests {
         assert_eq!(control.rate(true, &context()).unwrap().speech.as_deref(), Some("Отмечать могу только песни."));
     }
 
+    /// A home without recordings leaves the tale to the model; one with them plays its own, the person's language first.
     #[tokio::test]
-    async fn tells_a_tale_on_the_model_and_keeps_its_audio_when_none_is_recorded() {
+    async fn a_recorded_tale_is_played_and_one_nobody_recorded_is_the_model_s_to_tell() {
         let content = Content::new();
-        let shelf =
-            Content::sources(Arc::new(FolderLibrary::new(content.dir.path().to_path_buf(), "tales", "FairyTale")));
-        let writer: TaleWriter = Arc::new(|topic, _language, _cancel| {
-            futures::StreamExt::boxed(futures::stream::iter([Ok(format!("Жил-был {}.", topic.unwrap_or_default()))]))
-        });
-        let generated = content.dir.path().join("tales/generated");
-        let skill = TalesSkill::new(shelf, Arc::new(MediaPlayer::new()), generated.clone(), Some(writer), None);
-        let tale = Intent {
+        let shelf = |content: &Content| {
+            Content::sources(Arc::new(FolderLibrary::new(content.dir.path().to_path_buf(), "tales", "FairyTale")))
+        };
+        let player = Arc::new(MediaPlayer::new());
+        let skill = TalesSkill::new(shelf(&content), player.clone());
+        let tale = |params: serde_json::Value| Intent {
             capability: CapabilityName::Tales,
             action: "tell".into(),
-            params: json!({"topic": "Ёжика!"}).as_object().cloned().unwrap(),
+            params: params.as_object().cloned().unwrap(),
         };
-        let outcome = skill.execute(&tale, &context()).await.unwrap();
-        assert_eq!(outcome.record_audio, Some(generated.join("ежика.ogg")));
-        let phrases: Vec<String> = futures::StreamExt::collect::<Vec<_>>(outcome.phrases.unwrap())
-            .await
-            .into_iter()
-            .map(|p| p.unwrap())
-            .collect();
-        assert_eq!(phrases, ["Жил-был Ёжика!."]);
-        let book = Intent { action: "audiobook".into(), ..tale };
+        let book = Intent { action: "audiobook".into(), ..tale(json!({"query": "Ёжика!"})) };
+        assert!(skill.leaves_to_model(&tale(json!({}))) && !skill.leaves_to_model(&book));
         assert_eq!(
             skill.execute(&book, &context()).await.unwrap().speech.as_deref(),
             Some("Аудиокниги «Ёжика!» не нашлось.")
         );
-        assert_eq!(slug(None), "любая");
-        assert_eq!(slug(Some("!!!")), "skazka");
+        for file in ["tales/de/Rotkaeppchen.mp3", "tales/Repka.mp3", "tales/ru/Kolobok.mp3"] {
+            let file = content.dir.path().join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"").unwrap();
+        }
+        assert!(!skill.leaves_to_model(&tale(json!({}))));
+        skill.execute(&tale(json!({})), &context()).await.unwrap();
+        assert_eq!(player.current("h:test").unwrap().0.title, "Kolobok");
+        let other = skill.execute(&tale(json!({"topic": "ежика"})), &context()).await.unwrap();
+        assert!(other.commands.is_empty() && other.speech.is_some_and(|said| said.contains("ежика")));
     }
 
     fn english() -> ExecutionContext {
@@ -663,8 +633,7 @@ mod tests {
 
         let shelf =
             Content::sources(Arc::new(FolderLibrary::new(content.dir.path().to_path_buf(), "tales", "FairyTale")));
-        let generated = content.dir.path().join("tales/generated");
-        let tales = TalesSkill::new(shelf, Arc::new(MediaPlayer::new()), generated, None, None);
+        let tales = TalesSkill::new(shelf, Arc::new(MediaPlayer::new()));
         let book = Intent {
             capability: CapabilityName::Tales,
             action: "audiobook".into(),
@@ -677,7 +646,7 @@ mod tests {
         );
         let any_book = Intent { params: serde_json::Map::new(), ..book.clone() };
         assert_eq!(said(tales.execute(&any_book, &english()).await).as_deref(), Some("There are no audiobooks yet."));
-        let tale = Intent { action: "tell".into(), ..book };
+        let tale = Intent { action: "tell".into(), ..any_book };
         assert_eq!(said(tales.execute(&tale, &english()).await).as_deref(), Some("There are no fairy tales yet."));
     }
 

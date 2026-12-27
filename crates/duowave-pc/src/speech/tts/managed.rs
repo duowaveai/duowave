@@ -197,6 +197,8 @@ struct State {
     percent: u32,
     error: Option<String>,
     wanted: bool,
+    /// Kept up till then though another voice is chosen: it stands in for a cloned one (`lend`).
+    lent_until: Option<Instant>,
     running: bool,
     starting: bool,
     paused: bool,
@@ -510,6 +512,19 @@ impl ManagedTts {
         self.wake.notify_one();
     }
 
+    /// The server is up for this long though another voice is chosen: one of its voices stands in for a cloned one
+    /// that is late or down. Asked again, it stays longer.
+    pub fn lend(&self, time: Duration) {
+        let up = {
+            let mut state = self.lock();
+            state.lent_until = Some(Instant::now() + time);
+            state.running || state.starting
+        };
+        if !up {
+            self.wake.notify_one();
+        }
+    }
+
     /// The gateway stops: the server ends now, an install stops, and nothing starts again (the desktop app's restart
     /// of the gateway keeps the process, and the old gateway's parts are not always dropped).
     pub async fn shutdown(&self) {
@@ -522,15 +537,20 @@ impl ManagedTts {
     }
 
     /// «Повторить» / «Перезапустить»: the server started anew, the failures forgotten; an install that failed runs
-    /// again.
+    /// again. Nothing that is here is installed again, and a server on its way up is left to come up: it reads the
+    /// voices as they are now (28.12: a voice chosen after the app's restart brought all of PyTorch to a home that has
+    /// the light kit, and the speaker was silent meanwhile).
     pub async fn restart(self: &Arc<Self>) {
         let reinstall = {
             let mut state = self.lock();
             state.paused = false;
             state.failures.clear();
             state.error = None;
-            let kit = state.kit.unwrap_or(Kit::Full);
-            (!state.installing && !self.installed_for(kit) && state.wanted).then_some(kit)
+            let kit = self.kit_to_repeat(state.kit);
+            if kit.is_none() && state.starting {
+                return;
+            }
+            kit.filter(|_| !state.installing && state.wanted)
         };
         if let Some(mut child) = self.child.lock().await.take() {
             let _ = child.kill().await;
@@ -540,6 +560,34 @@ impl ManagedTts {
             self.install_kit(kit);
         }
         self.wake.notify_one();
+    }
+
+    /// The kit «Повторить» installs: the one asked for in this process, if it did not come to be here; else the one the
+    /// home had and lost; else everything, when there is nothing at all. None: what is asked of it is here.
+    fn kit_to_repeat(&self, asked: Option<Kit>) -> Option<Kit> {
+        match asked {
+            Some(kit) => (!self.installed_for(kit)).then_some(kit),
+            None => (!self.installed()).then(|| self.named_kit().unwrap_or(Kit::Full)),
+        }
+    }
+
+    /// A server wanted and not up yet, which will be: it starts, starts again after a failure, or its part is being
+    /// installed.
+    fn on_its_way(&self) -> bool {
+        let (waits, installing) = {
+            let state = self.lock();
+            let lent = state.lent_until.is_some_and(|until| Instant::now() < until);
+            ((state.wanted || lent) && !state.running && !state.paused, state.installing)
+        };
+        waits && !self.stop.is_cancelled() && (installing || self.installed())
+    }
+
+    /// Over once the server is up, or is not coming, or `most` has passed: a phrase waits for it that long.
+    pub async fn coming(self: Arc<Self>, most: Duration) {
+        let until = Instant::now() + most;
+        while self.on_its_way() && Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
     }
 
     /// The background that keeps the server as the choice wants it; it holds the service weakly.
@@ -563,7 +611,8 @@ impl ManagedTts {
     async fn settle(self: &Arc<Self>) {
         let (wanted, paused, installing) = {
             let state = self.lock();
-            (state.wanted, state.paused, state.installing)
+            let lent = state.lent_until.is_some_and(|until| Instant::now() < until);
+            (state.wanted || lent, state.paused, state.installing)
         };
         let mut child = self.child.lock().await;
         if !wanted {
@@ -687,6 +736,11 @@ impl ManagedTts {
                 .is_ok_and(|response| response.status().is_success());
             let exited = {
                 let mut child = self.child.lock().await;
+                // Stopped by us meanwhile (another voice speaks, «Перезапустить»): no failure of the server.
+                if child.is_none() {
+                    self.lock().starting = false;
+                    return;
+                }
                 match child.as_mut() {
                     Some(child) => match child.try_wait() {
                         Ok(None) => false,
@@ -1248,6 +1302,57 @@ mod tests {
         assert_eq!(app_mark(&dir.path().join("a")), one);
     }
 
+    /// 28.12: the app started again forgot what its last install was, and a voice chosen then installed everything over
+    /// the light kit, 16 s of silence and a gigabyte.
+    #[tokio::test]
+    async fn a_restart_installs_nothing_that_is_here_and_leaves_a_starting_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let tts = tts(dir.path());
+        assert_eq!(tts.kit_to_repeat(None), Some(Kit::Full), "nothing here and nothing asked: everything");
+        let speech = dir.path().join("speech").join("tts");
+        let piper = dir.path().join("piper").join("piper-00aa11bb");
+        parts(&speech, "env-00aa11bb", &piper);
+        let ready = serde_json::json!({ "requirements": tts.requirements_hash_of(Kit::Piper), "kit": "piper", "env": "env-00aa11bb", "piperPath": piper });
+        std::fs::write(speech.join("ready.json"), ready.to_string()).unwrap();
+        assert_eq!(tts.kit_to_repeat(None), None, "the light kit is here: it is enough");
+        assert_eq!(tts.kit_to_repeat(Some(Kit::Full)), Some(Kit::Full), "an install that failed is repeated");
+        {
+            let mut state = tts.lock();
+            (state.wanted, state.starting) = (true, true);
+        }
+        tts.restart().await;
+        assert!(tts.lock().starting && !tts.lock().installing);
+        std::fs::remove_dir_all(&piper).unwrap();
+        assert_eq!(tts.kit_to_repeat(None), Some(Kit::Piper), "what was lost is put back, no more");
+    }
+
+    #[tokio::test]
+    async fn a_phrase_waits_for_a_server_on_its_way_and_for_no_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let tts = tts(dir.path());
+        let most = Duration::from_secs(5);
+        let took = |began: Instant| began.elapsed();
+        let began = Instant::now();
+        tts.clone().coming(most).await;
+        assert!(took(began) < Duration::from_millis(150), "nothing is wanted");
+        {
+            let mut state = tts.lock();
+            (state.wanted, state.installing) = (true, true);
+        }
+        let waits = tokio::spawn(tts.clone().coming(most));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!waits.is_finished());
+        tts.lock().running = true;
+        tokio::time::timeout(Duration::from_secs(1), waits).await.unwrap().unwrap();
+        {
+            let mut state = tts.lock();
+            (state.running, state.paused) = (false, true);
+        }
+        let began = Instant::now();
+        tts.clone().coming(most).await;
+        assert!(took(began) < Duration::from_millis(150), "it failed for good");
+    }
+
     #[tokio::test]
     async fn not_wanted_nothing_runs_and_wanted_without_an_install_nothing_starts() {
         let dir = tempfile::tempdir().unwrap();
@@ -1258,5 +1363,33 @@ mod tests {
         tts.settle().await;
         assert!(tts.child.lock().await.is_none());
         assert_eq!(tts.status().phase, TtsPhase::Missing);
+    }
+
+    /// Lent, the server is up though a cloned voice is chosen, and goes when the time is over.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_lent_server_runs_for_its_time_and_then_goes() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let tts = tts(dir.path());
+        let speech = dir.path().join("speech").join("tts");
+        let piper = dir.path().join("piper").join("piper-00aa11bb-123456");
+        parts(&speech, "env-00aa11bb", &piper);
+        let ready = serde_json::json!({ "requirements": tts.requirements_hash_of(Kit::Piper), "kit": "piper", "env": "env-00aa11bb", "piperPath": piper });
+        std::fs::write(speech.join("ready.json"), ready.to_string()).unwrap();
+        let python = program(&tts.env_dir(), "python");
+        std::fs::write(&python, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        tts.lend(Duration::from_millis(400));
+        tts.settle().await;
+        assert!(tts.child.lock().await.is_some(), "up for whoever stands in");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        tts.settle().await;
+        assert!(tts.child.lock().await.is_none(), "its time is over");
+        // Stopped by us while it was starting: no failure to show.
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        let state = tts.lock();
+        assert!(state.failures.is_empty() && state.error.is_none() && !state.starting, "{:?}", state.error);
     }
 }

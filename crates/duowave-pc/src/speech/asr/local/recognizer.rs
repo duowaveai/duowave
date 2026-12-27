@@ -57,11 +57,10 @@ impl SpeechRecognizer for LocalRecognizer {
         &'a self,
         pcm: &'a [i16],
         sample_rate: u32,
-        _language: Option<&'a str>,
+        language: Option<&'a str>,
         cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, Result<crate::speech::asr::Heard>> {
-        // The model's own language (a hint is its, not the caller's: a Russian-only model hears Russian).
-        async move { self.asr.recognize_heard(pcm, sample_rate, cancel).await }.boxed()
+        async move { self.asr.recognize_heard(pcm, sample_rate, language, cancel).await }.boxed()
     }
 
     fn probe(&self) -> BoxFuture<'_, String> {

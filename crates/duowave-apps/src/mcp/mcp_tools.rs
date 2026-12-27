@@ -293,8 +293,17 @@ pub struct ResultText {
 
 /// A server's answer as text for the model: texts as they are, pictures and files as a word, data as compact JSON.
 pub fn result_text(result: &ToolCallResult, limit: usize) -> ResultText {
+    result_text_with(result, limit, &[])
+}
+
+/// The same with the things of the answer the home holds (`pieces.rs`): `held` names each by its place in the answer,
+/// and its words stand whole after the text, whatever the limit cut.
+pub fn result_text_with(result: &ToolCallResult, limit: usize, held: &[(usize, String)]) -> ResultText {
     let mut parts: Vec<String> = Vec::new();
-    for item in &result.content {
+    for (at, item) in result.content.iter().enumerate() {
+        if held.iter().any(|(place, _)| *place == at) {
+            continue;
+        }
         match item.get("type").and_then(Value::as_str) {
             Some("text") => {
                 if let Some(text) = item.get("text").and_then(Value::as_str) {
@@ -305,7 +314,13 @@ pub fn result_text(result: &ToolCallResult, limit: usize) -> ResultText {
             Some("audio") => parts.push("[звук]".into()),
             Some("resource_link") => {
                 let name = ["name", "title", "uri"].iter().find_map(|key| item.get(*key).filter(|v| !v.is_null()));
-                parts.push(format!("ссылка: {}", name.map(plain).unwrap_or_default()));
+                let name = name.map(plain).unwrap_or_default();
+                // With its address: the model may give it, and show what stands there (`show_in_chat`).
+                let address = item.get("uri").map(plain).filter(|uri| uri.starts_with("https://") && *uri != name);
+                parts.push(match address {
+                    Some(address) => format!("ссылка: {name} {address}"),
+                    None => format!("ссылка: {name}"),
+                });
             }
             Some("resource") => {
                 let resource = item.get("resource");
@@ -336,6 +351,11 @@ pub fn result_text(result: &ToolCallResult, limit: usize) -> ResultText {
     if content.chars().count() > limit {
         content = format!("{}… (обрезано)", content.chars().take(limit).collect::<String>());
     }
+    if !held.is_empty() {
+        let words: Vec<&str> = held.iter().map(|(_, words)| words.as_str()).collect();
+        let words = words.join("\n");
+        content = if trimmed.is_empty() { words } else { format!("{content}\n{words}") };
+    }
     ResultText { content, is_error }
 }
 
@@ -347,9 +367,19 @@ fn plain(value: &Value) -> String {
     }
 }
 
-/// What the owner approved of a tool: its name, description, title, input and hints. A change makes a new
+/// What the owner approved of a tool: its name, description, title, input, hints and window. A change makes a new
 /// fingerprint.
 pub fn fingerprint(tool: &ListedTool) -> String {
+    fingerprint_of(tool, tool.window())
+}
+
+/// The same with its window left out: the tool as it answers in words. A server may say a tool's window only to a
+/// client that shows windows, so one approved without it is still known by this (docs/plans/chat-flow.md, section 3).
+pub fn fingerprint_without_window(tool: &ListedTool) -> String {
+    fingerprint_of(tool, None)
+}
+
+fn fingerprint_of(tool: &ListedTool, window: Option<&str>) -> String {
     let hints = tool.annotations.as_ref().map(|a| serde_json::to_value(a).unwrap_or(json!({}))).unwrap_or(json!({}));
     let mut data = json!({
         "name": tool.name,
@@ -365,7 +395,7 @@ pub fn fingerprint(tool: &ListedTool) -> String {
     }
     // Its window too (docs/plans/mcp-apps.md, stage 1): another page is another thing the owner did not see. Only a
     // tool with one carries it, so the others keep their fingerprints.
-    if let Some(page) = tool.window() {
+    if let Some(page) = window {
         data["resourceUri"] = json!(page);
     }
     hex::encode(Sha256::digest(stable(&data).to_string().as_bytes()))[..16].to_string()
@@ -461,7 +491,8 @@ mod tests {
         assert_eq!(
             result_text(&result, RESULT_LIMIT),
             ResultText {
-                content: "Свет в кухне включён.\n[картинка]\nссылка: Отчёт\nЗаметка".into(), is_error: false
+                content: "Свет в кухне включён.\n[картинка]\nссылка: Отчёт https://example.org/a\nЗаметка".into(),
+                is_error: false
             }
         );
         assert_eq!(
@@ -562,6 +593,9 @@ mod tests {
             "_meta": { "ui": { "resourceUri": "ui://echo/another" } },
         }));
         assert_ne!(fingerprint(&moved), fingerprint(&windowed), "another page is another approval");
+        assert_eq!(fingerprint_without_window(&windowed), fingerprint(&echo), "the tool itself is the same");
+        assert_eq!(fingerprint_without_window(&moved), fingerprint(&echo));
+        assert_eq!(fingerprint_without_window(&echo), fingerprint(&echo));
         let tagged = tool(json!({
             "name": "echo", "description": "Repeats.", "inputSchema": schema, "_meta": { "trace": "x" },
         }));

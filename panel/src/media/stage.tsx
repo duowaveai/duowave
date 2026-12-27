@@ -30,6 +30,10 @@ export interface StageProps {
     onTime?: (seconds: number) => void;
     /** Файл не загрузился. true — будет новая ссылка, ждать её; false — показать, что не вышло. */
     onStale?: () => boolean;
+    /** Without the browser's controls: whoever has it draws its own (marks/kinds/film.tsx). */
+    bare?: boolean;
+    /** The element that plays, while it is there. */
+    onElement?: (element: HTMLMediaElement | null) => void;
 }
 
 /** One address, one stage: what went wrong with the last one is forgotten with a new one. */
@@ -72,7 +76,7 @@ function Photo({ link, onError }: { link: MediaLink; onError: () => void }) {
     return <img class="k-win-x-media-photo" src={mediaSrc(link, side)} alt={link.title ?? ''} draggable={false} onError={() => (side ? onError() : setSide(2048))} />;
 }
 
-function Player({ link, poster, autoPlay, at, paused, onPause, onPlay, onEnded, onTime, onError }: StageProps & { onError: () => void }) {
+function Player({ link, poster, autoPlay, at, paused, onPause, onPlay, onEnded, onTime, bare, onElement, onError }: StageProps & { onError: () => void }) {
     const media = useRef<HTMLVideoElement & HTMLAudioElement>(null);
     useEffect(() => {
         const element = media.current;
@@ -80,10 +84,14 @@ function Player({ link, poster, autoPlay, at, paused, onPause, onPlay, onEnded, 
         if (paused && !element.paused) element.pause();
         if (!paused && element.paused && !element.ended) void element.play().catch(() => {});
     }, [paused]);
+    useEffect(() => {
+        onElement?.(media.current);
+        return () => onElement?.(null);
+    }, []);
     const own = {
         ref: media,
         src: mediaSrc(link),
-        controls: true,
+        controls: !bare,
         autoPlay: !!autoPlay && !paused,
         preload: 'metadata' as const,
         onLoadedMetadata: () => {

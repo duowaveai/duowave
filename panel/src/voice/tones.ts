@@ -1,11 +1,17 @@
 // The talk's two sounds (docs/plans/audio-interface-2.md, «К4. Сигналы»): «слушаю» when the microphone opens, by the
 // button or by itself after our question; «услышала» when the thought ended and went to be answered. Both are Handy's
 // marimba as made, the same as the gateway's (crates/duowave-ears/src/channel/mouth.rs `tones`), the owner's pick of
-// 06.12; the dictation has it a fourth higher. Here a small MP3 copy of the files (voice/sounds/), so the panel the
+// 06.12; the dictation has it a fourth higher. A call (voice/call.ts) has sounds of its own (docs/plans/call-sounds.md;
+// owner, 26.12): a start, an end, and two soft marks in it — the person has finished, the person may speak — with a
+// switch and a volume apart. Here a small MP3 copy of the files (voice/sounds/), so the panel the
 // station carries grows by kilobytes only. Everything else is said in words. The switch and the volume: «Настройки» →
 // «Голос и слух» → «Звуки разговора», kept in this browser, on and at full volume by default.
 
 import { routeContext } from './devices';
+import callEndFile from './sounds/call_end.mp3?url';
+import markHeardFile from './sounds/call_heard.mp3?url';
+import callStartFile from './sounds/call_start.mp3?url';
+import markYoursFile from './sounds/call_yours.mp3?url';
 import heardFile from './sounds/marimba_stop.mp3?url';
 import listenFile from './sounds/marimba_start.mp3?url';
 
@@ -17,37 +23,39 @@ export const LISTEN_TONE_MS = 300;
 
 const KEY = 'duowave.micSounds';
 const VOLUME_KEY = 'duowave.micSoundsVolume';
+const MARKS_KEY = 'duowave.callMarks';
+const MARKS_VOLUME_KEY = 'duowave.callMarksVolume';
 
-type Tone = 'listen' | 'heard';
+/** A call's marks: `markHeard` — the person has finished, `markYours` — the person may speak. */
+type Mark = 'markHeard' | 'markYours';
+type Tone = 'listen' | 'heard' | 'callStart' | 'callEnd' | Mark;
 
-const FILES: Record<Tone, string> = { listen: listenFile, heard: heardFile };
+const FILES: Record<Tone, string> = {
+    listen: listenFile,
+    heard: heardFile,
+    callStart: callStartFile,
+    callEnd: callEndFile,
+    markHeard: markHeardFile,
+    markYours: markYoursFile,
+};
+
+const isMark = (tone: Tone): tone is Mark => tone === 'markHeard' || tone === 'markYours';
 
 let context: AudioContext | null = null;
 /** The sounds decoded once for the context. */
 const decoded = new Map<Tone, Promise<AudioBuffer | null>>();
 
-/** Whether the talk's sounds play. */
-export function micSounds(): boolean {
+function switchOf(key: string): boolean {
     try {
-        return localStorage.getItem(KEY) !== 'off';
+        return localStorage.getItem(key) !== 'off';
     } catch {
         return true;
     }
 }
 
-/** Turn the talk's sounds on or off. */
-export function setMicSounds(on: boolean): void {
+function volumeOf(key: string): number {
     try {
-        localStorage.setItem(KEY, on ? 'on' : 'off');
-    } catch {
-        // Storage closed: the sounds stay as by default.
-    }
-}
-
-/** How loud the talk's sounds play, in percent of the marimba as made. */
-export function micSoundsVolume(): number {
-    try {
-        const saved = localStorage.getItem(VOLUME_KEY);
+        const saved = localStorage.getItem(key);
         const volume = saved === null ? 100 : Number(saved);
         return Number.isFinite(volume) ? Math.min(100, Math.max(0, Math.round(volume))) : 100;
     } catch {
@@ -55,14 +63,39 @@ export function micSoundsVolume(): number {
     }
 }
 
-/** Set the talk's sounds' volume, in percent. */
-export function setMicSoundsVolume(volume: number): void {
+function keep(key: string, value: string): void {
     try {
-        localStorage.setItem(VOLUME_KEY, String(Math.min(100, Math.max(0, Math.round(volume)))));
+        localStorage.setItem(key, value);
     } catch {
-        // Storage closed: full volume, as by default.
+        // Storage closed: as by default.
     }
 }
+
+const percent = (volume: number): string => String(Math.min(100, Math.max(0, Math.round(volume))));
+
+/** Whether the talk's sounds play. */
+export const micSounds = (): boolean => switchOf(KEY);
+
+/** Turn the talk's sounds on or off. */
+export const setMicSounds = (on: boolean): void => keep(KEY, on ? 'on' : 'off');
+
+/** How loud the talk's sounds play, in percent of the sounds as made. */
+export const micSoundsVolume = (): number => volumeOf(VOLUME_KEY);
+
+/** Set the talk's sounds' volume, in percent. */
+export const setMicSoundsVolume = (volume: number): void => keep(VOLUME_KEY, percent(volume));
+
+/** Whether a call's turns are marked with a soft sound. */
+export const callMarks = (): boolean => switchOf(MARKS_KEY);
+
+/** Turn a call's marks on or off. */
+export const setCallMarks = (on: boolean): void => keep(MARKS_KEY, on ? 'on' : 'off');
+
+/** How loud a call's marks play, in percent of the marks as made. */
+export const callMarksVolume = (): number => volumeOf(MARKS_VOLUME_KEY);
+
+/** Set the marks' volume, in percent. */
+export const setCallMarksVolume = (volume: number): void => keep(MARKS_VOLUME_KEY, percent(volume));
 
 /** The sound's output changed: the sounds go there too. */
 export function rerouteTones(): void {
@@ -82,10 +115,10 @@ function sound(context: AudioContext, tone: Tone): Promise<AudioBuffer | null> {
     return ready;
 }
 
-/** Play a sound if the sounds are on. If it cannot (the browser gave no sound), nothing is said. */
+/** Play a sound if its kind is on. If it cannot (the browser gave no sound), nothing is said. */
 export function playTone(tone: Tone): void {
-    const volume = micSoundsVolume();
-    if (!micSounds() || volume <= 0) return;
+    const volume = isMark(tone) ? callMarksVolume() : micSoundsVolume();
+    if (!(isMark(tone) ? callMarks() : micSounds()) || volume <= 0) return;
     try {
         if (!context) {
             context = new AudioContext();

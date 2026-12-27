@@ -7,8 +7,11 @@
 //! the conversation gives it to the home's agent (docs/plans/agent-first.md).
 //!
 //! A phrase is read when the device is in the works' context: the layer asked a question, a work goes on or was talked
-//! about in the last `READ_WINDOW_MS`, or the phrase names a work of the device or a work system. Else — and when the model reads it as conversation — the brain answers as before,
-//! with the works' tools. A model that answers the call in words gets its
+//! about in the last `READ_WINDOW_MS`, or the phrase names a work of the device or a work system. A work that goes and
+//! takes no words (a session its system only watches) does not put the device there by going: only a phrase that names
+//! it is read; so it is with a work that a reading of the decision model was sure the phrase does nothing to
+//! (talk/reading.rs, stage Б3 of docs/plans/sense-decision-models.md). Else — and when the model reads it as
+//! conversation — the brain answers as before, with the works' tools. A model that answers the call in words gets its
 //! JSON read all the same: some servers do not hold a model to a tool. An act that needs a work no work of the device
 //! fits (show, desk…) goes to the conversation too, where the model can look in the home's past
 //! (docs/plans/home-search.md, «The way out of the reader»); so does `details` always: the face has the results and
@@ -28,7 +31,7 @@ use tokio_util::sync::CancellationToken;
 use super::asked::Kind;
 use super::focus::Spot;
 use super::layer::TalkLayer;
-use super::origin::Origin;
+use super::origin::{Origin, Voice};
 use super::pack;
 use super::ready::Answer;
 use super::rules::{Heard, TalkRules};
@@ -153,6 +156,8 @@ conversation gives it to the home's agent.";
 
 /// The apps the reader names at most: the line stays short whatever is installed.
 const READER_APPS: usize = 24;
+/// The countdown timers named to the reader.
+const TIMERS: usize = 5;
 
 /// What the model's choice reads — its words and its calls: the call of `read`, or the same JSON in its words; None —
 /// nothing readable.
@@ -196,7 +201,12 @@ impl Reader {
 
     /// Whether a device's phrase is read before the talk.
     pub fn wants(&self, device: &str, text: &str) -> bool {
-        self.ready() && self.layer.upgrade().is_some_and(|layer| layer.wants_reading(device, text))
+        self.wants_but(device, text, &[])
+    }
+
+    /// `wants` for a phrase known to do nothing to the works `apart` (`TalkLayer::read_apart`).
+    pub fn wants_but(&self, device: &str, text: &str, apart: &[String]) -> bool {
+        self.ready() && self.layer.upgrade().is_some_and(|layer| layer.wants_reading_but(device, text, apart))
     }
 
     /// Reads a phrase of the conversation `key` and acts on it: what the layer said — the history keeps the work's
@@ -275,8 +285,10 @@ impl Reader {
         }
         if window {
             instructions.push_str(&window_part(&layer));
-            if let (Some(work), Some(label)) = (&near, &near_label) {
-                instructions.push_str(&near_part(label, &work.title));
+            match (&near, &near_label) {
+                _ if origin.voice == Some(Voice::Other) => instructions.push_str(OTHER),
+                (Some(work), Some(label)) => instructions.push_str(&near_part(label, &work.title)),
+                _ => {}
             }
         }
         // On the seat «Чутьё» (docs/plans/works-context.md, 05.12): the model the person put there — in the cloud, or
@@ -301,7 +313,22 @@ impl Reader {
         // In the window `noise` is a phrase not said to the home: nobody answers it, nothing keeps it — unless a work
         // was talked about here just now: then it is more of that wish.
         if window && reading.act == Act::Noise {
-            let Some(label) = &near_label else { return Verdict::Noise };
+            let (Some(work), Some(label)) = (&near, &near_label) else { return Verdict::Noise };
+            // By its voice (docs/plans/voices-apart.md): another's words are what the reader says they are; the person's
+            // own are asked about, aloud; where nobody can tell the question is only shown. With no question put over
+            // one already waiting here.
+            let free = layer.asked.open(&device).is_none_or(|question| question.kind == super::asked::Kind::Meant);
+            match origin.voice {
+                Some(Voice::Other) => return Verdict::Noise,
+                Some(voice) if free => {
+                    let said = layer.ask_meant(&origin, work, text);
+                    tracing::info!(target: "talk", "read on {device}: noise after {label}, the voice {voice:?}: asked");
+                    let aloud = voice == Voice::Same;
+                    return Verdict::Asked { said, aloud };
+                }
+                Some(Voice::Unsure) => return Verdict::Noise,
+                _ => {}
+            }
             tracing::info!(target: "talk", "read on {device}: noise, but {label} was talked about just now: words for it");
             reading = Reading {
                 act: Act::Add,
@@ -342,7 +369,7 @@ impl Reader {
             layer.picked(&origin, text, super::address::Pick::nowhere("reader", "mode_end"));
         }
         // Where its words went (stage 5 of docs/plans/agent-first-decisions.md): the work the addition touched.
-        if let Some(work) = layer.touched_since(&device, since).filter(|_| adds) {
+        if let Some(work) = layer.touched_since(&origin, since).filter(|_| adds) {
             layer.picked(&origin, text, super::address::Pick::work("reader", &work));
         }
         // The history keeps the pair as it was said: the phrase and the layer's words to it. A line of the work the act
@@ -367,6 +394,9 @@ pub struct Aside<'a> {
 pub enum Verdict {
     /// An act on the works: the layer did and said it.
     Did(Read),
+    /// In the window: words that may be for the work talked about just now, and the layer asks. Not `aloud`: the
+    /// question is only shown, and nothing listens for its answer.
+    Asked { said: String, aloud: bool },
     /// Conversation: the face answers.
     Talk,
     /// In the window: not said to the home (talk in the room, the TV, a scrap).
@@ -383,6 +413,11 @@ whether it is said to the home. Said to the home — the answer to the question 
 what was just said here or its items, words for a work going — read it as any other: talk for a question the \
 conversation answers (it has the result said last whole). Not said to the home, a scrap, or a new wish with no tie to \
 what was just said (new things begin with the wake word or the button): noise.";
+
+/// What the reader is told of a window's phrase in another's voice (docs/plans/voices-apart.md).
+const OTHER: &str =
+    "\nThe microphone heard this phrase in another voice than the person's the home talks with now: most \
+likely people talking in the room, or a TV. It is noise unless it plainly speaks to the home.";
 
 /// What the reader is told of the work talked about on the device just now, in the open window.
 fn near_part(label: &str, title: &str) -> String {
@@ -413,7 +448,7 @@ impl TalkLayer {
     /// Whether an act the reader read needs a work no work of the device fits: showing, the desk, how a named thing
     /// goes. Such a phrase is about something else — an agent's work of yesterday, a thing on another device, an app —
     /// and the conversation, which can look in the home's past (`find`), answers it instead of «Сейчас в работе ничего
-    /// нет» (the hand check of 01.12). A bare «как там?» with nothing in work stays the layer's.
+    /// нет» (the hand check of 01.12).
     ///
     /// What was done, what it found, its result (`details`) is always the conversation's: the face has the results in
     /// its picture and opens any work whole with `work_open`, while the layer's act names no work and would take the
@@ -422,9 +457,10 @@ impl TalkLayer {
     ///
     /// The rule is the layer's own: every act it would refuse for want of a work — words to add, stopping, watching
     /// too — is the conversation's, whose picture holds the home's other things (its timers and reminders, devices,
-    /// apps) and their tools. Only the bare «как там?» keeps the layer's «nothing in work» (the stage check of 11.12:
-    /// «напомни купить хлеб завтра в 10», read as words for a work while one was going, got «Сейчас в работе ничего
-    /// нет.» and no reminder; finding 31 was the same for the face's own tools).
+    /// apps) and their tools (the stage check of 11.12: «напомни купить хлеб завтра в 10», read as words for a work while
+    /// one was going, got «Сейчас в работе ничего нет.» and no reminder; finding 31 was the same for the face's own
+    /// tools). A bare «как там?» with nothing in work too (finding 27 of the hand checks of 26.12: «сколько осталось?»,
+    /// said of a timer set a moment before, got the same words).
     pub(super) fn misses_its_work<'a>(&self, at: impl Into<Spot<'a>>, heard: &Heard) -> bool {
         // Words for a thing on the desk begin its new version: a thing found is the layer's for `add` alone.
         let (thing, a_thing_will_do) = match heard {
@@ -436,9 +472,8 @@ impl TalkLayer {
             | Heard::Cancel { thing }
             | Heard::Watch { thing }
             | Heard::Unwatch { thing } => (thing.as_deref(), false),
-            Heard::Status { thing: Some(thing) } | Heard::Project { thing: Some(thing), .. } => {
-                (Some(thing.as_str()), false)
-            }
+            Heard::Status { thing } => (thing.as_deref(), false),
+            Heard::Project { thing: Some(thing), .. } => (Some(thing.as_str()), false),
             Heard::Details => return true,
             _ => return false,
         };
@@ -462,22 +497,66 @@ impl TalkLayer {
             // where it would without that work, to the conversation (the re-check of 11.12, N44: «составь список …»
             // read as words for an outside Claude Code session was refused there, yet «Добавлю» was said).
             Found::One(work) if a_thing_will_do => !self.takes_words(&work),
+            // How a work goes that has ended, named by nobody: the question may be of anything that goes («сколько
+            // осталось?» of a timer got the weather a work had just brought: finding 37 of the hand checks of 27.12).
+            // The conversation sees that work and the rest.
+            Found::One(work) if matches!(heard, Heard::Status { thing: None }) => work.ended(),
             Found::One(_) | Found::Many(_) | Found::Gone(_) => false,
         }
+    }
+
+    /// The countdown timers that run on a device, for the reader: what a «сколько осталось?» may be about besides the
+    /// works. None run: nothing.
+    fn countdowns_part(&self, device: &str) -> String {
+        let running = self.countdowns.get().map(|running| running(device)).unwrap_or_default();
+        if running.is_empty() {
+            return String::new();
+        }
+        let clock = |seconds: u64| format!("{}:{:02}", seconds / 60, seconds % 60);
+        let timers: Vec<String> = running
+            .iter()
+            .take(TIMERS)
+            .map(|timer| {
+                let name = timer.name.as_deref().map(|name| format!("«{name}», ")).unwrap_or_default();
+                format!("{name}{} in all, {} left", clock(timer.seconds), clock(timer.left))
+            })
+            .collect();
+        format!(
+            "\nCountdown timers that run here, none of them a work: {}. A phrase about one of them — how much is left, \
+             stop it, add time — is talk: the conversation has the timers. So is one that may mean a timer or a work \
+             and does not say which.",
+            timers.join("; ")
+        )
     }
 
     /// Whether a phrase on a device is about the works: read before the talk. The desk's apps by name do not count —
     /// «какая погода» is not about the app «Погода».
     pub fn wants_reading(&self, device: &str, text: &str) -> bool {
+        self.wants_reading_but(device, text, &[])
+    }
+
+    /// `wants_reading` when a reading at the door was sure the phrase does nothing to the works `apart`
+    /// (`read_apart`): their going or being held does not make it worth reading, one more model's call on every phrase
+    /// while a task goes. A question open here, a work or a system named in the phrase, and a work that ended here of
+    /// late (the act question knows only those that go or wait) do as ever: the reader has acts that question has not
+    /// — show, put on the desk, make a project, answer.
+    pub fn wants_reading_but(&self, device: &str, text: &str, apart: &[String]) -> bool {
         if self.asked.open(device).is_some() {
             return true;
         }
         let now = now_ms();
         // A work going on here makes every phrase here worth reading; another device's does not — its talk would
         // wait for one more model call. A phrase that names a work by its title is read wherever it began (Н2).
+        // A work that goes and takes no words (a session its system only watches) does not either: nothing said can
+        // reach it and a «стоп» cannot stop it, yet it cost one more model call on every phrase for as long as it
+        // went (stage 0 of docs/plans/sense-decision-models.md). Named by its title or its system it is read as any
+        // work, below, and so is a phrase said while a question is open, above.
         let works = self.home_works(device);
-        let here = works.iter().filter(|work| work.device() == device);
-        if here.into_iter().any(|work| work.going() || now.saturating_sub(work.updated_at) < READ_WINDOW_MS) {
+        let read = |work: &&super::works::Work| match work.going() {
+            true => self.takes_words(work),
+            false => now.saturating_sub(work.updated_at) < READ_WINDOW_MS,
+        };
+        if works.iter().filter(|work| work.device() == device && !apart.contains(&work.id)).any(|work| read(&work)) {
             return true;
         }
         let wanted = stems(text);
@@ -519,6 +598,7 @@ impl TalkLayer {
                 apps.join("; ")
             ));
         }
+        text.push_str(&self.countdowns_part(device));
         if let Some(question) = self.asked.open(device) {
             let asked = question.pending.and_then(|pending| pending.question).or_else(|| {
                 self.works.get(&question.work).and_then(|work| work.question.map(|question| question.text))
@@ -538,6 +618,13 @@ impl TalkLayer {
                 text.push_str(
                     "\nIt asks whether to work in a project folder found by itself: any agreement is `answer` yes and \
                      begins the work that waited; a refusal is no and the folder is not offered again.",
+                );
+            }
+            if question.kind == Kind::Off {
+                text.push_str(
+                    "\nIt asks whether to do a task without the program it names, which is turned off: any agreement \
+                     («да», «давай», «сделай сам») is `answer` yes; a refusal («нет», «не надо», «я включу») is no; \
+                     anything else is what it is.",
                 );
             }
             if question.kind == Kind::Extra {
@@ -583,7 +670,7 @@ impl TalkLayer {
         };
         let asked = self.asked.open(device).is_some_and(|question| question.work == work.id);
         let lang = pack::of(self.lang(device)).language;
-        if picked || asked || !crate::sense::home().reflex_only(phrase, Some(lang)) {
+        if picked || asked || !self.sense().reflex_only(phrase, Some(lang)) {
             return Some(named);
         }
         tracing::info!(target: "talk", "«{phrase}» on {device}: the reader chose work {}, the phrase names none: the pick decides", work.id);
@@ -663,13 +750,16 @@ impl TalkLayer {
                     "third" => Answer::Choice(2),
                     "last" => Answer::Choice(usize::MAX),
                     "redo" => Answer::Redo { text },
-                    "wait" if question.kind == super::asked::Kind::Wait => Answer::Wait,
-                    "stop" if matches!(question.kind, super::asked::Kind::Wait | super::asked::Kind::Budget) => {
-                        Answer::Stop
-                    }
+                    "wait" if matches!(question.kind, Kind::Wait | Kind::Signin) => Answer::Wait,
+                    "stop" if matches!(question.kind, Kind::Wait | Kind::Budget | Kind::Signin) => Answer::Stop,
                     "raise" if question.kind == super::asked::Kind::Budget => Answer::Raise,
                     _ => return None,
                 };
+                // Nobody's reading but talk/allow.rs's makes a yes to a dangerous question.
+                let refuses = matches!(answer, Answer::No | Answer::Drop | Answer::Stop);
+                if !refuses && self.risky_question(&question).is_some() {
+                    return None;
+                }
                 Heard::Answer { work: question.work, question: question.kind, again: question.again, answer }
             }
             Act::Talk => return None,
@@ -850,8 +940,8 @@ mod tests {
         assert!(layer.misses_its_work(COMPUTER, &Heard::Desk { thing: Some("платы".into()) }));
         assert!(layer.misses_its_work(COMPUTER, &Heard::Status { thing: Some("поиск на Лазаде".into()) }));
         assert!(
-            !layer.misses_its_work(COMPUTER, &Heard::Status { thing: None }),
-            "a bare «как там?» stays the layer's"
+            layer.misses_its_work(COMPUTER, &Heard::Status { thing: None }),
+            "«сколько осталось?» of a timer: the picture has it, the layer does not"
         );
         // The stage check of 11.12: words or a stop no work fits are the conversation's — a reminder, a timer, a
         // device — not «Сейчас в работе ничего нет».
@@ -872,6 +962,30 @@ mod tests {
         assert!(!layer.misses_its_work(COMPUTER, &Heard::Status { thing: None }), "how the work in focus goes");
     }
 
+    /// Finding 37 of the hand checks of 27.12: a task about the weather had just ended, a timer went, and «сколько
+    /// осталось?» got the weather once more. How an ended work goes, asked with no name, is the conversation's; the
+    /// reader knows of the timers.
+    #[test]
+    fn how_much_is_left_is_not_a_question_of_an_ended_work() {
+        use crate::talk::Countdown;
+        let layer = TalkLayer::new(None, EventBus::new());
+        let weather = work(&layer, "Погода на выходные");
+        let status = |thing: Option<&str>| Heard::Status { thing: thing.map(str::to_string) };
+        assert!(!layer.misses_its_work(COMPUTER, &status(None)), "it goes");
+        layer.works.rewrite(&weather, |work| work.state = crate::talk::works::WorkState::Done);
+        assert!(layer.misses_its_work(COMPUTER, &status(None)));
+        assert!(!layer.misses_its_work(COMPUTER, &status(Some("погода"))), "asked by its name");
+
+        assert!(!layer.reading_instructions(COMPUTER).contains("Countdown timers"), "none run");
+        layer.set_countdowns(std::sync::Arc::new(|device: &str| match device {
+            COMPUTER => vec![Countdown { name: Some("Чай".into()), seconds: 120, left: 95 }],
+            _ => Vec::new(),
+        }));
+        let told = layer.reading_instructions(COMPUTER);
+        assert!(told.contains("Countdown timers that run here, none of them a work: «Чай», 2:00 in all, 1:35 left."));
+        assert!(!layer.reading_instructions("kitchen").contains("Countdown timers"), "another device's");
+    }
+
     /// The phrases of 14.11 that went wrong: each is read when the device is in the works' context, and only then.
     #[test]
     fn a_phrase_is_read_in_the_works_context_and_conversation_is_not() {
@@ -883,6 +997,33 @@ mod tests {
         work(&layer, "Испанский: слова дня");
         assert!(layer.wants_reading(COMPUTER, "Они что-то крупнее не стали."), "a work goes on");
         assert!(!layer.wants_reading("kitchen", "Они что-то крупнее не стали."), "another device's work");
+    }
+
+    /// Stage Б3 of docs/plans/sense-decision-models.md, found by the look of 25.12: the decision model was sure a phrase
+    /// is no act on the work that goes, and the fast model read it once more before the face could begin. Now a sure
+    /// reading is the word on those works. What the act question does not know stays the reader's: a work named by its
+    /// title, an open question, a work that ended here a moment ago.
+    #[test]
+    fn a_phrase_a_reading_was_sure_of_is_not_read_again() {
+        use crate::talk::reading::Told;
+        let layer = TalkLayer::new(None, EventBus::new());
+        let hotels = work(&layer, "Отели в Сочи");
+        let origin = Origin { turn: Some("t1".into()), ..Origin::computer(Activator::Text) };
+        let phrase = "Какая погода завтра?";
+        assert!(layer.read_apart(&origin, phrase).is_empty(), "nothing was sure: read as before");
+        let told = Told { text: phrase.into(), act: "home".into(), p: 0.97, works: vec![hotels.clone()] };
+        layer.readings().tell(origin.lane(), told);
+        let apart = layer.read_apart(&origin, phrase);
+        assert_eq!(apart, [hotels]);
+        assert!(!layer.wants_reading_but(COMPUTER, phrase, &apart), "the face begins at once");
+        assert!(layer.read_apart(&origin, "И на неделю?").is_empty(), "another phrase");
+        let other = Origin { turn: Some("t2".into()), ..origin.clone() };
+        assert!(layer.read_apart(&other, phrase).is_empty(), "the same words written beside it: their own reading");
+
+        assert!(layer.wants_reading_but(COMPUTER, "Покажи отели в Сочи", &apart), "a work named by its title");
+        let ended = work(&layer, "Испанский: слова дня");
+        layer.works.rewrite(&ended, |work| work.state = crate::talk::works::WorkState::Done);
+        assert!(layer.wants_reading_but(COMPUTER, phrase, &apart), "one that ended here just now was not asked about");
     }
 
     /// The window's examples go into the reader's instructions while «Чутьё учится» is on and they are applied.
@@ -957,5 +1098,25 @@ mod tests {
             layer.heard_of(COMPUTER, "Давай", yes),
             Some(Heard::Answer { work: id, question: Kind::Ready, again: false, answer: Answer::Yes })
         );
+    }
+
+    /// The reader's «yes» to a dangerous question is not taken: only talk/allow.rs reads one. Its no is.
+    #[test]
+    fn a_reading_never_allows_anything_dangerous() {
+        let layer = TalkLayer::new(None, EventBus::new());
+        let id = work(&layer, "Билеты");
+        let asks = crate::talk::works::Question::new("…".into(), u64::MAX, Kind::Permission);
+        let asks = asks.risky(Some(crate::core::danger::Danger::Outside));
+        layer.works.update(&id, |work| work.question = Some(asks.clone())).unwrap();
+        layer.asked.ask(COMPUTER, &id, Kind::Permission, false);
+        let heard = |answer: &str| {
+            let reading = choice("", Some(json!({ "act": "answer", "answer": answer }))).unwrap();
+            assert_eq!(reading.answer.as_deref(), Some(answer), "read as the model said it");
+            layer.heard_of(COMPUTER, "Да нормально всё", reading)
+        };
+        for agrees in ["yes", "fit", "new", "edit", "first", "last"] {
+            assert_eq!(heard(agrees), None, "{agrees}");
+        }
+        assert!(matches!(heard("no"), Some(Heard::Answer { answer: Answer::No, .. })));
     }
 }

@@ -179,6 +179,11 @@ const es: PartialTranslation<typeof ru> = {
     signedInKey: 'Hecho, paga con una clave de API',
     signedOut: (title: string) => `Sin hacer. Abre «${title}» en una terminal e inicia sesión.`,
     signInThere: (title: string) => `«${title}» verifica la sesión por sí mismo. Inicia sesión en él desde una terminal.`,
+    signedOutShort: 'Sin hacer',
+    openSignin: 'Abrir el inicio de sesión',
+    openSigninAgain: 'Iniciar sesión de nuevo',
+    signinOpened: 'El inicio de sesión está abierto en una terminal del ordenador de casa. Inicia sesión allí. DuoWave no ve ni la contraseña ni el código.',
+    signedUntil: (at: string) => `Válido hasta ${at}`,
     signInUnknown: 'No se puede comprobar',
     noKey: 'No hay clave. Escríbela abajo.',
     factWhy: 'Por qué no está listo',
@@ -198,18 +203,19 @@ const es: PartialTranslation<typeof ru> = {
     pathPlaceholder: '/usr/local/bin/claude',
     terms: (title: string) => `Términos de «${title}»`,
     byHandTitle: 'En una terminal',
-    byHandAbout:
-        'DuoWave ve las sesiones de Claude Code que inicias tú y responde a «cómo va». El plugin de DuoWave para Claude Code añade el resto: preguntas de permisos por voz, el fin de un turno y añadidos a la tarea. Instálalo tú con dos comandos en una terminal. Se quita igual.',
+    byHandAbout: (title: string) =>
+        `DuoWave ve las sesiones de ${title} que inicias tú y responde a «cómo va». El plugin de DuoWave para ${title} añade el resto: preguntas de permisos por voz, el fin de un turno y añadidos a la tarea. Instálalo tú con comandos en una terminal. Se quita igual.`,
     byHandShow: 'Mostrar los comandos',
     byHandInstall: 'Instalar el plugin',
     byHandRemove: 'Quitar el plugin',
-    byHandElsewhere: (path: string) => `Claude Code ya conoce otro plugin de DuoWave, de la carpeta ${path}. Quítalo primero con los comandos de «Quitar el plugin» y luego instala este.`,
+    byHandElsewhere: (title: string, path: string) => `${title} ya conoce otro plugin de DuoWave, de la carpeta ${path}. Quítalo primero con los comandos de «Quitar el plugin» y luego instala este.`,
     byHandOldLine: 'El plugin de DuoWave necesita una actualización',
-    byHandOld: (heard: string, need: string) =>
-        `El plugin de DuoWave para Claude Code está desactualizado: está instalada la versión ${heard}, se necesita ${need}. Mientras no se actualice, DuoWave no ve los pasos de las sesiones de terminal y no puede detener un paso peligroso antes de que se ejecute.`,
+    byHandOld: (title: string, heard: string, need: string) =>
+        `El plugin de DuoWave para ${title} está desactualizado: está instalada la versión ${heard}, se necesita ${need}. Mientras no se actualice, DuoWave no ve los pasos de las sesiones de terminal y no puede detener un paso peligroso antes de que se ejecute.`,
     byHandUpdate: 'Actualizar el plugin',
-    byHandUpdated: 'El plugin está actualizado. Funciona en las sesiones de Claude Code iniciadas después de esto.',
+    byHandUpdated: (title: string) => `El plugin está actualizado. Funciona en las sesiones de ${title} iniciadas después de esto.`,
     byHandUpdateByHand: 'No se pudo actualizar desde aquí. Ejecuta estos comandos en una terminal.',
+    byHandInside: (title: string) => `Luego abre «${title}» y escribe allí estos comandos uno por uno. El programa preguntará si confías en el plugin.`,
     agentsMoved: 'Los agentes y sistemas de tareas están en «Conexiones».',
 };
 

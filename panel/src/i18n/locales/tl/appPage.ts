@@ -274,7 +274,7 @@ const words: PartialTranslation<typeof ru> = {
     services: 'Gumagana sa mga serbisyo',
     servicesCount: (n: number) => `${n} ${plural(n, { one: 'serbisyo', other: 'serbisyo' })}`,
     servicesNote: 'Sapat na ang isang serbisyo sa bawat grupo. Pindutin ang isa para ikonekta ito.',
-    setCalm: 'Mga teksto lang para sa mga Agent ang laman ng set. Wala itong pinapatakbo at wala itong hinihinging Key.',
+    setCalm: 'Mga teksto lang para kay Deevi at sa mga Agent ang laman ng set. Wala itong pinapatakbo at wala itong hinihinging Key.',
     setNew: 'May bago sa set',
     setOn: 'Alam ng mga Agent ang mga kakayahang ito',
     setOff: 'Naka-off ang mga kakayahan ng set',

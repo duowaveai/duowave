@@ -28,6 +28,23 @@ const en: Translation<typeof ru> = {
         checked: 'Completed',
     },
 
+    // The one live line of an answer and of a task (docs/plans/chat-flow.md, section 1): what is done now. A kind with
+    // no words of its own reads as `other`, and as `long` once it is long.
+    doing: {
+        think: 'Thinking',
+        search: 'Searching the web',
+        fetch: (site: string) => `Reading ${site}`,
+        page: 'Reading a page',
+        read: 'Looking at the files',
+        edit: 'Preparing the file',
+        execute: 'Working it out',
+        connection: (name: string) => `Looking at ${name}`,
+        plan: 'Making a plan',
+        write: 'Writing the answer',
+        other: 'Working on it',
+        long: 'This needs some time',
+    },
+
     groups: { waits: 'Needs you', check: 'Ready to check', goes: 'Working', today: 'Done today' },
     canDo: 'I can do this',
     list: 'List of tasks',

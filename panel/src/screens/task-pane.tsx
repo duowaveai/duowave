@@ -7,6 +7,7 @@ import { useRef, useState } from 'preact/hooks';
 
 import { ApiError, api, can, problemOf, sessionStore, type BoardCard, type TaskView } from '../api';
 import { useOpenResult } from '../chat/open';
+import { useLiveRow } from '../chat/live-row';
 import { noteTalkChange, openProject, taskLooked, useTalkVersion } from '../chat/state';
 import { goingFor, isOver, tookInAll } from '../chat/task';
 import { agentCalled } from '../chat/who';
@@ -112,18 +113,21 @@ function OpenTask({
     onCard: (card: BoardCard) => void;
 }) {
     const t = tr.tasks;
-    const { row, results } = view;
+    const { results } = view;
+    const row = useLiveRow(view.row);
     const acts = useTaskActs(row);
     const openResult = useOpenResult(row.title);
     const menu = useTaskMenu(view, onClose);
+    const [opened, setOpened] = useState<string | null>(null);
+    const problem = acts.problem ?? menu.problem;
     const said = useRef<HTMLDivElement>(null);
     const fresh = useSeen(view, said);
     const top = (question?: ComponentChildren) => (
         <>
-            <TaskHead view={view} side={side} onCard={onCard} />
-            {(acts.problem ?? menu.problem) && (
+            <TaskHead view={view} row={row} side={side} onCard={onCard} />
+            {problem && (
                 <p class="k-small k-board-problem" role="alert">
-                    {acts.problem ?? menu.problem}
+                    {problem}
                 </p>
             )}
             {question}
@@ -142,8 +146,15 @@ function OpenTask({
                 <>
                     <HaltButtons row={row} acts={acts} size={18} />
                     <GoButton row={row} acts={acts} seen />
+                    {view.opens && <OpenThere opens={view.opens} onSaid={setOpened} />}
                     {menu.items.length > 0 && <MoreMenu title={row.title} items={menu.items} />}
                 </>,
+            )}
+            {/* Under the button, not over the talk: a long talk stands at its end, its top is out of sight. */}
+            {opened && (
+                <p class="k-tk-opened" role="status">
+                    {opened}
+                </p>
             )}
             {row.talk ? (
                 <div class="k-tk-said" ref={said}>
@@ -170,6 +181,25 @@ function OpenTask({
     );
 }
 
+/** «Открыть в «Claude Code»»: the task's session in its own program (hand check 4 of 27.12: it stood only behind «Подробнее»). */
+function OpenThere({ opens, onSaid }: { opens: NonNullable<TaskView['opens']>; onSaid: (said: string | null) => void }) {
+    const [busy, setBusy] = useState(false);
+    const open = () => {
+        setBusy(true);
+        onSaid(null);
+        // A refusal comes as words too («Сессия ещё открыта…»): shown, or the button does nothing to the eye (27.12).
+        api.workDo(opens.work, 'show')
+            .then((reply) => onSaid(reply.said))
+            .catch((error) => onSaid(problemOf(error)))
+            .finally(() => setBusy(false));
+    };
+    return (
+        <button type="button" class="k-tk-go is-seen" aria-busy={busy} disabled={busy} onClick={open}>
+            {tr.router.openIn(opens.title)}
+        </button>
+    );
+}
+
 /**
  * The task and what it made are seen once the person looks at the page: opened after it ended, at once; one that stood
  * open meanwhile, by their next act in its talk (`said`), its bar only leads away. The dot leaves the lists and stays on
@@ -182,12 +212,15 @@ function useSeen({ row, results }: TaskView, said: RefObject<HTMLElement>): Set<
     return fresh.current;
 }
 
-/** The name, the state in one line, and under «3 из 5» the plan, who leads and what is asked before sending. */
-function TaskHead({ view, side, onCard }: { view: TaskView; side: boolean; onCard: (card: BoardCard) => void }) {
+/**
+ * The name, the state in one line, and under «3 из 5» who leads and what is asked before sending. While the task goes its
+ * plan stands open; ended, the plan is under the same press.
+ */
+function TaskHead({ view, row, side, onCard }: { view: TaskView; row: TaskView['row']; side: boolean; onCard: (card: BoardCard) => void }) {
     const t = tr.tasks;
     const p = tr.projects;
     const panel = usePanel();
-    const { row, card, runs } = view;
+    const { card, runs } = view;
     const [unfolded, setUnfolded] = useState(false);
     const over = isOver(row);
     const tick = useSlowTick(!over);
@@ -228,7 +261,7 @@ function TaskHead({ view, side, onCard }: { view: TaskView; side: boolean; onCar
                     </button>
                 )}
             </p>
-            {unfolded && (
+            {(unfolded || (plan && !over)) && (
                 <div class="k-tk-steps1">
                     {plan && (
                         <Plan
@@ -238,9 +271,13 @@ function TaskHead({ view, side, onCard }: { view: TaskView; side: boolean; onCar
                             words={{ working: p.entryWorking, waits: p.entryWaits, skipped: p.entrySkipped, yours: p.entryYours }}
                         />
                     )}
-                    <SoFar card={card} />
-                    <Leaders card={card} onCard={onCard} />
-                    <RuleLine card={card} onCard={onCard} />
+                    {unfolded && (
+                        <>
+                            <SoFar card={card} />
+                            <Leaders card={card} onCard={onCard} />
+                            <RuleLine card={card} onCard={onCard} />
+                        </>
+                    )}
                 </div>
             )}
         </header>

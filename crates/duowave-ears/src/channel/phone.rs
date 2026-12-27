@@ -33,7 +33,7 @@ use tokio_util::sync::CancellationToken;
 use super::listen_live::{Format, Sound};
 use super::{Deps, Own, State, View, VoiceChannel, DEVICE, TALK};
 use crate::course::{self, kinds, How};
-use crate::ear::port::{Access, AudioPort, Frames};
+use crate::ear::port::{Access, AudioPort, Echo, Frames};
 use crate::speech::audio::pcm::encode_wav;
 
 /// A sound the phone does not tell played counts as played this long after its own length.
@@ -142,6 +142,11 @@ impl PhoneTalks {
     /// The device the person talks through now, when it is one of their phones.
     pub fn talking_on(&self, person: &str) -> Option<String> {
         locked(&self.talks).values().find(|talk| talk.person == person).map(|talk| talk.device.clone())
+    }
+
+    /// Whether a call of the phone is open now.
+    pub fn on(&self, device: &str) -> bool {
+        locked(&self.talks).values().any(|talk| talk.device == device)
     }
 
     /// The phone the computer's own «Готово» goes to now (a work its ear began): the phone its person talks on. The
@@ -536,8 +541,12 @@ impl AudioPort for PhonePort {
         PLAY_MARGIN
     }
 
-    fn cancels_echo(&self) -> bool {
-        self.echo
+    fn echo(&self) -> Echo {
+        if self.echo {
+            Echo::System
+        } else {
+            Echo::Nobody
+        }
     }
 
     /// A call on the phone takes its microphone, and the app ends the talk itself.

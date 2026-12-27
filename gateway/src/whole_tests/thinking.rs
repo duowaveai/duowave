@@ -71,10 +71,12 @@ fn shape(events: &[Event]) -> Vec<String> {
             What::Begun { by, .. } => format!("begun {by}"),
             What::Say { text, .. } => format!("say {text}"),
             What::Private { instead, home, .. } => format!("private {instead} {home}"),
+            What::Given { things, .. } => format!("given {}", things.len()),
             What::Wait { why, name, .. } => format!("wait {why:?} {}", name.clone().unwrap_or_default()),
             What::Ask { question, expects, .. } => format!("ask {question} {expects:?}"),
             What::Hands { hand, .. } => format!("hands {hand}"),
             What::Work { title, state, .. } => format!("work {title:?} {state:?}"),
+            What::Doing(doing) => format!("doing {:?}", doing.kind),
             What::Went { to } => format!("went {to}"),
             What::Talk { on } => format!("talk {on}"),
             What::Handoff { .. } => "handoff".into(),
@@ -737,6 +739,12 @@ async fn a_risky_hand_is_asked_first_and_runs_after_yes() {
     yes.text = "да".into();
     yes.opened = Opened::Window;
     yes.context = Context { answer_to: Some("question".into()), after: Some(After::Ask), ..Context::default() };
+    // Another's «да» (docs/plans/voices-apart.md) runs nothing, and the question waits on for the person's own.
+    let mut another = yes.clone();
+    another.turn = "t-3".into();
+    another.who.voice = Some(crate::door::Voice::Other);
+    let kept = ear(&ours, another, |_, _, _| panic!("not on another's «да»")).await;
+    assert!(hands_of(&kept).is_empty(), "{kept:?}");
     let opened = ear(&ours, yes, |device, hand, _| {
         assert_eq!((device, hand), ("kitchen", "door.open"));
         Some((true, None))
@@ -747,6 +755,45 @@ async fn a_risky_hand_is_asked_first_and_runs_after_yes() {
         opened.iter().any(|event| matches!(&event.what, What::Say { text, .. } if text == "Готово.")),
         "{opened:?}"
     );
+}
+
+/// An offer of the face («Поручить агенту?») is taken by the person's «да», not by another's voice: it waits on
+/// (docs/plans/voices-apart.md).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn another_s_yes_takes_no_offer() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let offers = &app.talk.asked;
+    offers.offer("computer", "Поручить агенту?", "сравни тарифы", None);
+    let mut another = phrase("t-1", "да", Opened::Window, Context::default());
+    another.who.voice = Some(crate::door::Voice::Other);
+    let events = talk(&*app.thinking, another).await;
+    assert!(offers.offer_open("computer").is_some(), "it waits for the person: {events:?}");
+    let mut no = phrase("t-2", "нет", Opened::Window, Context::default());
+    no.who.voice = Some(crate::door::Voice::Other);
+    talk(&*app.thinking, no).await;
+    assert!(offers.offer_open("computer").is_some(), "nor does another's «нет» take it away");
+    talk(&*app.thinking, phrase("t-3", "нет", Opened::Window, Context::default())).await;
+    assert!(offers.offer_open("computer").is_none(), "the person's does");
+}
+
+/// Words the open window let go change no language: a noise read as «Yeah» left a Russian home asking in English (finding
+/// 39 of the hand checks of 27.12). Said to the home, they do.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_the_window_let_go_leave_the_home_its_language() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    app.talk.heard_in("computer", "ru");
+    let english = |turn: &str, opened, voice| {
+        let mut phrase = phrase(turn, "Yeah, that is what they told me", opened, Context::default());
+        phrase.who.voice = voice;
+        phrase
+    };
+    let let_go = talk(&*app.thinking, english("t-1", Opened::Window, Some(crate::door::Voice::Other))).await;
+    assert!(shape(&let_go).iter().any(|event| event.starts_with("end Dropped")), "{let_go:?}");
+    assert_eq!(app.talk.lang("computer"), "ru");
+    talk(&*app.thinking, english("t-2", Opened::Button, None)).await;
+    assert_eq!(app.talk.lang("computer"), "en");
 }
 
 /// The card live for typed phrases, the model at home too (D7 off for the test).
@@ -1204,8 +1251,9 @@ async fn the_face_s_talk_mode_begins_the_talk_by_voice_only() {
     let ours = ours_on(&app, dialog);
     let events = talk(&*ours, phrase("t-1", "не уходи, я ещё подумаю вслух", Opened::Button, Context::default())).await;
     holds_the_contract("t-1", &events);
-    // The tool's `wait` may come before its line or after it: the order of the two is not the test's.
-    let shaped: Vec<String> = shape(&events).into_iter().filter(|event| !event.starts_with("wait")).collect();
+    // The tool's `wait` and `doing` may come before its line or after it: the order of them is not the test's.
+    let other = |event: &String| !event.starts_with("wait") && !event.starts_with("doing");
+    let shaped: Vec<String> = shape(&events).into_iter().filter(other).collect();
     assert_eq!(shaped[shaped.len() - 3..], ["say Слушаю.", "talk true", "end Answered None Слушаю."], "{shaped:?}");
     let offered: Vec<String> = llm.requests.lock().unwrap()[0].tools.iter().map(|tool| tool.name.clone()).collect();
     assert!(offered.contains(&"talk_mode".to_string()), "{offered:?}");
@@ -1391,6 +1439,73 @@ async fn the_screen_s_question_and_the_mouse_s_pause_are_said_with_no_talk() {
     assert_eq!((said.notice, said.text), (format!("work:{}", work.id), line));
 }
 
+/// docs/plans/voiced-results.md, rules 1 and 3: what was asked on a phone is said into its call, in quiet hours too,
+/// through the switch of Thinking (it took a phone for a station and dropped every notice for it) and once: the
+/// outbox has no copy for a speaker.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_phone_in_a_call_hears_its_result_in_quiet_hours() {
+    use duowave_brain::door::Unasked;
+    const PHONE: &str = "phone:p1";
+    struct Calls;
+    impl crate::talk::PhoneEars for Calls {
+        fn open(&self, device: &str) -> bool {
+            device == PHONE
+        }
+        fn computer_moved(&self) -> Option<String> {
+            None
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let minute = crate::outbox::local_minute(crate::utils::time::now_ms(), crate::talk::chat::home_zone());
+    let hours = crate::settings::definitions::QuietHours { from: minute, to: (minute + 120) % (24 * 60) };
+    app.settings.set(&crate::settings::definitions::QUIET_HOURS, &hours, None).unwrap();
+    app.talk.set_phones(Arc::new(Calls));
+    let parts: crate::talk::Parts = crate::platform::http::Provides::provide(app.as_ref());
+    let people = crate::links::thinking::people(&app.access);
+    let talk = TalkThinking::on(parts, app.personas.clone(), people, PHONE);
+    let door = crate::links::thinking::door(&app, Arc::new(talk));
+    let mut heard = door.notices();
+    let ready = |title: &str| {
+        let work = app.talk.works.create(crate::talk::works::NewWork {
+            kind: crate::talk::layer::APP,
+            face: None,
+            executor: "workshop".into(),
+            target: None,
+            title: title.into(),
+            brief: title.into(),
+            // A phone's ear names what it was called by, as the computer's does.
+            origin: crate::talk::Origin { name: Some("app".into()), ..crate::talk::Origin::station(PHONE, true) },
+            again: false,
+        });
+        app.talk
+            .works
+            .update(&work.id, |work| {
+                work.state = crate::talk::works::WorkState::Done;
+                work.result = Some(crate::talk::works::WorkResult {
+                    line: format!("{title}: готово."),
+                    ..Default::default()
+                });
+            })
+            .expect("the work");
+        told(&app, &work.id, "ready");
+        work.id
+    };
+
+    let work = ready("Рецепт борща");
+    // The end of a work takes its question back first: only what is to be said counts here.
+    let mut said = Vec::new();
+    while let Some(outside) = next_outside(&mut heard).await {
+        if let Unasked::Notice(notice) = outside {
+            said.push(notice);
+        }
+    }
+    assert_eq!(said.len(), 1, "said into the call, once: {said:?}");
+    let notice = said.remove(0);
+    assert_eq!((notice.notice, notice.text.as_str()), (format!("work:{work}"), "Рецепт борща: готово."));
+    assert!(notice.waited, "at night too");
+}
+
 // ── «Чутьё»'s `act` before the face (docs/plans/continuous-talk-b.md, Б4–Б5; continuous-talk-b9.md, step 2) ─────────
 
 /// A work begun by the computer's ear, going now.
@@ -1408,9 +1523,9 @@ fn acting_work(app: &Arc<App>, title: &str) -> crate::talk::works::Work {
     app.talk.works.update(&work.id, |work| work.state = crate::talk::works::WorkState::Working).expect("the work")
 }
 
-/// The active row of `act` about a turn, as the journal keeps it.
-fn act_row(about: &str) -> Option<duowave_brain::sense::journal::Row> {
-    let journal = duowave_brain::sense::home().journal()?.clone();
+/// The active row of `act` about a turn, as this gateway's journal keeps it.
+fn act_row(app: &App, about: &str) -> Option<duowave_brain::sense::journal::Row> {
+    let journal = app.talk.sense().journal()?.clone();
     journal
         .rows(duowave_brain::sense::Kind::Act, 500)
         .into_iter()
@@ -1431,7 +1546,7 @@ async fn with_one_work_acting_a_status_and_a_stop_are_done_with_no_model() {
     let status = talk(&*ours, phrase("aim-status", "ну как там?", Opened::Button, Context::default())).await;
     holds_the_contract("aim-status", &status);
     assert!(shape(&status).iter().any(|event| event.starts_with("say ")), "{status:?}");
-    assert_eq!(act_row("aim-status").and_then(|row| row.acted), Some(format!("status:{label}")));
+    assert_eq!(act_row(&app, "aim-status").and_then(|row| row.acted), Some(format!("status:{label}")));
 
     let empty = talk(&*ours, phrase("aim-empty", "Э-э…", Opened::Button, Context::default())).await;
     assert_eq!(shape(&empty), ["end Dropped None "], "let go: nothing said");
@@ -1439,7 +1554,7 @@ async fn with_one_work_acting_a_status_and_a_stop_are_done_with_no_model() {
     let stop = talk(&*ours, phrase("aim-stop", "ээ, стоп", Opened::Button, Context::default())).await;
     holds_the_contract("aim-stop", &stop);
     assert_eq!(app.talk.works.get(&work.id).unwrap().state, crate::talk::works::WorkState::Stopped);
-    assert_eq!(act_row("aim-stop").and_then(|row| row.acted), Some(format!("cancel:{label}")));
+    assert_eq!(act_row(&app, "aim-stop").and_then(|row| row.acted), Some(format!("cancel:{label}")));
     assert!(llm.requests.lock().unwrap().is_empty(), "no model was asked");
     // Each is a request of the journal, answered (Б9, step 5): the chat keeps the words and the line said.
     let journaled = app.requests.recent_views(20);
@@ -1517,6 +1632,22 @@ async fn a_stop_said_into_a_second_look_is_read_with_it() {
     assert!(llm.requests.lock().unwrap().is_empty(), "no model was asked");
 }
 
+/// The desktop app starts its gateway again inside itself (after the first password, on a new port): the one started
+/// after another asks its own «Чутьё» and writes to its own journal. Asked of the one before, a decision model was not
+/// known there, then had no key (the owner's check of 25.12).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_gateway_started_after_another_asks_its_own_sense() {
+    let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    let [before, after] = [app(dirs[0].path(), "echo"), app(dirs[1].path(), "echo")];
+    for (app, other, turn) in [(&after, &before, "started-again"), (&before, &after, "started-before")] {
+        let (ours, _) = counted(app);
+        acting_work(app, "Отели");
+        talk(&*ours, phrase(turn, "ну как там?", Opened::Button, Context::default())).await;
+        assert!(act_row(app, turn).is_some(), "{turn}: the row stands in its own journal");
+        assert!(act_row(other, turn).is_none(), "{turn}: and not in the other's");
+    }
+}
+
 /// With two works acting the words pick none: the face gets «стоп» and answers it; the row says the face did it with
 /// no work tool (`home`). A typed phrase is asked the same (Б9, step 2).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1529,10 +1660,10 @@ async fn with_two_works_acting_the_face_gets_the_phrase() {
     let events = talk(&*ours, phrase("aim-two", "стоп", Opened::Button, Context::default())).await;
     holds_the_contract("aim-two", &events);
     assert_eq!(llm.requests.lock().unwrap().len(), 1, "the face answered");
-    let row = act_row("aim-two").expect("the row");
+    let row = act_row(&app, "aim-two").expect("the row");
     assert_eq!((row.pick, row.acted.as_deref()), (None, Some("home")));
     talk(&*ours, phrase("aim-typed", "стоп", Opened::Text, Context::default())).await;
-    let typed = act_row("aim-typed").expect("typed: asked too");
+    let typed = act_row(&app, "aim-typed").expect("typed: asked too");
     assert_eq!((typed.pick, typed.acted.as_deref()), (None, Some("home")));
 }
 
@@ -1546,7 +1677,7 @@ async fn the_face_s_work_tools_write_what_was_done_with_a_passed_phrase() {
     acting_work(&app, "Билеты");
     let label = app.talk.label_of("computer", &hotels);
     let origin = crate::talk::Origin { device: "computer".into(), ..crate::talk::Origin::station("computer", true) };
-    let sense = duowave_brain::sense::home();
+    let sense = app.talk.sense();
     let passed = |about: &str, text: &str| {
         let mut question = duowave_brain::sense::Question::new(duowave_brain::sense::Kind::Act, text);
         question.about = Some(about.to_string());
@@ -1560,12 +1691,222 @@ async fn the_face_s_work_tools_write_what_was_done_with_a_passed_phrase() {
     let _ = app.talk.add(origin.clone(), "и только с бассейном", Some(&label), false).await;
     let _ = app.talk.act(&origin, "status", Some(&label)).await;
     app.talk.aim_done("computer", "aim-add");
-    assert_eq!(act_row("aim-add").and_then(|row| row.acted), Some(format!("add:{label}")), "the first tool's");
+    assert_eq!(act_row(&app, "aim-add").and_then(|row| row.acted), Some(format!("add:{label}")), "the first tool's");
 
     // The face's stop is a hold (Б9); a work that cannot be held ends.
     passed("aim-stop", "отели больше не надо");
     app.talk.act(&origin, "pause", Some(&label)).await.expect("stopped");
     app.talk.aim_done("computer", "aim-stop");
-    assert_eq!(act_row("aim-stop").and_then(|row| row.acted), Some(format!("pause:{label}")));
-    assert_eq!(act_row("aim-add").and_then(|row| row.outcome).as_deref(), Some("stopped_soon"));
+    assert_eq!(act_row(&app, "aim-stop").and_then(|row| row.acted), Some(format!("pause:{label}")));
+    assert_eq!(act_row(&app, "aim-add").and_then(|row| row.outcome).as_deref(), Some("stopped_soon"));
+
+    // Two phrases typed side by side: what was done with each goes to its own row, whichever was passed last.
+    let typed = |turn: &str| crate::talk::Origin {
+        turn: Some(turn.into()),
+        ..crate::talk::Origin::computer(crate::talk::Activator::Text)
+    };
+    let (first, second) = (typed("aim-first"), typed("aim-second"));
+    passed("aim-first", "и с завтраком");
+    passed("aim-second", "как там билеты");
+    app.talk.aim_passed(first.lane(), "aim-first");
+    app.talk.aim_passed(second.lane(), "aim-second");
+    let _ = app.talk.act(&first, "status", Some(&label)).await;
+    app.talk.aim_done(first.lane(), "aim-first");
+    app.talk.aim_done(second.lane(), "aim-second");
+    assert_eq!(act_row(&app, "aim-first").and_then(|row| row.acted), Some(format!("status:{label}")));
+    assert_eq!(act_row(&app, "aim-second").and_then(|row| row.acted).as_deref(), Some("home"));
+
+    // Sent away by «Сам или агенту» beside it: the row says where the words went, not that the face kept them,
+    // whichever of the two was first.
+    use crate::talk::address::Pick;
+    let (new, more) = (typed("aim-new"), typed("aim-more"));
+    passed("aim-new", "найди билеты в Прагу");
+    app.talk.aim_passed(new.lane(), "aim-new");
+    app.talk.picked(&new, "найди билеты в Прагу", Pick::new_task("sense", Some(0.95)));
+    passed("aim-more", "и с завтраком");
+    app.talk.picked(&more, "и с завтраком", Pick::work("sense", &hotels.id).why("continues"));
+    app.talk.aim_passed(more.lane(), "aim-more");
+    app.talk.aim_done(new.lane(), "aim-new");
+    app.talk.aim_done(more.lane(), "aim-more");
+    assert_eq!(act_row(&app, "aim-new").and_then(|row| row.acted).as_deref(), Some("new"));
+    assert_eq!(act_row(&app, "aim-more").and_then(|row| row.acted), Some(format!("add:{label}")));
+}
+
+// ── One reading at the door (docs/plans/sense-decision-models.md, stage Б) ───────────────────────────────────────────
+
+/// A decision server's answer, sure that the face answers and that the phrase is no act on the works.
+fn sure_of_the_face() -> (u16, serde_json::Value) {
+    use serde_json::json;
+    let sure = |pick: &str, others: &[&str]| {
+        let mut numbers = serde_json::Map::new();
+        numbers.insert(pick.to_string(), json!(0.97));
+        for other in others {
+            numbers.insert(other.to_string(), json!(0.01));
+        }
+        json!({ "type": "choice", "choice": pick, "probabilities": numbers })
+    };
+    let answers = json!({
+        "who": sure("self", &["think", "agent"]),
+        "to": sure("new", &[]),
+        "act": sure("home", &["status", "pause", "cancel"]),
+        "work": sure("none", &[]),
+        "groups": sure("none", &["web"]),
+    });
+    (200, json!({ "model": "jev-test", "answers": answers, "usage": { "input_tokens": 1100, "output_tokens": 6 } }))
+}
+
+/// A decision model `jev-test` of a provider added as the panel adds one, at `url`. Its checks passed, alone and in a
+/// reading, in the home's language: put here in place of running them. Gives the provider and that language.
+fn decision_model_checked(app: &Arc<App>, url: &str) -> (String, String) {
+    use duowave_brain::dialog::brain::ProviderInput;
+    use duowave_brain::dialog::sense_models::{home_lang, Checked, SenseModels, Small, CHECK_TIMES, SENSE_MODELS};
+    use duowave_brain::sense::Kind as Asked;
+    use serde_json::json;
+    let added = ProviderInput::from_value(json!({ "preset": "custom-openai", "baseUrl": url }));
+    let provider = app.brain.add(&added, None).expect("the provider").id;
+    app.brain.set_decision_models(&provider, &["jev-test".to_string()], None).expect("its decision model");
+    let lang = home_lang();
+    let check = Checked {
+        provider: provider.clone(),
+        model: "jev-test".into(),
+        lang: lang.clone(),
+        right: 54,
+        total: 54,
+        passed: true,
+        bar: Some(0.85),
+        ms_median: Some(250),
+        ms_p95: Some(300),
+        times: Some(CHECK_TIMES),
+        ..Checked::default()
+    };
+    let kinds = [Asked::Agent, Asked::Screen, Asked::Act];
+    let small = Small {
+        provider: provider.clone(),
+        model: "jev-test".into(),
+        decides: true,
+        check: Some(check.clone()),
+        act_check: Some(check.clone()),
+        screen_check: Some(check.clone()),
+        reading: kinds.iter().map(|kind| (kind.as_str().to_string(), check.clone())).collect(),
+        ..Small::default()
+    };
+    app.settings.set(&SENSE_MODELS, &SenseModels { small: Some(small), ..SenseModels::default() }, None).unwrap();
+    (provider, lang)
+}
+
+/// What reached a decision server about one phrase, as JSON. A gateway asks its own «Чутьё», but the ears ask the one
+/// set last in the process, so a question of another test's phrase may come to this server meanwhile: not counted.
+fn sent_to(stub: &duowave_brain::dialog::llm::decisions::tests::Stub, phrase: &str) -> Vec<serde_json::Value> {
+    let asked = stub.asked.lock().unwrap();
+    let bodies = asked.iter().filter_map(|(_, body, _)| serde_json::from_str::<serde_json::Value>(body).ok());
+    bodies.filter(|body| body["state"]["phrase"] == serde_json::json!(phrase)).collect()
+}
+
+/// A phrase through the computer's door while a work goes, with a decision model whose checks passed: the questions
+/// its turn will ask «Чутьё» — «сам или агенту», the act on the works — are planned at the door and reach the model
+/// as one request, with what a reading asks beside them; the phrase's turn asks each as it was planned, and «сам или
+/// агенту» is answered from the reading. With no decision model nothing is planned.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_phrase_at_the_door_is_read_by_the_decision_model_in_one_request() {
+    use duowave_brain::dialog::llm::decisions::tests::stub;
+    use duowave_brain::dialog::sense_models::home_lang;
+    use duowave_brain::sense::Kind as Asked;
+    use serde_json::{json, Value};
+    let (stub, url) = stub().await;
+    *stub.answer.lock().unwrap() = sure_of_the_face();
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let door = crate::links::thinking::door(&app, talk_of(&app));
+    acting_work(&app, "Отели");
+
+    // No decision model: nothing is planned, and nothing asked of one.
+    let events = talk(&*door, phrase("read-0", "Что нового в мире?", Opened::Button, Context::default())).await;
+    holds_the_contract("read-0", &events);
+    assert!(app.talk.readings().of_turn("read-0").is_none());
+
+    let (provider, lang) = decision_model_checked(&app, &url);
+
+    let events = talk(&*door, phrase("read-1", "Что нового в мире?", Opened::Button, Context::default())).await;
+    holds_the_contract("read-1", &events);
+    // Planned at the door: «сам или агенту» and the act on the works, as their parts ask them.
+    let reading = app.talk.readings().of_turn("read-1").expect("a reading was planned for the phrase");
+    let planned: Vec<Asked> = reading.planned.questions.iter().map(|question| question.kind).collect();
+    assert_eq!(planned, [Asked::Agent, Asked::Act]);
+    assert!(reading.planned.questions.iter().all(|question| question.device.as_deref() == Some("computer")));
+    assert!(reading.asked(), "somebody asked: the request went");
+
+    // What reached the decision model: readings, by the place they name.
+    let sent: Vec<Value> = sent_to(&stub, "Что нового в мире?");
+    let readings: Vec<&Value> = sent.iter().filter(|body| body["state"].get("place").is_some()).collect();
+    assert_eq!(readings.len(), 1, "one reading for the phrase: {sent:?}");
+    let one = readings[0];
+    assert_eq!(one["model"], json!("jev-test"));
+    assert_eq!(one["state"]["phrase"], json!("Что нового в мире?"));
+    assert_eq!(one["state"]["place"], json!("the home's chat"));
+    for key in ["language", "context", "said", "moment"] {
+        assert!(one["state"].get(key).is_some(), "the state has `{key}`: {one}");
+    }
+    for id in ["who", "act", "work", "groups"] {
+        assert!(one["questions"].get(id).is_some(), "the reading asks `{id}`: {one}");
+    }
+    assert!(one["questions"].get("screen").is_none(), "no part takes the screen's phrases here");
+    assert!(one["state"]["moment"].as_str().is_some_and(|moment| moment.contains("«Отели»")), "{one}");
+
+    // While the home's language is the one of the checks, the kinds are taken from the reading: nothing else is
+    // asked of the model, and «сам или агенту» is answered by it under the reading's name. (The language is the
+    // process's own, and another test may change it meanwhile: then the reading is asked beside, as before its check.)
+    if home_lang() == lang {
+        assert_eq!(sent.len(), 1, "the model was asked once for the phrase: {sent:?}");
+        let rows = duowave_brain::sense::journal::Journal::new(app.db.clone(), 100).rows(Asked::Agent, 20);
+        let named = format!("{provider}/jev-test+reading");
+        let row = rows.iter().find(|row| row.model.as_deref() == Some(named.as_str())).expect("the reading's answer");
+        assert_eq!((row.pick.as_deref(), row.by.as_deref(), row.shadow), (Some("self"), Some("small"), false));
+    }
+}
+
+/// A phrase typed in the panel's chat passes no switch: it is planned where it enters our Thinking, so its questions
+/// reach the decision model in one request as a said phrase's do.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_phrase_typed_in_the_chat_is_read_in_one_request_as_a_said_one() {
+    use duowave_brain::dialog::llm::decisions::tests::stub;
+    use duowave_brain::dialog::sense_models::home_lang;
+    use serde_json::{json, Value};
+    let (stub, url) = stub().await;
+    *stub.answer.lock().unwrap() = sure_of_the_face();
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    acting_work(&app, "Отели");
+    let (_, lang) = decision_model_checked(&app, &url);
+    let principal = app.access.household.speaker(None);
+    let typed = crate::talk::Turn {
+        text: "Который час?".into(),
+        origin: crate::talk::Origin::computer(crate::talk::Activator::Text),
+        heard: None,
+        voice: false,
+        screen: true,
+        fresh: false,
+        named: false,
+        tools: crate::skills::tools::ToolsKind::Conversation,
+        files: Vec::new(),
+    };
+    let mut said = crate::thinking::panel::talk(&app.thinking, &principal, &typed);
+    let mut seen = Vec::new();
+    while let Some(event) = said.events.recv().await {
+        seen.push(event);
+    }
+    assert!(matches!(seen.last(), Some(crate::talk::TalkEvent::Done { .. })), "{seen:?}");
+
+    let sent: Vec<Value> = sent_to(&stub, "Который час?");
+    let readings: Vec<&Value> = sent.iter().filter(|body| body["state"].get("place").is_some()).collect();
+    assert_eq!(readings.len(), 1, "one reading for the typed phrase: {sent:?}");
+    assert_eq!(readings[0]["state"]["said"], json!("typed in the chat"));
+    let one = readings[0];
+    assert_eq!(one["state"]["phrase"], json!("Который час?"));
+    for id in ["who", "act", "work", "groups"] {
+        assert!(one["questions"].get(id).is_some(), "the reading asks `{id}`: {one}");
+    }
+    // While the home's language is the one of the checks, nothing else is asked of the model (see the test above).
+    if home_lang() == lang {
+        assert_eq!(sent.len(), 1, "the model was asked once for the typed phrase: {sent:?}");
+    }
 }

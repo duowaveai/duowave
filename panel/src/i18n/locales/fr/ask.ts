@@ -38,6 +38,8 @@ const fr: PartialTranslation<typeof ru> = {
         later: 'Pas maintenant',
         putOff: 'Reporté',
         unfold: (head: string) => `Déplier : ${head}`,
+        /** Where the home lets no such yes: over the web, on a phone it was taken from. */
+        onlyHome: 'Vous pouvez l’autoriser à la maison, dans la fenêtre DuoWave.',
         tapOnly: 'Par appui uniquement',
         working: 'Envoi de la réponse…',
     },

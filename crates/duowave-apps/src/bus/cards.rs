@@ -1167,10 +1167,10 @@ fn shown(title: &str, card: &Value, reader: Reader) -> String {
     let delta = text(card.get("delta").and_then(|delta| delta.get("text")));
     let mut head = title.trim().to_string();
     if let Some(big) = big {
-        head = format!("{head}: {big}");
+        head = if head.is_empty() { big.to_string() } else { format!("{head}: {big}") };
     }
     if let Some(delta) = delta {
-        head = format!("{head}, {delta}");
+        head = if head.is_empty() { delta.to_string() } else { format!("{head}, {delta}") };
     }
     let mut things = things_said(card, reader);
     let listed = things.is_some();
@@ -1360,6 +1360,8 @@ mod tests {
             assert!(!speech("", &card).trim().is_empty(), "«{part}» has no words for the voice");
         }
         assert_eq!(speech("", &json!({ "progress": {"value": 0.4} })), "40 %");
+        let euro = json!({ "big": "101,20 ₽", "delta": { "text": "+0,4%" }, "cap": "Евро" });
+        assert_eq!(speech("", &euro), "101,20 ₽, +0,4%. Евро");
         assert!(speech("", &json!({ "rings": [{"label": "Чай", "endsAt": "2026-11-13T10:00:00Z"}] }))
             .starts_with("Чай — до "));
     }

@@ -179,6 +179,11 @@ const bn: PartialTranslation<typeof ru> = {
     signedInKey: 'হয়ে গেছে, API কী দিয়ে টাকা দেয়',
     signedOut: (title: string) => `হয়নি। টার্মিনালে “${title}” খুলে সাইন ইন করুন।`,
     signInThere: (title: string) => `“${title}” নিজেই সাইন ইন পরীক্ষা করে। টার্মিনালে তাতে সাইন ইন করুন।`,
+    signedOutShort: 'হয়নি',
+    openSignin: 'সাইন ইন খুলুন',
+    openSigninAgain: 'আবার সাইন ইন করুন',
+    signinOpened: 'বাড়ির কম্পিউটারের টার্মিনালে সাইন ইন খোলা আছে। সেখানেই সাইন ইন করুন। DuoWave পাসওয়ার্ড বা কোড কোনোটাই দেখে না।',
+    signedUntil: (at: string) => `${at} পর্যন্ত কার্যকর`,
     signInUnknown: 'পরীক্ষা করা যায় না',
     noKey: 'কী নেই। নিচে লিখুন।',
     factWhy: 'কেন প্রস্তুত নয়',
@@ -198,18 +203,19 @@ const bn: PartialTranslation<typeof ru> = {
     pathPlaceholder: '/usr/local/bin/claude',
     terms: (title: string) => `“${title}”-এর শর্তাবলি`,
     byHandTitle: 'টার্মিনালে',
-    byHandAbout:
-        'আপনি নিজে যে Claude Code সেশন শুরু করেন DuoWave সেগুলো দেখে আর “কী চলছে”-র উত্তর দেয়। Claude Code-এর জন্য DuoWave-এর প্লাগইন বাকিটা যোগ করে: ভয়েসে অনুমতির প্রশ্ন, পালার শেষ আর কাজে সংযোজন। টার্মিনালে দুটি কমান্ড দিয়ে নিজে ইনস্টল করুন। একইভাবে সরানো যায়।',
+    byHandAbout: (title: string) =>
+        `আপনি নিজে যে ${title} সেশন শুরু করেন DuoWave সেগুলো দেখে আর “কী চলছে”-র উত্তর দেয়। ${title}-এর জন্য DuoWave-এর প্লাগইন বাকিটা যোগ করে: ভয়েসে অনুমতির প্রশ্ন, পালার শেষ আর কাজে সংযোজন। টার্মিনালে কমান্ড দিয়ে নিজে ইনস্টল করুন। একইভাবে সরানো যায়।`,
     byHandShow: 'কমান্ড দেখান',
     byHandInstall: 'প্লাগইন ইনস্টল করুন',
     byHandRemove: 'প্লাগইন সরান',
-    byHandElsewhere: (path: string) => `Claude Code আগে থেকেই ${path} ফোল্ডারের আরেকটি DuoWave প্লাগইন চেনে। আগে “প্লাগইন সরান” কমান্ড দিয়ে সেটি সরান, তারপর এটি ইনস্টল করুন।`,
+    byHandElsewhere: (title: string, path: string) => `${title} আগে থেকেই ${path} ফোল্ডারের আরেকটি DuoWave প্লাগইন চেনে। আগে “প্লাগইন সরান” কমান্ড দিয়ে সেটি সরান, তারপর এটি ইনস্টল করুন।`,
     byHandOldLine: 'DuoWave প্লাগইন আপডেট করা দরকার',
-    byHandOld: (heard: string, need: string) =>
-        `Claude Code-এর DuoWave প্লাগইন পুরনো: ${heard} সংস্করণ আছে, ${need} লাগবে। আপডেট না হওয়া পর্যন্ত DuoWave টার্মিনাল সেশনের ধাপগুলো দেখে না আর বিপজ্জনক ধাপ চলার আগে থামাতে পারে না।`,
+    byHandOld: (title: string, heard: string, need: string) =>
+        `${title}-এর DuoWave প্লাগইন পুরনো: ${heard} সংস্করণ আছে, ${need} লাগবে। আপডেট না হওয়া পর্যন্ত DuoWave টার্মিনাল সেশনের ধাপগুলো দেখে না আর বিপজ্জনক ধাপ চলার আগে থামাতে পারে না।`,
     byHandUpdate: 'প্লাগইন আপডেট করুন',
-    byHandUpdated: 'প্লাগইন আপডেট হয়েছে। এর পরে শুরু হওয়া Claude Code সেশনে কাজ করবে।',
+    byHandUpdated: (title: string) => `প্লাগইন আপডেট হয়েছে। এর পরে শুরু হওয়া ${title} সেশনে কাজ করবে।`,
     byHandUpdateByHand: 'এখান থেকে আপডেট হয়নি। টার্মিনালে এই কমান্ডগুলো চালান।',
+    byHandInside: (title: string) => `এরপর “${title}” খুলে সেখানে এই কমান্ডগুলো একে একে দিন। প্রোগ্রাম জানতে চাইবে আপনি প্লাগইনটিকে বিশ্বাস করেন কি না।`,
     agentsMoved: 'এজেন্ট আর কাজের সিস্টেম “সংযোগ”-এ আছে।',
 };
 

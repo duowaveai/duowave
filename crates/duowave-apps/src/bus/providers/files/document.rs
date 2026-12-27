@@ -63,6 +63,17 @@ pub struct Sheet {
     pub name: String,
     /// Values as people see them, no formulas; the rows are of their own length.
     pub rows: Vec<Vec<String>>,
+    /// The number each of them has in the sheet; empty: they go 1, 2, 3…
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub numbers: Vec<u32>,
+}
+
+impl Sheet {
+    fn new(name: String, rows: Vec<(usize, Vec<String>)>) -> Sheet {
+        let told = rows.iter().enumerate().any(|(at, (number, _))| *number != at + 1);
+        let (numbers, rows): (Vec<u32>, _) = rows.into_iter().map(|(number, row)| (number as u32, row)).unzip();
+        Sheet { name, rows, numbers: if told { numbers } else { Vec::new() } }
+    }
 }
 
 /// How much of a document goes to the panel.
@@ -105,7 +116,7 @@ pub fn read(path: &Path, head: bool) -> Result<Read, String> {
             Ok(Read::Table { cut: cut_sheets(&mut sheets, &room), sheets })
         }
         "csv" | "tsv" => {
-            let mut sheets = vec![Sheet { name: String::new(), rows: values(&plain(path)?) }];
+            let mut sheets = vec![Sheet::new(String::new(), values(&plain(path)?))];
             Ok(Read::Table { cut: cut_sheets(&mut sheets, &room), sheets })
         }
         kind => {
@@ -157,6 +168,7 @@ fn cut_sheets(sheets: &mut Vec<Sheet>, room: &Room) -> bool {
     for sheet in sheets {
         cut |= sheet.rows.len() > room.rows || sheet.rows.iter().any(|row| row.len() > room.columns);
         sheet.rows.truncate(room.rows);
+        sheet.numbers.truncate(room.rows);
         sheet.rows.iter_mut().for_each(|row| row.truncate(room.columns));
     }
     cut
@@ -611,9 +623,9 @@ pub fn excel(path: &Path) -> Result<Vec<Sheet>, String> {
             .unwrap_or_else(|| format!("worksheets/sheet{}.xml", at + 1));
         let Some(xml) = part(&mut archive, &format!("xl/{target}")) else { continue };
         let rows = cells.rows(&xml);
-        letters += rows.iter().flatten().map(|cell| cell.chars().count()).sum::<usize>();
+        letters += rows.iter().flat_map(|(_, row)| row).map(|cell| cell.chars().count()).sum::<usize>();
         if !rows.is_empty() {
-            found.push(Sheet { name, rows });
+            found.push(Sheet::new(name, rows));
         }
         // What nobody would look through to its end.
         if letters > 8 * MOST {
@@ -767,9 +779,9 @@ struct Cells {
 }
 
 impl Cells {
-    /// A sheet's rows by their columns: no empty ones at its ends, one between two parts.
-    fn rows(&self, xml: &str) -> Vec<Vec<String>> {
-        let mut rows: Vec<Vec<String>> = Vec::new();
+    /// A sheet's rows by their columns, each with its number: no empty ones at its ends, one between two parts.
+    fn rows(&self, xml: &str) -> Vec<(usize, Vec<String>)> {
+        let mut rows: Vec<(usize, Vec<String>)> = Vec::new();
         let mut row: Vec<String> = Vec::new();
         // The last row with something in it, as the sheet counts them.
         let (mut number, mut last) = (0usize, 0usize);
@@ -792,10 +804,10 @@ impl Cells {
                         continue;
                     }
                     if !rows.is_empty() && number > last + 1 {
-                        rows.push(Vec::new());
+                        rows.push((last + 1, Vec::new()));
                     }
                     last = number;
-                    rows.push(row);
+                    rows.push((number, row));
                 }
                 Piece::Open("c", attributes) => {
                     cell = Some(Cell {
@@ -916,24 +928,25 @@ fn column(reference: &str) -> usize {
 
 /// The rows of a CSV or a TSV. What parts its values is the first of these signs that its first line has outside quotes:
 /// a table saved where a comma is in numbers is parted by `;`.
-fn values(text: &str) -> Vec<Vec<String>> {
+fn values(text: &str) -> Vec<(usize, Vec<String>)> {
     let first = text.lines().next().unwrap_or_default();
     // Every second piece between quotes is a value's own words.
     let has = |sign: &char| first.split('"').step_by(2).any(|outside| outside.contains(*sign));
     rows_by(text, ['\t', ';', ',', '|'].into_iter().find(has).unwrap_or(','))
 }
 
-/// A value in quotes keeps signs and line ends, `""` in it is one quote.
-fn rows_by(text: &str, sign: char) -> Vec<Vec<String>> {
-    let mut rows = Vec::new();
+/// A value in quotes keeps signs and line ends, `""` in it is one quote. An empty row is left out and counted.
+fn rows_by(text: &str, sign: char) -> Vec<(usize, Vec<String>)> {
+    let (mut rows, mut number) = (Vec::new(), 0);
     let (mut row, mut value, mut quoted) = (Vec::new(), String::new(), false);
     let mut letters = text.chars().peekable();
     let mut end = |row: &mut Vec<String>, value: &mut String| {
         row.push(value.trim().to_string());
         value.clear();
         let row = std::mem::take(row);
+        number += 1;
         if row.iter().any(|value| !value.is_empty()) {
-            rows.push(row);
+            rows.push((number, row));
         }
     };
     while let Some(letter) = letters.next() {
@@ -1067,17 +1080,22 @@ mod tests {
         assert_eq!(sheets[0].rows[0], ["22.12.2026", "12.50%", "2026-12-22 18:00"]);
         assert!(sheets[0].rows[1].is_empty(), "one empty row for the gap");
         assert_eq!(sheets[0].rows[2], ["0.3", "1200.5", "2026-12-22", "да"]);
+        assert_eq!(sheets[0].numbers, [1, 2, 4], "a row keeps the number it has in the sheet");
         assert!(read(&path, true).is_ok_and(|read| matches!(read, Read::Table { cut: false, .. })));
         assert_eq!((column("A1"), column("C7"), column("AA3")), (0, 2, 26));
     }
 
     #[test]
     fn a_table_of_values_is_parted_by_its_own_sign() {
+        let values = |text: &str| Sheet::new(String::new(), values(text)).rows;
         assert_eq!(values("Товар;Цена\nПлитка;1 200,50\n\n"), [["Товар", "Цена"], ["Плитка", "1 200,50"]]);
         let quoted = "name,note\r\n\"Porto, day 1\",\"say \"\"hi\"\"\nthere\"\r\n";
         assert_eq!(values(quoted), [["name", "note"], ["Porto, day 1", "say \"hi\"\nthere"]]);
         assert_eq!(values("a\tb\n1\t2"), [["a", "b"], ["1", "2"]]);
         assert_eq!(values("одна колонка\nвторая строка").len(), 2);
+        // An empty row between two is not shown, and the ones after it keep their numbers.
+        let gap = Sheet::new(String::new(), super::values("a,b\n\n1,2"));
+        assert_eq!((gap.rows.len(), gap.numbers), (2, vec![1, 3]));
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("старая.csv");
         std::fs::write(&path, encoding_rs::WINDOWS_1251.encode("Город;Дней\nПрага;3").0).unwrap();

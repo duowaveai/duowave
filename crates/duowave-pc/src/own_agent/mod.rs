@@ -1728,8 +1728,6 @@ mod run {
 /// once with the shared folders' names, where an agent's card maps its paths back (duowave-apps, mcp/agent_media.rs).
 pub use crate::mcp::agent_media::MACHINE_HOME;
 use crate::mcp::agent_media::{AGENT_FOLDER, SHARED_FOLDERS};
-/// Where a file of the home folder the machine does not see is copied for a task: `Agent/Chat`.
-const COPIED: &str = "Chat";
 
 /// The built-in agent's rights, and its home folder: a task's files at the machine's places.
 struct MachineRules {
@@ -1772,59 +1770,26 @@ fn home_as_named(home: &Path, theirs: Option<&str>) -> String {
 }
 
 /// A task's lines that are a file of the home folder (`- /Users/…/DuoWave/Projects/Ремонт/смета.csv`, as a work's
-/// brief lists the chat's files) at the machine's places: `Projects` and `Agent` are shared with it as they are; a file
-/// of another folder — the general chat's `Chat` above all — is copied into `Agent/Chat/` and given there (the owner's
-/// choice on 03.12.2026). On a Mac the copy is an APFS clone and takes no room; it stays for later works. The same file
-/// copied before is given again, not copied anew.
+/// brief lists the chat's files) at the machine's places: `Projects` and `Agent` are shared with it as they are. A file
+/// of another folder comes as a copy in `Agent/Chat` already (the owner's choice on 03.12.2026; talk/results.rs,
+/// `with_copies`), and one that is not is left as it is.
 pub fn task_in_machine(task: &str, home: &Path) -> String {
     let home_text = home.to_string_lossy().trim_end_matches('/').to_string();
     task.lines()
         .map(|line| {
-            let Some(path) = line.strip_prefix("- ").filter(|path| path.starts_with(&format!("{home_text}/"))) else {
-                return line.to_string();
+            let rest = line.strip_prefix("- ").and_then(|path| path.strip_prefix(&home_text)?.strip_prefix('/'));
+            let shared = |rest: &&str| {
+                SHARED_FOLDERS
+                    .iter()
+                    .any(|folder| rest.strip_prefix(folder).is_some_and(|after| after.starts_with('/')))
             };
-            let rest = &path[home_text.len() + 1..];
-            let shared = SHARED_FOLDERS
-                .iter()
-                .any(|folder| rest.strip_prefix(folder).is_some_and(|after| after.starts_with('/')));
-            if shared {
-                return format!("- {MACHINE_HOME}/{rest}");
-            }
-            match copy_for_machine(Path::new(path), &home.join(AGENT_FOLDER).join(COPIED)) {
-                Some(name) => format!("- {MACHINE_HOME}/{AGENT_FOLDER}/{COPIED}/{name}"),
+            match rest.filter(shared) {
+                Some(rest) => format!("- {MACHINE_HOME}/{rest}"),
                 None => line.to_string(),
             }
         })
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-/// A file copied into a folder the machine sees: its name there. The same file copied before (its name, its size) is
-/// not copied again; a name taken by another file gets « (2)».
-fn copy_for_machine(source: &Path, folder: &Path) -> Option<String> {
-    let name = source.file_name()?.to_string_lossy().to_string();
-    let size = std::fs::metadata(source).ok()?.len();
-    std::fs::create_dir_all(folder).ok()?;
-    let (stem, extension) = match name.rsplit_once('.') {
-        Some((stem, extension)) if !stem.is_empty() => (stem.to_string(), format!(".{extension}")),
-        _ => (name.clone(), String::new()),
-    };
-    for n in 1.. {
-        let candidate = if n == 1 { name.clone() } else { format!("{stem} ({n}){extension}") };
-        let target = folder.join(&candidate);
-        match std::fs::metadata(&target) {
-            Ok(meta) if meta.len() == size => return Some(candidate),
-            Ok(_) => continue,
-            Err(_) => {
-                if let Err(error) = std::fs::copy(source, &target) {
-                    tracing::warn!(target: "own_agent", "a chat's file is not copied for the agent: {error}");
-                    return None;
-                }
-                return Some(candidate);
-            }
-        }
-    }
-    None
 }
 
 /// The folders for this computer: `DATA_DIR/agent` and the home folder.
@@ -2027,26 +1992,14 @@ mod tests {
 
     #[test]
     fn a_tasks_files_are_given_where_the_machine_sees_them() {
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().join("DuoWave");
-        std::fs::create_dir_all(home.join("Chat")).unwrap();
-        std::fs::write(home.join("Chat").join("кот.jpg"), b"cat").unwrap();
-        std::fs::create_dir_all(home.join("Agent").join("Chat")).unwrap();
-        std::fs::write(home.join("Agent").join("Chat").join("кот.jpg"), b"another").unwrap();
-        let home_text = home.display().to_string();
-        let task = format!(
-            "сравни\n\nFiles attached in the chat (read them whole):\n- {home_text}/Projects/Ремонт/смета.csv\n- \
-             {home_text}/Chat/кот.jpg\n- /elsewhere/x.txt"
-        );
-        let given = task_in_machine(&task, &home);
+        let task =
+            "сравни\n\nFiles attached in the chat (read them whole):\n- /u/DuoWave/Projects/Ремонт/смета.csv\n- \
+                    /u/DuoWave/Agent/Chat/кот (2).jpg\n- /u/DuoWave/Chat/кот.jpg\n- /elsewhere/x.txt";
         assert_eq!(
-            given,
+            task_in_machine(task, Path::new("/u/DuoWave/")),
             "сравни\n\nFiles attached in the chat (read them whole):\n- /opt/data/DuoWave/Projects/Ремонт/смета.csv\n- \
-             /opt/data/DuoWave/Agent/Chat/кот (2).jpg\n- /elsewhere/x.txt"
+             /opt/data/DuoWave/Agent/Chat/кот (2).jpg\n- /u/DuoWave/Chat/кот.jpg\n- /elsewhere/x.txt"
         );
-        assert_eq!(std::fs::read(home.join("Agent").join("Chat").join("кот (2).jpg")).unwrap(), b"cat");
-        assert_eq!(task_in_machine(&task, &home), given, "the same file is given again, not copied anew");
-        assert!(!home.join("Agent").join("Chat").join("кот (3).jpg").exists());
     }
 
     #[test]

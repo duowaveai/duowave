@@ -1,6 +1,6 @@
 {
   "language": "vi",
-  "version": 17,
+  "version": 19,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -35,7 +35,17 @@
     "asked": " Đã yêu cầu: {asks}.",
     "ask": "\"{text}\"",
     "added": "+ ",
-    "ack": ["Được.", "Vâng.", "Đã rõ.", "Ghi nhận.", "Được thôi.", "Hiểu rồi.", "Ok."],
+    "ack": ["Được.", "Vâng.", "Đã rõ.", "Ghi nhận.", "Hiểu rồi, tôi sẽ làm vậy.", "Được, tôi sẽ lưu ý điều này."],
+    "ack_more": [
+      "Được, tôi sẽ đưa vào luôn và báo khi xong.", "Hiểu rồi, tôi sẽ lưu ý điều này ở bước tiếp theo.",
+      "Vâng, tôi làm xong bước này rồi tính đến điều đó ngay.", "Được, tôi sẽ thêm vào việc đang làm.",
+      "Được, tôi sẽ thêm vào và quay lại sau một chút."
+    ],
+    "ack_later": [
+      "Tôi đang xem việc khác, lát nữa tôi quay lại với câu trả lời.",
+      "Được, tôi sẽ thêm câu hỏi này và lát nữa quay lại trả lời.", "Tôi sẽ xem cả điều này. Lát nữa tôi trả lời.",
+      "Cần thêm chút thời gian, tôi sẽ sớm trả lời cả câu này."
+    ],
     "awaiting": "- Đang chờ trả lời [{label}]: {face} \"{title}\" — xong từ {ago} trước, {said}.",
     "unfinished": "- Chưa xong [{label}]: {face} \"{title}\" — {ago} trước, {said}; đã hỏi có tiếp tục không.",
     "interrupted": "- Bị ngắt [{label}]: {face} \"{title}\" — DuoWave khởi động lại {ago} trước; có thể tiếp tục khi được yêu cầu.",
@@ -77,7 +87,14 @@
     "say": {
       "started": "Đang làm: {title}. Khoảng một phút. Có gì cần thêm không?",
       "started_first": "Đang làm: {title}. Khoảng một phút. Bạn có thể thêm chi tiết trong lúc chờ. Có gì cần thêm không?",
-      "noted": "Sẽ thêm vào «{title}».",
+      "noted": [
+        "Sẽ thêm vào «{title}».", "Được, tôi sẽ lưu ý điều này trong «{title}».",
+        "Hiểu rồi, cái này dành cho «{title}»."
+      ],
+      "noted_later": [
+        "Được, tôi sẽ thêm câu hỏi này vào «{title}» và lát nữa quay lại trả lời.",
+        "Đây là câu hỏi cho «{title}». Lát nữa tôi trả lời."
+      ],
       "noted_after": "Sẽ thêm vào “{title}”. {system} sẽ đọc nội dung này sau khi trả lời.",
       "placed": "Đã thêm vào kế hoạch: {entry}.",
       "taken_out": "Đã bỏ khỏi kế hoạch: {entry}.",
@@ -89,6 +106,7 @@
       "ready": "{title}: xong rồi.",
       "nothing": "Hiện không có việc gì đang làm.",
       "stopped": "Đã dừng: {title}.",
+      "stops_next": "Sẽ dừng ở bước tiếp theo: {title}.",
       "held": "Đang tạm dừng: {title}.",
       "held_at": "{title}: đang tạm dừng, đã xong {done} trên {total}.",
       "cut": "{title}: công việc bị gián đoạn.",
@@ -110,10 +128,16 @@
       "not_copied": "Được rồi, không sao chép.",
       "gone": "\"{title}\" đã mất — nó bị gỡ rồi. Làm lại nhé?",
       "not_remade": "Được rồi, không làm lại.",
+      "meant": "Cái đó là cho \"{title}\" phải không?",
+      "not_meant": "Được rồi, tôi không thêm.",
       "unchanged_line": "{title}: không có gì thay đổi. Cần làm gì?",
       "desk_later": "Vẫn đang làm — xong sẽ đặt lên bàn.",
       "enough": "Hôm nay đủ thứ mới bằng giọng rồi: muốn làm thêm thì vào xưởng trong bảng điều khiển.",
-      "queued_next": "Đang làm việc khác — việc này bắt đầu tiếp theo: {title}.",
+      "queued_next": [
+        "Tôi làm xong việc hiện tại đã, rồi đến việc này: {title}.",
+        "Được, đã vào hàng đợi: {title}. Có chỗ là tôi bắt đầu ngay.",
+        "Tôi đang bận việc khác, lát nữa sẽ quay lại việc này: {title}."
+      ],
       "queued_in": "Bắt đầu sau {in}: {title}.",
       "waiting": "{title}: trong hàng đợi, sẽ tự bắt đầu.",
       "similar": "Sửa \"{title}\" — hay làm cái mới?",
@@ -190,7 +214,6 @@
       "face": "việc chạy nền",
       "fine": "Được rồi.",
       "started": "Đã bắt đầu: {title}. Tôi sẽ báo khi xong.",
-      "queued": "{title}: trong hàng đợi, các việc khác đang chạy. Tôi sẽ báo khi xong.",
       "paid": "Lần chạy này mất phí: {title}. Chạy nhé?",
       "not_run": "Được rồi, không chạy.",
       "task_started": "Đã bắt đầu: {title}. Tôi sẽ báo khi xong.",
@@ -216,8 +239,7 @@
       "ask_found": "Tôi tự tìm thấy thư mục «{folder}». Làm trong đó nhé?",
       "found_hidden": "Được rồi, tôi sẽ không đề nghị thư mục «{folder}» nữa.",
       "started": "Đã nhận vào việc trong thư mục \"{folder}\": \"{title}\". Tôi sẽ báo khi xong.",
-      "queued": "\"{title}\": trong hàng đợi — một việc khác trong thư mục đang chạy. Tôi sẽ báo khi xong.",
-      "again": "Đang chuyển cho agent: {title}. Tôi sẽ báo khi xong.",
+      "again": "Tôi làm tiếp: {title}. Tôi sẽ báo khi xong.",
       "reads": "đang đọc {what}",
       "edits": "đang sửa {what}",
       "runs": "đang chạy {what}",
@@ -232,7 +254,7 @@
       "prepares": "đang chuẩn bị bản sao làm việc",
       "checks": "đang kiểm tra: {what}",
       "hands": "đang lưu nhánh",
-      "begins": "đang khởi động agent",
+      "begins": "đang bắt đầu",
       "waits_until": "đang chờ giới hạn đến {until}",
       "waits": "đang chờ giới hạn",
       "limit_q_until": "Giới hạn của {agent} đã hết đến {until}: chờ hay dừng?",
@@ -288,6 +310,11 @@
       "plan_q": "Kế hoạch cho «{title}»: {plan} Làm nhé?",
       "plan_go": "Làm theo kế hoạch.",
       "waits_plan": "đang chờ đồng ý kế hoạch",
+      "signin_q": "{agent} yêu cầu đăng nhập, «{title}» đang chờ. Mở đăng nhập trên máy tính nhé?",
+      "signin_open": "Đang mở đăng nhập trên máy tính. Hãy đăng nhập ở đó, việc sẽ tự tiếp tục.",
+      "signin_failed": "Không mở được đăng nhập. Hãy đăng nhập trong chương trình trên máy tính.",
+      "signin_waiting": "Đang chờ. Việc sẽ tự tiếp tục khi bạn đăng nhập.",
+      "waits_signin": "đang chờ đăng nhập",
       "way_review": ["\\b(?:kèm đánh giá|và đánh giá(?: lại)?|và kiểm tra lại)\\b"],
       "way_plan": ["\\b(?:lập kế hoạch trước|theo kế hoạch|có kế hoạch)\\b"],
       "resume_prompt": "Tiếp tục công việc từ chỗ bạn dừng lại.",
@@ -303,7 +330,7 @@
       "untitled": "Công việc",
       "commits": ["commit"],
       "then": ["rồi", "sau đó"],
-      "give": ["giao", "nhờ", "đưa"]
+      "give": ["giao", "nhờ", "đưa", "để", "bảo"]
     },
     "rules": {
       "status": [
@@ -447,18 +474,124 @@
       "no_place": "{system} không có dự án cho thư mục «{folder}».",
       "add_or_new": "Thêm vào «{title}» hay bắt đầu cái mới?",
       "given": "Đã đưa cho {system}: «{title}». Tôi sẽ báo khi xong.",
-      "handed": "Tôi chuyển việc này cho trợ lý.",
-      "handed_away": "Trợ lý chính hiện không có mặt. Tôi chuyển cho trợ lý đơn giản.",
-      "handed_at": "Tôi sẽ chuyển cho trợ lý {when}.",
+      "handed": "Tôi đang làm việc này.",
+      "handed_at": "Tôi sẽ bắt đầu {when}.",
       "starts_at": "Bắt đầu {when}",
       "quick": "Người dùng đã bấm «Trả lời nhanh» ở {label}: hãy tự trả lời câu này ngay tại đây, ngắn gọn, không qua trợ lý; không bắt đầu việc nào trong lượt này.",
       "handback": "Câu trả lời ở đây, không qua trợ lý.",
       "follows": "Đã chuyển cho {system} bổ sung cho «{title}». Tôi sẽ báo khi có trả lời.",
       "agent_to": "agent",
       "agent_admin_only": "Chỉ quản trị viên của nhà mới giao việc cho agent.",
+      "off": "{system} đang tắt. Bạn có thể bật trong phần cài đặt.",
+      "off_ask": "{system} đang tắt. Bạn có thể bật trong phần cài đặt. Làm mà không cần {system} nhé?",
+      "off_kept": "Được rồi, tôi không làm.",
       "voice_no_agent": "Không thể giao việc cho agent bằng giọng. Bạn có thể cho phép trong bảng điều khiển, ở mục “Con người và truy cập”.",
       "voice_no_folder": "Bằng giọng chỉ giao được cho agent việc không có thư mục. Việc trong thư mục được cho phép trong bảng điều khiển.",
       "voice_no_permission": "Việc này không thể cho agent bằng giọng. Cần nút bấm trong bảng điều khiển."
+    },
+    "allow": {
+      "yes": [
+        "vâng", "dạ", "ừ", "ừm", "được", "được rồi", "có", "đồng ý", "tôi đồng ý", "ok", "okay", "chắc chắn",
+        "tất nhiên", "đúng", "đúng rồi", "chính xác", "làm đi", "cứ làm đi", "tiến hành đi", "xác nhận",
+        "tôi xác nhận", "cho phép", "tôi cho phép", "được phép", "chấp nhận", "tôi chấp nhận", "không sao",
+        "không vấn đề"
+      ],
+      "no": [
+        "không", "đừng", "chưa", "chớ", "không được", "không cần", "hủy", "hủy bỏ", "dừng", "dừng lại", "ngừng",
+        "từ chối", "tôi từ chối", "cấm", "khoan", "khoan đã", "đợi đã", "chờ đã", "để sau", "lúc khác",
+        "không bao giờ", "đổi ý rồi"
+      ],
+      "beside": [
+        "à", "thì", "vậy", "bây giờ", "ngay", "ngay bây giờ", "luôn", "làm ơn", "xin", "hãy", "cứ", "đi", "nó",
+        "cái này", "cái đó", "này", "đó", "chúng", "tôi", "mình", "bạn", "em", "anh", "chị", "cảm ơn", "và",
+        "một lần", "nhé", "nha", "ạ", "giúp", "cho", "lên"
+      ],
+      "money": {
+        "say": "vâng, thanh toán",
+        "words": [
+          "thanh toán", "thanh toán đi", "xác nhận thanh toán", "tôi xác nhận thanh toán",
+          "cho phép thanh toán", "đồng ý thanh toán", "trả tiền", "trả tiền đi", "trả", "trả đi", "mua",
+          "mua đi", "mua hàng", "xác nhận mua", "đặt hàng", "đặt mua", "đặt đi", "đặt vé", "đặt chỗ",
+          "bằng thẻ", "hóa đơn", "vé", "đơn hàng"
+        ]
+      },
+      "delete": {
+        "say": "vâng, xóa",
+        "words": [
+          "xóa", "xóa đi", "xóa nó", "xóa hết", "xoá", "xoá đi", "xác nhận xóa", "tôi xác nhận xóa",
+          "cho phép xóa", "gỡ", "gỡ bỏ", "bỏ đi", "vứt đi", "dọn sạch", "vào thùng rác", "thùng rác", "tệp",
+          "tập tin"
+        ]
+      },
+      "outside": {
+        "say": "vâng, gửi",
+        "words": [
+          "gửi", "gửi đi", "gửi nó đi", "gửi luôn", "xác nhận gửi", "tôi xác nhận gửi", "cho phép gửi", "đăng",
+          "đăng đi", "đăng lên", "đăng bài", "xuất bản", "công bố", "chia sẻ", "chia sẻ đi", "trả lời",
+          "trả lời đi", "thư", "email", "tin nhắn", "bài viết", "bài đăng"
+        ]
+      },
+      "locks": {
+        "say": "vâng, mở",
+        "words": [
+          "mở", "mở ra", "mở đi", "mở cửa", "mở khóa", "mở cổng", "đóng", "đóng lại", "đóng cửa", "khóa",
+          "khóa lại", "khóa cửa", "cho vào", "cho họ vào", "tắt báo động", "bật báo động", "cửa", "cổng",
+          "nhà xe", "ga ra", "báo động"
+        ]
+      },
+      "camera": {
+        "say": "vâng, bật",
+        "words": [
+          "bật", "bật lên", "bật đi", "mở", "mở lên", "bật camera", "bật micro", "quay", "quay đi", "quay phim",
+          "ghi", "ghi lại", "ghi hình", "ghi âm", "chụp", "chụp đi", "chụp ảnh", "xem", "cho xem",
+          "cho tôi xem", "camera", "micro", "video", "ảnh"
+        ]
+      },
+      "access": {
+        "say": "vâng, cho phép truy cập",
+        "words": [
+          "cho phép truy cập", "tôi cho phép truy cập", "cho truy cập", "cấp quyền", "cấp quyền đi",
+          "cấp quyền truy cập", "mở quyền truy cập", "đồng ý cho truy cập", "truy cập", "quyền truy cập",
+          "kết nối", "kết nối đi", "cho vào"
+        ]
+      },
+      "command": {
+        "say": "vâng, chạy",
+        "words": [
+          "chạy", "chạy đi", "chạy nó", "chạy lệnh", "thực hiện", "thực hiện đi", "thực thi", "khởi chạy",
+          "lệnh", "tập lệnh"
+        ]
+      },
+      "computer": {
+        "say": "vâng, tiếp tục",
+        "words": [
+          "tiếp tục", "tiếp tục đi", "làm tiếp", "làm tiếp đi", "tiếp đi", "chạy", "chạy đi", "thực hiện",
+          "thực hiện đi", "bấm", "bấm đi", "nhấn", "nhấn đi", "lệnh"
+        ]
+      },
+      "run": {
+        "say": "vâng, chạy",
+        "words": [
+          "chạy", "chạy đi", "chạy nó", "khởi chạy", "bắt đầu", "bắt đầu đi", "xác nhận chạy", "thực hiện",
+          "thực hiện đi", "thanh toán", "trả tiền", "mua", "tạo", "tạo đi", "vẽ", "vẽ đi"
+        ]
+      },
+      "raise": {
+        "say": "vâng, thêm",
+        "words": [
+          "thêm", "thêm đi", "thêm nữa", "thêm tiền", "thêm ngân sách", "đậy thêm", "nâng", "nâng lên",
+          "nâng ngân sách", "tăng", "tăng lên", "tăng ngân sách", "nạp thêm", "thanh toán", "trả tiền", "nữa",
+          "ngân sách", "tiền"
+        ]
+      },
+      "name_it": "Hãy nói “{say}” hoặc bấm “Cho phép”.",
+      "on_screen": "Hãy trả lời trên màn hình.",
+      "look": "Câu hỏi đây. Hãy nói lại lần nữa.",
+      "noise": "Có tiếng phát gần đây. Hãy nói lại khi yên tĩnh hoặc bấm “Cho phép”.",
+      "must_read": "Lệnh phải được nhìn thấy. Hãy trả lời trên màn hình.",
+      "payment": "Không thể cho phép thanh toán bằng giọng nói ở loa. Hãy trả lời trên màn hình.",
+      "press": "Bấm “Cho phép”: điện thoại sẽ hỏi khuôn mặt, vân tay hoặc mã.",
+      "elsewhere": "Không thể cho phép từ đây. Hãy trả lời ở nhà, trong cửa sổ DuoWave."
     },
     "handoff": {
       "task": "Nhiệm vụ như người ta đã giao:",
@@ -620,6 +753,18 @@
     "brief": "Files attached in the chat (read them whole):",
     "units": ["KB", "MB", "."]
   },
+  "marks": {
+    "page": "tr. {n}",
+    "cell": "ô {cell}",
+    "cells": "các ô {from}–{to}",
+    "sheet": "trang tính “{sheet}”",
+    "doing": "Đang sửa: {count}.",
+    "title": "Chỉnh sửa: {title}",
+    "title_several": "Chỉnh sửa trong các tệp: {count}",
+    "ended": "Đã xong {count} trên {of}.",
+    "ended_asks": "Đang chờ bạn trả lời: {count}.",
+    "ended_left": "Chưa làm: {count}."
+  },
   "screen": {
     "calls": [
       "trên máy tính",
@@ -661,7 +806,10 @@
     "unavailable": "Điều khiển màn hình hiện không khả dụng.",
     "empty": "Không có gì để làm trên màn hình: lệnh trống.",
     "started": "Đang làm trên màn hình.",
-    "queued": "Tôi sẽ làm trên màn hình sau lệnh hiện tại.",
+    "queued": [
+      "Tôi sẽ làm trên màn hình sau lệnh hiện tại.", "Được, tôi làm xong lệnh này đã, rồi đến lệnh sau.",
+      "Tôi làm xong việc trên màn hình rồi làm ngay việc này."
+    ],
     "instant_opened": "Đã mở “{app}”.",
     "instant_done": "Đã xong.",
     "doing": "Bây giờ: {line}.",

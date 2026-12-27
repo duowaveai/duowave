@@ -15,6 +15,7 @@ const bn: PartialTranslation<typeof ru> = {
     toolsSummary: (on: number, total: number) => `চালু টুল: ${total}-এর মধ্যে ${on}`,
     toolsChanged: (n: number) => `পরিবর্তিত: ${n}`,
     instructionsWait: 'নির্দেশ অনুমোদনের অপেক্ষায়',
+    windowsWait: 'উইন্ডো অনুমোদনের অপেক্ষায়',
 
     addTitle: 'একটি MCP সার্ভার যোগ করুন',
     addAbout: 'রেডিমেডগুলো আগেই পরীক্ষা করা। নিজেরগুলো আপনি নিজের বিবেচনায় যুক্ত করবেন।',
@@ -158,6 +159,10 @@ const bn: PartialTranslation<typeof ru> = {
     windowNotRead: 'উইন্ডো খুললে তার ঠিকানা জানা যাবে।',
     windowAsked: (list: string) => `উইন্ডো নতুন ঠিকানা চায়: ${list}। ততক্ষণে এটি ওগুলো ছাড়াই কাজ করে।`,
     windowApprove: 'ঠিকানা অনুমতি দিন',
+    windowWaits: 'এই টুলের এখন একটি উইন্ডো আছে। আপনি অনুমতি না দেওয়া পর্যন্ত টুলটি কথায় উত্তর দেয়।',
+    windowAllow: 'উইন্ডোর অনুমতি দিন',
+    serverWindows: 'এই সার্ভারের উইন্ডো আছে। উইন্ডোর সঙ্গে এটি টুলগুলোও বদলে দেয়, তাই আপাতত কথায় উত্তর দেয়। উইন্ডো দেখানো শুরু হলে বদলে যাওয়া টুলগুলো আবার চালু করুন।',
+    serverWindowsShow: 'উইন্ডো দেখান',
     tryIt: 'চেষ্টা করুন',
     argsLabel: (title: string) => `${title}-এর আর্গুমেন্ট`,
     call: 'কল করুন',

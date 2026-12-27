@@ -147,6 +147,10 @@ pub struct ComputerSpeech {
     /// language brings its own default. None — a person chose the voice, or none was installed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_voice: Option<String>,
+    /// The household language whose hearing the gateway fetched by itself, as [`Self::default_voice`]: a new language
+    /// brings its own. None — a person chose the model, or it was here before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_hearing: Option<String>,
 }
 
 impl ComputerSpeech {

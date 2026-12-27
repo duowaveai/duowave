@@ -1,6 +1,10 @@
 ---
 name: duowave-cards
 description: DuoWave cards: show_card and ask_choice, with examples
+metadata:
+  answer: card
+  when: the result is up to ten things found, a few numbers or a choice, each told in a line or two, such as films, goods, flights, places, prices or news
+  quick: when what you found is better seen than heard, such as up to ten things, a few numbers or a trend
 ---
 
 # Results as DuoWave cards
@@ -8,6 +12,14 @@ description: DuoWave cards: show_card and ask_choice, with examples
 DuoWave, the voice hub of this home, gives you tasks with an id `dw-…` in the task line. Its MCP server is
 `duowave`: its tools `show_card` and `ask_choice` (Hermes names them `mcp__duowave__show_card` and
 `mcp__duowave__ask_choice`).
+
+**A card or a thing shown.** Things only to see or hear are shown by themselves (`duowave-show`). Several things with
+words, numbers or a choice are a card, their pictures in it.
+
+**Not a card:** steps, advice, an explanation, a text or code. What is long to read is a page (`duowave-pages`), many rows
+to sort are a table file (`duowave-tables`). Asked for plain words, answer in plain words.
+
+With a card, the final answer is its total in one to three sentences. Do not write the card's things out again.
 
 - **show_card** shows what you found as a card in the person's chat, before your final answer. It shows and does
   not wait. Each call replaces the task's card, so a card sent while you work can show progress («нашёл 2 из 5»,

@@ -26,11 +26,18 @@ use axum::http::{header, HeaderMap};
 use super::api::ApiError;
 use super::state::RouteState;
 use super::zone::{client_address, zone_allows, zone_of, Zone};
+use crate::core::danger::Place;
 use crate::core::events::Actor;
 use crate::core::identity::permissions::title_of;
 use crate::core::identity::principal::PrincipalKind;
 use crate::core::identity::{can, Principal};
 use crate::core::origin::PHONE_PREFIX;
+
+/// The header a client names itself and the parts it draws in: `ios/1.0; parts=big,cap,rows` (client/mod.rs). The
+/// panel's page sends none.
+pub const CLIENT_HEADER: &str = "x-duowave-client";
+/// The pill over the windows (panel/src/screens/voice-strip.tsx, `STRIP_CLIENT`).
+pub const STRIP_CLIENT: &str = "strip";
 
 /// A request a home sent over the link (src/helpers/link_serve.rs): which client of this computer it is, whether its
 /// home key proved it this computer's own home, and who it named. Only the link server inserts it, as an extension —
@@ -302,6 +309,14 @@ impl Caller {
         }
     }
 
+    /// The same for a device's own request over its line (`up`): at home when its line came from the home.
+    pub fn over_line(gate: Arc<dyn Gate>, origin: UpOrigin) -> Caller {
+        let mut caller = Caller::local(gate, Some(origin.principal.clone()));
+        caller.zone = if origin.near { Zone::Home } else { Zone::Remote };
+        caller.up = Some(origin);
+        caller
+    }
+
     /// The home that sent this request over the link, when one did.
     pub fn link(&self) -> Option<&LinkOrigin> {
         self.link.as_ref()
@@ -327,10 +342,46 @@ impl Caller {
         self.up.as_ref().map(|up| up.entry.as_str())
     }
 
-    /// A dangerous «да» counts from here (docs/plans/self-host.md, stage 1): from home, and never a phone's — a phone
-    /// shows «Подтвердить на компьютере», whatever its request says it is.
-    pub fn trusted_for_danger(&self) -> bool {
-        self.zone != Zone::Remote && !self.phone()
+    /// The client this request names itself (`CLIENT_HEADER`): `ios`, `android`, `strip`. None: the panel's page.
+    pub fn client(&self) -> Option<String> {
+        let value = self.headers.get(CLIENT_HEADER)?.to_str().unwrap_or("unknown");
+        let name = value.split([';', '/']).next().unwrap_or_default().trim().to_lowercase();
+        Some(if name.is_empty() { "unknown".into() } else { name })
+    }
+
+    /// Where a tap or typed words of this caller come from, for a dangerous «да» (docs/plans/dangerous-yes.md,
+    /// `core::danger::counts`): the one spot that says it. A person signed in, at one of their own screens; a key, an
+    /// agent, an app and any other client on a phone's line (the round ear, a watch) are nobody.
+    pub fn place(&self) -> Place {
+        if self.principal().is_none_or(|principal| principal.kind != PrincipalKind::User) {
+            return Place::Nobody;
+        }
+        match (self.phone(), self.client().as_deref()) {
+            (true, None) => Place::PhonePage,
+            (true, Some("ios" | "android")) => Place::Phone { unlocked: false },
+            (false, None | Some(STRIP_CLIENT)) if self.zone == Zone::Remote => Place::Outside,
+            (false, None | Some(STRIP_CLIENT)) => Place::Window,
+            _ => Place::Nobody,
+        }
+    }
+
+    /// The same for a tap that says the phone was unlocked for it (docs/plans/phone-yes.md): only the phone's own app
+    /// may say so.
+    pub fn place_unlocked(&self, unlocked: bool) -> Place {
+        match self.place() {
+            Place::Phone { .. } => Place::Phone { unlocked },
+            place => place,
+        }
+    }
+
+    /// What decides over the home's safety is changed only by the person at one of its own screens: at home, and never
+    /// over a phone's line, where nobody sees who holds it.
+    pub fn at_home_window(&self) -> Result<(), ApiError> {
+        self.zone_at_least(Zone::Home)?;
+        if self.phone() {
+            return Err(ApiError::forbidden(crate::tr!(placement::only_in_window)));
+        }
+        Ok(())
     }
 
     /// The panel answers this caller's sign-in: at home always; from outside through the relay while «Внешний пульт»
@@ -464,28 +515,48 @@ mod tests {
         }
     }
 
-    /// A device's own request (`up`) as the link gives it: at home when its link came from the home.
+    /// A device's own request (`up`) as the link gives it.
     fn device(origin: UpOrigin) -> Caller {
-        let mut caller = Caller::local(Arc::new(Gateless), Some(origin.principal.clone()));
-        caller.zone = if origin.near { Zone::Home } else { Zone::Remote };
-        caller.up = Some(origin);
-        caller
+        Caller::over_line(Arc::new(Gateless), origin)
     }
 
-    /// The phones' note of 17.12, point 7: a phone at home is no screen of the home's for a dangerous «да», whatever
-    /// its request says it is; a Турбо's window at home is, as this computer is; nobody outside.
+    /// Where a dangerous «да» comes from (docs/plans/dangerous-yes.md): a phone's app is a phone wherever it is, the
+    /// panel's page in it is not, the round ear and a watch are nobody; a Турбо's window at home is the home's, and the
+    /// same outside is outside.
     #[test]
-    fn a_phone_never_says_a_dangerous_yes_a_turbo_s_window_at_home_does() {
+    fn a_caller_says_where_its_yes_comes_from() {
         let person = user_principal("u1", "Администратор", Role::Admin, None);
-        let phone = device(bound_origin("dial-1", person.clone(), "phone", true));
-        assert!(phone.phone() && !phone.trusted_for_danger());
-        assert_eq!((phone.own_entry(), phone.phone_device().as_deref()), (Some("dial-1"), Some("phone:dial-1")));
-        assert_eq!(phone.principal().map(|principal| principal.name.as_str()), Some("Телефон (Администратор)"));
-        let turbo = device(bound_origin("dial-2", person.clone(), "turbo", true));
-        assert!(!turbo.phone() && turbo.trusted_for_danger());
-        let outside = device(bound_origin("dial-2", person.clone(), "turbo", false));
-        assert!(!outside.trusted_for_danger());
-        let here = Caller::local(Arc::new(Gateless), Some(person));
-        assert!(here.trusted_for_danger() && here.own_entry().is_none() && !here.phone());
+        let named = |mut caller: Caller, client: Option<&str>| {
+            if let Some(client) = client {
+                caller.headers.insert(CLIENT_HEADER, client.parse().unwrap());
+            }
+            caller
+        };
+        let phone = |near, client| named(device(bound_origin("dial-1", person.clone(), "phone", near)), client);
+        let app = phone(true, Some("ios/1.4; parts=big,rows; lines=result"));
+        assert_eq!((app.own_entry(), app.phone_device().as_deref()), (Some("dial-1"), Some("phone:dial-1")));
+        assert_eq!(app.principal().map(|principal| principal.name.as_str()), Some("Телефон (Администратор)"));
+        for near in [true, false] {
+            for client in ["ios/1.4; parts=big", "Android/2"] {
+                let app = phone(near, Some(client));
+                assert_eq!(app.place(), Place::Phone { unlocked: false }, "{client}");
+                assert_eq!(app.place_unlocked(true), Place::Phone { unlocked: true });
+            }
+            assert_eq!(phone(near, None).place_unlocked(true), Place::PhonePage, "a page cannot ask for a face");
+            for client in ["ear/1", "watchos/11", "wearos/5", "strip", ""] {
+                assert_eq!(phone(near, Some(client)).place_unlocked(true), Place::Nobody, "{client}");
+            }
+            assert!(phone(near, None).at_home_window().is_err());
+        }
+        let turbo = |near, client| named(device(bound_origin("dial-2", person.clone(), "turbo", near)), client);
+        assert_eq!((turbo(true, None).place(), turbo(false, None).place()), (Place::Window, Place::Outside));
+        assert!(turbo(true, None).at_home_window().is_ok() && turbo(false, None).at_home_window().is_err());
+        assert_eq!(turbo(true, Some("ios/1.4")).place(), Place::Nobody, "the app's name off a phone's line");
+        let here = || Caller::local(Arc::new(Gateless), Some(person.clone()));
+        assert_eq!((here().place(), named(here(), Some("strip/1; parts=big")).place()), (Place::Window, Place::Window));
+        assert!(here().own_entry().is_none() && !here().phone() && here().at_home_window().is_ok());
+        assert_eq!(Caller::local(Arc::new(Gateless), None).place(), Place::Nobody);
+        let key = Principal { kind: PrincipalKind::ApiKey, ..person.clone() };
+        assert_eq!(Caller::local(Arc::new(Gateless), Some(key)).place(), Place::Nobody, "a key is not a person");
     }
 }

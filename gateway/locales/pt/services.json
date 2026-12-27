@@ -712,6 +712,7 @@
   "this_does_not_look": "isso não parece uma chave do ElevenLabs",
   "this_character_s": "A voz deste personagem está falando agora — primeiro escolha outra voz.",
   "this_character_s_voice": "A voz deste personagem não vai soar aqui: nenhum dos modelos dele funciona nesta máquina.",
+  "dictation_sound_is_gone": "Este som já não está aqui ou está sendo reconhecido agora.",
   "dictation_works_in": "O ditado funciona no app DuoWave no computador.",
   "this_key_cannot": "Esta tecla não serve para o ditado: {problem}",
   "there_is_no_such_language": "Não existe esse idioma.",
@@ -965,6 +966,8 @@
   "first_turn_your": "Primeiro ative os seus códigos: «Configurações» → «Pessoas e acesso» → «Entrada com códigos». Sem eles, o painel remoto não abre.",
   "role_member_or": "role: member ou guest. A voz nunca recebe direitos de administrador",
   "agent_no_safe": "agent: no, safe ou all",
+  "yes_from_none": "{row}: none, but_most ou all",
+  "desk_by_voice_bool": "desk_by_voice: true ou false",
   "password_is_too": "A senha é longa demais.",
   "password_at_least": "A senha — pelo menos {min} caracteres.",
   "administrator_needs_password": "O administrador precisa de senha: é com ela que entra no painel.",
@@ -1048,5 +1051,9 @@
   "linux_firewall_declined": "A janela de senha foi fechada. O firewall não foi alterado.",
   "linux_firewall_failed": "O firewall não aceitou a regra: {said}",
   "linux_firewall_no_pkexec": "A janela de senha (pkexec) não abriu: {error}",
-  "window_not_again": "Não dá para atualizar esta janela: a ferramenta dela está desligada, é paga ou altera dados."
+  "window_not_again": "Não dá para atualizar esta janela: a ferramenta dela está desligada, é paga ou altera dados.",
+  "no_decision_models_here": "Este provedor não tem modelos de decisão.",
+  "too_many_decision_models": "No máximo {max} modelos de decisão adicionados pelo nome.",
+  "decision_did_not_read": "O modelo não respondeu como os modelos de decisão respondem.",
+  "decision_model_writes_no_words": "Este é um modelo de decisão: ele não escreve texto. Escolha-o na linha “Modelo de decisão”."
 }

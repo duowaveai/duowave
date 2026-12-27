@@ -10,6 +10,7 @@
 //! the version `v`; each side ignores the messages and the fields it does not know (rule 8): an unknown kind reads as
 //! `Unknown`, an unknown field is skipped.
 
+pub mod doing;
 pub mod hands;
 #[cfg(any(test, feature = "testing"))]
 pub mod script;
@@ -18,6 +19,7 @@ use futures::stream::BoxStream;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use doing::{Doing, DoingKind};
 pub use hands::HandSpec;
 
 /// The door's version: a removed field or a field that means something else makes a new one.
@@ -79,6 +81,22 @@ pub struct Who {
     pub name: Option<String>,
     #[serde(default)]
     pub sure: Sure,
+    /// Whose voice it is by its sound, when the ear tells voices apart and judged this phrase.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<Voice>,
+}
+
+/// A phrase's voice against the one the home talks with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Voice {
+    /// The same one.
+    Same,
+    /// Another's: someone else in the room, a TV.
+    Other,
+    /// Nobody can tell: too little speech, or nothing to hold it against.
+    #[serde(other)]
+    Unsure,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,6 +225,10 @@ pub struct Context {
     /// session's first phrase is one of it as the later ones are (docs/plans/screenwave-look.md, decision 7).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub session: bool,
+    /// Where typed words come from, for a dangerous «да» (docs/plans/dangerous-yes.md): the word of the hub's own
+    /// `Place`, set by the route from its caller. It never comes in from outside with the phrase.
+    #[serde(skip)]
+    pub from: Option<&'static str>,
 }
 
 /// What the window opened after: Thinking's question, a work's line, a notice.
@@ -322,6 +344,10 @@ pub enum What {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         shown: bool,
     },
+    /// Pictures beside private words, for the screen the phrase was typed on (docs/plans/show-in-chat.md, section 6a):
+    /// results as the panel reads them, held in the gateway's memory until `until`, ms since the epoch. After `private`,
+    /// and only when it is `shown`; nobody writes them down. A peer from before it passes it by.
+    Given { things: Vec<Value>, until: u64 },
     /// The next `say` will be late.
     Wait {
         why: WaitWhy,
@@ -331,6 +357,9 @@ pub enum What {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
     },
+    /// What is being done now (`door/doing.rs`): the one line a screen shows under the answer, until the next one or
+    /// the next words. A peer from before it passes it by and has `wait`.
+    Doing(Doing),
     /// A question to the person: the audio side says `text` and opens the window; the reply comes as a phrase with
     /// `context.answer_to`. No `text` — the question was the turn's last `say`.
     Ask {
@@ -607,6 +636,10 @@ pub struct Notice {
     /// What the notice's question expects, as an `ask`'s: free, yes or no, one of the options.
     #[serde(default)]
     pub expects: Expects,
+    /// The person asked for it by voice and waits to hear it: said at night too (docs/plans/voiced-results.md). A peer
+    /// from before it shows it at night instead.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waited: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -741,6 +774,12 @@ mod tests {
         let went = serde_json::to_value(Event::new("t-1", None, What::Went { to: "added".into() })).unwrap();
         assert_eq!(went, json!({"v": 1, "turn": "t-1", "type": "went", "to": "added"}));
         assert_eq!(serde_json::from_value::<Event>(went).unwrap().what, What::Went { to: "added".into() });
+        // What is being done now, beside its type: `kind`, and what a person may read of it.
+        let doing = serde_json::to_value(Event::new("t-1", None, What::Doing(Doing::page("https://example.com/a"))));
+        let doing = doing.unwrap();
+        assert_eq!(doing, json!({"v": 1, "turn": "t-1", "type": "doing", "kind": "fetch", "site": "example.com"}));
+        let back = serde_json::from_value::<Event>(doing).unwrap().what;
+        assert_eq!(back, What::Doing(Doing::page("https://example.com/b")));
         // Private words: the event before them, the voice named only when the clouds may not say them.
         let private = |home| {
             let what = What::Private { instead: "Личное.".into(), home, shown: home };
@@ -791,8 +830,10 @@ mod tests {
             to: None,
             until: None,
             expects: Expects::Choice { options: vec!["на стол".into(), "примерить".into()] },
+            waited: false,
         }));
         let json = serde_json::to_value(&notice).unwrap();
+        assert!(json.get("waited").is_none(), "only what a person waits for says so");
         assert_eq!(json["type"], "notice");
         assert_eq!(json["why"], "work_ready");
         assert_eq!(serde_json::from_value::<Outside>(json).unwrap(), notice);

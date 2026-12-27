@@ -1,6 +1,6 @@
 [package]
 name = "duowave-desktop"
-version = "0.44.0"
+version = "0.45.0"
 description = "The voice gateway in the tray: runs the gateway (the Rust engine, crate duowave, inside the app) and shows its panel"
 edition = "2021"
 publish = false
@@ -39,6 +39,9 @@ tauri-plugin-global-shortcut = "2"
 # (duowave-capture).
 duowave-dictation = { path = "../../crates/duowave-dictation", features = ["keys", "insert", "sounds"] }
 duowave-capture = { path = "../../crates/duowave-capture" }
+# The computer's own voice taken out of its ear where the system does not do it (docs/plans/echo-canceller.md): WebRTC's
+# AEC3 in pure Rust (sonora).
+duowave-hearing = { path = "../../crates/duowave-hearing", features = ["echo"] }
 # The computer's own voice on Windows and Linux (src/pc_port.rs): an output stream, the version duowave-capture brings.
 cpal = "0.18.2"
 
@@ -50,7 +53,7 @@ tempfile = "3"
 sys-locale = "0.3"
 # The picture of a web view (src/shots.rs): the versions Tauri brings, both in the tree already.
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant"] }
 
 # The same on Linux: Tauri's own GTK and WebKitGTK.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -120,6 +123,8 @@ debug = "line-tables-only"
 [profile.dev.package.duowave-base]
 debug = "line-tables-only"
 [profile.dev.package.duowave-door]
+debug = "line-tables-only"
+[profile.dev.package.duowave-files]
 debug = "line-tables-only"
 [profile.dev.package.duowave-sense]
 debug = "line-tables-only"

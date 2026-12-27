@@ -26,6 +26,7 @@
   "no_access_to": "Pas d'accès au micro. Autorisez-le pour DuoWave : « Réglages Système » → « Confidentialité et sécurité » → « Microphone ».",
   "there_is_nobody": "Personne pour écouter : « Écoute » n'est pas configuré. Il se choisit dans « Paramètres » → « Microphone ».",
   "waiting": "J'attends.",
+  "did_not_catch": "Je n'ai pas entendu.",
   "computer_is_in": "L'ordinateur est en pleine discussion : réessayez un peu plus tard.",
   "computer_has_no": "L'ordinateur n'a pas sa propre voix : choisissez-en une dans « Voix ».",
   "checking_whether_i": "Je vérifie si je m'entends. Un, deux, trois.",

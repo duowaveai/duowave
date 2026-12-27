@@ -285,6 +285,13 @@ fn work_stop(chat: Arc<Chat>, talk: Arc<TalkLayer>, input: Map<String, Value>, c
     let _ = chat;
     Box::pin(async move {
         let work = work_named(&talk, &input)?;
+        // The one task it does now, read of in the chat as another's: stopped, its own answer was lost (26.12: «работа 37
+        // ждёт Агента», and the agent that did it called it off).
+        let own = crate::talk::pinned::agent_id(&context.principal.id);
+        let its = |work: &super::works::Work| work.going() && work.system.as_deref() == Some(own.as_str());
+        if its(&work) && talk.works().all(None, None).iter().filter(|work| its(work)).count() == 1 {
+            anyhow::bail!("work {} is the task you are doing now, nobody else does it: finish it", work.id);
+        }
         let done = talk.act(&agent_origin(&context), "stop", Some(&work.id)).await;
         done.map_err(|refusal| said_or(refusal, &talk))
     })
@@ -816,6 +823,21 @@ mod tests {
             .to_string()
             .contains("works_list"));
         assert!(call(&connector, "work_stop", json!({ "work": "w-none" })).is_err());
+        // Nor stops the one it does itself.
+        let work = talk.works().create(crate::talk::works::NewWork {
+            kind: crate::talk::works::SYSTEM,
+            face: None,
+            executor: "system".into(),
+            target: None,
+            title: "Обрезать ролик".into(),
+            brief: "обрежь ролик".into(),
+            origin: crate::talk::Origin::computer(crate::talk::Activator::Text),
+            again: false,
+        });
+        talk.works().update(&work.id, |work| work.system = Some(own.clone())).unwrap();
+        let refused = call(&connector, "work_stop", json!({ "work": work.id })).unwrap_err().to_string();
+        assert!(refused.contains("you are doing now"), "{refused}");
+        assert!(talk.works().get(&work.id).unwrap().going());
     }
 
     #[test]

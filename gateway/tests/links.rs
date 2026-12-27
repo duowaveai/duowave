@@ -138,7 +138,7 @@ async fn the_simple_agent_is_connected_and_does_a_task_through_its_door() {
         .header(name.clone(), value.clone())
         .json(&json!({ "task": "Найди три рецепта ужина" }));
     let said = message(task, StatusCode::OK).await;
-    assert_eq!(said["said"], "Передала агенту: «Найди три рецепта ужина». Скажу, когда закончит.");
+    assert_eq!(said["said"], "Работаю над этим.");
     let system = format!("agent-{id}");
     let mut last = Value::Null;
     for _ in 0..100 {

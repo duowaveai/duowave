@@ -12,6 +12,7 @@ use super::works::made;
 use crate::core::events::EventBus;
 use crate::core::identity::can;
 use crate::core::identity::permissions::PLUGINS_MANAGE;
+use crate::files::History;
 use crate::storage::Db;
 use crate::utils::preview::Taken;
 
@@ -26,7 +27,7 @@ struct Bench {
 fn bench() -> Bench {
     let dir = tempfile::tempdir().unwrap();
     let db = Arc::new(Db::memory());
-    let results = Results::new(db.clone(), EventBus::new(), Some(dir.path().join("results")));
+    let results = Results::new(db.clone(), EventBus::new(), History::new(db.clone(), Some(dir.path().into())));
     Bench { dir, db, results }
 }
 
@@ -168,7 +169,7 @@ fn a_picture_of_what_was_is_not_kept() {
 #[test]
 fn a_station_takes_none() {
     let db = Arc::new(Db::memory());
-    let results = Results::new(db.clone(), EventBus::new(), None);
+    let results = Results::new(db.clone(), EventBus::new(), History::new(db.clone(), None));
     let dir = tempfile::tempdir().unwrap();
     let bench = Bench { dir, db, results };
     bench.holds(&id(1), PAGE, "files/work/1/a.html", 5);

@@ -28,6 +28,7 @@ use tokio_util::sync::CancellationToken;
 use super::catalog::CLIENT;
 use super::door::{AtApp, Door};
 use super::install;
+use crate::core::danger::Danger;
 use crate::dialog::llm::LlmTool;
 use crate::mcp::mcp_connection::{
     open_connection, CallError, ConnectionAuth, ConnectionEvent, ConnectionSpec, McpConnection,
@@ -166,6 +167,16 @@ impl Effect {
 
     pub fn as_str(self) -> &'static str {
         Effect::ALL[self as usize]
+    }
+
+    /// What the person's yes to a step with this effect allows.
+    pub fn danger(self) -> Option<Danger> {
+        match self {
+            Effect::None => None,
+            Effect::Send | Effect::Publish => Some(Danger::Outside),
+            Effect::Pay => Some(Danger::Money),
+            Effect::Delete => Some(Danger::Delete),
+        }
     }
 }
 
@@ -480,7 +491,7 @@ fn spec_of(dir: &Path, server: &str, hidden: Option<u32>, door: Option<&Door>) -
 /// The arguments the MCP gets: the planner's without DuoWave's own fields.
 pub fn forwarded(input: &Map<String, Value>) -> Map<String, Value> {
     let mut input = input.clone();
-    for own in ["effect", "ask", "line"] {
+    for own in ["effect", "ask", "line", "step"] {
         input.remove(own);
     }
     input
@@ -523,6 +534,18 @@ fn words_in(input: &Map<String, Value>) -> impl Iterator<Item = String> + '_ {
         _ => action.get("instruction")?.as_str(),
     });
     words.map(str::to_string)
+}
+
+/// The field of every call that acts on the screen: the step of its plan the planner is at. The plan goes on by it
+/// (`TalkLayer::plan_at`): asked only to send the plan again when a step ends, no planner ever did (24.12: all five
+/// planned runs sent it once, and ended «Готово» with one step ticked).
+pub fn step_field() -> Value {
+    json!({
+        "type": "integer",
+        "minimum": 0,
+        "description": "The number of your plan's step this is for, as the answer to plan gave it; 0 with no plan. A \
+            new number here says that the step before it is done."
+    })
 }
 
 /// The MCP's `act` schema as the planner gets it: the `type` action left out, DuoWave's fields added. A schema of
@@ -570,9 +593,10 @@ pub fn planner_schema(mcp: &Value) -> Result<Value, String> {
             "description": "What you do now, for the person, in their language, 2 to 6 words: «Открываю письмо Ани»."
         }),
     );
+    properties.insert("step".into(), step_field());
     let required = schema.as_object_mut().ok_or_else(wrong)?.entry("required").or_insert_with(|| json!([]));
     if let Some(required) = required.as_array_mut() {
-        for own in ["effect", "line"] {
+        for own in ["effect", "line", "step"] {
             if !required.iter().any(|name| name == own) {
                 required.push(json!(own));
             }
@@ -667,7 +691,7 @@ mod tests {
         assert!(schema.pointer("/properties/actions/items/discriminator/mapping/type").is_none());
         assert_eq!(schema.pointer("/properties/actions/items/oneOf").unwrap().as_array().unwrap().len(), 3);
         assert!(schema.pointer("/properties/effect/enum").is_some());
-        assert_eq!(schema["required"], json!(["effect", "line"]));
+        assert_eq!(schema["required"], json!(["effect", "line", "step"]));
     }
 
     /// The pinned MCP's own `act` schema, as its `tools/list` gave it (Dexter v0.1.4, `DEXTER_SERVER_URL` set): a new
@@ -682,7 +706,7 @@ mod tests {
         kinds.sort_unstable();
         assert_eq!(kinds, ["click", "drag", "key", "move", "pointer", "scroll", "wait"]);
         assert_eq!(schema.pointer("/properties/actions/items/oneOf").unwrap().as_array().unwrap().len(), 7);
-        for kept in ["actions", "remove", "stop", "wait_s", "watch", "effect", "ask", "line"] {
+        for kept in ["actions", "remove", "stop", "wait_s", "watch", "effect", "ask", "line", "step"] {
             assert!(schema["properties"].get(kept).is_some(), "{kept}");
         }
         // New in v0.1.4: a hover says it never presses, and a wait may end once the screen is still.
@@ -691,7 +715,7 @@ mod tests {
             let spec = named.and_then(Value::as_str).and_then(|name| schema.pointer(name.trim_start_matches('#')));
             assert!(spec.is_some_and(|spec| spec["properties"].get(new).is_some()), "{kind} has no {new}");
         }
-        assert_eq!(schema["required"], json!(["effect", "line"]));
+        assert_eq!(schema["required"], json!(["effect", "line", "step"]));
     }
 
     #[test]
@@ -702,7 +726,7 @@ mod tests {
     #[test]
     fn duowaves_fields_never_reach_the_mcp() {
         let input = json!({"actions": [{"id": "a", "tool": "click", "x": 1, "y": 2}], "effect": "send", "ask": "?",
-            "line": "Жму"});
+            "line": "Жму", "step": 2});
         let Value::Object(input) = input else { unreachable!() };
         let sent = forwarded(&input);
         assert_eq!(sent.keys().collect::<Vec<_>>(), ["actions"]);

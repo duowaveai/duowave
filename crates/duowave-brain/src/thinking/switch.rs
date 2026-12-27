@@ -106,11 +106,18 @@ pub struct Switch {
     ended: Arc<Mutex<std::collections::VecDeque<(String, Whose)>>>,
     calls: Arc<Mutex<HashMap<String, Whose>>>,
     notices: Arc<Mutex<HashMap<String, Whose>>>,
-    /// «Чутьё» as the switch asks it: a test's, else the home's.
+    /// «Чутьё» as the switch asks it: its gateway's (`asking`), else the program's.
     sense: Option<Arc<Sense>>,
     /// Where a phrase is said, settled as it comes in, before any Thinking or «Чутьё» reads it (talk/place.rs).
     places: Option<crate::talk::place::Places>,
+    /// One reading for a phrase (stage Б2 of docs/plans/sense-decision-models.md): its questions are planned here,
+    /// before anyone is asked.
+    planner: Option<Planner>,
 }
+
+/// Plans a phrase's reading at the door (`OurThinking::plan`): the phrase with its place settled, whether it goes to
+/// our Thinking, and `screen`'s question when the switch asks it.
+pub type Planner = Arc<dyn Fn(&Phrase, bool, Option<&sense::Question>) + Send + Sync>;
 
 /// How many ended turns the switch remembers for their `said`.
 const ENDED_KEPT: usize = 32;
@@ -119,10 +126,11 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// The kind of the device a notice is for: the computer, or a station.
+/// The kind of the device a notice is for: the computer, a phone in a call, or a station.
 fn kind_of(device: Option<&str>) -> Kind {
     match device {
         Some(crate::talk::COMPUTER) | None => Kind::Computer,
+        Some(device) if crate::core::origin::is_phone(device) => Kind::Phone,
         Some(_) => Kind::Station,
     }
 }
@@ -152,6 +160,7 @@ impl Switch {
             notices: Arc::new(Mutex::new(HashMap::new())),
             sense: None,
             places: None,
+            planner: None,
         }
     }
 
@@ -161,9 +170,14 @@ impl Switch {
         self
     }
 
-    /// The same, asking this «Чутьё» in place of the home's.
-    #[cfg(test)]
-    pub(crate) fn with_sense(mut self, sense: Arc<Sense>) -> Switch {
+    /// The same, planning each phrase's reading before anyone is asked.
+    pub fn planning(mut self, planner: Planner) -> Switch {
+        self.planner = Some(planner);
+        self
+    }
+
+    /// The same, asking this «Чутьё»: its gateway's own (`TalkLayer::sense`).
+    pub fn asking(mut self, sense: Arc<Sense>) -> Switch {
         self.sense = Some(sense);
         self
     }
@@ -241,14 +255,14 @@ impl Switch {
         phrase: Phrase,
     ) -> Events {
         let asked = self.sense.clone();
-        let mode = asked.as_deref().unwrap_or_else(|| sense::home()).mode(sense::Kind::Screen);
+        let mode = asked.clone().unwrap_or_else(sense::home).mode(sense::Kind::Screen);
         let Some(to_part) = self.parts.thinking(&part).filter(|_| mode != Mode::Off) else {
             return thinking.phrase(phrase);
         };
         if mode == Mode::Shadow {
             if let Ok(runtime) = tokio::runtime::Handle::try_current() {
                 runtime.spawn(async move {
-                    asked.as_deref().unwrap_or_else(|| sense::home()).ask_async(&question).await;
+                    asked.unwrap_or_else(sense::home).ask_async(&question).await;
                 });
             }
             return thinking.phrase(phrase);
@@ -256,7 +270,7 @@ impl Switch {
         let (turns, devices) = (self.turns.clone(), self.devices.clone());
         let started = std::time::Instant::now();
         futures::stream::once(async move {
-            let sense = asked.as_deref().unwrap_or_else(|| sense::home());
+            let sense = asked.unwrap_or_else(sense::home);
             let answer = sense.ask_async(&question).await;
             let sure = answer.sureness().unwrap_or(0.0);
             let screen = answer.pick.as_deref() == Some("screen") && sure >= SCREEN_SURE;
@@ -317,7 +331,13 @@ impl door::Thinking for Switch {
             }
         }
         lock(&self.turns).insert(turn.clone(), whose.clone());
-        let events = match self.screen_question(&phrase, &whose) {
+        let screen = self.screen_question(&phrase, &whose);
+        // One reading for the phrase: planned once the turn before it was stopped (what it cut is known) and before
+        // `screen` is asked, so the first question that reaches the decision model brings the others with it.
+        if let Some(planner) = &self.planner {
+            planner(&phrase, whose == Whose::Ours, screen.as_ref().map(|(_, question)| question));
+        }
+        let events = match screen {
             Some((part, question)) => self.by_meaning(part, question, thinking, phrase),
             None => thinking.phrase(phrase),
         };
@@ -409,8 +429,13 @@ struct SwitchView {
 }
 
 impl SwitchView {
-    /// Who says the notices of a kind of device now.
+    /// Who says the notices of a kind of device now. A phone's are the talk layer's always: our Thinking is one for the
+    /// home and tells the computer's works, the talk layer behind a phone's door tells that phone's
+    /// (docs/plans/voiced-results.md: every «Готово» for a phone was dropped here, taken for a station's).
     fn speaks_for(&self, kind: Kind) -> Whose {
+        if kind == Kind::Phone {
+            return Whose::Talk;
+        }
         match Settings::of(&self.settings).implementation(Where::of(kind, true)) {
             Implementation::Talk => Whose::Talk,
             Implementation::Ours => Whose::Ours,

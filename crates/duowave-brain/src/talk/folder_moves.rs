@@ -19,6 +19,7 @@ pub(super) const HELD: &[(&str, &[&str])] = &[
     ("works", &["brief", "notes", "result", "question", "card", "origin", "asked", "made", "lines", "plan"]),
     ("talk_messages", &["text", "card", "about"]),
     ("talk_results", &["ref"]),
+    ("file_history_files", &["address"]),
     ("folders", &["address"]),
     ("agent_timers", &["task", "data"]),
     ("desk_pinned_cards", &["card", "origin"]),

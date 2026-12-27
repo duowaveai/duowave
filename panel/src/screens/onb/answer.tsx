@@ -37,6 +37,8 @@ import { useOnboarding, useStepNav } from './nav';
 import { pageOnPress } from '../../ui/open-page';
 import { Button, Input } from '../../kit/parts';
 import { Said } from './brain';
+import { advisedOf, picksFor } from '../brain-connect';
+import { ownSignInShown, useOwnSignIn } from './own-sign-in';
 import '../../ui/onboarding-canvas.css';
 import '../../ui/onb-connect.css';
 
@@ -166,7 +168,7 @@ export function AnswerStep() {
      */
     const [auto, setAuto] = useState(false);
     const [view, setView] = useState<BrainView | null>(null);
-    const [path, setPath] = useState<ModelPath>('duowave');
+    const [path, setPath] = useState<ModelPath>(ownSignInShown() ? 'duowave' : 'openrouter');
     const [busy, setBusy] = useState(false);
     const [note, setNote] = useState<{ text: string; bad?: boolean } | null>(null);
     const [keyOpen, setKeyOpen] = useState(false);
@@ -222,15 +224,19 @@ export function AnswerStep() {
 
     const chosenProvider = view?.providers.find((provider) => provider.id === view.choice.fast?.provider);
     const signed = !!chosenProvider && pathOf(chosenProvider) === path;
+    /** Our own sign-in, hidden for now (onb/own-sign-in.ts): where it answers already it stays in the list. */
+    const own = useOwnSignIn(!!view?.providers.some((provider) => pathOf(provider) === DUOWAVE));
     const presetOf = (id: string): ProviderPreset | undefined => view?.presets.find((preset) => preset.id === id);
 
     /** Провайдер готов: проверить, выбрать его модель быстрой и сказать, кто отвечает. */
     const settle = async (provider: ProviderView, wanted?: string) => {
         const check = await modelGate.checkProvider(provider.id, wanted || undefined);
         if (!check.ok) throw new Error(check.problem ?? tr.connect.problemOther);
-        const model = check.model ?? (wanted || undefined) ?? presetOf(provider.preset)?.suggested?.fast ?? provider.models[0];
+        const model = check.model ?? (wanted || undefined) ?? advisedOf(provider, presetOf(provider.preset))?.fast ?? provider.models[0];
         if (!model) throw new Error(tr.connect.problemOther);
-        setView(await modelGate.chooseBrain({ fast: { provider: provider.id, model } }));
+        // A named model answers everything; chosen by us, the hard questions go to the service's smart one.
+        const smart = wanted ? null : picksFor(provider, presetOf(provider.preset), model).smart;
+        setView(await modelGate.chooseBrain({ fast: { provider: provider.id, model }, ...(smart && smart.model !== model ? { smart } : {}) }));
         setNote({ text: t.modelWorks(model) });
     };
 
@@ -435,20 +441,20 @@ export function AnswerStep() {
             sub: t.modeGatewaySub,
             ex: [
                 { say: t.exJazz, who: t.whoMusic, cls: alice },
-                { say: t.exWeatherWidget, who: t.whoOurs, cls: ours },
+                { say: t.exWeatherWidget, who: t.whoYours, cls: ours },
             ],
         },
         {
             title: t.modeOwn,
             sub: t.modeOwnSub,
             ex: [
-                { say: t.exHowAreYou, who: t.whoOurs, cls: ours },
-                { say: t.exAlarm, who: t.whoOurs, cls: ours },
+                { say: t.exHowAreYou, who: t.whoYours, cls: ours },
+                { say: t.exAlarm, who: t.whoYours, cls: ours },
             ],
         },
     ];
     // DuoWave — пока шлюз колонки не сказал, что его не знает (он старше DuoWave).
-    const hasDuowave = !view || !!presetOf(DUOWAVE);
+    const hasDuowave = own && (!view || !!presetOf(DUOWAVE));
     const paths: Array<{ id: ModelPath; title: string; sub: string }> = [
         ...(hasDuowave ? [{ id: 'duowave' as const, title: t.optDuowave, sub: t.optDuowaveSub }] : []),
         { id: 'openrouter', title: t.optOpenRouter, sub: t.optOpenRouterSub },
@@ -467,11 +473,8 @@ export function AnswerStep() {
     return (
         <div class="onb-cx onb-cx-ans">
             <div class="onb-cx-head">
-                <h1 class="h2">
-                    {t.answerTitle1}
-                    <br /> {t.answerTitle2}
-                </h1>
-                <p class="lead">{t.answerLead}</p>
+                <h1 class="h2">{tr.onbSteps.speaker.title}</h1>
+                <p class="lead">{tr.onbSteps.speaker.lead}</p>
             </div>
 
             <div class="onb-cx-modes" role="radiogroup" aria-label={t.modelTitle}>

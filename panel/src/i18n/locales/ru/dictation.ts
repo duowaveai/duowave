@@ -128,10 +128,19 @@ export default {
     perMinute: (n: number) => `${n} ${words(n)} в минуту`,
     triedNothing: 'Не расслышала. Попробуйте ещё раз, чуть громче.',
 
+    // Нераспознанные: звук ждёт сутки
+    keptSection: 'Не распознано',
+    keptLength: (length: string) => `Диктовка, ${length}`,
+    keptAgain: 'Распознать ещё раз',
+    keptBusy: 'Распознаю…',
+    keptDelete: 'Удалить',
+    keptNote: 'Текст попадёт в буфер. Через сутки звук удалится сам.',
+
     // Последняя диктовка
     lastSection: 'Последняя диктовка',
     lastNone: 'Пока не было.',
     lastKept: 'Хранится только в памяти этого компьютера, до перезапуска DuoWave.',
+    soundNote: 'Звук диктовки хранится на этом компьютере, пока текст не вставлен, и сразу удаляется. Если распознать не вышло, он ждёт сутки.',
     lastMeta: (ago: string, n: number) => `${ago} · ${n} ${words(n)}`,
     lastCopy: 'Скопировать',
     lastCopied: 'Скопировано',
@@ -153,9 +162,13 @@ export default {
     endNoCloud: 'Облако не настроено',
     endNoMicrophone: 'Микрофон не открылся',
     endRecognitionFailed: 'Не получилось распознать',
+    endKept: 'Не распознано. Звук сохранён',
 
     // Пилюля
     pillLabel: 'Диктовка',
+    pillOpening: 'Включаю микрофон…',
+    pillQueue: (n: number) => `Ещё распознаётся: ${n}`,
+    pillAgain: 'Ещё раз',
     pillFellBack: 'Слушаю встроенным микрофоном…',
     pillTried: 'Готово, текст в настройках',
     pillStop: 'Готово, вставить текст',

@@ -43,6 +43,7 @@ fn hub(script: Script, heard: &[&str]) -> Hub {
             settings: settings.clone(),
             events: EventBus::new(),
             others: Arc::new(Vec::new),
+            names: Arc::new(Vec::new),
             trips: trips.clone(),
             course: Arc::new(move |event| written.lock().unwrap().push(event)),
             says_work: Arc::new(|_: &str| true),
@@ -50,6 +51,7 @@ fn hub(script: Script, heard: &[&str]) -> Hub {
             own: Some(at.own),
             took: Arc::new(|_| {}),
             turn_model: None,
+            voice_model: None,
         })
     }));
     let written = course.clone();
@@ -343,7 +345,7 @@ fn the_view_goes_to_the_phone_as_events() {
 async fn the_phones_port_cuts_its_sound_into_frames_and_plays_by_the_phones_word() {
     let (out, mut events) = mpsc::unbounded_channel();
     let port = PhonePort::new(out, true);
-    assert!(port.cancels_echo());
+    assert_eq!(port.echo(), crate::ear::port::Echo::System);
     // The phone fetches its sound over the network first: the channel waits longer than for the computer's.
     assert_eq!(port.play_grace(), Duration::from_secs(10));
     port.heard(&[1; 500]);

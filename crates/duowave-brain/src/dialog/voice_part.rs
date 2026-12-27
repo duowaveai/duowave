@@ -1,6 +1,6 @@
 //! How much of an answer is said aloud (the owner's decision of 19.12, variant В). A device with a screen says the
 //! answer's first part, one or two sentences of plain speech, and shows the rest in its chat: lists, links, prices,
-//! paths, code. A device with no screen says it all, as before. «Прочитай полностью» says it all on a screen too, in
+//! paths, code. A phone in a call is one too since 26.12 (docs/plans/voiced-results.md). A device with no screen says it all, as before. «Прочитай полностью» says it all on a screen too, in
 //! plain speech, naming what stays in the chat (a path, a link, code) instead of reading it.
 //!
 //! The model marks where its details begin with a line of its own, `[details]` (`SCREEN_ANSWER` asks for it); with no
@@ -16,7 +16,7 @@ use super::phrase_splitter::{clean_for_speech, Cut};
 /// How much of an answer the voice says.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Aloud {
-    /// All of it, cleaned for a voice: a device with no screen (a station, a phone as an ear), as always.
+    /// All of it, cleaned for a voice: a device with no screen (a station), as always.
     #[default]
     All,
     /// The first part: a screen shows the rest.
@@ -103,7 +103,7 @@ pub fn asks_whole(phrase: &str) -> bool {
 }
 
 static MARKER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^\\?\[\s*(details|подробности|подробно)\s*\\?\]:?$").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)\\?\[\s*(details|подробности|подробно)\s*\\?\]:?").unwrap());
 // A line cut right after its mark («1.» at a piece's end) is a list's line too.
 static LIST_ITEM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:[-*+•]|\d+[.)])(?:\s|$)").unwrap());
 static RULE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:-{3,}|\*{3,}|_{3,})$").unwrap());
@@ -112,6 +112,14 @@ static URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:https?://|www\.)[
 static INLINE_CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`+([^`\n]+?)`+").unwrap());
 static PATH: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(^|[\s(«])((?:~|\.{1,2})?/[\w.~-]+(?:/[\w.~-]*)*|[A-Za-z]:\\[\w.~\\-]+)").unwrap());
+
+/// The marker of the details in a line: what stands before it and after it. A model puts it on a line of its own, as it
+/// was asked, or before words of the same line. A link «[details](…)» is not it.
+fn marked(line: &str) -> Option<(&str, &str)> {
+    let found = MARKER.find(line)?;
+    let after = &line[found.end()..];
+    (!after.starts_with('(')).then(|| (&line[..found.start()], after))
+}
 
 fn is_fence(line: &str) -> bool {
     line.starts_with("```") || line.starts_with("~~~")
@@ -213,14 +221,29 @@ impl VoiceGate {
         let mut written = std::mem::take(&mut self.carried);
         written.push_str(&cut.written);
         let (mut voice, mut shown, mut said) = (String::new(), String::new(), String::new());
+        // The lines, each parted at its marker; what stands in a block of code is code.
+        let (mut lines, mut fenced, mut starts) = (Vec::new(), self.in_fence, !self.mid_line);
         for line in written.split_inclusive('\n') {
-            let starts = !self.mid_line;
-            self.mid_line = !line.ends_with('\n');
-            let trimmed = line.trim();
-            if starts && !self.in_fence && MARKER.is_match(trimmed) {
-                self.ended |= self.aloud == Aloud::First;
+            fenced ^= starts && is_fence(line.trim());
+            starts = line.ends_with('\n');
+            match marked(line).filter(|_| !fenced) {
+                None => lines.push((line, false)),
+                // The marker's own line goes with it.
+                Some((before, after)) if before.trim().is_empty() && after.trim().is_empty() => lines.push(("", true)),
+                Some((before, after)) => lines.extend([(before, false), (after.trim_start_matches(' '), true)]),
+            }
+        }
+        for (line, after_marker) in lines {
+            let starts = !self.mid_line || after_marker;
+            // Before the first words there is nothing the details could follow: what comes is said.
+            if after_marker && self.aloud == Aloud::First && (self.spoke || !voice.trim().is_empty()) {
+                self.ended = true;
+            }
+            if line.is_empty() {
                 continue;
             }
+            self.mid_line = !line.ends_with('\n');
+            let trimmed = line.trim();
             let fence = starts && is_fence(trimmed);
             match self.aloud {
                 Aloud::First => {
@@ -319,6 +342,28 @@ mod tests {
             assert_eq!(said, "Нашла три рейса, дешевле всего во вторник. Подробности в чате.", "delta {delta}");
             assert_eq!(shown, ANSWER.replace("[details]\n", ""), "delta {delta}");
         }
+    }
+
+    /// The hand check of 25.12: «[details] Здесь написано …» stood in the chat as it came. The marker before words of its
+    /// own line is taken out as well: at the answer's start they are said, after the first words they are the details.
+    #[test]
+    fn a_marker_before_words_of_its_line_is_taken_out() {
+        for delta in [1, 5, 200] {
+            let first = "[details] Здесь написано «Релизы».\n\nЭто ссылка.";
+            let (said, shown, _) = through(Aloud::First, first, delta);
+            assert_eq!(said, "Здесь написано «Релизы». Это ссылка.", "delta {delta}");
+            assert_eq!(shown, "Здесь написано «Релизы».\n\nЭто ссылка.", "delta {delta}");
+            let later = "Нашла три рейса. [details] Вторник в восемь.\nСреда в девять.";
+            let (said, shown, _) = through(Aloud::First, later, delta);
+            assert_eq!(said, "Нашла три рейса. Подробности в чате.", "delta {delta}");
+            assert!(!shown.contains("details") && shown.contains("Вторник в восемь."), "delta {delta}: {shown}");
+        }
+        let own_line = "[details]\nСемь утра.";
+        assert_eq!(through(Aloud::First, own_line, 3).0, "Семь утра.", "nothing was said before it");
+        let link = "Читай [details](https://example.org/x).";
+        assert_eq!(through(Aloud::First, link, 200).1, link);
+        let code = "Вот:\n```\na[details]\n```\nГотово.";
+        assert_eq!(through(Aloud::First, code, 200).1, code);
     }
 
     #[test]

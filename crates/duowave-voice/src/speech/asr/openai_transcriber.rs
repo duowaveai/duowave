@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,6 +11,8 @@ use tokio_util::sync::CancellationToken;
 use super::speech_recognizer::SpeechRecognizer;
 use super::transcript::is_js_space;
 use crate::config::AsrConfig;
+use crate::operations::networks::is_local_url;
+use crate::speech::audio::ogg_opus_encoder::{encode_ogg_opus, EncodeRate};
 use crate::speech::audio::pcm::encode_wav;
 use crate::utils::http::client;
 use crate::utils::time::now_ms;
@@ -43,6 +46,9 @@ struct Inner {
     served: Mutex<Served>,
     /// The shared client; a helper's hearing has one that follows no redirect.
     http: reqwest::Client,
+    /// Whole audios go as Opus, about ten times smaller than WAV: to a cloud, until it refuses one. This computer's and
+    /// the home's servers take WAV as it is, and the station has no processor to spare for the encoding.
+    opus: AtomicBool,
 }
 
 /// Any OpenAI-compatible `POST /audio/transcriptions`: OpenAI itself, Groq and similar clouds, or our GigaAM server
@@ -91,6 +97,7 @@ impl OpenAiTranscriber {
         http: reqwest::Client,
     ) -> OpenAiTranscriber {
         let base_url = config.base_url.trim_end_matches('/').to_string();
+        let opus = !cfg!(feature = "station") && !is_local_url(Some(&base_url));
         OpenAiTranscriber {
             inner: Arc::new(Inner {
                 config,
@@ -98,6 +105,7 @@ impl OpenAiTranscriber {
                 now: Box::new(now),
                 served: Mutex::new(Served { served: None, due: 0, restarts: 0, asking: None }),
                 http,
+                opus: AtomicBool::new(opus),
             }),
         }
     }
@@ -162,7 +170,8 @@ impl OpenAiTranscriber {
     /// The whole of an audio with each word's time and the language (`verbose_json`, word timestamps). A server
     /// that gives no words answers the text alone; a long audio gets its own timeout, not a spoken phrase's. OpenAI's
     /// `gpt-4o-*-transcribe` refuse `verbose_json` (HTTP 400, the owner's dictation 19.12): they are asked for `json`,
-    /// and any other server that refuses the format is asked once more for `json`.
+    /// and any other server that refuses the format is asked once more for `json`. A cloud gets the sound as Opus; one
+    /// that does not read it is asked again with WAV, and with WAV alone from then on.
     pub async fn recognize_heard(
         &self,
         pcm: &[i16],
@@ -172,17 +181,18 @@ impl OpenAiTranscriber {
     ) -> Result<super::Heard> {
         let model = self.inner.config.model.clone();
         if gives_word_times(&model) {
-            match self.transcribe_whole(pcm, sample_rate, language, true, cancel).await {
+            match self.transcribe_packed(pcm, sample_rate, language, true, cancel).await {
                 Err(Refused::Format(body)) => {
                     tracing::info!(target: "speech", "{model} gives no word times ({body}): asked again for the text");
                 }
                 other => return other.map_err(Refused::into_error),
             }
         }
-        self.transcribe_whole(pcm, sample_rate, language, false, cancel).await.map_err(Refused::into_error)
+        self.transcribe_packed(pcm, sample_rate, language, false, cancel).await.map_err(Refused::into_error)
     }
 
-    async fn transcribe_whole(
+    /// [`Self::transcribe_whole`] with the sound as Opus where the server takes it.
+    async fn transcribe_packed(
         &self,
         pcm: &[i16],
         sample_rate: u32,
@@ -190,10 +200,45 @@ impl OpenAiTranscriber {
         word_times: bool,
         cancel: &CancellationToken,
     ) -> Result<super::Heard, Refused> {
+        let rate = EncodeRate::Speech;
+        let packed = if sample_rate == rate.hz() && self.inner.opus.load(Ordering::Relaxed) {
+            let pcm = pcm.to_vec();
+            tokio::task::spawn_blocking(move || encode_ogg_opus(&pcm, rate)).await.ok().and_then(Result::ok)
+        } else {
+            None
+        };
+        let wav = || Sound { bytes: encode_wav(pcm, sample_rate), name: "speech.wav", mime: "audio/wav" };
+        let seconds = pcm.len() as u64 / u64::from(sample_rate.max(1));
+        let Some(bytes) = packed else {
+            return self.transcribe_whole(wav(), seconds, language, word_times, cancel).await;
+        };
+        let opus = Sound { bytes, name: "speech.ogg", mime: "audio/ogg" };
+        match self.transcribe_whole(opus, seconds, language, word_times, cancel).await {
+            Err(Refused::Sound(said)) => {
+                let heard = self.transcribe_whole(wav(), seconds, language, word_times, cancel).await;
+                // Refused the same way: the sound's format was not the reason.
+                if heard.is_ok() {
+                    self.inner.opus.store(false, Ordering::Relaxed);
+                    tracing::info!(target: "speech", "{} takes no Opus ({said}): it gets WAV", self.inner.base_url);
+                }
+                heard
+            }
+            other => other,
+        }
+    }
+
+    async fn transcribe_whole(
+        &self,
+        sound: Sound,
+        seconds: u64,
+        language: Option<&str>,
+        word_times: bool,
+        cancel: &CancellationToken,
+    ) -> Result<super::Heard, Refused> {
         let config = &self.inner.config;
-        let file = Part::bytes(encode_wav(pcm, sample_rate))
-            .file_name("speech.wav")
-            .mime_str("audio/wav")
+        let file = Part::bytes(sound.bytes)
+            .file_name(sound.name)
+            .mime_str(sound.mime)
             .map_err(|error| Refused::Other(error.into()))?;
         let mut form = Form::new().part("file", file).text("model", config.model.clone());
         form = if word_times {
@@ -204,7 +249,6 @@ impl OpenAiTranscriber {
         if let Some(language) = language.or(config.language.as_deref()).filter(|language| !language.is_empty()) {
             form = form.text("language", language.to_string());
         }
-        let seconds = pcm.len() as u64 / u64::from(sample_rate.max(1));
         let timeout = Duration::from_millis(config.timeout_ms.max(30_000).max(seconds * 4_000));
         let request = self
             .inner
@@ -226,9 +270,16 @@ impl OpenAiTranscriber {
             if word_times && status.as_u16() == 400 && body.contains("response_format") {
                 return Err(Refused::Format(said));
             }
+            // What a server says to a sound it does not read; a wrong key, a limit or a server that is down is not that.
+            if matches!(status.as_u16(), 400 | 415 | 422 | 500) {
+                return Err(Refused::Sound(format!("HTTP {}: {said}", status.as_u16())));
+            }
             return Err(Refused::Other(anyhow::anyhow!("HTTP {}: {said}", status.as_u16())));
         }
         let parsed: Value = serde_json::from_str(&body).map_err(|error| Refused::Other(error.into()))?;
+        if parsed.get("text").is_none() {
+            return Err(Refused::Sound("an answer without a text".into()));
+        }
         Ok(heard_of(&parsed, language))
     }
 
@@ -334,9 +385,18 @@ impl Inner {
     }
 }
 
-/// Why a whole audio was not heard: the server refused the asked format (asked again for `json`), or anything else.
+/// A whole audio as it is sent.
+struct Sound {
+    bytes: Vec<u8>,
+    name: &'static str,
+    mime: &'static str,
+}
+
+/// Why a whole audio was not heard: the server refused the asked format (asked again for `json`), maybe the sound's own
+/// (Opus is sent again as WAV), or anything else.
 enum Refused {
     Format(String),
+    Sound(String),
     Other(anyhow::Error),
 }
 
@@ -344,6 +404,7 @@ impl Refused {
     fn into_error(self) -> anyhow::Error {
         match self {
             Refused::Format(said) => anyhow::anyhow!("HTTP 400: {said}"),
+            Refused::Sound(said) => anyhow::anyhow!(said),
             Refused::Other(error) => error,
         }
     }
@@ -574,7 +635,7 @@ pub mod testing {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::AtomicU64;
 
     use tokio::net::TcpListener;
     use tokio::sync::oneshot;
@@ -656,6 +717,46 @@ mod tests {
         assert_eq!(heard.text, "ещё раз");
         let requests = server.requests.lock().unwrap();
         assert_eq!((format_of(&requests[0]), format_of(&requests[1])), ("verbose_json", "json"));
+    }
+
+    fn sound_of(request: &Request) -> &'static str {
+        let body = String::from_utf8_lossy(&request.body);
+        match (body.contains("filename=\"speech.ogg\""), body.contains("filename=\"speech.wav\"")) {
+            (true, false) if body.contains("audio/ogg") && body.contains("OggS") => "opus",
+            (false, true) => "wav",
+            _ => "?",
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cloud_gets_a_whole_audio_as_opus_and_one_that_refuses_it_gets_wav_from_then_on() {
+        assert!(OpenAiTranscriber::new(config("https://api.openai.com/v1")).inner.opus.load(Ordering::SeqCst));
+        assert!(!OpenAiTranscriber::new(config("http://192.168.1.5:9000/v1")).inner.opus.load(Ordering::SeqCst));
+
+        let Setup { server, asr, .. } = setup().await;
+        // The scripted server is on this computer: taken for a cloud here.
+        asr.inner.opus.store(true, Ordering::SeqCst);
+        let second = vec![1000i16; 16_000];
+        let cancel = CancellationToken::new();
+        let hear = || asr.recognize_heard(&second, 16_000, None, &cancel);
+        server.then(answer(200, r#"{"text":"да"}"#));
+        assert_eq!(hear().await.unwrap().text, "да");
+        // A wrong key says nothing about the sound: it is not sent twice.
+        server.then(answer(401, "no"));
+        assert_eq!(hear().await.unwrap_err().to_string(), "HTTP 401: no");
+        // Refused both ways: Opus was not the reason.
+        server.then(answer(400, "bad"));
+        server.then(answer(400, "bad"));
+        assert_eq!(hear().await.unwrap_err().to_string(), "HTTP 400: bad");
+        server.then(answer(415, "wav only"));
+        server.then(answer(200, r#"{"text":"ещё"}"#));
+        assert_eq!(hear().await.unwrap().text, "ещё");
+        server.then(answer(200, r#"{"text":"и ещё"}"#));
+        assert_eq!(hear().await.unwrap().text, "и ещё");
+        let requests = server.requests.lock().unwrap();
+        let sent: Vec<&str> = requests.iter().map(sound_of).collect();
+        assert_eq!(sent, ["opus", "opus", "opus", "wav", "opus", "wav", "wav"]);
+        assert!(requests[0].body.len() * 5 < requests[6].body.len(), "much smaller");
     }
 
     #[tokio::test]

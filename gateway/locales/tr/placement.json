@@ -73,6 +73,7 @@
   "panel_away_from": "Evden uzaktaki Panel kapalı (PANEL_REMOTE).",
   "only_from_this": "Yalnızca bu bilgisayardan.",
   "only_from_home": "Yalnızca ev ağından.",
+  "only_in_window": "Bu yalnızca evde, DuoWave penceresinde değiştirilir.",
   "sign_in_is": "Giriş yapmanız gerekiyor.",
   "no_right_right": "İzin yok: {right}.",
   "update_key_can": "Güncelleme anahtarı okunamıyor ({error})",

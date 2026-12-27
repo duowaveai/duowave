@@ -34,9 +34,10 @@ use crate::settings::SettingsService;
 use crate::speech::asr::local::catalog as local_catalog;
 use crate::speech::asr::local::supervisor::{LocalAsr, LocalStatus};
 use crate::speech::cloud_speech::{ComputerSpeech, Side};
-use crate::speech::tts::managed::{Kit, ManagedTts, TtsStatus as ManagedTtsStatus, RUNTIME_ID};
+use crate::speech::tts::managed::{Kit, ManagedTts, TtsPhase, TtsStatus as ManagedTtsStatus, RUNTIME_ID};
 use crate::storage::Db;
 use crate::utils::time::now_iso;
+use crate::voice_lab::clone_engines::{spec, EngineId, ENGINE_IDS};
 
 const SILERO: &str = "silero";
 const PIPER: &str = "piper";
@@ -55,6 +56,8 @@ fn by_hand() -> String {
 /// The speakers a Silero model keeps inside; a Piper model is one voice.
 const SILERO_VOICES: &[&str] = &["aidar", "baya", "kseniya", "xenia", "eugene"];
 
+/// How long a new home waits for its person to settle its language; the system's stands after that.
+const GUESS_STANDS: Duration = Duration::from_secs(10 * 60);
 /// The registry is re-read in the background at most this often; the database serves it in between.
 const REGISTRY_REFRESH: Duration = Duration::from_secs(6 * 3600);
 const REGISTRY_PAGE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -389,6 +392,11 @@ pub struct OwnDetails {
     pub ref_seconds: Option<f64>,
     pub samples: usize,
     pub engine_title: String,
+    /// Its model in a few words, and whether it is the one advised or the closest to the voice: the same words as where
+    /// a model is chosen.
+    pub about: String,
+    pub recommended: bool,
+    pub best_quality: bool,
     pub serving: bool,
     /// Other models of own voices installed here it can be imprinted for from its own recordings, in about a
     /// minute and without a new recording — offered always, not only when its own model is gone (test 19.11,
@@ -822,6 +830,8 @@ pub struct ModelsService {
     asr_chosen: Mutex<Option<AsrModelRecord>>,
     /// One look at the pending voice at a time.
     pending_turn: tokio::sync::Mutex<()>,
+    /// The gateway stops.
+    stop: CancellationToken,
 }
 
 impl ModelsService {
@@ -893,6 +903,7 @@ impl ModelsService {
             choice: Mutex::new(None),
             asr_chosen: Mutex::new(None),
             pending_turn: tokio::sync::Mutex::new(()),
+            stop: CancellationToken::new(),
         }
     }
 
@@ -967,16 +978,29 @@ impl ModelsService {
                 shop.look_at_pending();
             }
         });
-        // One from before a restart: what it waited for ended with the gateway.
-        self.look_at_pending();
+        // One from before a restart: what it waited for ended with the gateway, and goes on now.
+        let shop = self.clone();
+        tokio::spawn(async move { shop.look(true).await });
         // Recognition here follows the household's language: a new one is served at once.
-        if let Some(local) = &self.links.local_asr {
-            let local = Arc::downgrade(local);
+        if self.links.local_asr.is_some() {
+            let me = Arc::downgrade(self);
             self.events.on("asr-language", move |event| {
                 if let GatewayEvent::SettingsChanged { key, user_id: None, .. } = &*event {
-                    if let (true, Some(local)) = (key == LANGUAGE.key, local.upgrade()) {
-                        local.relook();
+                    if let (true, Some(shop)) = (key == LANGUAGE.key, me.upgrade()) {
+                        shop.serve_hearing();
                     }
+                }
+            });
+        }
+        // A new home's language is the system's guess until the first steps settle it. Nobody walked them: it is kept
+        // after a while, or the home would never hear.
+        if crate::locale::guessed(&self.settings) {
+            let settings = self.settings.clone();
+            let stop = self.stop.clone();
+            tokio::spawn(async move {
+                tokio::select! {
+                    _ = tokio::time::sleep(GUESS_STANDS) => crate::locale::settle(&settings),
+                    _ = stop.cancelled() => {}
                 }
             });
         }
@@ -989,6 +1013,10 @@ impl ModelsService {
             if key == COMPUTER_SPEECH.key || key == DICTATION.key {
                 shop.apply_sides();
             } else if key == LANGUAGE.key || key == VOICE_INPUT.key {
+                // This computer's own microphone is chosen: whoever did so is past the language.
+                if key == VOICE_INPUT.key {
+                    crate::locale::settle(&shop.settings);
+                }
                 tokio::spawn(async move { shop.default_voice().await });
             }
         });
@@ -1012,6 +1040,44 @@ impl ModelsService {
             let cloud = self.links.voice.as_ref().is_some_and(|voice| voice.cloud_speaks());
             tts.want(!cloud && self.own_voice_speaks());
         }
+    }
+
+    /// Recognition on this computer serves the person's choice. Nobody chose: a model that is here from before stays;
+    /// one the gateway fetches by itself is the household language's own, and a new language brings its own, as the
+    /// default voice does.
+    fn serve_hearing(&self) {
+        let Some(local) = &self.links.local_asr else { return };
+        let chosen = self.chosen_asr().map(|chosen| chosen.model);
+        let mut sides = ComputerSpeech::read(&self.settings);
+        let ours = chosen.is_none() && (sides.default_hearing.is_some() || local.status().installed.is_empty());
+        let fresh = local.language().filter(|_| ours).and_then(|code| Some((local.fresh_model(&code)?, code)));
+        let Some((model, language)) = fresh else { return local.serve(chosen.as_deref()) };
+        if sides.default_hearing.as_deref() != Some(language.as_str()) {
+            sides.default_hearing = Some(language);
+            if let Err(error) = sides.write(&self.settings, None) {
+                tracing::warn!("asr: the default hearing is not remembered: {}", error.message);
+            }
+        }
+        local.serve(Some(model));
+    }
+
+    /// The gateway stops: its downloads end here and nothing is switched on any more. The desktop app restarts the
+    /// gateway in its own process (a password set in the first steps does), and an old one that went on downloading
+    /// switched the voice on for itself and forgot it was awaited: the new one never spoke (28.12).
+    pub async fn shutdown(&self) {
+        self.stop.cancel();
+        let running = || {
+            let downloads = lock(&self.downloads);
+            let running = downloads.iter().filter(|download| download.phase() == DownloadPhase::Downloading);
+            running.map(|download| download.cancel.cancel()).count()
+        };
+        let ended = async {
+            while running() > 0 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            let _turn = self.pending_turn.lock().await;
+        };
+        let _ = tokio::time::timeout(Duration::from_secs(3), ended).await;
     }
 
     /// A Silero or Piper voice of the catalog is chosen and ours speaks: the app's voice server is wanted.
@@ -1158,9 +1224,7 @@ impl ModelsService {
         // Recognition on this computer serves the chosen model, or GigaAM v3 on a new computer — as the household's
         // language allows (a model here that knows it, when the choice does not). A choice it cannot run (an
         // external server's model) leaves the default serving here.
-        if let Some(local) = &self.links.local_asr {
-            local.serve(self.chosen_asr().map(|chosen| chosen.model).as_deref());
-        }
+        self.serve_hearing();
         // The choice lives in the settings, the Mac's run script reads a file: for a server that takes a new model
         // only with its restart, the file follows the choice, or a restart by launchd brings the default model back.
         if let Some(chosen) = self.chosen_asr() {
@@ -1272,9 +1336,10 @@ impl ModelsService {
         };
         // The owner's own voices right after the recommended ones: a chosen one starts its server, so «loaded» is
         // «its engine is installed» — the card can always be chosen.
-        let own_cards: Vec<TtsCard> = own_voices
-            .iter()
+        let own_cards: Vec<TtsCard> = advised_first(&own_voices)
+            .into_iter()
             .map(|voice| {
+                let model = EngineId::parse(&voice.engine).map(spec);
                 let id = format!("{OWN_PREFIX}{}", voice.id);
                 let (state, progress, reason, needs) = engine_state(voice, &engines, job.as_ref());
                 let character = voice.origin.as_deref() == Some("package");
@@ -1290,6 +1355,9 @@ impl ModelsService {
                         ref_seconds: voice.ref_seconds,
                         samples: voice.samples,
                         engine_title: voice.engine_title.clone(),
+                        about: model.map(|model| crate::locale::text::translate(model.about, &[])).unwrap_or_default(),
+                        recommended: model.is_some_and(|model| model.recommended),
+                        best_quality: model.is_some_and(|model| model.best_quality),
                         serving: voice.serving,
                         retake,
                         retake_none,
@@ -1721,7 +1789,6 @@ impl ModelsService {
                 )?;
                 return Ok(Chosen::Pending(pending));
             }
-            tts.want(true);
         }
         if !self.files.installed(&record.id, record.file.as_deref()) {
             if request.install {
@@ -1736,6 +1803,11 @@ impl ModelsService {
         self.settings.set(&VOICE_CHOICE, &stored_ids(&ids), actor.clone())?;
         self.settings.set(&VOICE_PROVIDER, &voice.chosen_provider().as_str().to_string(), actor.clone())?;
         self.voice_chosen_by(&actor);
+        // Its server only now, with the voice's file here: started for a voice still on its way it stopped at once,
+        // and that was counted as its failure (28.12).
+        if let Some(tts) = &self.links.managed_tts {
+            tts.want(true);
+        }
         self.clear_pending(actor);
         tracing::info!("tts: {}/{} speaks now", ids.model_id, ids.voice_id);
         // No own voice speaks any more: its server gives its memory back.
@@ -1743,6 +1815,15 @@ impl ModelsService {
             lab.release();
         }
         if is_loaded(&record, self.servers.tts_loaded().await.as_ref()) {
+            return Ok(Chosen::Active(Activated { needs_restart: false }));
+        }
+        // Our own server on its way up reads the voices as they are now: nothing to start again.
+        if self
+            .links
+            .managed_tts
+            .as_ref()
+            .is_some_and(|tts| !matches!(tts.status().phase, TtsPhase::Ready | TtsPhase::Failed))
+        {
             return Ok(Chosen::Active(Activated { needs_restart: false }));
         }
         // On disk, not in the server (put there by hand, or the rescan after its download failed): it reads its
@@ -1952,7 +2033,16 @@ impl ModelsService {
     /// here — switched on (a character's voice imprinted from its reference first); tight on memory — it waits for
     /// the owner's «всё равно» (`tight`); what it waited for failed — `failed` with why.
     pub async fn try_pending(self: &Arc<Self>) {
+        self.look(false).await;
+    }
+
+    /// [`ModelsService::try_pending`]; `began`: the gateway has just started, and an install or a download the last one
+    /// did not finish begins again instead of failing.
+    async fn look(self: &Arc<Self>, began: bool) {
         let _turn = self.pending_turn.lock().await;
+        if self.stop.is_cancelled() {
+            return;
+        }
         let Some(mut pending) = self.settings.get(&VOICE_PENDING, None) else { return };
         if pending.state != "waiting" {
             return;
@@ -1976,7 +2066,7 @@ impl ModelsService {
                 }
                 // The kit this voice needs: a light install that is here does not serve a Silero voice.
                 let engine = self.voice_model(&pending.model_id).await.ok().flatten().map(|record| record.engine);
-                if !tts.installed_for(engine.as_deref().map_or(Kit::Full, Kit::for_engine)) {
+                if !began && !tts.installed_for(engine.as_deref().map_or(Kit::Full, Kit::for_engine)) {
                     let why = tts.status().error.unwrap_or_else(|| crate::tr!(services::voice_installation_was));
                     self.pending_failed(pending, why);
                     return;
@@ -2031,7 +2121,7 @@ impl ModelsService {
                     Ok(Some(record)) => record,
                     _ => return self.pending_failed(pending, crate::tr!(services::no_such_voice)),
                 };
-                if !self.files.installed(&record.id, record.file.as_deref()) {
+                if !began && !self.files.installed(&record.id, record.file.as_deref()) {
                     let download =
                         lock(&self.downloads).iter().find(|download| download.id == record.id).map(|d| d.state());
                     match download {
@@ -2053,8 +2143,9 @@ impl ModelsService {
         }
         // After the app's own voice server's environment the voice's file may still be missing: the choice goes on
         // with its download (and waits for it) instead of failing for want of it.
-        let next_step = pending.wait_for.kind == "engine" && pending.wait_for.id == RUNTIME_ID;
-        let request = VoiceRequest { body, install: next_step, anyway: pending.anyway, recipe: None };
+        let runtime = pending.wait_for.kind == "engine" && pending.wait_for.id == RUNTIME_ID;
+        let install = runtime || (began && pending.wait_for.kind == "file");
+        let request = VoiceRequest { body, install, anyway: pending.anyway, recipe: None };
         match self.choose(request, None).await {
             Ok(Chosen::Active(_)) => tracing::info!("tts: the pending {} speaks now", pending.model_id),
             Ok(Chosen::Pending(next)) => {
@@ -2862,6 +2953,21 @@ fn engine_state(
     }
 }
 
+/// The own voices as their list shows them: a character's voices side by side, the advised model's first, whatever order
+/// their packages laid them out in; the owner's own as they were made.
+fn advised_first(voices: &[OwnVoiceCard]) -> Vec<&OwnVoiceCard> {
+    let place = |voice: &OwnVoiceCard| {
+        let theirs = |other: &OwnVoiceCard| other.origin == voice.origin && other.name == voice.name;
+        let of_package = voice.origin.as_deref() == Some("package");
+        let first = voices.iter().position(|other| if of_package { theirs(other) } else { other.id == voice.id });
+        let model = EngineId::parse(&voice.engine).and_then(|id| ENGINE_IDS.iter().position(|engine| *engine == id));
+        (first, model.unwrap_or(ENGINE_IDS.len()))
+    };
+    let mut listed: Vec<&OwnVoiceCard> = voices.iter().collect();
+    listed.sort_by_key(|voice| place(voice));
+    listed
+}
+
 /// Speech's `VoiceCatalog` over the shop (it was in links/voice.rs; both are the voice floor's now): a stored choice resolves against the catalog in the database and the voice
 /// lab's own voices (an own voice's server starts in the background). The shop's own start resolves it again once
 /// it has read the registry.
@@ -2971,6 +3077,19 @@ mod tests {
         // A character's voice is the character's: no retake offered.
         let character = voice("c-p-x-f5", "Лена", "f5", true, Some("package"));
         assert_eq!(retakes(&character, std::slice::from_ref(&character), &engines), (Vec::new(), None));
+
+        // The list: a character's voices side by side, the advised model's first; the owner's own as they were made.
+        let of = |id: &str, name: &str, engine: &str| voice(id, name, engine, false, Some("package"));
+        let made = [
+            of("r1", "Рик", "cosyvoice3"),
+            voice("m1", "Мой", "omnivoice", false, None),
+            of("l1", "Лена", "omnivoice"),
+            of("r2", "Рик", "omnivoice"),
+            voice("m2", "Мой", "voxtream3", false, None),
+            of("r3", "Рик", "voxtream3"),
+        ];
+        let listed: Vec<&str> = advised_first(&made).into_iter().map(|voice| voice.id.as_str()).collect();
+        assert_eq!(listed, ["r3", "r2", "r1", "m1", "l1", "m2"]);
     }
 
     use super::*;
@@ -3390,7 +3509,14 @@ mod tests {
         async fn tree(State(state): State<WorldState>) -> axum::response::Response {
             ([(header::LINK, format!("<{}/tree2>; rel=\"next\"", state.base))], axum::Json(page_one())).into_response()
         }
-        async fn voice_file(axum::extract::Path(name): axum::extract::Path<String>) -> axum::response::Response {
+        async fn voice_file(
+            State(state): State<WorldState>,
+            axum::extract::Path(name): axum::extract::Path<String>,
+        ) -> axum::response::Response {
+            // A slow line, while the test says so.
+            while state.models.with_file_name("slow").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
             if name.ends_with(".onnx.json") {
                 return axum::Json(json!({"audio": {"sample_rate": 22050}})).into_response();
             }
@@ -3461,11 +3587,12 @@ mod tests {
         tts: bool,
         env: &'a [(&'a str, &'a str)],
         db: Option<Arc<Db>>,
+        hearing: Option<Arc<LocalAsr>>,
     }
 
     impl Default for Setup<'_> {
         fn default() -> Self {
-            Setup { voice: Some(FakeVoice::new(true)), lab: None, tts: false, env: &[], db: None }
+            Setup { voice: Some(FakeVoice::new(true)), lab: None, tts: false, env: &[], db: None, hearing: None }
         }
     }
 
@@ -3495,7 +3622,7 @@ mod tests {
         let links = ModelsLinks {
             voice: setup.voice.map(|voice| voice as Arc<dyn Voice>),
             own_voices: setup.lab.map(|lab| lab as Arc<dyn OwnVoices>),
-            local_asr: None,
+            local_asr: setup.hearing,
             managed_tts: None,
         };
         let receiver = events.subscribe();
@@ -3728,6 +3855,80 @@ mod tests {
         assert!(world.models().join(id).join("xx_XX-test-low.onnx").exists());
     }
 
+    /// 28.12: a password set in the first steps restarts the gateway in the app's process while the voice comes. The
+    /// old one finished the download, switched the voice on for itself and forgot it was awaited: the new one was mute.
+    #[tokio::test]
+    async fn a_voice_on_its_way_when_the_gateway_restarts_is_switched_on_by_the_next_one() {
+        let world = world().await;
+        let slow = world.root.path().join("slow");
+        std::fs::write(&slow, b"").unwrap();
+        let old = open_shop(&world, Setup::default());
+        old.shop.start().await.unwrap();
+        old.shop.catalog.save_voice_models(&[hosted_voice(&world)]).unwrap();
+        let id = "piper-xx_XX-test-low";
+        let request = VoiceRequest::of(&json!({"modelId": id, "install": true}));
+        assert!(matches!(old.shop.choose(request, None).await.unwrap(), Chosen::Pending(_)));
+        old.shop.shutdown().await;
+        assert_eq!(pending(&old).unwrap().state, "waiting", "it is left to the next gateway");
+        std::fs::remove_file(&slow).unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(old.shop.chosen_voice().is_none() && pending(&old).is_some(), "the old one switches nothing on");
+
+        let new = open_shop(&world, Setup { db: Some(old.db.clone()), ..Default::default() });
+        new.shop.start().await.unwrap();
+        for _ in 0..200 {
+            if pending(&new).is_none() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(pending(&new).is_none(), "{:?}", pending(&new));
+        assert_eq!(new.shop.chosen_voice().unwrap().model_id, id);
+    }
+
+    /// 28.12: a Russian home on an English Mac had the English hearing before its person saw the first step.
+    #[tokio::test]
+    async fn a_new_home_fetches_hearing_for_the_language_its_person_settled_and_follows_a_new_one() {
+        let world = world().await;
+        let db = Arc::new(Db::memory());
+        // A computer with the settings of the shop: the hearing reads the settled language from them.
+        let settings = SettingsService::new(db.clone(), EventBus::new());
+        crate::locale::seed_first(&settings, true, Some("en-US")).unwrap();
+        let mut options = crate::speech::asr::local::options(world.root.path().join("speech"), None, None, false);
+        options.better = Arc::new(|| true);
+        let household = Arc::new(SettingsService::new(db.clone(), EventBus::new()));
+        options.household = Arc::new(move || crate::locale::settled(&household));
+        let hearing = LocalAsr::new(options).unwrap();
+        let shop = open_shop(&world, Setup { db: Some(db), hearing: Some(hearing.clone()), ..Default::default() }).shop;
+        shop.start().await.unwrap();
+        assert_eq!(hearing.status().model, None, "English is the system's guess: nothing is fetched for it");
+
+        let model = |wanted: &'static str| {
+            let hearing = hearing.clone();
+            async move {
+                for _ in 0..200 {
+                    if hearing.status().model.as_deref() == Some(wanted) {
+                        return true;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                false
+            }
+        };
+        shop.settings.set(&LANGUAGE, &"ru".to_string(), None).unwrap();
+        assert!(model("v4_rnnt").await, "{:?}", hearing.status());
+        // The same language settled again changes nothing; another one, while nobody chose a model, brings its own.
+        shop.settings.set(&LANGUAGE, &"en".to_string(), None).unwrap();
+        shop.settings.forget(&crate::settings::definitions::LANGUAGE_GUESSED).unwrap();
+        shop.settings.set(&LANGUAGE, &"en".to_string(), None).unwrap();
+        assert!(model("parakeet-0.6b-v3").await, "{:?}", hearing.status());
+        // A person's choice stays theirs in any language.
+        shop.activate_asr("gigaam-v4", None).await.unwrap();
+        shop.settings.set(&LANGUAGE, &"de".to_string(), None).unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(hearing.status().model.as_deref(), Some("v4_rnnt"));
+    }
+
     #[tokio::test]
     async fn a_failed_download_says_why_and_a_canceled_one_says_so() {
         let world = world().await;
@@ -3893,6 +4094,8 @@ mod tests {
         assert_eq!(
             json["own"],
             json!({"id": "v1", "createdAt": "2026-11-06T10:00:00.000Z", "refSeconds": 12.5, "samples": 1, "engineTitle": "OmniVoice", "serving": true,
+                   "about": "Ближе всех к голосу, отвечает медленнее. Говорит на видеокарте: Apple Silicon или NVIDIA.",
+                   "recommended": false, "bestQuality": true,
                    "retake": [{"engine": "cosyvoice3", "title": "CosyVoice 3"}]}),
             "another model is here: a retake from its recordings is offered"
         );

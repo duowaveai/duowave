@@ -73,6 +73,7 @@
   "panel_away_from": "Пульт вне дома выключен (PANEL_REMOTE).",
   "only_from_this": "Только с этого компьютера.",
   "only_from_home": "Только из домашней сети.",
+  "only_in_window": "Это меняют только дома, в окне DuoWave.",
   "sign_in_is": "Нужно войти.",
   "no_right_right": "Нет права: {right}.",
   "update_key_can": "Ключ обновлений не читается ({error})",

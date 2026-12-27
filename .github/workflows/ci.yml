@@ -160,8 +160,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Format
         run: cargo fmt --all --check
+      # The echo canceller (docs/plans/echo-canceller.md) is the desktop app's only, so its feature is named here.
       - name: Lints
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --features duowave-hearing/echo -- -D warnings
       # The hearing core and the apps' cores (docs/plans/hearing-core-and-apps.md): no DuoWave floor in their trees.
       - name: The cores stand without DuoWave
         run: sh scripts/check-core-deps.sh
@@ -179,7 +180,7 @@ jobs:
         run: cargo clippy -p duowave -p duowave-pc --all-targets --features duowave/agent-machine -- -D warnings
       # The gateway and the floors below it, crates of their own (crates/, docs/plans/modular-gateway.md).
       - name: Tests
-        run: cargo test --workspace --no-fail-fast
+        run: cargo test --workspace --no-fail-fast --features duowave-hearing/echo
 
   rust-station:
     # The build that runs on the station: static aarch64 musl, cross-compiled with zig, size reported.
@@ -246,7 +247,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 10.11.2026
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Tests
-        run: cargo test --workspace --no-fail-fast
+        run: cargo test --workspace --no-fail-fast --features duowave-hearing/echo
 
   desktop:
     # The desktop app (desktop/src-tauri, a Cargo workspace of its own) with the Rust gateway inside: format, lints

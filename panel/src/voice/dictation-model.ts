@@ -9,43 +9,56 @@ import type { DictationEnding, DictationEvent } from '../api';
  * dictation never flashes the old line. */
 export const DONE_FOR_MS = 2_000;
 export const PROBLEM_FOR_MS = 4_000;
+/** Its sound is kept: «Ещё раз» is there long enough to press (`KEPT_SHOWN`). */
+export const KEPT_FOR_MS = 10_000;
+/** An earlier dictation that did not go in is named beside the one listening for this long. */
+export const NOTE_FOR_MS = 3_000;
+/** The microphone opens faster than this, or the pill says that it is opening. */
+export const OPENING_SAID_MS = 250;
 /** Esc or the ✕: the pill only nods. */
 export const CANCELLED_FOR_MS = 1_500;
 /** The test's «Готово, текст в настройках»: the app hides the window 2 s after a test too. */
 export const TRIED_FOR_MS = DONE_FOR_MS;
 
-export type PillPhase = 'idle' | 'listening' | 'finishing' | 'done' | 'tried';
+export type PillPhase = 'idle' | 'opening' | 'listening' | 'finishing' | 'done' | 'tried';
 
 export interface PillState {
     phase: PillPhase;
     handsFree: boolean;
     trying: boolean;
-    /** When the microphone opened (ms): the hands-free timer counts from it. */
+    /** When the microphone began to open, then when it heard (ms): the hands-free timer counts from the second. */
     since: number;
-    /** The microphone's level, dBFS (−60 is silence). */
-    level: number;
+    /** The microphone's level as the bars show it. */
+    wave: Wave;
     /** The text so far. */
     text: string;
     /** When the ceiling comes (ms); 0: not near. */
     soonUntil: number;
     /** A chosen microphone was not there, the automatic one listens. */
     fellBack: boolean;
+    /** Dictations begun before this one that are still being recognised. */
+    queue: number;
+    /** An earlier one that did not go in, named until `noteUntil` (ms). */
+    note?: DictationEnding;
+    noteUntil: number;
     ending?: DictationEnding;
+    /** The sound kept, for «Ещё раз». */
+    kept?: string;
     /** Until when the last line stays (ms). */
     until: number;
 }
-
-export const SILENCE_DB = -60;
 
 export const PILL_IDLE: PillState = {
     phase: 'idle',
     handsFree: false,
     trying: false,
     since: 0,
-    level: SILENCE_DB,
+    wave: { heard: [] },
     text: '',
     soonUntil: 0,
     fellBack: false,
+    queue: 0,
+    noteUntil: 0,
     until: 0,
 };
 
@@ -73,18 +86,35 @@ export function endingKind(ending: DictationEnding): 'inserted' | 'clipboard' | 
 
 export function holdFor(ending: DictationEnding): number {
     if (ending === 'cancelled') return CANCELLED_FOR_MS;
+    if (ending === 'kept') return KEPT_FOR_MS;
     return delivered(ending) ? DONE_FOR_MS : PROBLEM_FOR_MS;
 }
 
 /** A dictation going on, when the page missed its start (the window opened after it, a lagging stream). */
 function joined(state: PillState, now: number): PillState {
-    if (state.phase === 'listening') return state;
+    if (state.phase === 'listening' || state.phase === 'opening') return state;
     return { ...PILL_IDLE, phase: 'listening', since: now };
 }
 
 /** The pill after one event of the stream. */
 export function pillNext(state: PillState, event: DictationEvent, now: number): PillState {
     switch (event.type) {
+        case 'opening':
+            // Gone hands-free while it opens: said again, the same dictation.
+            return {
+                ...PILL_IDLE,
+                phase: 'opening',
+                handsFree: event.handsFree,
+                trying: event.trying,
+                fellBack: event.fellBack,
+                since: state.phase === 'opening' ? state.since : now,
+                queue: state.phase === 'opening' ? state.queue : 0,
+            };
+        case 'queue': {
+            if (state.phase === 'idle') return state;
+            const missed = event.ending !== undefined && endingKind(event.ending) !== 'inserted' && event.ending !== 'cancelled';
+            return { ...state, queue: event.left, ...(missed ? { note: event.ending, noteUntil: now + NOTE_FOR_MS } : {}) };
+        }
         case 'listening':
             // A held dictation that goes on hands-free says so again: its timer and its text stay.
             if (state.phase === 'listening') {
@@ -97,19 +127,22 @@ export function pillNext(state: PillState, event: DictationEvent, now: number): 
                 trying: event.trying,
                 fellBack: event.fellBack,
                 since: now,
+                ...(state.phase === 'opening' ? { wave: state.wave, queue: state.queue, note: state.note, noteUntil: state.noteUntil } : {}),
             };
-        case 'level':
+        case 'level': {
             if (state.phase === 'finishing') return state;
-            return { ...joined(state, now), level: event.level };
+            const going = joined(state, now);
+            return { ...going, wave: waveNext(going.wave, event.level) };
+        }
         case 'text':
             if (state.phase === 'finishing') return { ...state, text: event.text };
             return { ...joined(state, now), text: event.text };
         case 'soon':
             return { ...joined(state, now), soonUntil: now + Math.max(0, event.left) * 1000 };
         case 'finishing':
-            return { ...state, phase: 'finishing', soonUntil: 0 };
+            return { ...joined(state, now), phase: 'finishing', soonUntil: 0 };
         case 'done':
-            return { ...state, phase: 'done', ending: event.ending, soonUntil: 0, until: now + holdFor(event.ending) };
+            return { ...state, phase: 'done', ending: event.ending, kept: event.kept, soonUntil: 0, until: now + holdFor(event.ending) };
         case 'tried':
             return { ...state, phase: 'tried', text: event.text, soonUntil: 0, until: now + TRIED_FOR_MS };
     }
@@ -143,6 +176,8 @@ export function tryGoing(state: TryState): boolean {
  * armed) is not the window's: it neither starts nor ends a test there. */
 export function tryNext(state: TryState, event: DictationEvent): TryState {
     switch (event.type) {
+        case 'opening':
+            return event.trying && state.phase !== 'listening' ? { phase: 'starting' } : state;
         case 'listening':
             if (!event.trying) return state;
             return state.phase === 'listening' ? state : { phase: 'listening', text: '' };
@@ -159,13 +194,51 @@ export function tryNext(state: TryState, event: DictationEvent): TryState {
     }
 }
 
-/** Heights of the level bars, 0.15…1: the middle bar is the tallest. */
-export function levelBars(level: number, count = 5): number[] {
-    const loud = Math.min(1, Math.max(0, (level - SILENCE_DB) / -SILENCE_DB));
-    const middle = (count - 1) / 2;
-    return Array.from({ length: count }, (_, at) => {
-        const shape = 1 - (Math.abs(at - middle) / (middle + 1)) * 0.6;
-        return Math.max(0.15, Math.round(loud * shape * 100) / 100);
+/** What the wave measures a sound against, dBFS: the room's noise and the voice's loud moments. */
+export interface WaveScale {
+    floor: number;
+    top: number;
+}
+
+/** The wave: the last moments' loudness, 0…1, the newest first. */
+export interface Wave {
+    heard: number[];
+    /** None until the first sound. */
+    scale?: WaveScale;
+}
+
+/** Bars of the wave, an odd number: the middle one is now, the ones beside it a moment ago. */
+export const WAVE_BARS = 7;
+/** Below this there is no sound at all: a microphone's zeros. */
+const NO_SOUND_DB = -90;
+/** The room wavers by about this much over its floor: not a voice. */
+const OVER_FLOOR_DB = 6;
+/** The voice's loud moments are at least this far over the floor, so a silent room is not blown up to a voice. */
+const LEAST_SPAN_DB = 20;
+
+/**
+ * The wave after one more level. A fixed scale left the bars hardly moving: speech is −45…−25 dBFS, less from a quiet
+ * microphone, on a scale to 0. So it is measured against the room and the voice itself: the floor falls at once and
+ * rises slowly, the top rises at once and falls slowly.
+ */
+export function waveNext(wave: Wave, db: number): Wave {
+    const heard = (loud: number): number[] => [loud, ...wave.heard].slice(0, (WAVE_BARS + 1) / 2);
+    if (db < NO_SOUND_DB) return { ...wave, heard: heard(0) };
+    const was = wave.scale ?? { floor: Math.min(-45, Math.max(-70, db)), top: -40 };
+    // About twenty levels a second: the floor rises by a dB a second, the top falls by two.
+    const floor = Math.min(-40, db < was.floor ? was.floor + (db - was.floor) * 0.3 : was.floor + 0.05);
+    const top = Math.max(floor + LEAST_SPAN_DB, db > was.top ? db : was.top - 0.1);
+    const loud = (db - floor - OVER_FLOOR_DB) / (top - floor - OVER_FLOOR_DB);
+    return { heard: heard(Math.min(1, Math.max(0, loud))), scale: { floor, top } };
+}
+
+/** Heights of the bars, 0.14…1: the voice begins in the middle and runs to both ends, a little lower there. */
+export function waveBars(wave: Wave): number[] {
+    const middle = (WAVE_BARS - 1) / 2;
+    return Array.from({ length: WAVE_BARS }, (_, at) => {
+        const away = Math.abs(at - middle);
+        const loud = (wave.heard[away] ?? 0) ** 0.7 * (1 - away * 0.12);
+        return Math.round((0.14 + loud * 0.86) * 100) / 100;
     });
 }
 
@@ -176,13 +249,24 @@ export function clockOf(ms: number): string {
     return `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/** The end of the text that fits the pill: «…» and the last words, cut at a word. */
-export function tailOf(text: string, max = 40): string {
-    const clean = text.replace(/\s+/g, ' ').trim();
-    if (clean.length <= max) return clean;
-    const end = clean.slice(-max);
-    const space = end.indexOf(' ');
-    return `…${space >= 0 && space < max / 3 ? end.slice(space + 1) : end}`;
+/** What stays of the text before the new words: more than the pill shows. */
+const RUN_BEFORE = 80;
+/** The most new words that run: a piece without a pause is about this long. */
+const RUN_FRESH = 240;
+
+/** The running line after more was recognised: the words that stood there and the new ones after them. A piece joined to
+ * the one before may change its end (a full stop goes): what changed is new too. */
+export function runOf(before: string, after: string): { stood: string; fresh: string } {
+    const clean = (text: string): string => text.replace(/\s+/g, ' ').trim();
+    const [was, now] = [clean(before), clean(after)];
+    let same = 0;
+    while (same < was.length && was[same] === now[same]) same++;
+    return { stood: now.slice(Math.max(0, same - RUN_BEFORE), same), fresh: now.slice(Math.max(same, now.length - RUN_FRESH)) };
+}
+
+/** How long the line runs over `px`: at a reader's pace, faster when much came at once. */
+export function runMs(px: number): number {
+    return Math.min(4_000, Math.max(200, (px / 160) * 1000));
 }
 
 // ─── The key (crates/duowave-dictation/src/keyboard.rs, handy-keys' names) ──────────────────────────────────────────
@@ -199,7 +283,7 @@ export function sideKeys(os: DictationOs): SideKey[] {
 
 /** The key when none was chosen (`default_dictation_key`, settings/definitions.rs): a combination, no permission. */
 export function defaultKey(os: DictationOs): string {
-    return os === 'mac' ? 'Alt+Shift+Space' : 'Control+Shift+Space';
+    return os === 'mac' ? 'Alt+Space' : 'Control+Shift+Space';
 }
 
 export type Modifier = 'Control' | 'Alt' | 'Shift' | 'Super' | 'Fn';

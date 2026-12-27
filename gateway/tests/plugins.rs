@@ -670,6 +670,13 @@ async fn an_app_asks_by_its_tool_and_a_yes_or_a_no_is_its_answer() {
         let after = talk("да").await;
         assert!(!after.contains("Ответ yes"), "{reply}: {after}");
     }
+    // A «да» in another's voice (docs/plans/voices-apart.md) sends nothing, and the question waits on for the person.
+    let asked = talk("Напиши Анне, что буду в семь").await;
+    assert!(asked.contains("Отправить Анне: «Буду в семь»?"), "{asked}");
+    let heard = another_says(&env.gateway.app, "да").await;
+    assert!(!heard.contains("Ответ"), "{heard}");
+    let answered = talk("да").await;
+    assert!(answered.contains("Ответ yes на «да»."), "{answered}");
     // Each time the app asked for its page beside the question.
     let mut pages = 0;
     while let Ok(event) = events.try_recv() {
@@ -677,5 +684,30 @@ async fn an_app_asks_by_its_tool_and_a_yes_or_a_no_is_its_answer() {
             matches!(&*event, GatewayEvent::TalkPlace { place, .. } if place == &format!("app:{LETTERS}/draft"));
         pages += usize::from(shown);
     }
-    assert_eq!(pages, 4);
+    assert_eq!(pages, 5);
+}
+
+/// A phrase the computer's open microphone heard in another's voice; the answer's events.
+async fn another_says(app: &duowave::app::App, text: &str) -> String {
+    use duowave::door::{Budget, By, Context, Kind, Opened, Phrase, Place, Thinking, To, Voice, Who, V};
+    use futures::StreamExt;
+    let phrase = Phrase {
+        v: V,
+        turn: "t-another".into(),
+        text: text.into(),
+        lang: None,
+        lang_from: None,
+        alts: Vec::new(),
+        who: Who { voice: Some(Voice::Other), ..Who::default() },
+        to: To { agent: None, by: By::Window, name: Some("app".into()), part: None },
+        place: Place { device: "computer".into(), room: None, kind: Kind::Computer, screen: true, speaker: true },
+        hands: Vec::new(),
+        opened: Opened::Window,
+        context: Context::default(),
+        budget: Budget { voice: true, first_word_ms: None, limit_ms: None },
+        heard: None,
+        at: None,
+    };
+    let events: Vec<_> = app.thinking.phrase(phrase).collect().await;
+    format!("{events:?}")
 }

@@ -756,6 +756,10 @@ pub struct AgentCard {
     /// The block `system`, as checked (`system_block`): plain data the command plug reads.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub system: Option<Value>,
+    /// The block `sessions`, as checked (`sessions_block`): how the sessions a person begins in the program by hand are
+    /// heard and gone on with (docs/plans/agent-sessions.md).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sessions: Option<Value>,
 }
 
 /// The verbs of a card's block `system` (docs/plans/work-systems.md, «The system card»).
@@ -763,7 +767,7 @@ pub const SYSTEM_VERBS: [&str; 9] = ["ready", "places", "start", "list", "status
 /// What an argument of a verb may be as a whole placeholder.
 const SYSTEM_PLACEHOLDERS: [&str; 3] = ["{place}", "{work}", "{when}"];
 /// The contract's states a system's own words map to.
-const SYSTEM_STATES: [&str; 9] =
+pub(super) const SYSTEM_STATES: [&str; 9] =
     ["queued", "working", "waits_person", "waits_limit", "ready", "unfinished", "failed", "stopped", "interrupted"];
 /// The plugs that lead a system by its card.
 const SYSTEM_PLUGS: [&str; 2] = ["command", "mcp"];
@@ -936,6 +940,23 @@ pub struct AgentSignin {
     pub check: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// The program's own sign-in, opened in a terminal at the person's press (docs/plans/agent-sessions.md, stage 2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own: Option<OwnSignin>,
+}
+
+/// A program's own sign-in: DuoWave opens it and never sees a password or a token.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnSignin {
+    /// The program that signs in, when the card's own one does not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
+    /// Its arguments; none: the program alone asks to sign in.
+    pub open: Vec<String>,
+    /// The arguments that answer exit 0 when the person is signed in; none: there is no such command.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub check: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1005,6 +1026,15 @@ const NOT_AGENTS: &[&str] = &[
     "chown",
 ];
 
+/// Whether a card may name this program: a plain name, and none of those that run what they are given.
+pub(super) fn agent_program(name: &str) -> bool {
+    let plain = !name.is_empty()
+        && name.len() <= 64
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        && !name.starts_with('.');
+    plain && !NOT_AGENTS.contains(&name.to_lowercase().as_str())
+}
+
 /// An agent's card from the manifest's top-level fields (kind `agent`), or from a feed's entry `agent`.
 pub fn agent_card(root: &Map<String, Value>, problems: &mut Vec<String>) -> Option<AgentCard> {
     let object = |key: &str| root.get(key).and_then(Value::as_object);
@@ -1063,9 +1093,21 @@ pub fn agent_card(root: &Map<String, Value>, problems: &mut Vec<String>) -> Opti
     let command = args(acp.and_then(|acp| acp.get("command")), "acp.command", problems);
     let protocol = acp.and_then(|acp| acp.get("protocol")).and_then(Value::as_u64).unwrap_or(1);
     let signin = object("signin");
+    let own = signin.and_then(|signin| signin.get("own")).and_then(Value::as_object).map(|own| {
+        let program = text_of(own.get("program"), 64);
+        if program.as_deref().is_some_and(|program| !agent_program(program)) {
+            problems.push(crate::tr!(works::program_name_name, name = program.clone().unwrap_or_default()));
+        }
+        OwnSignin {
+            program,
+            open: args(own.get("open"), "signin.own.open", problems),
+            check: args(own.get("check"), "signin.own.check", problems),
+        }
+    });
     let signin = AgentSignin {
         check: args(signin.and_then(|signin| signin.get("check")), "signin.check", problems),
         hint: text_of(signin.and_then(|signin| signin.get("hint")), 300),
+        own,
     };
     let model = object("model");
     let via = text_of(model.and_then(|model| model.get("via")), 16).unwrap_or_else(|| "agent".into());
@@ -1082,7 +1124,9 @@ pub fn agent_card(root: &Map<String, Value>, problems: &mut Vec<String>) -> Opti
     }
     let asks = root.get("asks").and_then(Value::as_bool);
     let system = root.get("system").and_then(|system| system_block(system, problems));
-    Some(AgentCard { site, terms, program, acp: AgentAcp { command, protocol }, signin, model, resume, asks, system })
+    let sessions = root.get("sessions").and_then(|block| super::sessions_block::sessions_block(block, problems));
+    let acp = AgentAcp { command, protocol };
+    Some(AgentCard { site, terms, program, acp, signin, model, resume, asks, system, sessions })
 }
 
 /// A setting's texts in one language.
@@ -2777,7 +2821,8 @@ fn activators(
             .map(str::trim)
             .filter(|character| !character.is_empty() && character.len() <= 80)
             .map(str::to_string);
-        out.push(ActivatorSpec { id, title, heard, character });
+        let check = item.get("check").and_then(Value::as_bool).unwrap_or(false);
+        out.push(ActivatorSpec { id, title, heard, character, check });
     }
     out
 }
@@ -2819,7 +2864,7 @@ fn bus_spec(value: Option<&Value>, permissions: &[Permission], problems: &mut Ve
         match marks.as_object() {
             Some(marks) => {
                 for (handle, mark) in marks {
-                    match mark.as_str().and_then(crate::bus::danger::Danger::parse) {
+                    match mark.as_str().and_then(crate::bus::danger::Danger::of_handle) {
                         Some(danger) => {
                             spec.danger.insert(handle.clone(), danger);
                         }
@@ -3076,7 +3121,7 @@ mod tests {
     #[test]
     fn an_apps_words_that_wake_the_station_need_the_right_to_wake_it() {
         let words = json!([
-            { "id": "otto", "title": "Отто", "heard": ["Ото", " отта "], "character": "butler:otto" },
+            { "id": "otto", "title": "Отто", "heard": ["Ото", " отта "], "character": "butler:otto", "check": true },
             { "id": "otto", "title": "Отто" },
             { "id": "Bad Id", "title": "Нет" },
             { "id": "max", "title": "" }
@@ -3099,6 +3144,7 @@ mod tests {
                 title: "Отто".into(),
                 heard: vec!["ото".into(), "отта".into()],
                 character: Some("butler:otto".into()),
+                check: true,
             }]
         );
     }

@@ -28,6 +28,7 @@ pub fn routes<S: crate::dialog::RouteNeeds>() -> Router<S> {
         .route("/api/v1/brain/providers/{id}", patch(update).delete(remove))
         .route("/api/v1/brain/providers/{id}/check", post(check))
         .route("/api/v1/brain/providers/{id}/models", post(models))
+        .route("/api/v1/brain/providers/{id}/decision-models", put(decision_models))
         .route("/api/v1/brain/providers/{id}/signin", post(sign_in))
         .route("/api/v1/brain/choice", put(choose))
         .route("/api/v1/brain/invite", put(invite))
@@ -121,6 +122,24 @@ pub async fn models(
             Err(error) => ApiError::internal(secrets.redact(&format!("models of {id}: {error:#}"))),
         }),
     }
+}
+
+/// The decision models a person adds to a provider by their names (docs/plans/sense-decision-models.md, stage А1):
+/// `{models: ["tev1:1.1b", …]}`, the whole list as it is to be. A model server at home tells a decision model from no
+/// other, so there they are named by hand. The names go in the body: they hold `/` and `:`.
+async fn decision_models(
+    Uses(brain): Uses<Arc<BrainService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(body): Body<Value>,
+) -> ApiResult<ProviderView> {
+    person(caller.permitted(CONNECTORS_MANAGE)?)?;
+    let names: Vec<String> = body
+        .get("models")
+        .and_then(Value::as_array)
+        .map(|models| models.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default();
+    Ok(ok(brain.set_decision_models(&id, &names, caller.actor())?))
 }
 
 /// «Войти через …»: the service's page for the owner. The panel open on the gateway's own computer gets the browser

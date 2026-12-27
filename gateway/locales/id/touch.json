@@ -24,6 +24,7 @@
   "only_app_scrolls": "Hanya aplikasi DuoWave yang bisa menggulir.",
   "only_app_permits": "Hanya aplikasi DuoWave yang memberikan izin.",
   "only_app_types": "Hanya aplikasi DuoWave yang bisa mengetik.",
+  "last_screenshot": "Tangkapan layar terakhir.jpg",
   "this_is_password": "Ini kolom kata sandi: kata sandi hanya diketik oleh Anda.",
   "no_field_has": "Tidak ada kolom yang terfokus: ketuk kolomnya dulu.",
   "focus_moved_to": "Fokus pindah ke kolom lain saat mengetik.",

@@ -8,8 +8,9 @@ import { inPhoneApp } from '../phone-app';
 import { giveFile } from '../ui/give-file';
 
 /** What to say once it is saved; null: the phone's own window said it. */
-export async function saveResult({ id, version }: ResultView): Promise<string | null> {
-    if (onPhone() || inPhoneApp()) return giveFile(`result/${id}/${version}`, () => fetchResultFile(id, version));
+export async function saveResult({ id, version, passing }: ResultView): Promise<string | null> {
+    // What is only held has no place in the home to be copied from: the browser takes it.
+    if (passing || onPhone() || inPhoneApp()) return giveFile(`result/${id}/${version}`, () => fetchResultFile(id, version));
     const { name } = await api.resultSave(id, version);
     return tr.results.saved(name);
 }

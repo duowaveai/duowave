@@ -1,6 +1,6 @@
 {
   "language": "pt",
-  "version": 17,
+  "version": 19,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -35,7 +35,20 @@
     "asked": " Pediram: {asks}.",
     "ask": "\"{text}\"",
     "added": "+ ",
-    "ack": ["Certo.", "Entendido.", "Anotado.", "Combinado.", "Pode deixar.", "Tudo bem.", "Beleza."],
+    "ack": [
+      "Certo.", "Entendido.", "Anotado.", "Combinado.", "Pode deixar, faço assim.", "Certo, vou levar isso em conta."
+    ],
+    "ack_more": [
+      "Certo, vou incluir isso e aviso quando ficar pronto.", "Entendido, levo isso em conta no próximo passo.",
+      "Combinado, termino este passo e logo levo isso em conta.",
+      "Pode deixar, vou somar isso ao que já estou fazendo.",
+      "Certo, vou acrescentar isso e volto um pouco mais tarde."
+    ],
+    "ack_later": [
+      "Estou em outra coisa agora, volto com a resposta um pouco mais tarde.",
+      "Certo, vou acrescentar essa pergunta e volto a ela um pouco mais tarde.",
+      "Vou ver isso também. A resposta vem um pouco mais tarde.", "Preciso de um instante, já respondo isso também."
+    ],
     "awaiting": "- Esperando resposta [{label}]: {face} \"{title}\" — pronto há {ago}, {said}.",
     "unfinished": "- Inacabado [{label}]: {face} \"{title}\" — há {ago}, {said}; perguntei se continuo.",
     "interrupted": "- Interrompido [{label}]: {face} \"{title}\" — há {ago} o DuoWave reiniciou; pode continuar se pedirem.",
@@ -77,7 +90,14 @@
     "say": {
       "started": "Fazendo: {title}. Cerca de um minuto. Quer acrescentar algo?",
       "started_first": "Fazendo: {title}. Cerca de um minuto. Você pode acrescentar detalhes ao longo do caminho. Quer acrescentar algo?",
-      "noted": "Vou acrescentar a «{title}».",
+      "noted": [
+        "Vou acrescentar a «{title}».", "Certo, levo isso em conta em «{title}».",
+        "Entendido, isso vai para «{title}»."
+      ],
+      "noted_later": [
+        "Certo, vou acrescentar essa pergunta a «{title}» e volto a ela um pouco mais tarde.",
+        "É uma pergunta para «{title}». A resposta vem um pouco mais tarde."
+      ],
       "noted_after": "Vou adicionar em “{title}”. O {system} lê isso depois da resposta.",
       "placed": "Adicionado ao plano: {entry}.",
       "taken_out": "Removido do plano: {entry}.",
@@ -89,6 +109,7 @@
       "ready": "{title}: pronto.",
       "nothing": "Nada está em trabalho agora.",
       "stopped": "Parado: {title}.",
+      "stops_next": "Vai parar no próximo passo: {title}.",
       "held": "Em pausa: {title}.",
       "held_at": "{title}: em pausa, {done} de {total} concluídos.",
       "cut": "{title}: a tarefa foi interrompida.",
@@ -110,10 +131,16 @@
       "not_copied": "Certo, sem cópia.",
       "gone": "\"{title}\" não existe mais — foi removido. Faço de novo?",
       "not_remade": "Certo, não faço.",
+      "meant": "Isso é para «{title}»?",
+      "not_meant": "Certo, não adiciono.",
       "unchanged_line": "{title}: nada mudou. O que devo fazer?",
       "desk_later": "Ainda estou fazendo — vai para a mesa quando ficar pronto.",
       "enough": "Já chega de coisas novas por voz por hoje: dá para fazer mais na oficina do painel.",
-      "queued_next": "Algo mais está sendo feito — este começa em seguida: {title}.",
+      "queued_next": [
+        "Primeiro termino o que estou fazendo, depois cuido disto: {title}.",
+        "Certo, está na fila: {title}. Começo assim que houver lugar.",
+        "Estou em outra coisa agora, volto a isto um pouco mais tarde: {title}."
+      ],
       "queued_in": "Começa em {in}: {title}.",
       "waiting": "{title}: na fila, começa sozinho.",
       "similar": "Alterar \"{title}\" — ou fazer um novo?",
@@ -193,7 +220,6 @@
       "face": "tarefa de fundo",
       "fine": "Certo.",
       "started": "Iniciado: {title}. Aviso quando ficar pronto.",
-      "queued": "{title}: na fila, outras tarefas estão rodando. Aviso quando ficar pronto.",
       "paid": "Esta execução é paga: {title}. Rodar?",
       "not_run": "Certo, não rodo.",
       "task_started": "Começado: {title}. Aviso quando ficar pronto.",
@@ -219,8 +245,7 @@
       "ask_found": "Achei a pasta «{folder}» sozinha. Trabalho nela?",
       "found_hidden": "Certo, não ofereço mais a pasta «{folder}».",
       "started": "Assumido na pasta \"{folder}\": \"{title}\". Aviso quando ficar pronto.",
-      "queued": "\"{title}\": na fila — outro trabalho em pastas está rodando. Aviso quando ficar pronto.",
-      "again": "Passando ao agente: {title}. Aviso quando terminar.",
+      "again": "Continuando: {title}. Aviso quando estiver pronto.",
       "reads": "lendo {what}",
       "edits": "editando {what}",
       "runs": "rodando {what}",
@@ -235,7 +260,7 @@
       "prepares": "preparando a cópia de trabalho",
       "checks": "verificando: {what}",
       "hands": "salvando o ramo",
-      "begins": "iniciando o agente",
+      "begins": "começando",
       "waits_until": "esperando o limite até {until}",
       "waits": "esperando o limite",
       "limit_q_until": "O limite do {agent} acabou até {until}: esperar ou parar?",
@@ -291,6 +316,11 @@
       "plan_q": "O plano para «{title}»: {plan} Faço?",
       "plan_go": "Fazendo pelo plano.",
       "waits_plan": "espera um sim para o plano",
+      "signin_q": "{agent} pede para entrar e «{title}» espera. Abro o login no computador?",
+      "signin_open": "Abrindo o login no computador. Entre por lá e a tarefa continua sozinha.",
+      "signin_failed": "O login não abriu. Entre pelo programa no computador.",
+      "signin_waiting": "Esperando. A tarefa continua sozinha quando você entrar.",
+      "waits_signin": "espera o login",
       "way_review": ["\\b(?:com revisão|e revise|e verifique depois|com verificação)\\b"],
       "way_plan": ["\\b(?:primeiro um plano|plano primeiro|com um plano|faça um plano antes)\\b"],
       "resume_prompt": "Continue o trabalho de onde parou.",
@@ -306,7 +336,7 @@
       "untitled": "Trabalho",
       "commits": ["commit", "commita"],
       "then": ["depois", "então", "em seguida"],
-      "give": ["dê", "de", "passe", "entregue", "peça", "passa"]
+      "give": ["dê", "de", "passe", "entregue", "peça", "passa", "deixa", "deixe", "peça ao", "diga ao"]
     },
     "rules": {
       "status": [
@@ -481,18 +511,134 @@
       "no_place": "O {system} não tem projeto para a pasta «{folder}».",
       "add_or_new": "Acrescento em «{title}» ou começo um novo?",
       "given": "Entreguei ao {system}: «{title}». Aviso quando terminar.",
-      "handed": "Vou passar para o agente.",
-      "handed_away": "O agente principal não está disponível agora. Vou passar para o agente simples.",
-      "handed_at": "Vou passar para o agente {when}.",
+      "handed": "Estou cuidando disso.",
+      "handed_at": "Vou começar {when}.",
       "starts_at": "Começa {when}",
       "quick": "A pessoa tocou em «Responder rápido» em {label}: responda você a esta frase aqui, em poucas palavras e sem o agente; não inicie nenhum trabalho neste turno.",
       "handback": "A resposta fica aqui, sem o agente.",
       "follows": "Passei ao {system} para «{title}». Aviso quando responder.",
       "agent_to": "o agente",
       "agent_admin_only": "Só o administrador da casa pode dar tarefa a um agente.",
+      "off": "{system} está desligado. Você pode ligar nas configurações.",
+      "off_ask": "{system} está desligado. Você pode ligar nas configurações. Faço sem ele?",
+      "off_kept": "Certo, não vou fazer.",
       "voice_no_agent": "Não se dá tarefa a um agente por voz. Você pode permitir no painel, em “Pessoas e acesso”.",
       "voice_no_folder": "Por voz só se dá a um agente tarefa sem pasta. Trabalho numa pasta é permitido no painel.",
       "voice_no_permission": "Isso não se permite a um agente por voz. Precisa de um toque no painel."
+    },
+    "allow": {
+      "yes": [
+        "sim", "isso", "isso mesmo", "claro", "claro que sim", "com certeza", "pode", "pode ser", "pode sim",
+        "ok", "okay", "tá", "tá bom", "está bem", "tudo bem", "beleza", "certo", "correto", "exato", "vai",
+        "vamos", "vá em frente", "faça", "faz", "faça isso", "confirmo", "confirmar", "confirmado", "confirma",
+        "permito", "permitir", "permita", "permitido", "autorizo", "autorizado", "autorizar", "autorize",
+        "aprovo", "aprovado", "aceito", "de acordo", "concordo", "por que não", "sem problema"
+      ],
+      "no": [
+        "não", "nunca", "jamais", "nada", "de jeito nenhum", "nem pensar", "cancela", "cancelar", "cancele",
+        "pare", "para", "parar", "chega", "nego", "negar", "recuso", "recusar", "proibido", "espera", "espere",
+        "depois", "mais tarde", "agora não", "deixa", "deixe", "esquece"
+      ],
+      "beside": [
+        "bom", "então", "agora", "agora mesmo", "já", "por favor", "o", "a", "os", "as", "um", "uma", "isto",
+        "este", "esta", "ele", "ela", "eles", "lhe", "me", "eu", "você", "nós", "obrigado", "obrigada", "e",
+        "de", "com", "só", "uma vez", "quero", "aí", "lá", "pra", "ao"
+      ],
+      "money": {
+        "say": "sim, pague",
+        "words": [
+          "pague", "paga", "pagar", "pode pagar", "pagamento", "o pagamento", "confirmo o pagamento",
+          "confirma o pagamento", "confirmar o pagamento", "autorizo o pagamento", "faça o pagamento", "compre",
+          "compra", "comprar", "pode comprar", "a compra", "confirmo a compra", "peça", "pedir", "o pedido",
+          "faça o pedido", "encomende", "encomendar", "reserve", "reserva", "reservar", "no cartão",
+          "com cartão", "a conta", "os ingressos", "as passagens"
+        ]
+      },
+      "delete": {
+        "say": "sim, exclua",
+        "words": [
+          "exclua", "exclui", "excluir", "pode excluir", "apague", "apaga", "apagar", "pode apagar", "delete",
+          "deleta", "deletar", "confirmo a exclusão", "remova", "remove", "remover", "tire", "tira", "tirar",
+          "jogue fora", "joga fora", "esvazie", "esvaziar", "limpe", "limpar", "para a lixeira", "na lixeira",
+          "a lixeira", "o arquivo", "os arquivos"
+        ]
+      },
+      "outside": {
+        "say": "sim, envie",
+        "words": [
+          "envie", "envia", "enviar", "pode enviar", "confirmo o envio", "o envio", "mande", "manda", "mandar",
+          "pode mandar", "publique", "publica", "publicar", "pode publicar", "poste", "posta", "postar",
+          "compartilhe", "compartilha", "compartilhar", "responda", "responde", "responder", "entregue",
+          "o email", "o e-mail", "a carta", "a mensagem", "a publicação", "o post"
+        ]
+      },
+      "locks": {
+        "say": "sim, abra",
+        "words": [
+          "abra", "abre", "abrir", "pode abrir", "destranque", "destranca", "destrancar", "desbloqueie",
+          "desbloqueia", "desbloquear", "feche", "fecha", "fechar", "pode fechar", "tranque", "tranca",
+          "trancar", "bloqueie", "desarme", "desarmar", "arme o alarme", "deixe entrar", "deixa entrar",
+          "pode entrar", "a porta", "a fechadura", "o portão", "a garagem", "o alarme"
+        ]
+      },
+      "camera": {
+        "say": "sim, ligue",
+        "words": [
+          "ligue", "liga", "ligar", "pode ligar", "ative", "ativa", "ativar", "acenda", "comece a gravar",
+          "grave", "grava", "gravar", "pode gravar", "a gravação", "mostre", "mostra", "mostrar", "me mostre",
+          "filme", "filmar", "tire uma foto", "tira uma foto", "fotografe", "olhe", "veja", "ver", "a câmera",
+          "o microfone", "o vídeo", "a foto"
+        ]
+      },
+      "access": {
+        "say": "sim, permita o acesso",
+        "words": [
+          "permita o acesso", "permitir o acesso", "permito o acesso", "dê acesso", "dá acesso", "dar acesso",
+          "pode dar acesso", "dou acesso", "conceda o acesso", "conceder o acesso", "conceda acesso",
+          "libere o acesso", "libera o acesso", "liberar o acesso", "libere", "libera", "liberar",
+          "autorizo o acesso", "autorize o acesso", "acesso permitido", "acesso liberado", "abra o acesso",
+          "o acesso", "conecte", "conecta", "conectar"
+        ]
+      },
+      "command": {
+        "say": "sim, execute",
+        "words": [
+          "execute", "executa", "executar", "pode executar", "rode", "roda", "rodar", "pode rodar", "inicie",
+          "iniciar", "lance", "o comando", "o script"
+        ]
+      },
+      "computer": {
+        "say": "sim, continue",
+        "words": [
+          "continue", "continua", "continuar", "pode continuar", "prossiga", "prosseguir", "siga", "execute",
+          "executa", "executar", "pode executar", "rode", "rodar", "clique", "clica", "clicar", "aperte",
+          "aperta", "pressione", "o comando"
+        ]
+      },
+      "run": {
+        "say": "sim, inicie",
+        "words": [
+          "inicie", "inicia", "iniciar", "pode iniciar", "comece", "começa", "começar", "pode começar", "rode",
+          "roda", "rodar", "execute", "executar", "lance", "pague", "paga", "pagar", "compre", "gere", "gerar"
+        ]
+      },
+      "raise": {
+        "say": "sim, adicione mais",
+        "words": [
+          "adicione mais", "adicione", "adicionar", "adicionar mais", "adicione dinheiro", "acrescente",
+          "acrescentar", "acrescente mais", "aumente", "aumenta", "aumentar", "aumente o orçamento",
+          "aumentar o orçamento", "complete", "completar", "ponha mais", "coloque mais", "mais",
+          "mais dinheiro", "mais orçamento", "pague", "paga", "pagar", "o orçamento", "o dinheiro"
+        ]
+      },
+      "name_it": "Diga “{say}” ou toque em “Permitir”.",
+      "on_screen": "Responda na tela.",
+      "look": "Aqui está a pergunta. Diga de novo.",
+      "noise": "Tem som por perto. Diga de novo em silêncio ou toque em “Permitir”.",
+      "must_read": "Um comando precisa ser visto. Responda na tela.",
+      "payment": "Um pagamento não pode ser permitido por voz na caixa de som. Responda na tela.",
+      "press": "Toque em “Permitir”: o telefone vai pedir seu rosto, seu dedo ou o código.",
+      "elsewhere": "Daqui não dá para permitir. Responda em casa, na janela do DuoWave."
     },
     "handoff": {
       "task": "A tarefa como a pessoa deu:",
@@ -669,6 +815,18 @@
     "brief": "Arquivos anexados no chat (leia-os inteiros):",
     "units": ["KB", "MB", ","]
   },
+  "marks": {
+    "page": "pág. {n}",
+    "cell": "célula {cell}",
+    "cells": "células {from}–{to}",
+    "sheet": "planilha “{sheet}”",
+    "doing": "Fazendo as alterações: {count}.",
+    "title": "Alterações: {title}",
+    "title_several": "Alterações em arquivos: {count}",
+    "ended": "{count} de {of} concluídas.",
+    "ended_asks": "Aguardando sua resposta: {count}.",
+    "ended_left": "Não feitas: {count}."
+  },
   "screen": {
     "calls": [
       "no computador",
@@ -716,7 +874,10 @@
     "unavailable": "O controle da tela não está disponível agora.",
     "empty": "Nada a fazer na tela: o comando está vazio.",
     "started": "Fazendo na tela.",
-    "queued": "Farei na tela depois do comando atual.",
+    "queued": [
+      "Farei na tela depois do comando atual.", "Certo, termino este comando primeiro e depois faço o próximo.",
+      "Já termino aqui na tela e cuido disso em seguida."
+    ],
     "instant_opened": "Aberto: “{app}”.",
     "instant_done": "Feito.",
     "doing": "Agora: {line}.",

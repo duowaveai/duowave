@@ -105,3 +105,83 @@ LLM и синтез отменяются, поток закрывается с `
 или падает до первой фразы — звучит «Не получилось получить ответ.»; фраза без звука
 пропускается; если не озвучилось ничего — `AliceResponse` с одним текстом. `TtsGenerate` от
 самой колонки (`alice-say.py`, вокализация) озвучивается так же, без `AliceResponse`.
+
+## «Чутьё» and decision models
+
+The short questions about a phrase (answer myself or give it to the agent, a screen command or talk, which act on which
+work) are asked of «Чутьё» (`crates/duowave-sense`), a cascade: the words of the language pack, then a small model, then
+the seat, which is the fast model. The talk and Thinking ask their own gateway's (`TalkLayer::sense`): the desktop app
+starts its gateway again inside one program (the first password, a new port), and the one before knows neither the
+providers added since nor their keys. The ears, which know no gateway, ask the one set last (`sense::home`).
+
+Since sense-decision-models, stage А, the small step may stand on a decision model,
+chosen on «Мозг» in the row «Модель решений»:
+
+```
+phrase → the words (a rule is sure: done, no model)
+       → the decision model: a state and closed questions in, a probability for each answer out
+           (`dialog/sense_decisions.rs` builds the request, `dialog/llm/decisions.rs` sends it)
+           sure at its bar → the answer stands
+           unsure, late, down, resting after three failures → passes the question on
+       → the seat (the fast model), as before
+```
+
+A kind goes on for a decision model only after its check passed in the home's language. The bar and the wait of a kind
+come from that check (`dialog/sense_models.rs`). Every call is a model deal on the seat «Чутьё», so «Расход» shows it,
+and the journal (`sense_journal`) names the model of each step and why it gave no answer.
+
+### One reading at the door
+
+Since stage Б of the same plan a phrase's questions reach the decision model in one request, not one request each:
+
+```
+phrase → the door's switch: its place, whose it is, the turn before it stopped
+       → the reading is planned (`OurThinking::plan`): every question this phrase will be asked, each made by the
+           part that asks it, with the picture of the moment (`talk/reading.rs`). Nothing is sent yet
+       → the first question that reaches the decision model sends the reading: one request with all of them
+           (`sense_decisions::reading`); every other part of the phrase waits for the same answer
+       → each part reads its own answer with its own bar; unsure, late, failed → the seat, as before
+```
+
+The computer's and a phone's ear, voices and speaking over the answer are drawn in [talk-by-voice.md](talk-by-voice.md).
+
+An ear that tells voices apart says with each phrase whose voice it is (`Who::voice`, `channel/voices.rs`;
+plans/voices-apart.md). Another's voice in the open window is read first of all for whether it is said to
+the home, before «сам или агенту», and its words go into no work unasked.
+
+A phrase typed in the panel's chat passes no switch. It is planned where it enters our Thinking
+(`thinking/panel.rs`), the same way, with no `screen` question.
+
+A reading is kept by its phrase's lane (`Origin::lane`, `talk/lanes.rs`): a written phrase has its own, so several
+written one after another do not take each other's, and a device's next spoken phrase takes the place of the one before.
+By the lane go also the word of «Чутьё» that a phrase is the face's, who acted on a phrase, what became of one the act
+question passed on (its row of the journal), and a phrase given back by «Ответить быстро». The face's picture is
+made for the phrase it answers (`TalkLayer::recent_to`).
+
+| In the request | Asked when | What is done with the answer |
+|---|---|---|
+| `screen` | the screen part takes phrases by their meaning, at the computer | the switch's own question |
+| `who`, `to` | «Сам или агенту» is asked of the phrase | the question `agent` |
+| `act`, `work` | works act on the device | the question `act`: the act on a work, with no face |
+| `reply` | a question of ours is open | written with the turn's line |
+| `for_us` | the window is open, or «Разговор» goes | written with the turn's line |
+| `groups` | always | written with the turn's line |
+
+- A part gets a reading's answer only for the question planned at the door, word for word (`Reading::covers`). So the
+  parts ask the door's question itself: «сам или агенту» takes its state, and the act is asked as planned while the
+  device's moment is the same for an act (`aim::at_door`). A question that changed since is asked alone. A phrase said
+  inside a task is planned too, so its part finds the question made at the door, but a decision model is not asked it:
+  it goes to the seat at once.
+- The reading is a model step of its own before the small one, named `<provider>/<model>+reading` in the journal, so
+  its numbers stand apart from the same model asked alone. A kind is taken from readings only after its own check,
+  asked as a reading asks it, passed in the home's language; until then the reading is asked beside and only written.
+- Its deal is `sense:reading` (a check's `sense:reading.check`). A reading that failed or came later than 1.5 s
+  counts once toward the model's rest, however many questions waited for it. While readings rest, each question is
+  asked alone.
+- A decision model writes nothing. When its `agent` begins a new task, the fast model is asked for the task's name and
+  its first sentence (`sense_models::words`, the deal `sense:words`), up to 1.5 s and never past the phrase's cap. None in
+  time: the plain words of the language (`first.rs`, `worded`).
+- What the reading was sure of about the works, in a phrase «Чутьё» then left to the face (no act on them, or a new
+  task apart from them), is one line of the face's picture for that phrase (`talk/recent.rs`).
+- A phrase still waits for `screen` before Thinking starts. What changed is that the answers of `agent` and `act`
+  come with the screen's, so nothing more is waited for after it.

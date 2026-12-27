@@ -35,7 +35,6 @@ const ICONS = [
     ['p-e28975f15f73', 'coin', 'Курсы валют'],
     ['p-e59ba6aee1e0', 'compass', 'Что дальше'],
     ['p-e99d4491bc27', 'file-folder', 'Папки'],
-    ['p-f6139e89b6b5', 'open-book', 'Сказки'],
     ['p-d31a99a7e5b1', 'shopping-cart', 'Список покупок'],
     ['p-8c4a0cef4bae', 'calendar', 'Календарь'],
     ['p-1d5783476a25', 'video-game', 'Игры'],

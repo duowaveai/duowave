@@ -1,9 +1,9 @@
 //! Echo: with speakers instead of headphones the microphone hears the others too, and their words would come back as
 //! the person's own. Two remedies, one on the sound and one on the transcript:
 //!
-//! - an [`EchoCanceller`] on the microphone's sound, with what the computer plays as its reference. WebRTC's AEC3 is
-//!   the one to plug in (a later step: it builds C++); until then [`NoEcho`] passes the sound as it is. The meeting
-//!   lines the two tracks up for it ([`Aligner`]).
+//! - an [`EchoCanceller`] on the microphone's sound, with what the computer plays as its reference: the hearing core's
+//!   (`duowave_hearing::echo`). A meeting takes `NoEcho` until its own check is made (docs/plans/echo-canceller.md,
+//!   stage 5). It lines the two tracks up for it ([`Aligner`]).
 //! - the fallback on the transcript ([`judge`], [`clean`]): a `You` segment whose words repeat the `Others` words of
 //!   the same moment is the others' voice. It is dropped when nearly all of it repeats them, and the repeated runs
 //!   are cut out of it when only a part does (the person spoke over the echo).
@@ -11,34 +11,9 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use duowave_hearing::echo::EchoCanceller;
+
 use crate::transcript::{Segment, Who, Word};
-
-/// Takes the others' voice out of the microphone's sound. It is fed frames of 16 kHz mono in turn: what the computer
-/// played during a frame ([`EchoCanceller::reference`]), then the microphone's frame of the same moment
-/// ([`EchoCanceller::cancel`]). The echo reaches the microphone later than its reference (the speakers, the room);
-/// finding that delay is the canceller's own work, as AEC3 does.
-pub trait EchoCanceller: Send {
-    /// The frames' length in samples: AEC3 works in 10 ms.
-    fn frame(&self) -> usize {
-        160
-    }
-
-    /// What the computer played during the next frame.
-    fn reference(&mut self, system: &[i16]);
-
-    /// The microphone's frame of the same moment; the echo is taken out in place.
-    fn cancel(&mut self, microphone: &mut [i16]);
-}
-
-/// No canceller: the microphone's sound as it is (headphones, or until AEC3 comes).
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NoEcho;
-
-impl EchoCanceller for NoEcho {
-    fn reference(&mut self, _system: &[i16]) {}
-
-    fn cancel(&mut self, _microphone: &mut [i16]) {}
-}
 
 /// Samples at 16 kHz in a duration.
 fn samples(duration: Duration) -> u64 {
@@ -377,6 +352,8 @@ pub fn clean(segments: &[Segment], rule: &EchoRule) -> Vec<Segment> {
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
+
+    use duowave_hearing::echo::NoEcho;
 
     use super::*;
 

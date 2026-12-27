@@ -93,6 +93,7 @@ const tl: PartialTranslation<typeof ru> = {
     seatTouch: 'Control ng screen',
     reasonSeat: 'Model ng seat',
     reasonBackup: 'pinagpalit ng Backup',
+    reasonSight: 'nakakakita ng larawan, ang napili ay hindi',
     reasonCommand: 'patakaran: command',
     reasonHard: 'patakaran: mahirap na phrase',
     reasonShort: 'patakaran: maikling phrase',
@@ -258,6 +259,7 @@ const tl: PartialTranslation<typeof ru> = {
     assignAll: 'Lahat ng trabaho',
     assignPlaces: 'Mga trabaho sa mga Proyekto nito',
     assignNamed: 'Kapag binanggit ko lang',
+    assignOff: 'Walang ibibigay',
     canStart: 'magsimula ng trabaho',
     canList: 'ipakita ang mga trabaho nito',
     canTell: 'tanggapin ang dagdag sa task',
@@ -285,6 +287,7 @@ const tl: PartialTranslation<typeof ru> = {
     wayReview: 'May review',
     wayPlan: 'May plano',
     goOn: 'Ituloy',
+    goOnWith: 'Ano ang susunod na gagawin',
     openIn: (system: string) => `Buksan sa "${system}"`,
     // “Hand over…” (docs/plans/course-and-lessons.md, section 3)
     hand: 'Ipanukat…',

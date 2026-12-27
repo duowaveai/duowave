@@ -26,6 +26,12 @@ export interface StepNav {
     hideBack?: boolean;
     /** Вторая кнопка слева от главной — белая капсула (например «Пропустить»). */
     secondary?: { label: string; onClick: () => void };
+    /** The main button is not there: the step has its own (the sign-in of «Привет»). */
+    hideNext?: boolean;
+    /** The main button is grey but can be pressed: something is still missing, and the step says it once more. */
+    soft?: boolean;
+    /** «Расширенные настройки» of this step: a quiet button left of the others. */
+    advanced?: () => void;
 }
 
 export interface Onboarding {
@@ -38,6 +44,8 @@ export interface Onboarding {
     leave: (section?: string) => void;
     /** Перейти на шаг первых шагов (`speaker` — «Колонка»); такого шага на этом пути нет — ничего. */
     goTo?: (step: string) => void;
+    /** On from the sign-in: a model answers (true, the usual steps), or «Пока без входа» (false, the steps without one). */
+    signed?: (yes: boolean) => void;
 }
 
 export const OnboardingContext = createContext<Onboarding>({ choice: 'computer', wake: 'computer', next: () => undefined, leave: () => undefined });

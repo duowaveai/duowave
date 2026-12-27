@@ -143,3 +143,12 @@ export function releaseTalkKey(heldMs: number, begin: () => void = () => void st
     if (tap) begin();
     else if (listening()) toggleListening();
 }
+
+/** The key was a part of a letter or a shortcut: the phrase its press began is dropped, a call goes on. */
+export function dropTalkKey(): void {
+    const was = pressed;
+    pressed = null;
+    if (was !== 'began' || !listening()) return;
+    if (appVoiceHere()) void api.voiceStop().catch(() => undefined);
+    else cancelListening();
+}

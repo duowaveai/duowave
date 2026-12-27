@@ -38,6 +38,7 @@ use crate::router::Tokens;
 use crate::secrets::SecretsService;
 use crate::settings::definitions::{HARNESS_CLAUDE_AUTH, HARNESS_CLAUDE_PATH};
 use crate::settings::SettingsService;
+use crate::works::signin::{until_in, Signin};
 
 /// Its id in the folders, the deals and the API.
 pub const CLAUDE_CODE: &str = "claude-code";
@@ -162,11 +163,20 @@ impl Harness for ClaudeCode {
         let shown = version_text(&version);
         if version.as_slice() < MIN_VERSION.as_slice() {
             let not = NotReady::Old { version: shown.clone(), need: version_text(&MIN_VERSION) };
-            return Ready { path, version: Some(shown), signed_in: None, pays: None, not: Some(not) };
+            return Ready {
+                path,
+                version: Some(shown),
+                signed_in: None,
+                signed_until: None,
+                pays: None,
+                not: Some(not),
+            };
         }
         // Signed in: the program says it itself; its tokens are never read here.
+        let mut signed_until = None;
         let (signed_in, pays) = match ask(&program, &["auth", "status"], &env).await {
             Some((text, Some(0))) => {
+                signed_until = until_in(&text);
                 let method = serde_json::from_str::<Value>(text.trim())
                     .ok()
                     .and_then(|json| json.get("authMethod").and_then(Value::as_str).map(str::to_string));
@@ -177,7 +187,16 @@ impl Harness for ClaudeCode {
         };
         let pays = pays.or_else(|| (self.auth() == Auth::Key).then(|| "key".to_string()));
         let not = (signed_in == Some(false)).then_some(NotReady::SignedOut { hint: None });
-        Ready { path, version: Some(shown), signed_in, pays, not }
+        Ready { path, version: Some(shown), signed_in, signed_until, pays, not }
+    }
+
+    fn signin(&self) -> Option<Signin> {
+        let words = |args: [&str; 2]| args.map(str::to_string).to_vec();
+        Some(Signin { program: self.program()?, open: words(["auth", "login"]), check: words(["auth", "status"]) })
+    }
+
+    fn signs_in(&self) -> bool {
+        self.auth() == Auth::Terminal
     }
 
     async fn open(&self, open: Open) -> Result<Box<dyn Session>, NotOpened> {

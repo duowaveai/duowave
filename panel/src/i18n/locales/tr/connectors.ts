@@ -179,6 +179,11 @@ const tr: PartialTranslation<typeof ru> = {
     signedInKey: 'Yapıldı, API anahtarıyla ödüyor',
     signedOut: (title: string) => `Yapılmadı. Terminalde “${title}” açıp giriş yapın.`,
     signInThere: (title: string) => `“${title}” girişi kendisi kontrol eder. Terminalde ona giriş yapın.`,
+    signedOutShort: 'Yapılmadı',
+    openSignin: 'Girişi aç',
+    openSigninAgain: 'Yeniden giriş yap',
+    signinOpened: 'Giriş, evin bilgisayarındaki bir terminalde açıldı. Orada giriş yapın. DuoWave ne parolayı ne de kodu görür.',
+    signedUntil: (at: string) => `${at} tarihine kadar geçerli`,
     signInUnknown: 'Kontrol edilemiyor',
     noKey: 'Anahtar yok. Aşağıya girin.',
     factWhy: 'Neden hazır değil',
@@ -198,18 +203,19 @@ const tr: PartialTranslation<typeof ru> = {
     pathPlaceholder: '/usr/local/bin/claude',
     terms: (title: string) => `“${title}” koşulları`,
     byHandTitle: 'Terminalde',
-    byHandAbout:
-        'DuoWave, kendiniz başlattığınız Claude Code oturumlarını görür ve “nasıl gidiyor”a yanıt verir. Claude Code için DuoWave eklentisi gerisini ekler: sesle izin soruları, turun sonu ve göreve ekler. Terminalde iki komutla kendiniz kurun. Aynı yolla kaldırabilirsiniz.',
+    byHandAbout: (title: string) =>
+        `DuoWave, kendiniz başlattığınız ${title} oturumlarını görür ve “nasıl gidiyor”a yanıt verir. ${title} için DuoWave eklentisi gerisini ekler: sesle izin soruları, turun sonu ve göreve ekler. Terminalde komutlarla kendiniz kurun. Aynı yolla kaldırabilirsiniz.`,
     byHandShow: 'Komutları göster',
     byHandInstall: 'Eklentiyi kur',
     byHandRemove: 'Eklentiyi kaldır',
-    byHandElsewhere: (path: string) => `Claude Code, ${path} klasöründen başka bir DuoWave eklentisini zaten biliyor. Önce “Eklentiyi kaldır” komutlarıyla onu kaldırın, sonra bunu kurun.`,
+    byHandElsewhere: (title: string, path: string) => `${title}, ${path} klasöründen başka bir DuoWave eklentisini zaten biliyor. Önce “Eklentiyi kaldır” komutlarıyla onu kaldırın, sonra bunu kurun.`,
     byHandOldLine: 'DuoWave eklentisinin güncellenmesi gerekli',
-    byHandOld: (heard: string, need: string) =>
-        `Claude Code için DuoWave eklentisi eski: ${heard} sürümü kurulu, ${need} gerekli. Güncellenene kadar DuoWave terminal oturumlarındaki adımları göremez ve tehlikeli bir adımı çalışmadan önce durduramaz.`,
+    byHandOld: (title: string, heard: string, need: string) =>
+        `${title} için DuoWave eklentisi eski: ${heard} sürümü kurulu, ${need} gerekli. Güncellenene kadar DuoWave terminal oturumlarındaki adımları göremez ve tehlikeli bir adımı çalışmadan önce durduramaz.`,
     byHandUpdate: 'Eklentiyi güncelle',
-    byHandUpdated: 'Eklenti güncellendi. Bundan sonra başlatılan Claude Code oturumlarında çalışır.',
+    byHandUpdated: (title: string) => `Eklenti güncellendi. Bundan sonra başlatılan ${title} oturumlarında çalışır.`,
     byHandUpdateByHand: 'Buradan güncellenemedi. Bu komutları terminalde çalıştırın.',
+    byHandInside: (title: string) => `Ardından “${title}” programını açın ve bu komutları orada sırayla girin. Program eklentiye güvenip güvenmediğinizi sorar.`,
     agentsMoved: 'Ajanlar ve İş sistemleri “Bağlantılar” içindedir.',
 };
 

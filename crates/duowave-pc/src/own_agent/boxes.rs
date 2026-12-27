@@ -99,28 +99,28 @@ pub const LIGHT: BoxKind = BoxKind {
     id: "light",
     agent: "FreeHand",
     agent_version: "freehand-024c3fa4",
-    number: "2",
-    // The files of `agent-box-light-2` (agent-box/README.md, «Release»; built 24.12.2026), its images as above.
+    number: "3",
+    // The files of `agent-box-light-3` (agent-box/README.md, «Release»; built 26.12.2026), its images as above.
     files: &[
         BoxFile {
             arch: "aarch64",
-            size: 141_670_400,
-            sha256: "0d444c1072cde6f655a54fcb82954338d45a3ac9e707c149ac5f89916b020058",
+            size: 286_842_880,
+            sha256: "8a0ef0be74de955c28c9e96844a1de85291b13cb2e281c5291032aceac062f9c",
         },
         BoxFile {
             arch: "x86_64",
-            size: 115_752_960,
-            sha256: "b9d26fdedc002512235b45f2c9dc873f38872c5c9b7dd705c45dc474ec77eb9f",
+            size: 266_260_480,
+            sha256: "2e9fd68982a707a6da523dd7a90f85b3d3e954ed4fec07ca2b991a7f52d682e5",
         },
     ],
     images: &[BoxFile {
         arch: "x86_64",
-        size: 102_563_840,
-        sha256: "3dca96041f31d3bdf2f1b14e2ab29f453a0493df5d4d9678e796a6c9f70da9d4",
+        size: 252_610_560,
+        sha256: "642e744ec1277ae4c66e50002137217749c045a93f5cd7dd6d92c987fd77ea38",
     }],
     krun_from: 2,
     ram_mb: 700,
-    disk_mb: 600,
+    disk_mb: 1000,
     boxes: "light/box",
     machine: "light/machine",
     home: "light/home",
@@ -129,8 +129,8 @@ pub const LIGHT: BoxKind = BoxKind {
     approvals: false,
     restarts_for_servers: false,
     needs_strong_model: true,
-    note: "Your machine is a small Debian with Python: install what a task needs yourself (apt-get, pip). What you \
-           install goes when DuoWave updates the machine, while your home stays: keep your own tools in ~/.local and \
+    note: "Your machine is a small Debian with Python and ffmpeg: install what else a task needs yourself (apt-get, \
+           pip). What you install goes when DuoWave updates the machine, while your home stays: keep your own tools in ~/.local and \
            note there what you installed.",
 };
 

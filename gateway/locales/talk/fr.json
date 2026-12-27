@@ -1,6 +1,6 @@
 {
   "language": "fr",
-  "version": 17,
+  "version": 19,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -36,7 +36,21 @@
     "asked": " Demandé : {asks}.",
     "ask": "« {text} »",
     "added": "+ ",
-    "ack": ["D'accord.", "Compris.", "C'est noté.", "Entendu.", "Très bien.", "Ça marche.", "Je m'en occupe."],
+    "ack": [
+      "D'accord.", "Compris.", "C'est noté.", "Ça marche.", "Entendu, je fais comme ça.",
+      "Très bien, j'en tiens compte."
+    ],
+    "ack_more": [
+      "D'accord, j'en tiens compte et je dirai quand c'est prêt.", "Compris, j'en tiens compte à la prochaine étape.",
+      "Entendu, je termine cette étape et j'en tiens compte juste après.",
+      "Ça marche, je l'ajoute à ce que je fais déjà.", "D'accord, je l'ajoute et je reviens un peu plus tard."
+    ],
+    "ack_later": [
+      "Je suis sur autre chose pour l'instant, je reviens avec la réponse un peu plus tard.",
+      "D'accord, j'ajoute cette question et j'y reviens un peu plus tard.",
+      "Je regarde ça aussi. La réponse viendra un peu plus tard.",
+      "Il me faut un petit moment, je réponds bientôt à ça aussi."
+    ],
     "awaiting": "- Attend une réponse [{label}] : {face} « {title} » — prêt depuis {ago}, {said}.",
     "unfinished": "- Pas terminé [{label}] : {face} « {title} » — il y a {ago}, {said} ; j'ai demandé si on continue.",
     "interrupted": "- Interrompu [{label}] : {face} « {title} » — DuoWave a redémarré il y a {ago} ; ça peut reprendre sur demande.",
@@ -78,7 +92,14 @@
     "say": {
       "started": "Je le fais : {title}. Environ une minute. Quelque chose à ajouter ?",
       "started_first": "Je le fais : {title}. Environ une minute. Tu peux ajouter des détails en route. Quelque chose à ajouter ?",
-      "noted": "Je l'ajoute à « {title} ».",
+      "noted": [
+        "Je l'ajoute à « {title} ».", "D'accord, j'en tiens compte dans « {title} ».",
+        "Compris, ça va dans « {title} »."
+      ],
+      "noted_later": [
+        "D'accord, j'ajoute cette question à « {title} » et j'y reviens un peu plus tard.",
+        "C'est une question pour « {title} ». La réponse viendra un peu plus tard."
+      ],
       "noted_after": "Je l'ajouterai à « {title} ». {system} le lira après sa réponse.",
       "placed": "Ajouté au plan : {entry}.",
       "taken_out": "Retiré du plan : {entry}.",
@@ -90,6 +111,7 @@
       "ready": "{title} : prêt.",
       "nothing": "Rien n'est en cours pour le moment.",
       "stopped": "Arrêté : {title}.",
+      "stops_next": "Arrêt à la prochaine étape : {title}.",
       "held": "En pause : {title}.",
       "held_at": "{title} : en pause, {done} sur {total} terminés.",
       "cut": "{title} : le travail a été interrompu.",
@@ -111,10 +133,16 @@
       "not_copied": "D'accord, pas de copie.",
       "gone": "« {title} » n'existe plus — il a été retiré. Le refaire ?",
       "not_remade": "D'accord, je ne le refais pas.",
+      "meant": "C'est pour « {title} » ?",
+      "not_meant": "D'accord, je ne l'ajoute pas.",
       "unchanged_line": "{title} : rien n'a changé. Qu'est-ce qu'il faut faire ?",
       "desk_later": "Encore en fabrication — il ira sur le bureau une fois prêt.",
       "enough": "Assez de nouveautés à la voix pour aujourd'hui : tu peux en faire d'autres dans l'atelier du panneau.",
-      "queued_next": "Autre chose est en fabrication — celui-ci commencera ensuite : {title}.",
+      "queued_next": [
+        "Je termine ce que je fais, puis je m'occupe de ça : {title}.",
+        "D'accord, c'est dans la file : {title}. Je commence dès qu'il y a une place.",
+        "Je suis sur autre chose pour l'instant, j'y reviens un peu plus tard : {title}."
+      ],
       "queued_in": "Ça commence dans {in} : {title}.",
       "waiting": "{title} : en file, ça commencera tout seul.",
       "similar": "Modifier « {title} » — ou en faire un nouveau ?",
@@ -191,7 +219,6 @@
       "face": "tâche de fond",
       "fine": "D'accord.",
       "started": "Lancé : {title}. Je dirai quand c'est prêt.",
-      "queued": "{title} : en file, d'autres tâches tournent. Je dirai quand c'est prêt.",
       "paid": "Ce lancement est payant : {title}. Le lancer ?",
       "not_run": "D'accord, je ne le lance pas.",
       "task_started": "Commencé : {title}. Je dirai quand c'est prêt.",
@@ -217,8 +244,7 @@
       "ask_found": "J'ai trouvé le dossier « {folder} » toute seule. J'y travaille ?",
       "found_hidden": "D'accord, je ne propose plus le dossier « {folder} ».",
       "started": "Pris en charge dans le dossier « {folder} » : « {title} ». Je dirai quand c'est prêt.",
-      "queued": "« {title} » : en file — un autre travail en dossier tourne. Je dirai quand c'est prêt.",
-      "again": "Je le passe à l'agent : {title}. Je dirai quand c'est fini.",
+      "again": "Je continue : {title}. Je dirai quand c'est prêt.",
       "reads": "lit {what}",
       "edits": "modifie {what}",
       "runs": "lance {what}",
@@ -233,7 +259,7 @@
       "prepares": "prépare la copie de travail",
       "checks": "vérifie : {what}",
       "hands": "sauvegarde la branche",
-      "begins": "démarre l'agent",
+      "begins": "commence le travail",
       "waits_until": "attend la limite jusqu'à {until}",
       "waits": "attend la limite",
       "limit_q_until": "La limite de {agent} est épuisée jusqu'à {until} : attendre ou arrêter ?",
@@ -289,6 +315,11 @@
       "plan_q": "Le plan pour « {title} » : {plan} Je le fais ?",
       "plan_go": "Je fais selon le plan.",
       "waits_plan": "attend un oui au plan",
+      "signin_q": "{agent} demande de se connecter, «{title}» attend. J'ouvre la connexion sur l'ordinateur ?",
+      "signin_open": "J'ouvre la connexion sur l'ordinateur. Connectez-vous là-bas et la tâche reprendra seule.",
+      "signin_failed": "La connexion ne s'est pas ouverte. Connectez-vous dans le programme sur l'ordinateur.",
+      "signin_waiting": "J'attends. La tâche reprendra seule dès que vous serez connecté.",
+      "waits_signin": "attend la connexion",
       "way_review": ["\\b(?:avec une revue|et révise le|et vérifie le)\\b"],
       "way_plan": ["\\b(?:d abord (?:un |le )?plan|avec un plan|planifie d abord|plan d abord)\\b"],
       "resume_prompt": "Continue le travail là où tu t'es arrêté.",
@@ -304,7 +335,7 @@
       "untitled": "Travail",
       "commits": ["commit", "committ"],
       "then": ["puis", "ensuite", "après ça"],
-      "give": ["donne", "confie", "passe", "demande à"]
+      "give": ["donne", "confie", "passe", "demande à", "laisse", "dis à"]
     },
     "rules": {
       "status": [
@@ -485,18 +516,136 @@
       "no_place": "{system} n'a pas de projet pour le dossier « {folder} ».",
       "add_or_new": "L'ajouter à « {title} » ou en commencer un nouveau ?",
       "given": "Donné à {system} : « {title} ». Je te préviendrai quand c'est fini.",
-      "handed": "Je transmets à l’agent.",
-      "handed_away": "L’agent principal n’est pas disponible pour le moment. Je transmets à l’agent simple.",
-      "handed_at": "Je transmettrai à l’agent {when}.",
+      "handed": "Je m’en occupe.",
+      "handed_at": "Je commencerai {when}.",
       "starts_at": "Commence {when}",
       "quick": "La personne a appuyé sur « Répondre vite » pour {label} : réponds toi-même à cette phrase ici, brièvement, sans l’agent ; ne lance aucun travail à ce tour.",
       "handback": "La réponse est ici, sans l’agent.",
       "follows": "Transmis à {system} pour « {title} ». Je te préviendrai quand il répond.",
       "agent_to": "l'agent",
       "agent_admin_only": "Seul l'admin de la maison peut donner une tâche à un agent.",
+      "off": "{system} est désactivé. Tu peux l'activer dans les réglages.",
+      "off_ask": "{system} est désactivé. Tu peux l'activer dans les réglages. Je le fais sans lui ?",
+      "off_kept": "D'accord, je ne le fais pas.",
       "voice_no_agent": "On ne peut pas donner de tâche à un agent à la voix. Tu peux l'autoriser dans le panneau, sous « Personnes et accès ».",
       "voice_no_folder": "À la voix, un agent ne peut recevoir qu'une tâche sans dossier. Le travail en dossier s'autorise dans le panneau.",
       "voice_no_permission": "Ça ne peut pas s'autoriser à un agent à la voix. Il faut un appui dans le panneau."
+    },
+    "allow": {
+      "yes": [
+        "oui", "ouais", "ouaip", "mouais", "d'accord", "ok", "okay", "bien sûr", "évidemment", "certainement",
+        "entendu", "parfait", "très bien", "c'est bon", "c'est ça", "exact", "exactement", "correct", "vas-y",
+        "allez-y", "allez", "fais-le", "faites-le", "fais", "je confirme", "confirme", "confirmer", "confirmé",
+        "j'autorise", "je l'autorise", "autorise", "autoriser", "autorise-le", "autorisé", "j'accepte",
+        "accepté", "je suis d'accord", "pourquoi pas", "pas de problème", "pas de souci"
+      ],
+      "no": [
+        "non", "nan", "ne", "n", "pas", "pas du tout", "jamais", "rien", "surtout pas", "hors de question",
+        "annule", "annuler", "stop", "arrête", "arrêter", "refuse", "je refuse", "refuser", "refusé",
+        "interdis", "attends", "attendez", "plus tard", "pas maintenant", "laisse tomber", "j'ai changé d'avis"
+      ],
+      "beside": [
+        "alors", "eh bien", "bon", "donc", "maintenant", "tout de suite", "le", "la", "les", "l", "un", "une",
+        "ce", "cette", "ces", "ça", "cela", "lui", "leur", "moi", "me", "je", "tu", "vous", "on", "nous",
+        "s'il te plaît", "s'il vous plaît", "merci", "et", "juste", "une fois", "tu peux", "vous pouvez",
+        "peux", "je veux", "je voudrais", "de", "du", "des", "en", "par", "à", "au", "il faut"
+      ],
+      "money": {
+        "say": "oui, paie",
+        "words": [
+          "paie", "paye", "payer", "payez", "paie-le", "paye-le", "on paie", "on paye", "je paie", "je paye",
+          "paiement", "le paiement", "je confirme le paiement", "confirme le paiement",
+          "j'autorise le paiement", "valide le paiement", "règle", "régler", "réglez", "achète", "acheter",
+          "achetez", "achète-le", "achat", "je confirme l'achat", "commande", "commander", "commandez",
+          "commande-le", "la commande", "passe la commande", "réserve", "réserver", "réservez", "par carte",
+          "avec la carte", "la facture", "les billets"
+        ]
+      },
+      "delete": {
+        "say": "oui, supprime",
+        "words": [
+          "supprime", "supprimer", "supprimez", "supprime-le", "supprime-la", "supprime-les", "on supprime",
+          "je confirme la suppression", "la suppression", "efface", "effacer", "effacez", "efface-le",
+          "efface-les", "enlève", "enlever", "retire", "retirer", "jette", "jeter", "jette-le", "vide", "vider",
+          "à la corbeille", "la corbeille", "le fichier", "les fichiers"
+        ]
+      },
+      "outside": {
+        "say": "oui, envoie",
+        "words": [
+          "envoie", "envoyer", "envoyez", "envoie-le", "envoie-la", "envoie-les", "on envoie",
+          "je confirme l'envoi", "l'envoi", "publie", "publier", "publiez", "publie-le", "poste", "poster",
+          "poste-le", "mets en ligne", "partage", "partager", "partage-le", "réponds", "répondre", "transmets",
+          "transmettre", "le mail", "l'email", "la lettre", "le courrier", "le message", "la publication"
+        ]
+      },
+      "locks": {
+        "say": "oui, ouvre",
+        "words": [
+          "ouvre", "ouvrir", "ouvrez", "ouvre-le", "ouvre-la", "on ouvre", "déverrouille", "déverrouiller",
+          "débloque", "ferme", "fermer", "fermez", "ferme-la", "ferme-le", "verrouille", "verrouiller",
+          "désarme", "désarmer", "arme", "armer", "laisse entrer", "laisse-le entrer", "laisse-la entrer",
+          "fais entrer", "la porte", "la serrure", "le portail", "le garage", "l'alarme"
+        ]
+      },
+      "camera": {
+        "say": "oui, allume",
+        "words": [
+          "allume", "allumer", "allumez", "allume-la", "allume-le", "active", "activer", "activez", "active-la",
+          "active-le", "démarre l'enregistrement", "enregistre", "enregistrer", "enregistrement", "filme",
+          "filmer", "montre", "montrer", "montre-moi", "photographie", "prends une photo", "prends la photo",
+          "regarde", "regarder", "la caméra", "le micro", "le microphone", "la vidéo", "la photo"
+        ]
+      },
+      "access": {
+        "say": "oui, autorise l'accès",
+        "words": [
+          "autorise l'accès", "autoriser l'accès", "j'autorise l'accès", "autorisez l'accès", "donne l'accès",
+          "donner l'accès", "donne-lui l'accès", "donne accès", "je donne l'accès", "accorde l'accès",
+          "accorder l'accès", "accès autorisé", "accès accordé", "ouvre l'accès", "l'accès", "connecte",
+          "connecter", "connecte-le", "laisse-le entrer", "laisse entrer"
+        ]
+      },
+      "command": {
+        "say": "oui, exécute",
+        "words": [
+          "exécute", "exécuter", "exécutez", "exécute-la", "exécute-le", "lance", "lancer", "lancez",
+          "lance-la", "lance-le", "on lance", "démarre", "démarrer", "la commande", "le script"
+        ]
+      },
+      "computer": {
+        "say": "oui, continue",
+        "words": [
+          "continue", "continuer", "continuez", "poursuis", "poursuivre", "poursuivez", "exécute", "exécuter",
+          "exécutez", "lance", "lancer", "clique", "cliquer", "clique dessus", "appuie", "appuyer",
+          "la commande"
+        ]
+      },
+      "run": {
+        "say": "oui, lance",
+        "words": [
+          "lance", "lancer", "lancez", "lance-le", "lance-la", "on lance", "le lancement",
+          "je confirme le lancement", "démarre", "démarrer", "commence", "commencer", "exécute", "exécuter",
+          "paie", "paye", "payer", "achète", "génère", "générer"
+        ]
+      },
+      "raise": {
+        "say": "oui, ajoute",
+        "words": [
+          "ajoute", "ajouter", "ajoutez", "ajoutes-en", "ajoute encore", "ajoute du budget",
+          "ajoute de l'argent", "rajoute", "rajouter", "rajoutes-en", "augmente", "augmenter", "augmentez",
+          "augmente le budget", "complète", "complète le budget", "relance le budget", "encore", "plus",
+          "plus de budget", "plus d'argent", "paie", "paye", "payer", "le budget", "l'argent"
+        ]
+      },
+      "name_it": "Dites « {say} » ou appuyez sur « Autoriser ».",
+      "on_screen": "Répondez à l'écran.",
+      "look": "Voici la question. Redites-le.",
+      "noise": "Il y a du son à côté. Redites-le au calme ou appuyez sur « Autoriser ».",
+      "must_read": "Une commande doit être vue. Répondez à l'écran.",
+      "payment": "Un paiement ne peut pas être autorisé à la voix devant une enceinte. Répondez à l'écran.",
+      "press": "Appuyez sur « Autoriser » : le téléphone demandera votre visage, votre doigt ou votre code.",
+      "elsewhere": "On ne peut pas l'autoriser d'ici. Répondez à la maison, dans la fenêtre DuoWave."
     },
     "handoff": {
       "task": "La tâche telle que la personne l'a donnée :",
@@ -681,6 +830,18 @@
     "brief": "Fichiers joints dans le chat (lis-les en entier) :",
     "units": ["Ko", "Mo", ","]
   },
+  "marks": {
+    "page": "p. {n}",
+    "cell": "cellule {cell}",
+    "cells": "cellules {from}–{to}",
+    "sheet": "feuille « {sheet} »",
+    "doing": "Je fais les modifications : {count}.",
+    "title": "Modifications : {title}",
+    "title_several": "Modifications dans des fichiers : {count}",
+    "ended": "{count} sur {of} terminées.",
+    "ended_asks": "En attente de votre réponse : {count}.",
+    "ended_left": "Non faites : {count}."
+  },
   "screen": {
     "calls": [
       "sur l'ordinateur",
@@ -725,7 +886,11 @@
     "unavailable": "Le contrôle de l'écran n'est pas disponible pour l'instant.",
     "empty": "Rien à faire à l'écran : la commande est vide.",
     "started": "Je m'en occupe à l'écran.",
-    "queued": "Je le ferai à l'écran après la commande en cours.",
+    "queued": [
+      "Je le ferai à l'écran après la commande en cours.",
+      "D'accord, je termine cette commande, puis je fais la suivante.",
+      "Je finis ce que je fais à l'écran et je m'y mets juste après."
+    ],
     "instant_opened": "Ouvert : « {app} ».",
     "instant_done": "C'est fait.",
     "doing": "En ce moment : {line}.",

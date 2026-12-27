@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { MediaLink, problemOf } from '../api';
 import { tr } from '../i18n';
 import { IconChevronLeft, IconChevronRight, IconClose, IconExpand, IconShare } from '../icons';
+import { KSpot } from '../kit/icons';
 import { forgetLink, mediaLink, mediaSrc } from './links';
 import { Original } from './original';
 import { MediaStage } from './stage';
@@ -32,6 +33,8 @@ export interface OpenMediaOptions {
     at?: number;
     /** «Поделиться» вещью: окно «Поделиться» пульта; ответ — когда его закрыли. Нет — нет и кнопки. */
     onShare?: (link: MediaLink) => Promise<unknown>;
+    /** «Отметить»: the thing opens to have places marked on it (docs/plans/file-marks.md), and the viewer closes. */
+    onMark?: (address: string) => Promise<unknown>;
 }
 
 /** Чем кончилось: на какой вещи закрыли и на какой секунде было видео или звук. */
@@ -192,6 +195,12 @@ function Viewer({ opened }: { opened: Opened }) {
             .finally(() => setAside(false));
     };
 
+    const mark = (address: string): void => {
+        void options.onMark?.(address)
+            .then(close)
+            .catch((e) => setSaid(problemOf(e)));
+    };
+
     const slot = slots[index];
     const link = typeof slot === 'object' ? slot : null;
     const title = items[index]?.title ?? link?.title ?? items[index]?.address?.split('/').pop() ?? '';
@@ -206,6 +215,11 @@ function Viewer({ opened }: { opened: Opened }) {
                 {link && options.onShare && (
                     <button type="button" class="k-win-x-media-btn" onClick={() => share(link)} aria-label={tr.media.share} title={tr.media.share}>
                         <IconShare size={18} />
+                    </button>
+                )}
+                {link && options.onMark && items[index].address && link.kind !== 'model' && (
+                    <button type="button" class="k-win-x-media-btn" onClick={() => mark(items[index].address!)} aria-label={tr.marks.start} title={tr.marks.start}>
+                        <KSpot size={18} />
                     </button>
                 )}
                 {link && <Original link={link} look="k-win-x-media-btn" say={setSaid} />}

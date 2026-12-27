@@ -75,6 +75,8 @@ pub const RELAYED: &[&str] = &[
     "work.changed",
     // A run's step (src/talk/path.rs): its card reads its path again, and nothing else does.
     "work.path",
+    // A task does something else now (src/talk/doing.rs): its row is read again, and nothing else is.
+    "work.doing",
     // The clients' feed «Сейчас» changed (src/client): the panel and the phone read it again.
     "client.now",
     "talk.changed",
@@ -276,7 +278,7 @@ fn subject_of(event: &GatewayEvent) -> (Option<String>, Option<String>) {
         }
         // Which work changed and how (src/talk): `started`, `ready`, `decided`…
         GatewayEvent::WorkChanged { work, change, .. } => (Some(work.clone()), Some(change.clone())),
-        GatewayEvent::WorkPath { work } => (Some(work.clone()), None),
+        GatewayEvent::WorkPath { work } | GatewayEvent::WorkDoing { work } => (Some(work.clone()), None),
         GatewayEvent::ClientNow { why } => (Some(why.clone()), None),
         // Which chat got a line, or which project changed (src/talk/chat.rs).
         GatewayEvent::TalkChanged { thread } => (Some(thread.clone()), None),
@@ -891,6 +893,8 @@ mod tests {
         events.emit(GatewayEvent::TasksChanged { app: "feed".into(), task: "t1".into(), change: "progress".into() });
         // A run's step, by a name of its own (docs/plans/screen-path.md): only its path is read again.
         events.emit(GatewayEvent::WorkPath { work: "w1".into() });
+        // What a task does now moved (docs/plans/chat-flow.md): which one, never what.
+        events.emit(GatewayEvent::WorkDoing { work: "w1".into() });
         tick().await;
         let changes: Vec<Value> =
             panel.messages()[1..].iter().map(|message| serde_json::to_value(message).unwrap()).collect();
@@ -903,6 +907,7 @@ mod tests {
                 serde_json::json!({"type": "changed", "name": "workshop.changed", "subject": "widget-1", "change": "ready"}),
                 serde_json::json!({"type": "changed", "name": "tasks.changed", "subject": "feed", "change": "progress"}),
                 serde_json::json!({"type": "changed", "name": "work.path", "subject": "w1"}),
+                serde_json::json!({"type": "changed", "name": "work.doing", "subject": "w1"}),
             ]
         );
     }

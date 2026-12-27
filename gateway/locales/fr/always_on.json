@@ -87,6 +87,7 @@
   "too_often": "Trop souvent",
   "you_skipped_such": "Vous avez ignoré ce genre de messages",
   "sense_decided": "« Sense » a décidé",
+  "was_not_heard": "N'a pas été entendu, reste dans le chat",
   "delayed_command_can": "Une commande différée ne peut être qu'annulée.",
   "no_new_decisions": "Aucune nouvelle décision dans le journal.",
   "sense": "Sense",
@@ -120,5 +121,9 @@
   "no_small_model": "Aucun petit modèle n'est choisi pour « Sense ».",
   "only_this_computer": "Seule la maison de cet ordinateur lit les messages de son bot.",
   "not_now_why": "pas maintenant : {why}",
-  "computer_is_asleep": "L'ordinateur est en veille. Je le ferai quand il se réveille."
+  "computer_is_asleep": "L'ordinateur est en veille. Je le ferai quand il se réveille.",
+  "not_a_decision_model": "« {model} » n’est pas un modèle de décision.",
+  "too_many_candidates": "On ne peut pas comparer plus de {max} modèles.",
+  "no_decision_model": "Aucun modèle de décision n’est choisi.",
+  "decider_has_no_switch": "Un modèle de décision s’active tout seul dès qu’il passe la vérification."
 }

@@ -1,5 +1,6 @@
 // Tagalog (Filipino): a draft by scripts/i18n/draft-panel.mjs from en/results.ts (a person who checked it writes «// checked» here).
 
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/results';
 
@@ -35,14 +36,27 @@ const words: PartialTranslation<typeof ru> = {
     open: (title: string) => `Buksan ang “${title}”`,
     fresh: 'Hindi pa nabubuksan',
 
-    sorts: { all: 'Lahat', page: 'Mga Page', file: 'Mga File', plug: 'Mga Koneksyon', chat: 'Mga Mensahe', apps: 'Mga Widget' },
+    sorts: { main: 'Pangunahin', page: 'Mga Page', file: 'Mga File', plug: 'Mga Koneksyon', chat: 'Mga Mensahe', apps: 'Mga Widget', shown: 'Mula sa chat' },
     sortsLabel: 'Ano ang ipapakita',
     none: 'Wala pang laman dito. Mapupunta rito ang lahat ng gagawin ng iyong mga task at ang itatabi mo mula sa chat.',
     noneOfSort: 'Wala pang ganitong uri.',
+    noneShown: 'Narito ang lahat ng ipinakita sa chat: mga screenshot, larawan, video at file.',
+    room: (used: string, most: string) => `${used} sa ${most} ang gamit`,
+    roomTitle: 'Espasyo para sa mga ipinakita',
+    roomAbout: 'Kapag naubos ang espasyo, unang mawawala ang pinakalumang ipinakita sa chat. Mananatili ang inilipat ninyo sa “Pangunahin” at hindi ito binibilang dito.',
+    roomGoes: (size: string) => `${size} ng mga luma ang mawawala`,
+    roomLess: (size: string) => `Bawasan at burahin ang ${size}`,
     earlier: 'Ipakita ang mga mas luma',
     task: 'Mula sa task',
 
     keep: 'Itabi sa Mga Resulta',
+    keepWords: 'Mga salita lang ng sagot',
+    keepShownSub: 'Ilipat sa “Pangunahin” para hindi mawala sa paglipas ng panahon',
+    showPicture: 'Ipakita ang larawan',
+    showFile: 'Ipakita ang file',
+    playFilm: (title: string) => `I-play ang “${title}”`,
+    notHeld: 'Hindi na nakatago',
+    heldDay: 'Isang araw lang nakatago at hindi napupunta sa mga resulta',
     keepSub: 'Mananatili ito kahit itiklop ng chat ang araw na ito',
     kept: 'Nasa Mga Resulta',
     keptSub: 'Buksan',
@@ -105,10 +119,20 @@ const words: PartialTranslation<typeof ru> = {
     sideWidth: 'Lapad ng usapan',
     changeLabel: (title: string) => `Ano ang babaguhin sa “${title}”`,
     changeEmpty: 'Sabihin kung ano ang babaguhin. Darating dito ang mga edit bilang bagong bersyon.',
-    pick: 'Ituro ang lugar',
-    picking: 'Pindutin ang lugar',
-    unpick: 'Alisin ang lugar',
-    spot: 'lugar na ito',
+    own: {
+        waits: (folder: string, count: number) => (count > 1 ? `Nasa “${folder}” pa rin ang mga dating file` : `Nasa “${folder}” pa rin ang dating file`),
+        changed: 'Ano ang nabago',
+        more: (count: number) => `At ${count} ${plural(count, { one: 'pagbabago pa', other: 'pagbabago pa' })}`,
+        put: 'Palitan sa folder',
+        putAll: (count: number) => `Palitan ang lahat ng ${count}`,
+        beside: 'Ilagay sa tabi',
+        besideAll: 'Ilagay sa bagong folder',
+        anyway: 'Palitan pa rin',
+        didPut: (count: number) => (count > 1 ? `Napalitan sa folder: ${count}` : 'Napalitan sa folder'),
+        didBeside: (name: string) => `Nasa tabi ang “${name}”`,
+        back: (count: number) => (count > 1 ? 'Ibalik ang mga dati' : 'Ibalik ang dati'),
+        didBack: (count: number) => (count > 1 ? 'Nasa folder na ulit ang mga dating file' : 'Nasa folder na ulit ang dating file'),
+    },
     gone: 'Wala na ang resultang ito.',
 };
 

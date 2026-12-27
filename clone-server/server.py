@@ -16,6 +16,9 @@ import io
 import json
 import logging
 import os
+import select
+import signal
+import socket
 import sys
 import threading
 import time
@@ -100,6 +103,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _client_gone(self) -> bool:
+        """Whether whoever asked has hung up: a phrase nobody waits for must not hold the next ones."""
+        try:
+            readable, _, _ = select.select([self.connection], [], [], 0)
+            return bool(readable) and self.connection.recv(1, socket.MSG_PEEK) == b""
+        except (OSError, ValueError):
+            return True
+
     def do_GET(self):
         if self.path == "/health":
             memory = {"memoryMb": Handler.guard.current // MB, "peakMb": Handler.guard.peak // MB}
@@ -122,12 +133,16 @@ class Handler(BaseHTTPRequestHandler):
             voice = Handler.voices.get(name)
             began = time.time()
             with Handler.lock:
-                audio = Handler.engine.synthesize(text, voice)
+                if self._client_gone():  # cancelled while it waited its turn
+                    raise ConnectionResetError
+                audio = Handler.engine.synthesize(text, voice, self._client_gone)
             pcm = to_int16(audio)
             if pcm.size == 0:
                 raise ValueError("the engine returned no audio")
             rate = Handler.engine.rate
             log.info("%s: %d chars → %.2fs audio in %.2fs", name, len(text), pcm.size / rate, time.time() - began)
+        except ConnectionResetError:  # handle_one_request says it
+            raise
         except LookupError as error:  # strict: an unknown voice is an error, never another voice
             log.warning("%s", error)
             return self._json(404, {"error": str(error)})
@@ -147,6 +162,32 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
+def hear_signals() -> None:
+    """A signal blocked in the program that started this one stays blocked here: SIGTERM would never arrive (25.12)."""
+    if hasattr(signal, "pthread_sigmask"):
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM, signal.SIGINT, signal.SIGHUP})
+
+
+def end_without_app(alive: Path, every: float = 10.0, looks: int = 18) -> None:
+    """Ends the server when the app that uses it is gone: its file has not changed over `looks` looks in a row (3
+    minutes, more than an update takes). Looks are counted, not the clock: the computer asleep stops both sides. A
+    file that never was there says nothing."""
+    while not alive.exists():
+        time.sleep(every)
+    last, same = None, 0
+    while True:
+        time.sleep(every)
+        try:
+            now = alive.stat().st_mtime_ns
+        except OSError:
+            now = None
+        same = same + 1 if now == last else 0
+        last = now
+        if same >= looks:
+            log.info("the app is gone: ending")
+            os._exit(0)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Own cloned voices over the OpenAI speech API")
     parser.add_argument("--engine", required=True, choices=ENGINES)
@@ -158,9 +199,13 @@ def main() -> int:
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--instance", default="")
     parser.add_argument("--mem-limit-mb", type=int, default=0)
+    parser.add_argument("--alive", type=Path, help="the file the app touches while it lives: untouched for minutes, the server ends")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
+    hear_signals()
+    if args.alive:
+        threading.Thread(target=end_without_app, args=(args.alive,), name="alive", daemon=True).start()
     limit = args.mem_limit_mb * MB if args.mem_limit_mb > 0 else None
     windows_job(limit)
     guard = Guard(limit)

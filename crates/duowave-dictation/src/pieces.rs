@@ -56,6 +56,9 @@ pub struct Cutter {
     piece: Vec<i16>,
     piece_start: u64,
     speech: usize,
+    /// The most speech a piece held and the likeliest window, for what is said of a sound with no voice in it.
+    most_speech: usize,
+    likeliest: f64,
     /// The samples of the piece's last run without speech.
     quiet: usize,
     /// Samples taken so far.
@@ -78,6 +81,8 @@ impl Cutter {
             piece: Vec::new(),
             piece_start: 0,
             speech: 0,
+            most_speech: 0,
+            likeliest: 0.0,
             quiet: 0,
             taken: 0,
             any_speech: false,
@@ -102,7 +107,10 @@ impl Cutter {
     fn window_in(&mut self, window: &[i16]) -> Option<Piece> {
         let floats: Vec<f32> = window.iter().map(|&sample| f32::from(sample) / 32768.0).collect();
         let speech = match self.vad.probability(&floats) {
-            Ok(probability) => probability >= self.cutting.threshold,
+            Ok(probability) => {
+                self.likeliest = self.likeliest.max(probability);
+                probability >= self.cutting.threshold
+            }
             Err(error) => {
                 tracing::warn!(target: "dictation", "voice activity: {error:#}");
                 false
@@ -122,6 +130,7 @@ impl Cutter {
         }
         if speech {
             self.speech += window.len();
+            self.most_speech = self.most_speech.max(self.speech);
             self.quiet = 0;
         } else {
             self.quiet += window.len();
@@ -174,10 +183,30 @@ impl Cutter {
 /// A piece of sound cut elsewhere (the talk's ear cuts by level), from a short lead-in before its first speech on. None:
 /// no speech in it — a click, a breath, a tone. A recognition model given such a sound makes words up.
 pub fn voiced(vad: &dyn VadEngine, pcm: &[i16]) -> Option<Vec<i16>> {
+    voiced_or_why(vad, pcm).ok()
+}
+
+/// Why a sound was taken for no voice: numbers for the log, so a word dropped by mistake can be told from a click.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NoVoice {
+    /// The speech found in it, less than [`Cutting::least_speech`].
+    pub speech: Duration,
+    /// The likeliest window's probability of speech.
+    pub likeliest: f64,
+    /// Its loudest sample, in dB of full scale.
+    pub peak_db: f64,
+}
+
+/// As [`voiced`], with the reason where there is no voice.
+pub fn voiced_or_why(vad: &dyn VadEngine, pcm: &[i16]) -> Result<Vec<i16>, NoVoice> {
     let whole = Cutting { pause: Duration::MAX, longest: Duration::MAX, ..Cutting::default() };
     let mut cutter = Cutter::new(vad, whole);
     cutter.push(pcm);
-    cutter.finish().map(|piece| piece.pcm)
+    cutter.finish().map(|piece| piece.pcm).ok_or_else(|| NoVoice {
+        speech: Duration::from_secs_f64(cutter.most_speech as f64 / f64::from(SAMPLE_RATE)),
+        likeliest: cutter.likeliest,
+        peak_db: 20.0 * (f64::from(pcm.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0).max(1)) / 32768.0).log10(),
+    })
 }
 
 #[cfg(test)]
@@ -207,6 +236,9 @@ pub(crate) mod tests {
         assert!(kept <= lead + 1024 && kept + 1024 >= lead, "a short lead-in before it: {kept}");
         assert_eq!(voiced(&energy(), &silence(900)), None);
         assert_eq!(voiced(&energy(), &[silence(500), tone(40), silence(400)].concat()), None, "a click");
+        let why = voiced_or_why(&energy(), &[silence(500), tone(40), silence(400)].concat()).expect_err("a click");
+        assert!(why.speech > Duration::ZERO && why.speech < Cutting::default().least_speech, "{why:?}");
+        assert!((-13.0..-11.0).contains(&why.peak_db), "{why:?}");
     }
 
     /// Finding 52 of docs/plans/continuous-talk-b9-fixes.md: GigaAM v4 reads our «слушаю» tone as «Да.», a click and a

@@ -5,12 +5,14 @@
 //! 1. The same item twice: dropped.
 //! 2. Asked for a time («напомни в 7»): goes at that time, aloud too, since the person set it. «Не беспокоить» still
 //!    keeps it off the speaker: the chat and the phone.
-//! 3. A question always goes. In quiet hours and under «Не беспокоить» only to the phone or the chat. A question that
-//!    outlived its end is dropped.
+//! 3. A question always goes. In quiet hours and under «Не беспокоить» only to the phone or the chat, unless the person
+//!    waits for it (rule 5). A question that outlived its end is dropped.
 //! 4. The agent's freedom: «Только когда прошу» lets only `asked` and questions pass; «Когда важно» results and news
 //!    too, 5 a day; «Чаще» offers too, 10 a day. Over the day's count an item waits for the morning.
-//! 5. Quiet hours: nothing aloud. What the person asked goes to the chat silently, the rest waits for the end of the
-//!    quiet hours and comes as one morning summary per agent.
+//! 5. Quiet hours: nothing aloud but what the person waits for — they asked by voice at most 10 minutes ago, or a talk
+//!    stands on the device now (`Seen::waits_until`, docs/plans/voiced-results.md): it is said where it was asked, as
+//!    by day. What was asked longer ago or typed goes to the chat silently, the rest waits for the end of the quiet
+//!    hours and comes as one morning summary per agent.
 //! 6. «Не беспокоить»: as quiet hours, until it ends.
 //! 7. Fuses per source: over its fuse an item is dropped, a watch's news goes to the chat with no sound. A source
 //!    the person skipped three times in a row goes to the chat only.
@@ -160,6 +162,8 @@ pub enum Reason {
     Skipped,
     /// The judge kept it for later, merged it, or kept it quiet.
     Judge,
+    /// It was to be said and did not sound to its end: the chat has it.
+    Unsaid,
 }
 
 impl Reason {
@@ -176,6 +180,7 @@ impl Reason {
             Reason::Fuse => "fuse",
             Reason::Skipped => "skipped",
             Reason::Judge => "judge",
+            Reason::Unsaid => "unsaid",
         }
     }
 
@@ -192,6 +197,7 @@ impl Reason {
             Reason::Fuse,
             Reason::Skipped,
             Reason::Judge,
+            Reason::Unsaid,
         ]
         .into_iter()
         .find(|reason| reason.as_str() == text)
@@ -212,6 +218,7 @@ impl Reason {
             Reason::Fuse => crate::tr!(always_on::too_often),
             Reason::Skipped => crate::tr!(always_on::you_skipped_such),
             Reason::Judge => crate::tr!(always_on::sense_decided),
+            Reason::Unsaid => crate::tr!(always_on::was_not_heard),
         }
     }
 }
@@ -236,6 +243,8 @@ pub struct Seen {
     pub at_time: Option<u64>,
     /// A question's end.
     pub until: Option<u64>,
+    /// The person asked for it by voice and waits to hear it until then.
+    pub waits_until: Option<u64>,
 }
 
 /// The facts around the item.
@@ -264,6 +273,8 @@ pub struct Facts {
 
 /// Rules A, in order.
 pub fn decide(item: Seen, facts: Facts) -> Decision {
+    // What the person waits for is said at night too: they are awake, and they asked.
+    let waits = item.waits_until.is_some_and(|until| until > facts.now);
     // 1. The same item twice.
     if facts.same {
         return Decision::Drop(Reason::Same);
@@ -283,7 +294,7 @@ pub fn decide(item: Seen, facts: Facts) -> Decision {
         if item.until.is_some_and(|until| until <= facts.now) {
             return Decision::Drop(Reason::Late);
         }
-        if facts.quiet_until.is_some() || facts.dnd_until.is_some() {
+        if !waits && (facts.quiet_until.is_some() || facts.dnd_until.is_some()) {
             return Decision::Send(Channel::Phone);
         }
         return Decision::Send(Channel::of(item.urgency));
@@ -304,15 +315,16 @@ pub fn decide(item: Seen, facts: Facts) -> Decision {
             }
         }
     }
+    let waits = waits && item.why == Why::Asked;
     // 5. Quiet hours.
-    if let Some(until) = facts.quiet_until {
+    if let Some(until) = facts.quiet_until.filter(|_| !waits) {
         if item.why == Why::Asked {
             return Decision::Send(Channel::Chat);
         }
         return Decision::Hold { until, reason: Reason::QuietHours };
     }
     // 6. «Не беспокоить».
-    if let Some(until) = facts.dnd_until {
+    if let Some(until) = facts.dnd_until.filter(|_| !waits) {
         if item.why == Why::Asked {
             return Decision::Send(Channel::Chat);
         }
@@ -346,7 +358,7 @@ mod tests {
     const MORNING: u64 = 9_000_000;
 
     fn item(why: Why, urgency: Urgency) -> Seen {
-        Seen { why, urgency, at_time: None, until: None }
+        Seen { why, urgency, at_time: None, until: None, waits_until: None }
     }
 
     fn facts() -> Facts {
@@ -361,6 +373,8 @@ mod tests {
         let reminder = Seen { at_time: Some(NOW - 1), ..item(Why::Asked, Urgency::Now) };
         let early = Seen { at_time: Some(NOW + 60_000), ..item(Why::Asked, Urgency::Now) };
         let old_question = Seen { until: Some(NOW - 1), ..item(Why::Question, Urgency::Now) };
+        let waited = |why: Why| Seen { waits_until: Some(NOW + 1), ..item(why, Urgency::Now) };
+        let waited_long = Seen { waits_until: Some(NOW), ..item(Why::Asked, Urgency::Now) };
         let cases: Vec<(&str, Seen, Facts, Decision)> = vec![
             (
                 "the same twice",
@@ -426,6 +440,16 @@ mod tests {
                 item(Why::Asked, Urgency::Now),
                 quiet,
                 Decision::Send(Channel::Chat),
+            ),
+            ("what the person waits for, at night", waited(Why::Asked), quiet, Decision::Send(Channel::Aloud)),
+            ("and under do not disturb", waited(Why::Asked), dnd, Decision::Send(Channel::Aloud)),
+            ("its question too", waited(Why::Question), quiet, Decision::Send(Channel::Aloud)),
+            ("asked too long ago: silently", waited_long, quiet, Decision::Send(Channel::Chat)),
+            (
+                "nobody waits for news at night",
+                waited(Why::News),
+                quiet,
+                Decision::Hold { until: MORNING, reason: Reason::QuietHours },
             ),
             (
                 "news under do not disturb waits",

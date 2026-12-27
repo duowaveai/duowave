@@ -169,7 +169,7 @@ fn run_of(
                 false => None,
             };
             if let (Some(talk), Some(origin)) = (talk.filter(|_| sets), context.origin.as_ref()) {
-                match talk.beside(&origin.device).await {
+                match talk.beside(origin).await {
                     crate::talk::Beside::Handed { .. } => {
                         return Err(ModelWords(
                             "Not set: the home's agent took this task as a work and keeps its own time. Say nothing \

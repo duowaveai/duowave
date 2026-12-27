@@ -27,6 +27,21 @@ const words: PartialTranslation<typeof ru> = {
         checked: 'पूरा हुआ',
     },
 
+    doing: {
+        think: 'सोच-विचार जारी है',
+        search: 'इंटरनेट पर खोज जारी है',
+        fetch: (site: string) => `${site} पढ़ा जा रहा है`,
+        page: 'पेज पढ़ा जा रहा है',
+        read: 'फ़ाइलें देखी जा रही हैं',
+        edit: 'फ़ाइल तैयार हो रही है',
+        execute: 'हिसाब और जाँच जारी है',
+        connection: (name: string) => `देखा जा रहा है: ${name}`,
+        plan: 'योजना बन रही है',
+        write: 'जवाब लिखा जा रहा है',
+        other: 'इस पर काम चल रहा है',
+        long: 'इसमें थोड़ा समय लगेगा',
+    },
+
     groups: { waits: 'आपकी ज़रूरत है', check: 'जाँच के लिए तैयार', goes: 'काम कर रहा है', today: 'आज पूरे हुए' },
     canDo: 'मैं यह कर सकता हूँ',
     list: 'कामों की सूची',

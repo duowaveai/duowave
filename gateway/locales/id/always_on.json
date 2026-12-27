@@ -87,6 +87,7 @@
   "too_often": "Terlalu sering",
   "you_skipped_such": "Anda melewatkan pesan seperti ini",
   "sense_decided": "Diputuskan “Sense”",
+  "was_not_heard": "Tidak terdengar, tersimpan di chat",
   "delayed_command_can": "Perintah tertunda hanya bisa dibatalkan.",
   "no_new_decisions": "Tidak ada keputusan baru di log peristiwa.",
   "sense": "Sense",
@@ -120,5 +121,9 @@
   "no_small_model": "Model kecil untuk «Sense» belum dipilih.",
   "only_this_computer": "Pesan bot komputer ini hanya dibaca oleh rumahnya sendiri.",
   "not_now_why": "bukan sekarang: {why}",
-  "computer_is_asleep": "Komputer sedang tidur. Saya kerjakan saat ia bangun."
+  "computer_is_asleep": "Komputer sedang tidur. Saya kerjakan saat ia bangun.",
+  "not_a_decision_model": "“{model}” bukan model keputusan.",
+  "too_many_candidates": "Paling banyak {max} model yang bisa dibandingkan.",
+  "no_decision_model": "Model keputusan belum dipilih.",
+  "decider_has_no_switch": "Model keputusan menyala sendiri setelah lolos pemeriksaan."
 }

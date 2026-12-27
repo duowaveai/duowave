@@ -37,6 +37,8 @@ export default {
         later: 'Не сейчас',
         putOff: 'Отложено',
         unfold: (head: string) => `Развернуть: ${head}`,
+        /** Where the home lets no such yes: over the web, on a phone it was taken from. */
+        onlyHome: 'Разрешить это можно дома, в окне DuoWave.',
         tapOnly: 'Только нажатием',
         working: 'Отправляю ответ…',
     },

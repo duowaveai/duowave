@@ -117,6 +117,25 @@ pub const PROMOTED: &str = "promoted";
 /// The kind of the line of a card of the kit's parts under an answer: a model's `show_card`, a built-in skill's
 /// `Outcome.card` (docs/architecture/cards.md).
 pub const RESULT: &str = "result";
+/// In a card's JSON: it was made of its answer's own words, so an app that does not draw it loses nothing without it.
+pub const REPEATS: &str = "repeats";
+/// What the name of the folder of such a card's pictures begins with, among the works' (`files/work/chat-<hex>`,
+/// agent_media.rs).
+pub const CARD_PICTURES: &str = "chat-";
+
+/// How a card's JSON names a picture of such a folder.
+fn pictures_mark() -> String {
+    format!("files/work/{CARD_PICTURES}")
+}
+
+/// The folders of pictures a card's JSON names.
+fn folders_in(card: &str, folders: &mut std::collections::HashSet<String>) {
+    let mark = pictures_mark();
+    for (at, _) in card.match_indices(&mark) {
+        let rest: String = card[at + mark.len()..].chars().take_while(char::is_ascii_hexdigit).collect();
+        folders.insert(format!("{CARD_PICTURES}{rest}"));
+    }
+}
 
 /// The kind of the line of a timer the gateway keeps on the computer, under the answer that set it: `{kind, timer,
 /// device}`, and once it is gone `end` and `endAt` (docs/plans/landing-chat-tasks.md §4.4).
@@ -125,12 +144,19 @@ pub const TIMER: &str = "timer";
 /// A window noted for the line under its request's answer: where and by whom it was called, when, its card.
 struct NotedView {
     device: String,
+    /// The chat it was called in, when known: another chat's request on the same device does not take it.
+    thread: Option<String>,
     who: Option<String>,
     at: u64,
     card: Value,
     /// A built-in skill's card (`Outcome.card`): it knows the device, not the person; a model's own card of the same
     /// request takes its place.
     skill: bool,
+}
+
+/// Whether what a call left and a request are of one chat, as far as both name theirs.
+pub(super) fn same_chat(left: Option<&str>, asked: Option<&str>) -> bool {
+    left.zip(asked).is_none_or(|(left, asked)| left == asked)
 }
 
 /// The desktop app's window for a place asked for by the computer's own ear («открой проекты» on the talk key).
@@ -182,10 +208,11 @@ fn as_title(name: &str) -> String {
     }
 }
 
-/// A request's phrase as its line keeps it: the words, and the card of its files.
+/// A request's phrase as its line keeps it: the words, the card of its files, and the set of its marks.
 struct Phrase {
     text: String,
     files: Option<Value>,
+    marks: Option<String>,
 }
 
 /// What a request's answer line carries besides the journal's words: the work's card, and the correction said after
@@ -195,6 +222,8 @@ struct Answer<'a> {
     correction: Option<&'a str>,
     /// Who thought it, for the line under it (`thought_of`).
     thought: Option<Value>,
+    /// What it shows (shown.rs).
+    shows: super::shown::Shows,
 }
 
 /// An answer without the correction said at its end: the audio side keeps everything it said as the answer.
@@ -229,6 +258,8 @@ pub struct Chat {
     pub(super) moving: Mutex<()>,
     /// Requests said on a phone's panel, until they end.
     phones: Mutex<Vec<String>>,
+    /// The keys of the messages taken, so that one sent twice is taken once.
+    pub(super) once: Arc<super::once::Once>,
     /// The files' card of a request's phrase, until it ends (docs/plans/chat-attach.md).
     cards: Mutex<Vec<(String, Value)>>,
     /// The files' floor: held files placed into a chat's folder and read (none on a station).
@@ -244,11 +275,18 @@ pub struct Chat {
     /// The sentences that took back a claim of an answer, by its request, until it ends (stage 6 of
     /// docs/plans/agent-first-decisions.md).
     corrections: Mutex<Vec<(String, String)>>,
+    /// What tools gave, held until it is shown (given.rs), and what the requests under way show (shown.rs).
+    pub(super) given: OnceLock<Arc<super::given::Given>>,
+    pub(super) shows: Mutex<Vec<super::shown::Noted>>,
+    /// The last screenshots of the screen runs that have not ended yet, by the run (shown.rs).
+    pub(super) frames: Mutex<Vec<(String, String)>>,
 }
 
 /// What a line points at, as it is kept (`talk_messages.about`).
 fn about_of(origin: &Origin) -> Option<Value> {
-    origin.about.as_ref().map(|about| json!(about))
+    // Marks on one thing are words about it, for a screen that knows no marks.
+    let mut things = origin.things();
+    things.next().filter(|_| things.next().is_none()).map(|about| json!(about))
 }
 
 /// Where a line goes: the chat, the task it belongs to, and whether it was said inside the task, where only the task
@@ -389,12 +427,16 @@ impl Chat {
             looks: Mutex::new(HashMap::new()),
             moving: Mutex::new(()),
             phones: Mutex::new(Vec::new()),
+            once: Arc::default(),
             cards: Mutex::new(Vec::new()),
             files: OnceLock::new(),
             focus: Mutex::default(),
             views: Mutex::new(Vec::new()),
             view_alive: OnceLock::new(),
             corrections: Mutex::new(Vec::new()),
+            given: OnceLock::new(),
+            shows: Mutex::new(Vec::new()),
+            frames: Mutex::new(Vec::new()),
         });
         chat.talk.set_chat(Arc::downgrade(&chat));
         chat
@@ -416,13 +458,15 @@ impl Chat {
     }
 
     /// Files dropped on the app's window: held, and the panels told (`talk.dropped`, the ids as its subject) — the chat
-    /// that is open shows them as chips (docs/plans/chat-attach.md, 3.1). Folders keep their own offer.
+    /// that is open shows them as chips (docs/plans/chat-attach.md, 3.1). Folders keep their own offer. `no-room` among
+    /// the ids: the disk had no room for some.
     pub fn dropped(&self, paths: &[std::path::PathBuf]) -> Vec<super::attach::Held> {
         let Some(files) = self.files() else { return Vec::new() };
-        let held = files.hold_paths(paths);
-        if !held.is_empty() {
-            let ids: Vec<&str> = held.iter().map(|file| file.id.as_str()).collect();
-            self.events.emit(GatewayEvent::TalkDropped { files: ids.join(",") });
+        let super::attach::HeldPaths { held, no_room } = files.hold_paths(paths);
+        let mut told: Vec<&str> = held.iter().map(|file| file.id.as_str()).collect();
+        told.extend(no_room.then_some("no-room"));
+        if !told.is_empty() {
+            self.events.emit(GatewayEvent::TalkDropped { files: told.join(",") });
         }
         held
     }
@@ -462,10 +506,29 @@ impl Chat {
                 let Some(chat) = me.upgrade() else { return };
                 chat.fold_old_days(now_ms(), home_zone());
                 if let Some(results) = chat.talk.results() {
+                    chat.runs_over(results);
                     results.sweep(now_ms());
+                    results.keep_to_limit();
+                }
+                if let Some(given) = chat.given() {
+                    given.sweep(now_ms());
+                }
+                if let Some(marks) = chat.talk.marks() {
+                    marks.sweep(chat.files().and_then(|files| files.copies_folder()).as_deref());
                 }
             }
         });
+    }
+
+    /// What was set aside for a run that ended while the hub was not there: the step it was is written now.
+    fn runs_over(&self, results: &super::results::Results) {
+        for key in results.history().set_aside() {
+            match key.strip_prefix("work-").and_then(|work| self.talk.works().get(work)) {
+                Some(work) if work.ended() => results.run_over(&work),
+                Some(_) => {}
+                None => results.history().drop_aside(&key),
+            }
+        }
     }
 
     /// A request of the panel began: said on a phone (signed «Телефон»), with files (its line carries their card).
@@ -503,6 +566,7 @@ impl Chat {
         let mut views = locked(&self.views);
         views.push(NotedView {
             device: origin.device.clone(),
+            thread: origin.thread.clone(),
             who: origin.who.clone(),
             at: now_ms(),
             card,
@@ -514,14 +578,15 @@ impl Chat {
 
     /// A built-in skill's card for the request now on a device (docs/architecture/cards.md, «The sources and their
     /// doors»): a `result` line under its answer once the request ends. Our own skills build it, so it is the kit's.
-    pub fn note_skill_card(&self, device: &str, parts: Value) {
+    pub fn note_skill_card(&self, device: &str, thread: Option<&str>, parts: Value) {
         if !parts.as_object().is_some_and(|parts| !parts.is_empty()) {
             return;
         }
         // The computer's timer is a line of its own, drawn live from the timer (§4.4); anything else is the kit's parts.
         let card = if parts["kind"] == TIMER { parts } else { json!({ "kind": RESULT, "parts": parts }) };
         let mut views = locked(&self.views);
-        views.push(NotedView { device: device.to_string(), who: None, at: now_ms(), card, skill: true });
+        let thread = thread.map(str::to_string);
+        views.push(NotedView { device: device.to_string(), thread, who: None, at: now_ms(), card, skill: true });
         let over = views.len().saturating_sub(PHONES_KEPT);
         views.drain(..over);
     }
@@ -549,28 +614,38 @@ impl Chat {
         wrote
     }
 
+    /// Whether a card stands under a request's answer; none: the answer is not in the chat yet.
+    pub fn answer_carded(&self, request: &str) -> Option<bool> {
+        threads::answer_of(&self.db, request).ok().flatten().map(|(_, carded)| carded)
+    }
+
+    /// The folders of the pictures a card in a chat or a kept result still shows (`CARD_PICTURES`), for the sweep at
+    /// the start. None: they could not be read, so nothing may be taken for a leftover.
+    pub fn card_folders(&self) -> Option<std::collections::HashSet<String>> {
+        let mut folders = std::collections::HashSet::new();
+        for card in threads::pictured_cards(&self.db, &pictures_mark()).ok()? {
+            folders_in(&card, &mut folders);
+        }
+        if let Some(results) = self.talk.results() {
+            results.each_card(|card| folders_in(card, &mut folders)).ok()?;
+        }
+        Some(folders)
+    }
+
     /// Whether a request's answer stands in the chat yet.
     pub fn answer_kept(&self, request: &str) -> bool {
         threads::answer_of(&self.db, request).ok().flatten().is_some()
     }
 
-    /// The chat takes the skills' cards from now on (the composition calls it once).
-    pub fn take_skill_cards(self: &Arc<Self>) {
-        let chat = Arc::downgrade(self);
-        crate::skills::skill::set_card_sink(Arc::new(move |device, card| {
-            if let Some(chat) = chat.upgrade() {
-                chat.note_skill_card(device, card);
-            }
-        }));
-    }
-
     /// The windows made on this device, by this person, while a request ran: taken once.
     fn took_views(&self, view: &RequestView, started: u64, ended: u64) -> Vec<Value> {
         let who = view.origin.as_ref().and_then(|origin| origin.who.clone());
+        let thread = view.origin.as_ref().and_then(|origin| origin.thread.as_deref());
         let mut views = locked(&self.views);
         let mut taken = Vec::new();
         views.retain(|noted| {
             let its = noted.device == view.device
+                && same_chat(noted.thread.as_deref(), thread)
                 && (noted.skill || noted.who == who)
                 && noted.at + 1000 >= started
                 && noted.at <= ended + 5000;
@@ -709,6 +784,18 @@ impl Chat {
         limit: usize,
     ) -> Result<Vec<Message>, ApiError> {
         threads::messages_of_work(&self.db, threads, work, before, limit.clamp(1, 200)).map_err(store_error)
+    }
+
+    /// The lines about one result in the threads (`?about=`, docs/plans/file-marks.md, section 2): the talk of one that no
+    /// task made.
+    pub fn lines_about(
+        &self,
+        threads: &[String],
+        result: &str,
+        before: Option<i64>,
+        limit: usize,
+    ) -> Result<Vec<Message>, ApiError> {
+        threads::messages_about(&self.db, threads, result, before, limit.clamp(1, 200)).map_err(store_error)
     }
 
     /// The lines of a task's talk, in time order: those of the chat and those said inside it.
@@ -851,7 +938,10 @@ impl Chat {
         // What the run that asks has made so far is its own before it goes and stands among the project's files.
         if let (Some(files), Some(run)) = (self.files(), but.and_then(|run| self.talk.works().get(run))) {
             let looks = locked(&self.looks).remove(&run.id).unwrap_or_default();
-            self.left_by(&*files, run, looks);
+            let run = self.left_by(&*files, run, looks);
+            if let Some(results) = self.talk.results() {
+                results.run_over(&run);
+            }
         }
         self.files_go(&work.task, &project, but);
         // The whole task goes: every run of it, its talk and its results (docs/plans/task-threads.md, section 2).
@@ -1387,6 +1477,14 @@ impl Chat {
         kept
     }
 
+    /// Whether two origins are of one chat as a person sees it: a general chat is theirs with the home's shared one.
+    pub(super) fn one_chat(&self, one: &Origin, other: &Origin) -> bool {
+        let (Some(one), Some(other)) = (self.thread_of(one), self.thread_of(other)) else { return false };
+        let shared = |thread: &Thread| thread.owner == HOUSEHOLD;
+        let general = one.kind != ThreadKind::Project && other.kind != ThreadKind::Project;
+        one.id == other.id || (general && (shared(&one) || shared(&other)))
+    }
+
     /// The thread a line of this origin goes to: the one it names, else the home's shared general chat.
     fn thread_of(&self, origin: &Origin) -> Option<Thread> {
         if let Some(id) = &origin.thread {
@@ -1397,9 +1495,34 @@ impl Chat {
         self.household().ok()
     }
 
+    /// The person whose chat a work reports in; the household's for a work of the home's own chat.
+    pub fn owner_of_work(&self, work: &Work) -> String {
+        self.thread_of(&work.origin).map_or_else(|| HOUSEHOLD.to_string(), |thread| thread.owner)
+    }
+
     /// A request ended: its phrase and its answer, once.
     fn on_request(&self, view: &RequestView) {
-        if !worth_a_line(view) {
+        // The marks it carries (talk/marks.rs): the line keeps them, and says them in words.
+        let marked = view.origin.as_ref().and_then(|origin| Some(origin.marks.as_ref()?.set.as_str()));
+        let marked = marked.zip(self.talk.marks());
+        let taken =
+            view.origin.as_ref().and_then(|origin| self.talk.touched_by_request(origin, ms_of(&view.started_at)));
+        let stays = worth_a_line(view);
+        // Stopped before a word was said and before anybody took it: it goes back to the person, and may come again.
+        if !stays && taken.is_none() {
+            if let Some((set, marks)) = marked {
+                marks.drop_set(set);
+            }
+            self.once.ended(&view.id, None);
+            return;
+        }
+        let answer = view.answer.clone().unwrap_or_default();
+        let (said, written) = match &view.voice {
+            Some(voice) => (voice.clone(), Some(answer)),
+            None => (answer, None),
+        };
+        self.once.ended(&view.id, Some(super::once::Ended { said, written, work: taken }));
+        if !stays {
             return;
         }
         // The files of the phrase ride on its line (docs/plans/chat-attach.md, 3.3).
@@ -1410,11 +1533,18 @@ impl Chat {
         // A message of files without words: the journal keeps their names, the line only its thumbnails.
         let names = files.as_ref().map(|card| super::attach::names_of(card).join(", "));
         let text = if names.as_deref() == Some(text.as_str()) { String::new() } else { text };
+        let text = match marked.and_then(|(set, marks)| marks.get(set)) {
+            Some(set) => set.text(TEXT_MAX),
+            None => text,
+        };
         let origin = view.origin.clone().unwrap_or_else(|| Origin::station(&view.device, true));
         let started = ms_of(&view.started_at);
         let channel = if self.took_phone(&view.id) { "phone" } else { channel_of(&origin) }.to_string();
         // The work this phrase began or added to: its card rides on the answer when it is this chat's.
-        let work = self.talk.touched_since(&view.device, started).and_then(|id| self.talk.works().get(&id));
+        let work = self.talk.touched_by_request(&origin, started).and_then(|id| self.talk.works().get(&id));
+        // Begun by this phrase, not only added to: a moment before its request was opened, when it was decided at once.
+        let began =
+            |work: &Work| work.started_at >= started || (origin.turn.is_some() && work.origin.turn == origin.turn);
         // Where it was said is settled where a phrase comes in (talk/place.rs): its line stands there, and so does the
         // work it began. A request that came through no door of the talk has no place: the chat of the work it began,
         // else the project its words name, else the home's chat.
@@ -1437,29 +1567,38 @@ impl Chat {
         // The agent that took the work this phrase began thought the answer that handed it over (§1).
         let agent = work
             .as_ref()
-            .filter(|work| work.started_at >= started)
+            .filter(|work| began(work))
             .and_then(|work| work.system.as_deref())
             .and_then(|system| self.talk.agent_at_home(system));
         let thought = thought_of(view, agent.as_ref().map(|agent| (agent.title.as_str(), agent.kind)));
         // A separate task asked for from inside another one stands in the chat as any task does: the words that began it,
         // and its row under our answer.
-        let apart = work.as_ref().filter(|work| {
-            work.started_at >= started && origin.task.as_ref().is_some_and(|inside| *inside != work.task)
-        });
+        let apart =
+            work.as_ref().filter(|work| began(work) && origin.task.as_ref().is_some_and(|inside| *inside != work.task));
         if let Some(work) = apart {
             let said = view.answer.as_deref().unwrap_or_default();
             self.task_given(&origin.clone().in_task(None), work, &text, files.clone(), said);
         }
-        let answer = Answer { card, correction: correction.as_deref(), thought };
-        let wrote = self.request_lines(view, at, Phrase { text, files }, channel.clone(), answer);
+        let who = origin.who.as_deref();
+        let ended = started + view.ms.unwrap_or(0).max(1);
+        let called_in = view.origin.as_ref().and_then(|origin| origin.thread.as_deref());
+        let shows = self.took_shows(&view.id, (&view.device, called_in), who, started, ended);
+        let shows_things = !shows.things.is_empty();
+        let answer = Answer { card, correction: correction.as_deref(), thought, shows };
+        let phrase = Phrase { text, files, marks: marked.map(|(set, _)| set.to_string()) };
+        let wrote = self.request_lines(view, at, phrase, channel.clone(), answer);
+        // Nobody took its marks: the answer is all that comes of them.
+        if let Some((set, marks)) = marked.filter(|_| work.is_none()) {
+            marks.answered_here(set, view.answer.as_deref().unwrap_or_default());
+        }
         let corrected = correction.is_some_and(|words| self.correction_line(view, at, &channel, &words));
         let shown = self.view_lines(view, at, &channel, u64::from(corrected));
         if wrote || corrected || shown {
             self.changed(&thread.id);
             self.task_heard(at);
         }
-        // An answer with a window: the pill gives it «Открыть», to the place its line stands in.
-        if shown {
+        // An answer with a window or a picture: the pill gives it «Открыть», to the place its line stands in.
+        if shown || shows_things {
             let place = if thread.kind == ThreadKind::Project { thread.id.clone() } else { "chat".to_string() };
             self.events.emit(GatewayEvent::TalkView { request: view.id.clone(), place });
         }
@@ -1519,8 +1658,8 @@ impl Chat {
         channel: String,
         answer: Answer<'_>,
     ) -> bool {
-        let Phrase { text, files } = phrase;
-        let Answer { card, correction, thought } = answer;
+        let Phrase { text, files, marks } = phrase;
+        let Answer { card, correction, thought, shows } = answer;
         // While the words are not kept, a line of files keeps its card: the files are the person's, in their folder.
         let with_files = files.is_some();
         let kept = self.words_kept();
@@ -1529,10 +1668,12 @@ impl Chat {
         let said_by = view.origin.as_ref().and_then(|origin| origin.who.clone());
         // «Ответить быстро» sent the phrase again: its line stands in the chat already (agent-first, decision 9).
         let again = !with_files && self.talk.said_again(&text, &view.id);
+        // Marks are words: they stand with the line while the words are kept, and are held in memory else.
+        let marks = marks.filter(|_| kept).and_then(|set| Some((self.talk.marks()?.for_line(&set)?, set)));
         let wrote_phrase = (kept || with_files)
             && !again
             && self.keep(NewMessage {
-                at: started,
+                at: started + heard_ms(view),
                 who: Some(Who::Person),
                 text: if kept { text } else { String::new() },
                 card: files,
@@ -1542,8 +1683,14 @@ impl Chat {
                 request: Some(view.id.clone()),
                 meta: said_meta(view),
                 about: view.origin.as_ref().and_then(about_of),
+                marks: marks.as_ref().map(|(marks, _)| marks.clone()),
                 ..place.line()
             });
+        if let Some((written, set)) = marks.filter(|_| wrote_phrase) {
+            if let Some(marks) = self.talk.marks() {
+                marks.placed(&set, &written);
+            }
+        }
         // A correction said after the answer has its own line under it.
         let answer = view
             .answer
@@ -1568,7 +1715,13 @@ impl Chat {
             (None, Some(voice)) => Some(json!({ "voice": voice })),
             (thought, _) => thought,
         };
-        let wrote_answer = (!answer.is_empty() || card.is_some())
+        let things = self.kept_shown(place.thread, place.task, &shows.things);
+        // A button for what was not shown needs its answer above it.
+        let unshown = shows.unshown.filter(|_| !answer.is_empty());
+        let has_things = !things.is_empty();
+        let off = shows.off.filter(|_| !answer.is_empty());
+        let meta = super::shown::with_off(super::shown::with_shown(meta, things, unshown), off);
+        let wrote_answer = (!answer.is_empty() || card.is_some() || has_things)
             && self.keep(NewMessage {
                 at: ended,
                 who: Some(Who::Character),
@@ -1628,9 +1781,16 @@ impl Chat {
                 self.household().ok()
             };
             let Some(thread) = thread else { continue };
-            let answer = Answer { card: None, correction: None, thought: thought_of(view, None) };
+            let shows = super::shown::Shows::default();
+            let answer = Answer { card: None, correction: None, thought: thought_of(view, None), shows };
             let place = Where { thread: &thread, task: None, side: false };
-            if self.request_lines(view, place, Phrase { text, files: None }, channel_of(&origin).to_string(), answer) {
+            if self.request_lines(
+                view,
+                place,
+                Phrase { text, files: None, marks: None },
+                channel_of(&origin).to_string(),
+                answer,
+            ) {
                 written += 1;
                 if !threads_written.contains(&thread.id) {
                     threads_written.push(thread.id.clone());
@@ -1648,11 +1808,16 @@ impl Chat {
     fn on_work(&self, id: &str, change: &str) {
         // Before its end's line: that line draws the chat again, and the path stands ended there.
         if let Some(work) = self.talk.works().get(id).filter(|work| work.ended() && self.words_kept()) {
-            super::path::keep(&self.talk, &self.db, &work);
+            super::path::keep(&self.talk, &self.db, &work, |line| self.frame_for(&work.id, line));
         }
         self.line_of_work(id, change);
         if line_of_change(change) {
             if let Some(work) = self.talk.works().get(id).filter(Work::ended) {
+                if let Some(results) = self.talk.results() {
+                    results.run_over(&work);
+                }
+                self.talk.marks_over(&work);
+                self.talk.left_by(&work);
                 self.files_follow(&work.task, None);
             }
         }
@@ -1691,7 +1856,11 @@ impl Chat {
         }
         let Some(thread) = self.thread_of(&work.origin) else { return };
         let place = Where::of(&work, &thread);
-        let text = if self.words_kept() { line_of(&work, change) } else { String::new() };
+        let of_marks = || self.talk.marks_line(&work).filter(|_| work.state == WorkState::Done);
+        let text = match self.words_kept() {
+            true => of_marks().unwrap_or_else(|| line_of(&work, change)),
+            false => String::new(),
+        };
         // A question with a sheet before the action (docs/plans/landing-chat-tasks.md §6): the work's row says «Ждёт
         // вас» with no buttons of its own, and the sheet stands under it as a line of its own.
         let sheet = (change == "asks")
@@ -1788,6 +1957,9 @@ impl Chat {
         let looked = |looks: &[Look]| looks.iter().any(|look| look.place == place);
         if locked(&self.looks).get(&work.id).is_some_and(|looks| looked(looks)) {
             return;
+        }
+        if let Some(results) = self.talk.results() {
+            results.run_comes(work, &place);
         }
         let held = files.snapshot(&place);
         let mut all = locked(&self.looks);
@@ -2263,6 +2435,14 @@ fn works_of_day(lines: &[Message], talk: &TalkLayer) -> String {
     titles.into_iter().map(|title| format!("{title}.")).collect::<Vec<_>>().join(" ")
 }
 
+/// How long a spoken phrase was listened to: its line stands where it was finished, not where the microphone opened. A
+/// long silence before the words put it above lines typed meanwhile (the hand check of 25.12).
+fn heard_ms(view: &RequestView) -> u64 {
+    let listened = view.steps.iter().find(|step| step.phase == RequestPhase::Listen);
+    let end = listened.map(|step| step.at + step.ms.unwrap_or(0)).unwrap_or(0);
+    end.min(view.ms.unwrap_or(u64::MAX))
+}
+
 /// Whether a request of the journal is the character's talk: said or typed (not our own speech), not cancelled, not
 /// Alice's answer, and not a Турбо's phrase thought on its hub (the hub writes it).
 /// How a person's phrase came in (docs/plans/landing-chat-tasks.md, §1): `{via}`, `voice` or `text`, from the
@@ -2348,14 +2528,12 @@ fn line_of(work: &Work, change: &str) -> String {
     // An agent's answer with no card of its own is its words: the chat shows them whole, as any answer in a chat. The
     // summary is made to be said aloud — the first sentences — and the rest was only behind «Открыть работу» (the
     // re-check of 11.12, N41: the person read «Карточка уже не показывается…» and not the answer under it). A card
-    // stands under the line with the content, so the line stays its summary.
+    // stands under the line with the content, so the line stays its summary. A connection's window is not one: it shows
+    // what its server drew, not what the agent answered (docs/plans/chat-flow.md, section 3).
+    let told = work.card.as_ref().is_some_and(|card| card.view.is_none());
     let whole = work.result.as_ref().and_then(|result| result.data.as_deref()).map(str::trim);
     if let Some(whole) = whole.filter(|whole| {
-        change != "asks"
-            && work.state == WorkState::Done
-            && work.system.is_some()
-            && work.card.is_none()
-            && !whole.is_empty()
+        change != "asks" && work.state == WorkState::Done && work.system.is_some() && !told && !whole.is_empty()
     }) {
         return cut(whole);
     }
@@ -2459,6 +2637,32 @@ mod tests {
         let card = line.card.unwrap();
         assert_eq!((card["quiet"].as_bool(), card["reaction"].as_str()), (Some(true), Some("should_have_said")));
         assert_eq!(line.text, "Цена 3190");
+    }
+
+    /// docs/plans/chat-flow.md, section 2: a card made after a quick answer stands under it, once; its pictures' folder
+    /// is known for as long as the card is in the chat.
+    #[test]
+    fn a_card_made_later_stands_once_under_its_answer() {
+        let chat = chat();
+        let anna = person("u-1");
+        let mine = chat.main_of(&anna).unwrap();
+        let typed = Origin::computer(Activator::Text).of(&anna).in_thread(Some(mine.id.clone()));
+        let mut asked = request("r-1", COMPUTER, typed, "Что в кино?", "1. Тихий берег\n2. Последний рейс");
+        asked.started_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        assert_eq!(chat.answer_carded("r-1"), None, "no answer yet");
+        chat.on_request(&asked);
+        assert_eq!(chat.answer_carded("r-1"), Some(false));
+        let card = |folder: &str| {
+            json!({ "kind": RESULT, "parts": { "items": [{ "title": "Тихий берег",
+                "picture": { "address": format!("files/work/{folder}/a.jpg") } }] } })
+        };
+        assert!(chat.app_card_line("r-1", card("chat-0123456789ab")));
+        assert_eq!(chat.answer_carded("r-1"), Some(true));
+        assert!(!chat.app_card_line("r-1", card("chat-ffffffffffff")), "one card an answer");
+        let folders: Vec<String> = chat.card_folders().unwrap().into_iter().collect();
+        assert_eq!(folders, ["chat-0123456789ab"]);
+        let lines = chat.lines(&chat.view_of(&anna, &mine).unwrap(), None, 50).unwrap();
+        assert_eq!(lines.len(), 3, "the phrase, the answer, the card");
     }
 
     /// docs/plans/mcp-apps.md, stage 2: the window a call made while a request ran is a line of its own under the
@@ -2572,8 +2776,8 @@ mod tests {
         let typed = Origin::computer(Activator::Text).of(&anna).in_thread(Some(mine.id.clone()));
         let mut asked = request("r-1", COMPUTER, typed.clone(), "Погода", "Плюс семь.");
         asked.started_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-        chat.note_skill_card(COMPUTER, json!({}));
-        chat.note_skill_card(COMPUTER, json!({ "big": "+7°" }));
+        chat.note_skill_card(COMPUTER, None, json!({}));
+        chat.note_skill_card(COMPUTER, None, json!({ "big": "+7°" }));
         chat.on_request(&asked);
         let lines = chat.lines(&chat.view_of(&anna, &mine).unwrap(), None, 50).unwrap();
         assert_eq!(lines.len(), 3, "an empty card is no line");
@@ -2581,7 +2785,7 @@ mod tests {
 
         let mut again = request("r-2", COMPUTER, typed.clone(), "Курс", "Вырос.");
         again.started_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-        chat.note_skill_card(COMPUTER, json!({ "big": "1" }));
+        chat.note_skill_card(COMPUTER, None, json!({ "big": "1" }));
         chat.note_view(&typed, json!({ "kind": RESULT, "parts": { "big": "2" }, "from": "Курсы" }));
         chat.note_view(&typed, json!({ "kind": RESULT, "parts": { "big": "3" } }));
         chat.on_request(&again);
@@ -2590,6 +2794,20 @@ mod tests {
             lines.iter().filter_map(|line| line.card.as_ref()?["parts"]["big"].as_str()).collect();
         shown.sort_unstable();
         assert_eq!(shown, ["+7°", "3"], "the second answer keeps the model's own card alone");
+    }
+
+    /// 26.12: a reminder's card of one project's chat stood under the answer another chat got at the same moment.
+    #[test]
+    fn a_card_stays_in_the_chat_it_was_called_in() {
+        let chat = chat();
+        let anna = person("u-1");
+        let mine = chat.main_of(&anna).unwrap();
+        let typed = Origin::computer(Activator::Text).of(&anna).in_thread(Some(mine.id.clone()));
+        let mut asked = request("r-1", COMPUTER, typed, "Номер заказа?", "4817.");
+        asked.started_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        chat.note_skill_card(COMPUTER, Some("t-other"), json!({ "big": "23:30" }));
+        chat.on_request(&asked);
+        assert_eq!(chat.lines(&chat.view_of(&anna, &mine).unwrap(), None, 50).unwrap().len(), 2);
     }
 
     /// Stage 6 of docs/plans/agent-first-decisions.md: the sentence that took back a claim of the answer is a line of
@@ -2653,6 +2871,42 @@ mod tests {
         );
         let home = chat.household().unwrap();
         assert!(lines.iter().any(|line| line.thread == home.id), "a station's phrase is the home's shared chat's");
+    }
+
+    /// The trial of 25.12: a task handed over a moment before its phrase's request was opened lost its row, and the
+    /// phrase stood in the chat as one with no task. The phrase is known by its turn; another phrase's work is not its.
+    #[test]
+    fn a_task_handed_over_before_its_request_is_opened_is_still_its_phrases() {
+        let chat = chat();
+        let anna = person("u-1");
+        let mine = chat.main_of(&anna).unwrap();
+        let said = |turn: &str| Origin {
+            turn: Some(turn.into()),
+            ..Origin::computer(Activator::Text).of(&anna).in_thread(Some(mine.id.clone()))
+        };
+        let work = chat.talk.works().create(NewWork {
+            kind: crate::talk::works::SYSTEM,
+            face: None,
+            executor: crate::talk::systems::SYSTEM_EXECUTOR.into(),
+            target: None,
+            title: "Расходы на год".into(),
+            brief: "посчитай расходы на год".into(),
+            origin: said("t-1"),
+            again: false,
+        });
+        chat.talk.touch(&said("t-1"), &work.id);
+        let later = |id: &str, turn: &str, text: &str| {
+            let mut asked = request(id, COMPUTER, said(turn), text, "Считаю расходы на год.");
+            let opened = chrono::Utc::now() + chrono::Duration::milliseconds(50);
+            asked.started_at = opened.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+            asked
+        };
+        chat.on_request(&later("r-1", "t-1", "Посчитай расходы на год"));
+        chat.on_request(&later("r-2", "t-2", "Который час?"));
+        let lines = chat.lines(&chat.view_of(&anna, &mine).unwrap(), None, 50).unwrap();
+        let tasks: Vec<_> = lines.iter().map(|line| (line.card.is_some(), line.task.as_deref())).collect();
+        let its = Some(work.task.as_str());
+        assert_eq!(tasks, [(false, its), (false, None), (true, its), (false, None)], "{lines:?}");
     }
 
     /// The sheet before an action (docs/plans/landing-chat-tasks.md §6, §7): a question with a sheet writes the work's
@@ -2773,11 +3027,11 @@ mod tests {
     struct Folder;
 
     impl super::super::attach::TalkFiles for Folder {
-        fn hold(&self, _: &Principal, _: &str, _: &[u8]) -> Result<super::super::attach::Held, ApiError> {
+        fn hold(&self, _: &Principal, _: &str, _: &std::path::Path) -> Result<super::super::attach::Held, ApiError> {
             unimplemented!()
         }
-        fn hold_paths(&self, _: &[std::path::PathBuf]) -> Vec<super::super::attach::Held> {
-            Vec::new()
+        fn hold_paths(&self, _: &[std::path::PathBuf]) -> crate::talk::attach::HeldPaths {
+            Default::default()
         }
         fn held(&self, _: &Principal, _: &[String]) -> Vec<super::super::attach::Held> {
             Vec::new()
@@ -2830,11 +3084,11 @@ mod tests {
             snapshots: AtomicUsize,
         }
         impl TalkFiles for Project {
-            fn hold(&self, _: &Principal, _: &str, _: &[u8]) -> Result<Held, ApiError> {
+            fn hold(&self, _: &Principal, _: &str, _: &std::path::Path) -> Result<Held, ApiError> {
                 unimplemented!()
             }
-            fn hold_paths(&self, _: &[std::path::PathBuf]) -> Vec<Held> {
-                Vec::new()
+            fn hold_paths(&self, _: &[std::path::PathBuf]) -> crate::talk::attach::HeldPaths {
+                Default::default()
             }
             fn held(&self, _: &Principal, _: &[String]) -> Vec<Held> {
                 Vec::new()
@@ -3243,7 +3497,8 @@ mod tests {
     }
 
     /// The re-check of 11.12, N41: an agent's answer with no card is its words, whole, in the chat — not the summary
-    /// made to be said aloud, which was a sentence about a card. With a card under it, the line is the summary.
+    /// made to be said aloud, which was a sentence about a card. With a card under it, the line is the summary. With a
+    /// connection's window under it, the words are whole again: the window does not say them.
     #[test]
     fn an_agents_answer_with_no_card_is_its_whole_words_in_the_chat() {
         let chat = chat();
@@ -3278,9 +3533,11 @@ mod tests {
         ended(None);
         let card = crate::talk::works::WorkCard { parts: json!({ "items": [] }), ..Default::default() };
         ended(Some(card));
+        let window = crate::talk::works::WorkCard { view: Some("v-1".into()), ..Default::default() };
+        ended(Some(window));
         let lines = chat.lines(std::slice::from_ref(&project.id), None, 50).unwrap();
         let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
-        assert_eq!(texts, [whole, "Карточка уже не показывается, расскажу текстом."]);
+        assert_eq!(texts, [whole, "Карточка уже не показывается, расскажу текстом.", whole]);
     }
 
     /// Hand check 05.12: an agent's own timer's work showed its card in the chat though the agent was to speak only

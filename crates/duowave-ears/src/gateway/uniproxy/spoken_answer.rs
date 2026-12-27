@@ -54,6 +54,23 @@ pub trait AnswerOutput: Send + Sync {
 /// Speech for one phrase; `cancel` is the answer's.
 pub type Synthesize = Arc<dyn Fn(String, CancellationToken) -> BoxFuture<'static, Result<Synthesis>> + Send + Sync>;
 
+/// A phrase the voice did not make is asked for once more (docs/plans/voiced-results.md, rule 6): a voice server short
+/// of memory or just waking answers the second time. An answer cut meanwhile asks for nothing. The first asking is made
+/// here and now, so the phrases are asked for in their order.
+fn voiced(synthesize: Synthesize, speech: String, cancel: CancellationToken) -> BoxFuture<'static, Result<Synthesis>> {
+    let first = synthesize(speech.clone(), cancel.clone());
+    Box::pin(async move {
+        match first.await {
+            Err(_) if !cancel.is_cancelled() => {
+                // Without the error: a voice may repeat in it what it was asked to say, and that may be private.
+                tracing::warn!(target: "session", "a phrase was not voiced: once more");
+                synthesize(speech, cancel).await
+            }
+            made => made,
+        }
+    })
+}
+
 /// AliceResponse header fields.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResponseHeader {
@@ -1017,7 +1034,7 @@ impl SpokenAnswer {
                         continue;
                     }
                     let speech = self.speech_of(&text);
-                    let synthesis = tokio::spawn(synthesize(speech, self.cancel.clone()));
+                    let synthesis = tokio::spawn(voiced(synthesize, speech, self.cancel.clone()));
                     let _ = queue.send(QueuedPhrase { text, synthesis });
                 }
             }
@@ -1573,6 +1590,34 @@ mod tests {
         assert_eq!(output.kinds(), vec!["aliceResponse", "ttsSpeak", "audio", "streamClose"]);
     }
 
+    /// docs/plans/voiced-results.md, rule 6: a phrase the voice did not make the first time is asked for once more.
+    #[tokio::test]
+    async fn a_phrase_not_voiced_the_first_time_is_voiced_the_second() {
+        let output = Output::new();
+        let tries = Arc::new(Mutex::new(Vec::<String>::new()));
+        let synthesize: Synthesize = {
+            let tries = tries.clone();
+            Arc::new(move |text, _cancel| {
+                let first = {
+                    let mut tries = tries.lock().unwrap();
+                    tries.push(text.clone());
+                    tries.iter().filter(|tried| **tried == text).count() == 1
+                };
+                async move {
+                    if first && text.starts_with("Первая") {
+                        anyhow::bail!("no TtsSpeak");
+                    }
+                    Ok(Synthesis { format: "audio/opus".into(), audio: phrase_audio(200.0, 2) })
+                }
+                .boxed()
+            })
+        };
+        let answer = SpokenAnswer::new(options(), output.clone(), synthesize);
+        let said = answer.play(phrases(&["Первая фраза ответа.", "Вторая фраза ответа."])).await;
+        assert_eq!((said, answer.failed_phrases()), (AnswerOutcome::Spoken, 0));
+        assert_eq!(tries.lock().unwrap().len(), 3, "only the one that failed was asked for again");
+    }
+
     #[tokio::test]
     async fn answers_with_the_text_alone_when_nothing_can_be_voiced() {
         let output = Output::new();
@@ -1766,7 +1811,7 @@ mod tests {
         let follows = Arc::new(Follows(Mutex::new(Vec::new())));
         answer.observe(follows.clone());
         let said = Arc::new(Mutex::new(Vec::new()));
-        let mark = Private { instead: "Ответ личный.".into(), home: false };
+        let mark = Private { instead: "Ответ личный.".into(), ..Private::default() };
         // Its second phrase the voice refuses, repeating what it was asked to say.
         let voice: Synthesize = {
             let said = said.clone();
@@ -1784,7 +1829,8 @@ mod tests {
         answer.make_private(mark.clone(), voice);
         let outcome = answer.play(phrases(&["Анна пишет.", "Ключ под ковриком.", "Ты где?"])).await;
         assert_eq!(outcome, AnswerOutcome::Spoken);
-        assert_eq!(*said.lock().unwrap(), ["Анна пишет.", "Ключ под ковриком.", "Ты где?"]);
+        // The one refused was asked for once more, of the same voice.
+        assert_eq!(*said.lock().unwrap(), ["Анна пишет.", "Ключ под ковриком.", "Ключ под ковриком.", "Ты где?"]);
         assert!(as_set.lock().unwrap().is_empty(), "the voice as set got none of them");
         let response = output.response();
         assert_eq!(

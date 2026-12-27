@@ -6,7 +6,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
-import { BrainPick, BrainView, LlmEffort, LocalBrainView, OnLimit, ProviderCheck, ProviderPreset, ProviderQuota, ProviderView, api, can, problemOf } from '../api';
+import { BrainPick, BrainView, DeciderKind, DeciderView, LlmEffort, LocalBrainView, OnLimit, ProviderCheck, ProviderPreset, ProviderQuota, ProviderView, api, can, problemOf } from '../api';
 import { BRANDS, type BrandId } from '../brand-icons';
 import { placeIcon, placeTitle, useHelpers } from '../helpers';
 import { useHomeDevices, useOwnHealth, useThisDevice } from '../home-devices';
@@ -29,7 +29,7 @@ import { useSignIn } from '../ui/sign-in';
 import { byMode } from '../words';
 import { AskSheet } from './ask';
 import { backupIdle, backupOf, backupPlace, backupShown, blankBackups, parsePick, pickValue } from './brain-backup';
-import { accessLine, accessWarning } from './brain-connect';
+import { accessLine, accessWarning, advisedOf } from './brain-connect';
 import '../kit/areas/set-main.css';
 import '../ui/brain-model.css';
 
@@ -57,6 +57,8 @@ const lineIcon =
     );
 const KBolt = lineIcon('M13 3L5 13h6l-1 8 8-10h-6l1-8z');
 const KSpark = lineIcon('M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8L12 4z');
+/** A fork in the road: the decision model says which way a phrase goes. */
+const KFork = lineIcon('M12 21v-7M12 14L6 8V3M12 14l6-6V3');
 
 /** How deep Claude thinks: three plain steps of the five effort levels. */
 const efforts = (): Array<{ id: LlmEffort; name: string; sub: string }> => [
@@ -115,10 +117,12 @@ function modelsOf(provider: ProviderView, presets: ProviderPreset[]): string[] {
  */
 function modelHint(provider: ProviderView, model: string, presets: ProviderPreset[], fine: boolean): string {
     const t = tr.brain;
-    const suggested = presets.find((entry) => entry.id === provider.preset)?.suggested;
+    const preset = presets.find((entry) => entry.id === provider.preset);
+    const suggested = advisedOf(provider, preset);
+    const cheaper = preset?.suggested?.more?.[0];
     const home = provider.local || provider.helper?.kind === 'home';
     const parts = [
-        ...(suggested?.fast === model ? [t.hintFast] : suggested?.smart === model ? [t.hintSmart] : []),
+        ...(suggested?.fast === model ? [t.hintFast] : suggested?.smart === model ? [t.hintSmart] : provider.preset === 'claude' && cheaper === model ? [t.hintCheaper] : []),
         home ? t.hintHome : t.hintCloud,
         ...(fine && modelName(model) !== model ? [model] : []),
     ];
@@ -227,7 +231,29 @@ function rowSub(provider: ProviderView, facts: Facts): string {
               : provider.needsKey
                 ? t.noKeySub
                 : facts.words.text;
-    return facts.models.length > 0 && !facts.problem ? `${what} · ${t.modelsCount(facts.models.length)}` : what;
+    const decision = (provider.decisionModels ?? []).length;
+    if (facts.problem) return what;
+    if (facts.models.length > 0) return `${what} · ${t.modelsCount(facts.models.length)}`;
+    return decision > 0 ? `${what} · ${t.decisionCount(decision)}` : what;
+}
+
+/** What the row «Модель решений» says: who decides the short questions about a phrase now. */
+function deciderRowWords(decider: DeciderView | null): string {
+    const t = tr.brain;
+    if (!decider?.model) return t.deciderRowNone;
+    if (decider.checking) return t.deciderChecking;
+    if (!decider.kinds.some((kind) => kind.check)) return t.deciderNotChecked;
+    const on = decider.kinds.filter((kind) => kind.mode === 'on').length;
+    return on === 0 ? t.deciderRowFailed : on === decider.kinds.length ? t.deciderRowAll : t.deciderRowSome;
+}
+
+/** One kind of question in the decision model's window: it decides, it did not pass its check, it is being checked. */
+function deciderKindWords(kind: DeciderKind, checking: boolean): string {
+    const t = tr.brain;
+    const check = kind.check;
+    if (!check) return checking ? t.deciderChecking : t.deciderNotChecked;
+    if (check.total === 0) return t.deciderNoPhrases;
+    return kind.mode === 'on' ? t.deciderOn(check.right, check.total) : t.deciderFailed(check.right, check.total);
 }
 
 /** One choice of a list: a model, the backup, a step of thinking. The chosen one has the dark mark. */
@@ -314,7 +340,7 @@ function optionsOf(view: BrainView, profile: 'fast' | 'smart' | 'backup', fine =
  */
 function comboOf(view: BrainView, profile: 'fast' | 'smart' | 'backup'): { blank: ComboOption[]; groups: ComboGroup[] } {
     const { blank, groups } = optionsOf(view, profile);
-    const suggested = (provider: ProviderView) => view.presets.find((entry) => entry.id === provider.preset)?.suggested;
+    const suggested = (provider: ProviderView) => advisedOf(provider, view.presets.find((entry) => entry.id === provider.preset));
     return {
         blank: blank
             .filter((option) => option.value !== 'auto')
@@ -437,7 +463,11 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
     /** What the person picked in a list, while its answer is on its way (`apply`). */
     const [picked, setPicked] = useState<Record<string, string | undefined>>({});
     /** The one window open now (one at a time): an account, a choice, «Добавить», a question, what the AI knows. */
-    const [open, setOpen] = useState<{ kind: 'provider'; id: string } | { kind: 'one' | 'fast' | 'smart' | 'backup' | 'effort' | 'add' | 'ask' | 'now'; from?: 'one' } | null>(null);
+    const [open, setOpen] = useState<{ kind: 'provider'; id: string } | { kind: 'one' | 'fast' | 'smart' | 'backup' | 'effort' | 'decider' | 'add' | 'ask' | 'now'; from?: 'one' } | null>(null);
+    /** The decision model of «Чутьё» (docs/plans/sense-decision-models.md, stage А8): the model, its checks by question. */
+    const [decider, setDecider] = useState<DeciderView | null>(null);
+    /** A decision model's name as typed in an account's window, until it is added. */
+    const [decisionDraft, setDecisionDraft] = useState<Record<string, string>>({});
     /** «Две модели» picked in «Модель» before the two are chosen: its rows show at once. */
     const [keyDraft, setKeyDraft] = useState<string | null>(null);
     const [typed, setTyped] = useState<Record<string, string>>({});
@@ -457,18 +487,32 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
     // «Где работает» as a choice (stage 10, item 6): with more than this computer to think, a window to pick the device.
     const thinksWhere = useWhereChoice('model');
 
+    // A gateway before the decision models has no such route: the row then says «Нет» and offers nothing.
+    const loadDecider = () =>
+        api
+            .decider()
+            .then(setDecider)
+            .catch(() => undefined);
     const load = () =>
         api
             .brain()
             .then((fresh) => {
                 setView(fresh);
                 setLoadError(null);
+                void loadDecider();
             })
             .catch((e) => setLoadError(problemOf(e)));
 
     // Every 15 s and on the gateway's news (panel.version): the backup the gateway sets itself right after a choice
     // (`brain.changed`, block «Дом», default 6) and a helper's model coming or going (`helpers.*`) show at once.
     usePoll({ every: 15_000, version: panel.version, read: () => load() });
+    // While the decision model's checks run (about half a minute), its window follows them.
+    const checking = !!decider?.checking;
+    useEffect(() => {
+        if (!checking) return;
+        const timer = setInterval(() => void loadDecider(), 2_000);
+        return () => clearInterval(timer);
+    }, [checking]);
 
     // The gateway only asks Ollama and LM Studio at their usual addresses, it adds nothing (GET /api/v1/brain/local).
     useEffect(() => {
@@ -529,6 +573,45 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
             say('choice', { error: problemOf(e) });
         } finally {
             mark('effort', false);
+        }
+    };
+
+    /** The decision model chosen, or «Нет»: the gateway checks a new one at once, question by question. */
+    const chooseDecider = async (pick: BrainPick | null) => {
+        mark('decider', true);
+        say('decider', {});
+        try {
+            setDecider(await api.setDecider(pick));
+        } catch (e) {
+            say('decider', { error: problemOf(e) });
+        } finally {
+            mark('decider', false);
+        }
+    };
+    const checkDecider = async () => {
+        mark('deciderCheck', true);
+        say('decider', {});
+        try {
+            setDecider(await api.checkDecider());
+        } catch (e) {
+            say('decider', { error: problemOf(e) });
+        } finally {
+            mark('deciderCheck', false);
+        }
+    };
+    /** An account's decision models named by hand: the whole list goes to the gateway. */
+    const nameDecisions = async (provider: ProviderView, models: string[], done: string) => {
+        mark(`decision:${provider.id}`, true);
+        say(`decision:${provider.id}`, {});
+        try {
+            await api.setDecisionModels(provider.id, models);
+            setDecisionDraft(({ [provider.id]: _, ...rest }) => rest);
+            say(`decision:${provider.id}`, { notice: done });
+            await load();
+        } catch (e) {
+            say(`decision:${provider.id}`, { error: problemOf(e) });
+        } finally {
+            mark(`decision:${provider.id}`, false);
         }
     };
 
@@ -912,7 +995,7 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
                         <p class="k-small">{t.waitSub(provider.firstWordDefaultS)}</p>
                     </Section>
                 )}
-                {mayChoose && f.models.length === 0 && (
+                {mayChoose && f.models.length === 0 && !preset?.decides?.only && (
                     <Section title={t.modelSection}>
                         <form
                             class="k-set-main-inline"
@@ -939,6 +1022,72 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
                         </form>
                         <p class="k-small">{t.modelTypedSub}</p>
                         <SaidNote said={notes.choice} />
+                    </Section>
+                )}
+                {/* Its decision models (docs/plans/sense-decision-models.md, stage А1): what the service named itself, and
+                    the ones a person named — a model server tells a decision model from no other. */}
+                {preset?.decides && !f.managed && (
+                    <Section title={t.decisionSection}>
+                        {(provider.decisionModels ?? []).length > 0 && (
+                            <RowGroup>
+                                {(provider.decisionModels ?? []).map((model) => {
+                                    const byHand = (provider.decisionAdded ?? []).includes(model);
+                                    return (
+                                        <Row
+                                            key={model}
+                                            compact
+                                            title={<span class="k-mono">{model}</span>}
+                                            sub={byHand ? t.decisionByHand : t.decisionListed}
+                                            end={
+                                                mayManage && byHand ? (
+                                                    <Button
+                                                        size="sm"
+                                                        disabled={busy[`decision:${provider.id}`]}
+                                                        onClick={() =>
+                                                            void nameDecisions(
+                                                                provider,
+                                                                (provider.decisionAdded ?? []).filter((one) => one !== model),
+                                                                t.decisionRemoved(model),
+                                                            )
+                                                        }
+                                                    >
+                                                        {t.decisionRemove}
+                                                    </Button>
+                                                ) : undefined
+                                            }
+                                        />
+                                    );
+                                })}
+                            </RowGroup>
+                        )}
+                        {mayManage && (
+                            <form
+                                class="k-set-main-inline"
+                                onSubmit={(event) => {
+                                    event.preventDefault();
+                                    const model = (decisionDraft[provider.id] ?? '').trim();
+                                    if (model) void nameDecisions(provider, [...new Set([...(provider.decisionAdded ?? []), model])], t.decisionAdded(model));
+                                }}
+                            >
+                                <Field label={t.decisionLabel}>
+                                    {(id) => (
+                                        <Input
+                                            id={id}
+                                            mono
+                                            autocomplete="off"
+                                            placeholder={t.decisionPlaceholder}
+                                            value={decisionDraft[provider.id] ?? ''}
+                                            onInput={(event) => setDecisionDraft((all) => ({ ...all, [provider.id]: (event.target as HTMLInputElement).value }))}
+                                        />
+                                    )}
+                                </Field>
+                                <Button type="submit" disabled={!(decisionDraft[provider.id] ?? '').trim() || busy[`decision:${provider.id}`]}>
+                                    {t.decisionAdd}
+                                </Button>
+                            </form>
+                        )}
+                        <p class="k-small">{t.decisionSub}</p>
+                        <SaidNote said={notes[`decision:${provider.id}`]} />
                     </Section>
                 )}
                 {preset?.usageUrl && (
@@ -1057,6 +1206,55 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
         </Sheet>
     );
 
+    // «Модель решений» (stage А8): the decision models of the connected accounts and «Нет»; under the choice, what the
+    // chosen one decides now, question by question, as its checks said.
+    const deciding = providers.filter((provider) => (provider.decisionModels ?? []).length > 0);
+    const decidesBy = decider?.model ?? null;
+    const deciderWindow = (
+        <Sheet title={t.decider} about={t.deciderAbout} onClose={close}>
+            <Options label={t.deciderChoice}>
+                <OptionRow checked={!decidesBy} title={t.deciderNone} sub={t.deciderNoneSub} disabled={!mayChoose || busy.decider} onPick={() => void chooseDecider(null)} />
+                {deciding.flatMap((provider) =>
+                    (provider.decisionModels ?? []).map((model) => (
+                        <OptionRow
+                            key={`${provider.id}:${model}`}
+                            checked={decidesBy?.provider === provider.id && decidesBy.model === model}
+                            title={model}
+                            sub={`${provider.title} · ${provider.cloud ? t.deciderCloud : t.deciderHome}`}
+                            disabled={!mayChoose || busy.decider}
+                            onPick={() => void chooseDecider({ provider: provider.id, model })}
+                        />
+                    )),
+                )}
+            </Options>
+            {deciding.length === 0 && <Note>{t.deciderEmpty}</Note>}
+            {decider?.model && (
+                <Section title={t.deciderChecks}>
+                    <RowGroup>
+                        {decider.kinds.map((kind) => (
+                            <Row
+                                key={kind.kind}
+                                compact
+                                title={t.deciderKinds[kind.kind] ?? kind.kind}
+                                sub={deciderKindWords(kind, decider.checking)}
+                                value={kind.mode === 'on' ? <StatusDot tone="ok" /> : undefined}
+                            />
+                        ))}
+                    </RowGroup>
+                    <p class="k-small">{t.deciderChecksSub}</p>
+                    {mayChoose && (
+                        <div class="k-set-main-links">
+                            <Button busy={busy.deciderCheck || decider.checking} disabled={busy.deciderCheck || decider.checking} onClick={() => void checkDecider()}>
+                                {t.deciderCheckAgain}
+                            </Button>
+                        </div>
+                    )}
+                </Section>
+            )}
+            <SaidNote said={notes.decider} />
+        </Sheet>
+    );
+
     const openProvider = open?.kind === 'provider' ? providers.find((provider) => provider.id === open.id) : undefined;
 
     return (
@@ -1100,6 +1298,21 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
                             sub={one.sub}
                             value={<span class="k-set-main-clip">{one.value}</span>}
                             onClick={mayChoose ? () => setOpen({ kind: 'one' }) : undefined}
+                        />
+                    )}
+                    {/* «Модель решений»: shown once an account has such models or one is chosen, and always in the fine
+                        settings, where its window says which accounts have them. */}
+                    {(fine || deciding.length > 0 || decidesBy) && (
+                        <Row
+                            icon={
+                                <Tile>
+                                    <KFork size={16} />
+                                </Tile>
+                            }
+                            title={t.decider}
+                            sub={deciderRowWords(decider)}
+                            value={<span class="k-set-main-clip">{decidesBy ? decidesBy.model : t.deciderNone}</span>}
+                            onClick={mayChoose || can('connectors.view') ? () => setOpen({ kind: 'decider' }) : undefined}
                         />
                     )}
                     <Row
@@ -1247,6 +1460,7 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
             {openProvider && providerWindow(openProvider)}
             {open?.kind === 'one' && oneWindow}
             {open?.kind === 'effort' && effortWindow}
+            {open?.kind === 'decider' && deciderWindow}
             {open?.kind === 'backup' && (
                 <Sheet title={t.backupTitle} about={t.backupAbout} onClose={open.from ? backToOne : close}>
                     <BackupPicker view={view} onView={setView} />

@@ -208,6 +208,8 @@ export function endingLine(ending: DictationEnding, mac: boolean): string {
             return t.endNoMicrophone;
         case 'recognition_failed':
             return t.endRecognitionFailed;
+        case 'kept':
+            return t.endKept;
     }
 }
 

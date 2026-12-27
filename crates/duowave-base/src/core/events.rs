@@ -223,6 +223,11 @@ events! {
         device: String,
         change: String,
     }
+    /// A going run does something else now (crates/duowave-brain/src/talk/doing.rs): only its task's row is read again,
+    /// `GET /api/v1/talk/works/{work}/row`. A name of its own, as `work.path` has, and never what is done.
+    WorkDoing = "work.doing" {
+        work: String,
+    }
     /// A run did a step or does something else now (crates/duowave-brain/src/talk/path.rs): only its path is read again,
     /// `GET /api/v1/talk/works/{work}/path`. A name of its own: at `work.changed` the panel and the phones read the
     /// chat, the tasks and «Сейчас» again, and a run acts every second. Never what the step was.
@@ -241,6 +246,7 @@ events! {
     }
     /// Files were dropped on the app's window (src/talk/chat.rs, docs/plans/chat-attach.md): held, their ids joined by
     /// commas. The panel of the open chat reads them (`GET /api/v1/talk/files?ids=`) and shows them as chips.
+    /// `no-room` among the ids: some did not fit on the disk.
     TalkDropped = "talk.dropped" {
         files: String,
     }

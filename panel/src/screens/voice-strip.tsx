@@ -26,6 +26,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { api, problemOf, type ClientCardView, type LiveVoice, type StripFit, type TimerView } from '../api';
 import { cardRows } from '../cards/answers-model';
+import { useAsksShown } from '../chat/asks-shown';
 import { tr } from '../i18n';
 import { onAppVoice, useLive } from '../live';
 import {
@@ -45,6 +46,8 @@ import {
     type StripShown,
     PROBLEM_FOR_MS,
     READY_FOR_MS,
+    askedAloud,
+    askedOf,
     cardButtons,
     islandTop,
     lineBox,
@@ -171,6 +174,8 @@ export function VoiceStripPage() {
     const [windows, setWindows] = useState<Map<string, string>>(new Map());
     const feed = useLive(true, (name, subject, change) => {
         if (name === 'client.now' || name === 'work.changed') setVersion((n) => n + 1);
+        // «Вот вопрос. Скажите ещё раз.»: a yes was said to a question nobody could see here, so it opens.
+        if (name === 'work.changed' && change === 'look' && subject) lookRef.current(`work:${subject}`);
         if (name === 'talk.view' && subject && change)
             setWindows((was) => {
                 const next = new Map(was);
@@ -180,6 +185,7 @@ export function VoiceStripPage() {
                 return next;
             });
     });
+    const lookRef = useRef<(card: string) => void>(() => undefined);
     const [voice, setVoice] = useState<Voice>({ state: 'quiet', level: 0 });
     const speakerOnStrip = useStripSpeaker();
     const [now, setNow] = useState(Date.now());
@@ -342,6 +348,15 @@ export function VoiceStripPage() {
             .then((view) => setSystems(new Map(view.systems.map((system) => [system.id, system.title]))))
             .catch(() => undefined);
     }, []);
+
+    // The question opens on the island as if it came just now, whatever folded it.
+    lookRef.current = (card) => {
+        const at = Date.now();
+        seen.current.set(card, at);
+        setDotted((all) => new Set([...all].filter((id) => id !== card)));
+        setIndex(Math.max(0, cards.asking.findIndex((one) => one.id === card)));
+        setNow(at);
+    };
 
     // The press is over (the ear answered and went quiet again, or never answered): later talks began by the key.
     if (voice.state === 'quiet' && pressedUntil <= now && before.current === 'quiet') talkFromIsland.current = false;
@@ -516,6 +531,23 @@ export function VoiceStripPage() {
             });
     };
 
+    // What a work's question asks to allow, as the island shows it: its words, the command, the sum.
+    const questionRows = (card: ClientCardView): PillRow[] => {
+        const question = typeof card.card.cap === 'string' ? card.card.cap : card.title;
+        const rows: PillRow[] = [{ t: 'title', text: question }];
+        if (question !== card.title) rows.push({ t: 'sub', text: card.title });
+        if (typeof card.card.empty === 'string') rows.push({ t: 'sub', text: card.card.empty });
+        for (const row of cardRows(card.card)) rows.push({ t: 'text', text: row });
+        return rows;
+    };
+    const answerButtons = (card: ClientCardView): PillButton[] =>
+        cardButtons(card.card).buttons.map((button) => ({
+            label: button.label,
+            tone: button.main ? ('lime' as const) : ('dark' as const),
+            act: () => tap(card, button),
+            disabled: busy,
+        }));
+
     const more = (count: number) => (count > 0 ? { count, next: () => setIndex((n) => n + 1) } : undefined);
 
     // ScreenWave's work goes (it acts, asks, or a press of it is held): its island stands with «Стоп» over the voice's,
@@ -534,6 +566,8 @@ export function VoiceStripPage() {
     // again with «Продолжить» and «Стоп» under the mouse (fix 29).
     const screenFolded = look.kind === 'line' && !!screenWork && screenWork.tone === 'paused' && !!screenWork.folded && !voiceUnder;
 
+    // The dangerous question the island shows now: a yes by voice to it counts only while it does.
+    let asks: ClientCardView | null = null;
     let view: PillView | null = null;
     if (said && said.until > now && look.kind !== 'voice') {
         // The press's words alone: «Готово» would say that the work is done (the hand check of 23.12: «Агент · готово»
@@ -552,6 +586,15 @@ export function VoiceStripPage() {
             window: windowOf(voice.request),
             enough,
         });
+        // It listens for the answer to a dangerous question: the question stands over the words heard.
+        if (['listening', 'window', 'recognizing'].includes(talking.state)) {
+            asks = askedAloud(cards.asking, (id) => seen.current.get(id) ?? now, (id) => dotted.has(id), now);
+            if (asks) {
+                const heard = view.rows.filter((row) => row.t === 'words' || row.t === 'sub');
+                const own = view.rows.flatMap((row) => (row.t === 'buttons' ? row.items : []));
+                view = { ...view, rows: [...questionRows(asks), ...heard, { t: 'buttons', items: [...answerButtons(asks), ...own] }] };
+            }
+        }
     } else if (look.kind === 'ringing' && ringingTimer) {
         view = {
             face: 'surprise',
@@ -602,20 +645,10 @@ export function VoiceStripPage() {
     } else if (look.kind === 'question') {
         const card = cards.asking.find((one) => one.id === look.id);
         if (card) {
-            const { buttons, moreChoices } = cardButtons(card.card);
-            const question = typeof card.card.cap === 'string' ? card.card.cap : card.title;
-            const rows: PillRow[] = [{ t: 'title', text: question }];
-            if (question !== card.title) rows.push({ t: 'sub', text: card.title });
-            if (typeof card.card.empty === 'string') rows.push({ t: 'sub', text: card.card.empty });
-            // What it asks to allow: the command, the sum.
-            for (const row of cardRows(card.card)) rows.push({ t: 'text', text: row });
-            const items: PillButton[] = buttons.map((button) => ({
-                label: button.label,
-                tone: button.main ? ('lime' as const) : ('dark' as const),
-                act: () => tap(card, button),
-                disabled: busy,
-            }));
-            if (moreChoices) items.push({ label: tr.voice.pillMoreInPanel, tone: 'dark', act: openPanel, disabled: false });
+            asks = card;
+            const rows = questionRows(card);
+            const items = answerButtons(card);
+            if (cardButtons(card.card).moreChoices) items.push({ label: tr.voice.pillMoreInPanel, tone: 'dark', act: openPanel, disabled: false });
             // A question of ScreenWave's work (that work waits on it): amber, its own mark. A held work asks nothing: its
             // pause stands on the island's line, below.
             const screenAsks = card.from.kind === 'work' && screenWork && screenWork.work === card.from.id && ['waiting', 'held'].includes(screenWork.tone) ? screenWork : null;
@@ -723,6 +756,16 @@ export function VoiceStripPage() {
     // работы тогда огонёк на линии. A ringing timer is not the dock's: its island stays over the window too.
     const onlyLine = front && tappedUntil <= now && shown.kind !== 'ringing';
     if (onlyLine) view = null;
+    // Whole: nothing of it is behind «Показать», cut off, or under a scroll.
+    const root = useRef<HTMLDivElement>(null);
+    const [clipped, setClipped] = useState(false);
+    useEffect(() => {
+        const rows = [...(root.current?.querySelectorAll<HTMLElement>('.vpill-title, .vpill-text, .vpill-sub') ?? [])];
+        setClipped(rows.some((row) => row.scrollHeight > row.clientHeight + 1 || row.scrollWidth > row.clientWidth + 1));
+    });
+    const asked = view && asks && !speaker ? asks : null;
+    const hidden = !!asked && cardButtons(asked.card).buttons.some((button) => button.tap === 'panel');
+    useAsksShown('strip', asked && askedOf(asked.card), !clipped && !hidden);
     const waiting = shown.kind === 'line' ? shown.waiting : onlyLine ? cards.asking[0]?.id : undefined;
     // Нажатие на линию: ждущий вопрос работы разворачивается, иначе остров «готов слушать». A talk folded by a click
     // beside opens again first: it is what goes on.
@@ -841,7 +884,7 @@ export function VoiceStripPage() {
             : undefined;
 
     return (
-        <div class="strip-root">
+        <div class="strip-root" ref={root}>
             <Pill
                 view={view}
                 place="notch"

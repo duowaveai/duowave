@@ -50,6 +50,19 @@ fn unspaced(c: char) -> bool {
     matches!(c, '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ffef}')
 }
 
+/// `text` as it goes in right after `before`, another dictation's text in the same field: with a space between them,
+/// where the script writes one and neither side brings its own.
+pub fn after(before: &str, text: &str) -> String {
+    let (Some(last), Some(first)) = (before.chars().last(), text.chars().next()) else { return text.to_string() };
+    let apart = !last.is_whitespace() && !unspaced(last) && !unspaced(first);
+    if apart && (first.is_alphanumeric() || matches!(first, '«' | '“' | '"' | '(' | '¿' | '¡' | '„' | '—' | '–'))
+    {
+        format!(" {text}")
+    } else {
+        text.to_string()
+    }
+}
+
 /// Languages that write every noun with a capital: a piece going on with a sentence keeps its capital there.
 fn nouns_capitalized(language: Option<&str>) -> bool {
     matches!(language, Some("de" | "lb"))
@@ -277,6 +290,17 @@ mod tests {
     }
 
     const ALL: Rules = Rules { commands: true, spoken_marks: false };
+
+    #[test]
+    fn a_dictation_after_another_in_the_same_field_is_set_off_by_a_space() {
+        assert_eq!(after("Привет.", "Как дела?"), " Как дела?");
+        assert_eq!(after("Привет.", "«Да»"), " «Да»");
+        assert_eq!(after("Список:\n", "Молоко"), "Молоко");
+        assert_eq!(after("Привет", ", мир"), ", мир");
+        assert_eq!(after("Привет.", "\nКак дела?"), "\nКак дела?");
+        assert_eq!(after("你好。", "再见"), "再见");
+        assert_eq!(after("", "Привет."), "Привет.");
+    }
 
     #[test]
     fn a_piece_going_on_with_a_sentence_loses_its_capital_and_a_forced_cut_its_full_stop() {

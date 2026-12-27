@@ -115,6 +115,40 @@ pub struct Endpoint {
     /// Who ends the thought: the pauses (`Free`), or the key (Handy's logic, the owner 27.11). 27.11, the trial of
     /// main: «Сделай виджет, чтобы… [2 s] …показывал курс доллара» went at the pause with the key still down.
     keyed: Keyed,
+    /// The key was pressed again before the thought went: until then the person has time to go on (`go_on`).
+    again_by: Option<u64>,
+    loudness: Loudness,
+}
+
+/// How loud a sound is to the eye, 0–1, for the waves on the screen: against the room and the voice themselves. On a
+/// fixed scale to 0 dB an ordinary voice hardly moved them (docs/plans/dictation.md, Д8; the panel's `waveNext` is the
+/// same).
+#[derive(Debug, Clone, Copy)]
+struct Loudness {
+    /// The room, dB: falls to a quieter sound at once, rises by a dB a second. None before the first sound.
+    floor: Option<f64>,
+    /// The voice's loud moments, dB: rises at once, falls by two a second.
+    top: f64,
+}
+
+impl Loudness {
+    fn new() -> Loudness {
+        Loudness { floor: None, top: -40.0 }
+    }
+
+    /// The next window's.
+    fn of(&mut self, db: f64) -> f32 {
+        // A microphone's zeros: no sound at all.
+        if db < -90.0 {
+            return 0.0;
+        }
+        let was = self.floor.unwrap_or(db.clamp(-70.0, -45.0));
+        let floor = if db < was { was + (db - was) * 0.13 } else { was + 0.02 }.min(-40.0);
+        self.top = if db > self.top { db } else { self.top - 0.04 }.max(floor + 20.0);
+        self.floor = Some(floor);
+        // The room wavers by some 6 dB over its floor.
+        ((db - floor - 6.0) / (self.top - floor - 6.0)).clamp(0.0, 1.0) as f32
+    }
 }
 
 /// Who ends a thought.
@@ -150,6 +184,8 @@ impl Endpoint {
             over: false,
             worded: false,
             keyed: Keyed::Free,
+            again_by: None,
+            loudness: Loudness::new(),
         }
     }
 
@@ -183,6 +219,17 @@ impl Endpoint {
         self.pieces
     }
 
+    /// A sound of ours plays from now, `ms` long: what is heard meanwhile is neither noise nor speech, and the person
+    /// has that much longer to begin. Not once they spoke: the thought goes on through it.
+    pub fn deafen(&mut self, ms: u64) {
+        if self.speech_at.is_some() {
+            return;
+        }
+        let until = self.quiet_until.max(self.now + ms);
+        self.start_by += until - self.quiet_until.max(self.now);
+        self.quiet_until = until;
+    }
+
     /// Who ends the thought from now.
     pub fn keyed(&mut self, keyed: Keyed) {
         self.keyed = keyed;
@@ -195,6 +242,28 @@ impl Endpoint {
     /// The person spoke already.
     pub fn spoke(&self) -> bool {
         self.speech_at.is_some()
+    }
+
+    /// The person spoke within the last `ms`: perhaps in the middle of a word.
+    pub fn speaks(&self, ms: u64) -> bool {
+        self.speech_at.is_some() && self.now - self.last_speech < ms
+    }
+
+    /// A thought that ended and has not gone yet goes on: the key was pressed again. The person has `start_ms` to
+    /// begin; what was cut before is still recognized.
+    pub fn go_on(&mut self, start_ms: u64) {
+        self.over = false;
+        self.piece_at = None;
+        self.piece.clear();
+        self.window.clear();
+        self.last_speech = self.now;
+        self.start_by = self.now + start_ms;
+        self.again_by = Some(self.start_by);
+    }
+
+    /// The pauses end the thought, and it is not one the person has just gone back to.
+    fn ends_itself(&self) -> bool {
+        self.keyed == Keyed::Free && self.again_by.is_none_or(|by| self.now > by)
     }
 
     /// The thought ended.
@@ -229,10 +298,12 @@ impl Endpoint {
     fn heard(&mut self, window: &[i16], steps: &mut Vec<Step>) {
         self.now += WINDOW_MS;
         let db = level(window);
-        steps.push(Step::Level(((db - FLOOR_DB) / 45.0).clamp(0.0, 1.0) as f32));
         if self.now <= self.quiet_until {
+            // Our own tone is not the voice the wave is measured by.
+            steps.push(Step::Level(0.0));
             return;
         }
+        steps.push(Step::Level(self.loudness.of(db)));
         if self.noise.len() < NOISE_WINDOWS && self.speech_at.is_none() && db.is_finite() {
             self.noise.push(db);
         }
@@ -248,6 +319,7 @@ impl Endpoint {
                 self.piece_at = Some(self.now);
             }
             self.last_speech = self.now;
+            self.again_by = None;
         }
         if self.speech_at.is_none() && self.now > self.start_by && self.keyed != Keyed::Held {
             self.over = true;
@@ -270,7 +342,7 @@ impl Endpoint {
         if self.speech_at.is_none() || self.piece_at.is_some() {
             return;
         }
-        if self.pending == 0 && quiet >= self.wait_ms && self.keyed == Keyed::Free {
+        if self.pending == 0 && quiet >= self.wait_ms && self.ends_itself() {
             self.over = true;
             steps.push(Step::Over(Ending::Silence));
         }
@@ -289,6 +361,7 @@ impl Endpoint {
     pub fn going_on(&self, start_ms: u64) -> Endpoint {
         let mut endpoint = Endpoint::new(0, start_ms);
         endpoint.noise = self.noise.clone();
+        endpoint.loudness = self.loudness;
         endpoint.speech_at = Some(0);
         endpoint.pieces = 1;
         endpoint.worded = true;
@@ -300,6 +373,7 @@ impl Endpoint {
     pub fn afresh(&self) -> Endpoint {
         let mut endpoint = Endpoint::new(0, u64::MAX / 4);
         endpoint.noise = self.noise.clone();
+        endpoint.loudness = self.loudness;
         endpoint
     }
 
@@ -326,14 +400,14 @@ impl Endpoint {
             // A click, a breath, our own tone, and nothing said yet: nobody spoke, the ear waits for them on.
             self.speech_at = None;
         }
-        if !self.over && self.keyed == Keyed::Free && self.end == End::Short && self.piece_at.is_none() {
+        if !self.over && self.ends_itself() && self.end == End::Short && self.piece_at.is_none() {
             self.over = true;
             return vec![Step::Over(Ending::Short)];
         }
         // Recognized after the silence was long enough already: the thought is over now.
         let quiet = self.now.saturating_sub(self.last_speech);
         if !self.over
-            && self.keyed == Keyed::Free
+            && self.ends_itself()
             && self.speech_at.is_some()
             && self.piece_at.is_none()
             && self.pending == 0
@@ -343,6 +417,14 @@ impl Endpoint {
             return vec![Step::Over(Ending::Silence)];
         }
         Vec::new()
+    }
+
+    /// A piece could not be recognized: somebody spoke, their words are not known. The plain pause ends the thought.
+    pub fn lost(&mut self) -> Vec<Step> {
+        self.worded = true;
+        self.wait_ms = crate::sense::thought::PLAIN_MS;
+        self.end = End::Plain;
+        self.judged(None)
     }
 
     /// Every piece cut was recognized.
@@ -534,6 +616,25 @@ mod tests {
         assert!(!ear.spoke());
     }
 
+    /// A sound of ours in the middle of the listening (docs/plans/call-sounds.md): not speech, and what is said right
+    /// after it is; the start waits longer by it. A person who speaks already is heard through it.
+    #[test]
+    fn a_sound_of_ours_begun_later_is_not_speech_either() {
+        let mut endpoint = Endpoint::new(0, START_WAIT_MS);
+        assert!(kinds(&run(&mut endpoint, &silence(300))).is_empty());
+        endpoint.deafen(400);
+        assert!(kinds(&run(&mut endpoint, &voice(400, -20.0))).is_empty(), "our own sound");
+        assert!(!endpoint.spoke());
+        assert!(kinds(&run(&mut endpoint, &silence(START_WAIT_MS - 400))).is_empty(), "the start waits longer by it");
+        run(&mut endpoint, &voice(200, -20.0));
+        assert!(endpoint.spoke());
+        endpoint.deafen(400);
+        assert!(
+            !kinds(&run(&mut endpoint, &[voice(300, -20.0), silence(500)].concat())).is_empty(),
+            "heard through it"
+        );
+    }
+
     #[test]
     fn the_key_let_go_ends_the_thought_with_what_was_said() {
         let mut ear = Endpoint::new(0, START_WAIT_MS);
@@ -556,5 +657,18 @@ mod tests {
 
     fn silence_noisy(ms: u64) -> Vec<i16> {
         crate::speech::test_audio::silence_at(ms as f64, -45.0)
+    }
+
+    /// A quiet microphone moves the wave as a loud one does, and a room without a voice does not.
+    #[test]
+    fn the_level_is_measured_against_the_room_and_the_voice() {
+        for (room, voice) in [(-50.0, -25.0), (-60.0, -38.0), (-72.0, -50.0)] {
+            let mut loudness = Loudness::new();
+            let quiet = (0..100).map(|at| loudness.of(room + f64::from(at % 3))).fold(0.0, f32::max);
+            assert!(quiet < 0.1, "a room at {room} dB: {quiet}");
+            let speaks = (0..20).map(|_| loudness.of(voice)).fold(0.0, f32::max);
+            assert!(speaks > 0.4, "a voice at {voice} dB: {speaks}");
+        }
+        assert_eq!(Loudness::new().of(f64::NEG_INFINITY), 0.0);
     }
 }

@@ -2,8 +2,10 @@
 //! (`duowave::ear::port::AudioPort`), built on cpal — the hearing core's microphone (duowave-capture) and an output
 //! stream of its own for the voice.
 //!
-//! - No system voice processing: the port says it does not cancel echo, so the channel does not let a voice cut the
-//!   answer (`barges`), and `voice` in `start_capture` changes nothing. The same microphone serves the key and the word
+//! - No system voice processing. The app's own canceller (duowave-hearing's `echo::OwnEcho`, docs/plans/echo-canceller.md)
+//!   stands between the microphone and the channel once it is switched on: the output's callback tells it what plays and
+//!   when. It is on trial here, off by default; without it the port says that nobody cancels the echo, and the channel
+//!   does not let a voice cut the answer. `voice` in `start_capture` changes nothing. The same microphone serves the key and the word
 //!   (К10), so a switch between them is no gap: the stream stays open, only the receiver changes.
 //! - The microphone closes a second after the last capture stopped (the system's microphone mark goes out).
 //! - Each sound plays on a thread of its own that holds its output stream: pausing plays silence in its place, a stop
@@ -17,12 +19,13 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, OutputCallbackInfo, SampleFormat, SizedSample, StreamConfig};
-use duowave::ear::port::{Access, AudioPort, Frames};
-use duowave_capture::{CaptureError, Choice, Microphone};
+use duowave::ear::port::{Access, AudioPort, Canceller, Echo, Frames};
+use duowave_capture::{CaptureError, Choice, Microphone, Resampler};
+use duowave_hearing::echo::OwnEcho;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::{mpsc, oneshot};
@@ -71,21 +74,65 @@ pub struct PcPort {
     /// Bumped by `stop_playing`: every sound playing ends, cut.
     stops: Arc<AtomicU64>,
     paused: Arc<AtomicBool>,
+    /// The app's echo canceller, and whether it is switched on. None: its thread did not start.
+    own: Option<Arc<OwnEcho>>,
+    own_on: Arc<AtomicBool>,
+    /// Sounds playing now, and the next one's number.
+    playing: Arc<AtomicUsize>,
+    sounds: AtomicU64,
+}
+
+/// A sound of ours from its order to its end: the canceller waits for its reference meanwhile.
+struct Sounding {
+    own: Arc<OwnEcho>,
+    playing: Arc<AtomicUsize>,
+}
+
+impl Sounding {
+    fn new(own: Arc<OwnEcho>, playing: Arc<AtomicUsize>) -> Sounding {
+        playing.fetch_add(1, Ordering::SeqCst);
+        own.sounds(true);
+        Sounding { own, playing }
+    }
+}
+
+impl Drop for Sounding {
+    fn drop(&mut self) {
+        if self.playing.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.own.sounds(false);
+        }
+    }
 }
 
 impl PcPort {
     pub fn new(app: AppHandle) -> Arc<PcPort> {
+        let sink: Sink = Arc::new(Mutex::new(None));
+        let to = sink.clone();
+        let own = OwnEcho::new(move |pcm| {
+            if let Some(sender) = lock(&to).as_ref() {
+                let _ = sender.send(pcm);
+            }
+        });
         Arc::new(PcPort {
             app,
             input: Mutex::new(None),
             output: Mutex::new(None),
             open: Arc::new(Mutex::new(None)),
-            sink: Arc::new(Mutex::new(None)),
+            sink,
             capture_turn: Arc::new(AtomicU64::new(0)),
             denied: AtomicBool::new(false),
             stops: Arc::new(AtomicU64::new(0)),
             paused: Arc::new(AtomicBool::new(false)),
+            own: own.ok().map(Arc::new),
+            own_on: Arc::new(AtomicBool::new(false)),
+            playing: Arc::new(AtomicUsize::new(0)),
+            sounds: AtomicU64::new(0),
         })
+    }
+
+    /// The canceller, while it is switched on.
+    fn canceller_on(&self) -> Option<&Arc<OwnEcho>> {
+        self.own.as_ref().filter(|_| self.own_on.load(Ordering::SeqCst))
     }
 
     /// The microphone for the chosen name: its id when the system lists it, else the system's.
@@ -118,7 +165,16 @@ impl PcPort {
         }
         *open = None;
         let sink = self.sink.clone();
+        let (own, own_on) = (self.own.clone(), self.own_on.clone());
+        if let Some(own) = &own {
+            own.begins();
+        }
+        // The frames' times are counted from the opening.
+        let opening = Instant::now();
         let opened = Microphone::open(&PcPort::choice(input.as_deref()), move |frame| {
+            if let Some(own) = own.as_ref().filter(|_| own_on.load(Ordering::Relaxed)) {
+                return own.heard(opening + frame.at, frame.pcm);
+            }
             // The audio thread never waits: while the receiver is being changed the frame is dropped.
             if let Ok(sink) = sink.try_lock() {
                 if let Some(sender) = sink.as_ref() {
@@ -151,6 +207,9 @@ impl AudioPort for PcPort {
     fn set_input(&self, name: Option<&str>) {
         // Taken at the next capture: `ensure_open` opens the microphone anew when the name differs.
         *lock(&self.input) = name.map(str::to_string);
+        if let Some(own) = &self.own {
+            own.devices();
+        }
     }
 
     fn outputs(&self) -> Vec<String> {
@@ -163,6 +222,9 @@ impl AudioPort for PcPort {
     fn set_output(&self, name: Option<&str>) {
         // Taken at the next sound: each opens its device anew.
         *lock(&self.output) = name.map(str::to_string);
+        if let Some(own) = &self.own {
+            own.devices();
+        }
     }
 
     fn start_capture(&self, _voice: bool) -> Result<Frames, String> {
@@ -195,6 +257,10 @@ impl AudioPort for PcPort {
             return Box::pin(async { true });
         }
         let (done_by, done) = oneshot::channel::<bool>();
+        let told = self.canceller_on().map(|own| Told {
+            number: self.sounds.fetch_add(1, Ordering::SeqCst),
+            sounding: Sounding::new(own.clone(), self.playing.clone()),
+        });
         let sound = Sound {
             samples,
             rate,
@@ -202,6 +268,7 @@ impl AudioPort for PcPort {
             stops: self.stops.clone(),
             stop: self.stops.load(Ordering::SeqCst),
             paused: self.paused.clone(),
+            told,
         };
         let app = self.app.clone();
         let spawned = std::thread::Builder::new()
@@ -233,12 +300,34 @@ impl AudioPort for PcPort {
         self.paused.store(false, Ordering::SeqCst);
     }
 
-    fn cancels_echo(&self) -> bool {
-        false
+    fn echo(&self) -> Echo {
+        match self.canceller_on() {
+            Some(_) => Echo::Software,
+            None => Echo::Nobody,
+        }
+    }
+
+    fn canceller(&self) -> Option<Canceller> {
+        self.own.as_ref().map(|_| Canceller::Trial)
+    }
+
+    fn set_canceller(&self, on: bool) {
+        self.own_on.store(on, Ordering::SeqCst);
+        if let Some(own) = &self.own {
+            own.begins();
+        }
+    }
+
+    fn echo_taken(&self) -> Option<i32> {
+        self.canceller_on()?.taken()
     }
 
     fn mic_busy(&self) -> bool {
         false
+    }
+
+    fn others_sound(&self) -> Option<bool> {
+        crate::sounds::others()
     }
 
     fn access(&self) -> Access {
@@ -267,6 +356,14 @@ struct Sound {
     /// `stops` when it began: a bump cuts it.
     stop: u64,
     paused: Arc<AtomicBool>,
+    /// The canceller hears of it; None — it is off.
+    told: Option<Told>,
+}
+
+/// A sound the canceller hears of, by its number.
+struct Told {
+    number: u64,
+    sounding: Sounding,
 }
 
 impl Sound {
@@ -295,10 +392,20 @@ impl Sound {
         let channels = usize::from(config.channels());
         let spread = Arc::new(spread(&self.samples, self.rate, config.sample_rate(), channels));
         let at = Arc::new(AtomicUsize::new(0));
+        let reference = self.told.as_ref().and_then(|told| {
+            Some(Reference {
+                own: told.sounding.own.clone(),
+                number: told.number,
+                resampler: Resampler::new(config.sample_rate())?,
+                mono: Vec::new(),
+            })
+        });
         let feed = Feed {
             spread: spread.clone(),
             at: at.clone(),
             paused: self.paused.clone(),
+            channels: channels.max(1),
+            reference,
         };
         let stream_config = config.config();
         let stream = match config.sample_format() {
@@ -333,18 +440,55 @@ struct Feed {
     spread: Arc<Vec<f32>>,
     at: Arc<AtomicUsize>,
     paused: Arc<AtomicBool>,
+    channels: usize,
+    reference: Option<Reference>,
 }
 
-fn build<T>(device: &cpal::Device, config: StreamConfig, feed: Feed) -> Result<cpal::Stream, cpal::Error>
+/// What the callback tells the canceller: the sound as it left, pauses too, at 16 kHz.
+struct Reference {
+    own: Arc<OwnEcho>,
+    number: u64,
+    resampler: Resampler,
+    mono: Vec<f32>,
+}
+
+impl Reference {
+    /// The callback's block, to be heard `ahead` from now.
+    fn tell(&mut self, ahead: Duration) {
+        let mut brought = Vec::new();
+        self.resampler.push(&self.mono, &mut brought);
+        self.mono.clear();
+        let pcm = brought
+            .iter()
+            .map(|sample| (sample.clamp(-1.0, 1.0) * 32767.0) as i16)
+            .collect();
+        self.own.played(self.number, Instant::now() + ahead, pcm);
+    }
+}
+
+/// How far ahead of its sound a callback comes. A device that tells nonsense is taken at now: the reference is early then,
+/// and early costs nothing.
+fn ahead(info: &OutputCallbackInfo) -> Duration {
+    let timestamp = info.timestamp();
+    let (now, heard) = (timestamp.callback.as_nanos(), timestamp.playback.as_nanos());
+    let ahead = Duration::from_nanos(u64::try_from(heard.saturating_sub(now)).unwrap_or(0));
+    if ahead <= Duration::from_secs(1) {
+        ahead
+    } else {
+        Duration::ZERO
+    }
+}
+
+fn build<T>(device: &cpal::Device, config: StreamConfig, mut feed: Feed) -> Result<cpal::Stream, cpal::Error>
 where
     T: SizedSample + FromSample<f32>,
 {
     device.build_output_stream(
         config,
-        move |data: &mut [T], _: &OutputCallbackInfo| {
+        move |data: &mut [T], info: &OutputCallbackInfo| {
             let paused = feed.paused.load(Ordering::Relaxed);
             let mut at = feed.at.load(Ordering::Relaxed);
-            for slot in data.iter_mut() {
+            for (n, slot) in data.iter_mut().enumerate() {
                 let sample = if paused {
                     0.0
                 } else {
@@ -353,9 +497,15 @@ where
                 if !paused {
                     at += 1;
                 }
+                if let Some(reference) = feed.reference.as_mut().filter(|_| n % feed.channels == 0) {
+                    reference.mono.push(sample);
+                }
                 *slot = T::from_sample(sample);
             }
             feed.at.store(at, Ordering::Relaxed);
+            if let Some(reference) = feed.reference.as_mut() {
+                reference.tell(ahead(info));
+            }
         },
         |_| {},
         Some(OPEN_TIMEOUT),

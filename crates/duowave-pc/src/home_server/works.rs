@@ -137,6 +137,7 @@ pub fn answer(works: &FolderWorks, settings: &SettingsService, hub: &str, letter
             }
             json!({ "nudged": works.nudge(&record.id) })
         }
+        "signin" => json!({ "opened": works.open_signin(&work()?.id) }),
         "told" => {
             let record = work()?;
             json!({ "told": works.told_of(&record), "changes": works.changes_of(&record.id) })
@@ -159,7 +160,7 @@ pub fn answer(works: &FolderWorks, settings: &SettingsService, hub: &str, letter
                     Some(record) => {
                         let (events, last, more) = works.hubs.since(&record.id, *after, PAGE);
                         let going = works.going_of(&record.id).is_some();
-                        Look { known: true, events, last, going, doing: works.doing(&record.id), more }
+                        Look::of(events, last, going, works.doing(&record.id), more)
                     }
                 };
                 looks.insert(id.clone(), json!(look));

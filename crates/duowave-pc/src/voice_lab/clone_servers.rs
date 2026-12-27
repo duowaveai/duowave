@@ -1,6 +1,7 @@
 //! The servers that speak in the owner's voices (clone-server/server.py), one per engine, on its own port. Started by
 //! the gateway, detached (they outlive its restart and are taken over by the instance token in run/<engine>.json),
-//! stopped only when /health proves they are ours. No background polling: they are looked at when a voice is chosen,
+//! stopped only when they are proven ours, and then surely gone. One whose app is gone for minutes ends by itself
+//! (`beat`). No background polling: they are looked at when a voice is chosen,
 //! when the gateway starts, when a synthesis finds the server gone, and when the panel asks.
 
 use std::collections::{BTreeMap, HashMap};
@@ -170,6 +171,13 @@ pub struct CloneServersOptions {
 
 const LOCAL: &[&str] = &["127.0.0.1", "localhost", "::1", "[::1]"];
 
+/// How long a server asked to end may take, and then a killed one to go: a quit of the app waits for both.
+const STOP_GRACE: Duration = Duration::from_millis(2_500);
+const KILL_GRACE: Duration = Duration::from_millis(1_500);
+
+/// How often the run files are touched (`beat`).
+pub const BEAT_EVERY: Duration = Duration::from_secs(20);
+
 type Starting = Shared<BoxFuture<'static, Result<(), String>>>;
 
 pub struct CloneServers {
@@ -251,7 +259,8 @@ impl CloneServers {
         if let Some(running) = running {
             return running.await;
         }
-        if self.health(engine, 1_500).await.is_some() {
+        if let Some(health) = self.health(engine, 1_500).await {
+            self.take_over(engine, &health);
             return Ok(());
         }
         if !self.local(engine) {
@@ -287,27 +296,94 @@ impl CloneServers {
         starting.await
     }
 
-    /// Stops the engine's server when it is the one this gateway started; a foreign one is left alone.
+    /// Stops the engine's server when it is ours, and makes sure it is gone: SIGTERM, then SIGKILL for one that does
+    /// not end (busy, stuck, deaf to the signal). Ours is the one of the run file, or one left by an earlier run of
+    /// this app: its command line names our folders. A foreign one is left alone. True: ours, and gone now.
     pub async fn stop(&self, engine: EngineId) -> bool {
         let run = self.read_run(engine);
         let health = self.health(engine, 1_500).await;
-        let (Some(run), Some(health)) = (run, health) else { return false };
-        // Never a group or init: only a real process of ours.
-        let Some(pid) = health.pid.filter(|pid| *pid > 1).and_then(|pid| u32::try_from(pid).ok()) else {
-            return false;
+        // Never a group or init: only a real process.
+        let answering = health
+            .as_ref()
+            .and_then(|health| health.pid)
+            .filter(|pid| *pid > 1)
+            .and_then(|pid| u32::try_from(pid).ok());
+        let instance = |health: &ServerHealth, run: &RunFile| health.instance.as_deref() == Some(run.instance.as_str());
+        let started = match (&health, &run) {
+            (Some(health), Some(run)) => instance(health, run),
+            _ => false,
         };
-        if health.instance.as_deref() != Some(run.instance.as_str()) {
-            return false;
-        }
-        kill(pid);
-        for _ in 0..10 {
-            if self.health(engine, 500).await.is_none() {
-                break;
+        let pid = match answering {
+            Some(pid) if started || self.is_our_process(engine, pid) => pid,
+            // One that answers is somebody else's: ours is not on this port.
+            Some(_) => return false,
+            // Nobody answers: gone, or too busy to. The number in the run file may be another program's by now.
+            None => match run.as_ref().map(|run| run.pid).filter(|pid| *pid > 1) {
+                Some(pid) if self.is_our_process(engine, pid) => pid,
+                _ => {
+                    if run.is_some() && !self.is_starting(engine) {
+                        let _ = std::fs::remove_file(self.run_file(engine));
+                    }
+                    return false;
+                }
+            },
+        };
+        end(pid, false);
+        if !gone_within(pid, STOP_GRACE).await {
+            tracing::warn!("voice server {engine}: it did not end when asked: killed");
+            end(pid, true);
+            if !gone_within(pid, KILL_GRACE).await {
+                // The run file stays: the next stop finds it again.
+                tracing::error!("voice server {engine}: process {pid} is still there after a kill");
+                return false;
             }
-            tokio::time::sleep(Duration::from_millis(500)).await;
         }
         let _ = std::fs::remove_file(self.run_file(engine));
         true
+    }
+
+    /// Ends a server of ours that is there and does not answer; one that answers or is starting is left.
+    pub async fn end_silent(&self, engine: EngineId) {
+        if !self.is_starting(engine) && self.health(engine, 1_500).await.is_none() {
+            self.stop(engine).await;
+        }
+    }
+
+    /// A server that answers and is ours, but whose run file is gone (an app that quit without ending it, 25.12), is
+    /// ours again: stopped with the rest.
+    fn take_over(&self, engine: EngineId, health: &ServerHealth) {
+        if self.read_run(engine).is_some() {
+            return;
+        }
+        let pid = health.pid.filter(|pid| *pid > 1).and_then(|pid| u32::try_from(pid).ok());
+        let (Some(pid), Some(instance)) = (pid, health.instance.clone()) else { return };
+        if self.is_our_process(engine, pid) {
+            let port = url::Url::parse(&self.url(engine)).ok().and_then(|url| url.port()).unwrap_or(80);
+            self.write_run(engine, &RunFile { pid, port, instance, started_at: now_iso() });
+        }
+    }
+
+    /// Whether a process is this engine's server of this very app: on Unix its command line names our voices' folder,
+    /// on Windows its program is the one in our runtime.
+    fn is_our_process(&self, engine: EngineId, pid: u32) -> bool {
+        if cfg!(windows) {
+            let runtime = self.options.runtime_dir.join(engine.as_str());
+            return Path::new(&command_line(pid)).starts_with(runtime);
+        }
+        let voices = self.options.voices_dir.to_string_lossy();
+        let line = command_line(pid);
+        line.contains("server.py") && line.contains(&format!("--engine {engine} ")) && line.contains(voices.as_ref())
+    }
+
+    /// The run files touched while this gateway lives, every [`BEAT_EVERY`]: a server whose file has not been touched
+    /// for a few minutes ends by itself (server.py, `end_without_app`): the app crashed or was killed. A restart of
+    /// the gateway and an update of the app are shorter than that.
+    pub fn beat(&self) {
+        for engine in self.options.urls.keys() {
+            if let Ok(file) = std::fs::OpenOptions::new().write(true).open(self.run_file(*engine)) {
+                let _ = file.set_modified(std::time::SystemTime::now());
+            }
+        }
     }
 
     async fn start(&self, engine: EngineId, start: StartOptions) -> Result<(), String> {
@@ -339,6 +415,8 @@ impl CloneServers {
             instance.clone(),
             "--mem-limit-mb".into(),
             start.limit_mb.to_string(),
+            "--alive".into(),
+            text(&self.run_file(engine)),
         ];
         let plain = (text(&python), args.clone());
         let limited = with_limits(&platform, &plain.0, &args, Some(start.limit_mb));
@@ -438,19 +516,122 @@ impl CloneServers {
     }
 }
 
-/// SIGTERM (Windows: taskkill of the tree).
-fn kill(pid: u32) {
+/// SIGTERM, or SIGKILL when `hard` (Windows: taskkill of the tree, which is hard already).
+fn end(pid: u32, hard: bool) {
     #[cfg(windows)]
-    super::jobs::taskkill(pid);
+    {
+        let _ = hard;
+        super::jobs::taskkill(pid);
+    }
     #[cfg(unix)]
     if let Ok(pid) = i32::try_from(pid) {
         // SAFETY: kill only sends a signal; a process already gone answers ESRCH, which is fine.
         unsafe {
-            libc::kill(pid, libc::SIGTERM);
+            libc::kill(pid, if hard { libc::SIGKILL } else { libc::SIGTERM });
         }
     }
     #[cfg(not(any(unix, windows)))]
-    let _ = pid;
+    let _ = (pid, hard);
+}
+
+/// Whether the process ends within this time.
+async fn gone_within(pid: u32, limit: Duration) -> bool {
+    let deadline = tokio::time::Instant::now() + limit;
+    loop {
+        if !running(pid) {
+            return true;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Whether the process is there; one that ended and is not collected yet is not.
+#[cfg(unix)]
+fn running(pid: u32) -> bool {
+    let Ok(id) = i32::try_from(pid) else { return false };
+    // SAFETY: signal 0 only asks whether the process is there.
+    if unsafe { libc::kill(id, 0) } != 0 {
+        return false;
+    }
+    !state_of(pid).starts_with('Z')
+}
+
+/// The process's state by its letter; empty when it cannot be told, and then the process counts as there.
+#[cfg(target_os = "linux")]
+fn state_of(pid: u32) -> String {
+    // «pid (name) S …»: the name may hold anything, brackets too. No `ps` here: a container may have none.
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+    stat.rsplit(") ").next().unwrap_or_default().to_string()
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn state_of(pid: u32) -> String {
+    ps(pid, "stat=")
+}
+
+#[cfg(windows)]
+fn running(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+    // SAFETY: the handle is ours, checked and closed.
+    unsafe {
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if process.is_null() {
+            return false;
+        }
+        let there = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+        CloseHandle(process);
+        there
+    }
+}
+
+/// One column of `ps` for one process; empty when it is gone.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn ps(pid: u32, column: &str) -> String {
+    std::process::Command::new("ps")
+        .args(["-ww", "-o", column, "-p", &pid.to_string()])
+        .stdin(Stdio::null())
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+/// A process's command line, on Windows its program's path; empty when it is gone or is not told.
+#[cfg(target_os = "linux")]
+fn command_line(pid: u32) -> String {
+    let line = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    String::from_utf8_lossy(&line).replace('\0', " ").trim().to_string()
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn command_line(pid: u32) -> String {
+    ps(pid, "command=")
+}
+
+#[cfg(windows)]
+fn command_line(pid: u32) -> String {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    let mut path = [0u16; 1024];
+    let mut length = path.len() as u32;
+    // SAFETY: the handle is ours, checked and closed; the buffer's length goes with it.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return String::new();
+        }
+        let told = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut length);
+        CloseHandle(process);
+        if told == 0 {
+            return String::new();
+        }
+    }
+    String::from_utf16_lossy(&path[..length as usize])
 }
 
 /// The last meaningful line of a server's log: why it did not start.
@@ -791,6 +972,93 @@ mod tests {
         }
         #[cfg(not(unix))]
         assert!(!status.success(), "{status:?}");
+    }
+
+    /// A program that looks like a voice server of these voices and does not hear a request to end, as every server the
+    /// app started did (25.12: the app's blocked signals went to its children).
+    #[cfg(unix)]
+    fn deaf_server(voices: &Path) -> std::process::Child {
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", "trap '' TERM; echo deaf; while :; do sleep 0.2; done", "server.py"])
+            .args(["--engine", "omnivoice", "--voices"])
+            .arg(voices)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Its first word says the trap is set.
+        let mut said = [0u8; 5];
+        std::io::Read::read_exact(child.stdout.as_mut().unwrap(), &mut said).unwrap();
+        child
+    }
+
+    #[cfg(unix)]
+    fn run_file(fixture: &Fixture, pid: u32) -> PathBuf {
+        std::fs::create_dir_all(fixture.path("run")).unwrap();
+        let file = fixture.path("run").join("omnivoice.json");
+        let run = serde_json::json!({"pid": pid, "port": fixture.port, "instance": "ours", "startedAt": ""});
+        std::fs::write(&file, run.to_string()).unwrap();
+        file
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_server_deaf_to_a_request_is_killed_also_when_it_is_too_busy_to_answer() {
+        use std::os::unix::process::ExitStatusExt;
+        let fixture = Fixture::new();
+        let mut child = deaf_server(&fixture.path("voices"));
+        let file = run_file(&fixture, child.id());
+        // Nothing answers on the port: the run file and the command line say whose the process is.
+        drop(fixture.listener.lock().unwrap().take());
+        let clone = fixture.make(FakeSpawner::new(|_, _| Spawned { pid: None, exited: never() }));
+        assert!(clone.stop(EngineId::Omnivoice).await);
+        assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGKILL));
+        assert!(!file.exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_number_in_the_run_file_that_is_another_programs_by_now_is_left_alone() {
+        let fixture = Fixture::new();
+        // The same server of another app's voices.
+        let mut child = deaf_server(Path::new("/another/home/voices"));
+        let file = run_file(&fixture, child.id());
+        drop(fixture.listener.lock().unwrap().take());
+        let clone = fixture.make(FakeSpawner::new(|_, _| Spawned { pid: None, exited: never() }));
+        assert!(!clone.stop(EngineId::Omnivoice).await);
+        assert!(child.try_wait().unwrap().is_none(), "it runs on");
+        assert!(!file.exists(), "ours is gone, and so is the word of it");
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_server_of_ours_left_without_its_run_file_is_ours_again_and_ends_with_the_rest() {
+        let fixture = Fixture::new();
+        let mut child = deaf_server(&fixture.path("voices"));
+        let (_body, _server) = fixture.answer(serde_json::json!(
+            {"server": "clone-server", "engine": "omnivoice", "instance": "left", "pid": child.id()}
+        ));
+        std::fs::create_dir_all(fixture.path("run")).unwrap();
+        let clone = fixture.make(FakeSpawner::new(|_, _| panic!("one is up already")));
+        let health = clone.health(EngineId::Omnivoice, 1_500).await.unwrap();
+        clone.take_over(EngineId::Omnivoice, &health);
+        assert_eq!(clone.read_run(EngineId::Omnivoice).unwrap().instance, "left");
+        assert!(clone.stop(EngineId::Omnivoice).await);
+        assert!(!child.wait().unwrap().success());
+        assert!(clone.read_run(EngineId::Omnivoice).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_run_files_are_touched_while_the_gateway_lives() {
+        let fixture = Fixture::new();
+        let file = run_file(&fixture, 2);
+        let old = std::time::SystemTime::now() - Duration::from_secs(600);
+        std::fs::OpenOptions::new().write(true).open(&file).unwrap().set_modified(old).unwrap();
+        fixture.make(FakeSpawner::new(|_, _| Spawned { pid: None, exited: never() })).beat();
+        assert!(std::fs::metadata(&file).unwrap().modified().unwrap().elapsed().unwrap() < Duration::from_secs(60));
+        assert!(std::fs::read_to_string(&file).unwrap().contains("ours"), "only the time is new");
     }
 
     #[test]

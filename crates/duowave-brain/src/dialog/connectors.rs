@@ -16,9 +16,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::core::capabilities::CapabilityName;
 use crate::core::identity::{can, Principal};
-use crate::core::private::Private;
-use crate::dialog::llm::{LlmTool, ToolCall};
+use crate::core::private::{Private, Thing};
+use crate::dialog::llm::{LlmPicture, LlmTool, ToolCall};
 use crate::dialog::ToolOutcome;
+use crate::talk::given::Piece;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -174,6 +175,9 @@ struct Left {
     /// The private words are for the person alone (`for_the_person`).
     own: bool,
     asks: Option<Asks>,
+    given: Vec<Piece>,
+    pictures: Vec<LlmPicture>,
+    long: bool,
 }
 
 /// An app asked the person something by its tool («Отправить Анне: …?») and waits: a yes or a no on this device is its
@@ -214,6 +218,21 @@ impl Told {
         self.left().line.take()
     }
 
+    /// What the run gave beside its text (docs/plans/show-in-chat.md): pieces the text names, and its pictures made
+    /// small for a model that sees.
+    pub fn gave(&self, pieces: Vec<Piece>, pictures: Vec<LlmPicture>) {
+        let mut left = self.left();
+        left.given.extend(pieces);
+        left.pictures.extend(pictures);
+    }
+
+    /// The pictures that came with the run's private words; without such words, nobody's.
+    pub fn beside(&self, things: Vec<Thing>) {
+        if let Some(private) = &mut self.left().private {
+            private.things = things;
+        }
+    }
+
     /// The run's text is private words the model may read for this answer (core/private.rs, `model_may_read`).
     pub fn private(&self, private: Private) {
         self.left().private = Some(private);
@@ -224,6 +243,11 @@ impl Told {
         let mut left = self.left();
         left.private = Some(private);
         left.own = true;
+    }
+
+    /// The answer after this run may be long and is said whole (`ToolOutcome::long`).
+    pub fn at_length(&self) {
+        self.left().long = true;
     }
 
     /// The run's text is the app's question, and its dialog goes on with the person's answer.
@@ -348,6 +372,8 @@ impl ContributedTools for ConnectorRegistry {
 /// The connectors' tools offered in one answer: what the model sees, and how to run a call of one.
 pub struct ContributedOffer {
     pub tools: Vec<LlmTool>,
+    /// Those a turn offers only once it has something for them (`ToolBox::held_back`).
+    pub held_back: Vec<LlmTool>,
     index: HashMap<String, ToolContribution>,
 }
 
@@ -357,15 +383,18 @@ impl ContributedOffer {
     pub fn new(contributions: Vec<ToolContribution>, taken: &[LlmTool]) -> Option<ContributedOffer> {
         let mut index = HashMap::new();
         let mut tools = Vec::new();
+        let mut held_back = Vec::new();
         for contribution in contributions {
             let name = contribution.tool.name.clone();
             if taken.iter().any(|tool| tool.name == name) || index.contains_key(&name) {
                 continue;
             }
-            tools.push(contribution.tool.clone());
+            let waits = [crate::talk::given::SHOW, crate::talk::subject::LOOK].contains(&name.as_str());
+            let to = if waits { &mut held_back } else { &mut tools };
+            to.push(contribution.tool.clone());
             index.insert(name, contribution);
         }
-        (!tools.is_empty()).then_some(ContributedOffer { tools, index })
+        (!index.is_empty()).then_some(ContributedOffer { tools, held_back, index })
     }
 
     pub fn owns(&self, name: &str) -> bool {
@@ -421,11 +450,12 @@ impl ContributedOffer {
         let since = crate::utils::time::now_ms();
         let kept_of = context.clone();
         let ran = (contribution.run)(call.input.clone(), context).await;
-        let (private, own, asks) = {
+        let (private, own, asks, given, pictures, long) = {
             let mut left = told.left();
-            (left.private.take(), left.own, left.asks.take())
+            let gave = (std::mem::take(&mut left.given), std::mem::take(&mut left.pictures));
+            (left.private.take(), left.own, left.asks.take(), gave.0, gave.1, left.long)
         };
-        match ran {
+        let outcome = match ran {
             // An app's question is said as it is, and the answer ends there: the person's reply is the app's. So are
             // private words it says itself.
             Ok(text) if own || asks.is_some() => ToolOutcome { asks, private, ..ToolOutcome::spoken(text) },
@@ -448,7 +478,8 @@ impl ContributedOffer {
                 (None, Some(words)) => ToolOutcome::refused(words.0.clone()),
                 (None, None) => ToolOutcome::error(format!("error: {error}")),
             },
-        }
+        };
+        ToolOutcome { given, pictures, long, ..outcome }
     }
 }
 

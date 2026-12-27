@@ -92,6 +92,7 @@ export default {
     seatTouch: 'ScreenWave',
     reasonSeat: 'модель места',
     reasonBackup: 'подхватила «Запасная»',
+    reasonSight: 'видит картинки, а выбранная нет',
     reasonCommand: 'правило: команда',
     reasonHard: 'правило: трудная фраза',
     reasonShort: 'правило: короткая фраза',
@@ -257,6 +258,7 @@ export default {
     assignAll: 'Все работы',
     assignPlaces: 'Работы в его проектах',
     assignNamed: 'Только когда назову',
+    assignOff: 'Ничего не поручать',
     canStart: 'начать работу',
     canList: 'показать свои работы',
     canTell: 'принять дополнение к заданию',
@@ -284,6 +286,7 @@ export default {
     wayReview: 'С проверкой',
     wayPlan: 'С планом',
     goOn: 'Продолжить',
+    goOnWith: 'Что сделать дальше',
     openIn: (system: string) => `Открыть в «${system}»`,
     // «Передать…» (docs/plans/course-and-lessons.md, раздел 3)
     hand: 'Передать…',

@@ -71,13 +71,15 @@ function fileWords(file: ResultView['file']): string {
     return file.look === 'first' ? looks.document : looks.none;
 }
 
-/** The sorts of «Результаты», in the order they stand there. */
-export const SORTS: Array<{ id: ResultSort; icon: KIcon }> = [
+/** The sorts of «Результаты», in the order they stand there: what was made and kept, the kinds, what the chat showed. */
+export const SORTS: Array<{ id: ResultSort; icon?: KIcon }> = [
+    { id: 'main' },
     { id: 'page', icon: KPage },
     { id: 'file', icon: KFile },
     { id: 'plug', icon: KPlug },
     { id: 'chat', icon: KChat },
     { id: 'apps', icon: KApps },
+    { id: 'shown', icon: KPicture },
 ];
 
 /** Why nothing is drawn, and what can be done: `opens` as the hub says of «Открыть в…», which a phone and an archive lack. */

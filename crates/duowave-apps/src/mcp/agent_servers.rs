@@ -16,6 +16,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::mcp_tools::{fingerprint, normalize_schema, ListedTool};
+use crate::core::danger::Danger;
 use crate::core::identity::Principal;
 use crate::talk::system::ToolUse;
 
@@ -45,6 +46,8 @@ pub struct Passed {
     pub tool: ListedTool,
     /// Asked first: it may change something outside, or its run is paid.
     pub asks: bool,
+    /// What its yes allows, by its marks: a paid run, a removal, a reach outside. None: nothing it says of itself.
+    pub danger: Option<Danger>,
     /// Its run takes long («В фоне»): the call waits as long as a background work.
     pub long: bool,
     /// The grant a caller needs besides `agent.servers`: a server that acts as a capability (`use:smart_home`) keeps
@@ -70,7 +73,15 @@ pub trait Servers: Send + Sync {
     /// The tools passed to agents now, in a stable order.
     fn passed(&self) -> Vec<Passed>;
     /// One called with its arguments (the task already taken off): its answer, or why not in words.
-    async fn call(&self, passed: &Passed, arguments: Map<String, Value>, caller: &Principal) -> Result<Called, String>;
+    /// `whose`: the person the agent's task is for, who may then see what the server gives beside its words; none: a
+    /// call of no task, whose pictures stay a word of its answer.
+    async fn call(
+        &self,
+        passed: &Passed,
+        arguments: Map<String, Value>,
+        caller: &Principal,
+        whose: Option<String>,
+    ) -> Result<Called, String>;
     /// The window a call made stands at this work of the agent: the window's messages go to the agent.
     fn view_at(&self, _view: &str, _work: &str) {}
 }
@@ -191,6 +202,7 @@ mod tests {
             server_title: "Exa".into(),
             tool,
             asks: false,
+            danger: None,
             long: false,
             needs: None,
             web: true,

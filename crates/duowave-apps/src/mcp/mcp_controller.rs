@@ -331,7 +331,8 @@ pub struct ViewCallBody {
 }
 
 /// `POST /api/v1/mcp/views/{id}/call` `{name, arguments?, confirmed?}` → `{result}` as the server gave it, or
-/// `{confirm: {tool, text, destructive, paid}}`: ask the person, then call again with `confirmed: true`.
+/// `{confirm: {tool, text, destructive, paid}}`: ask the person, then call again with `confirmed: true`. 403 where such
+/// a yes does not count (docs/plans/dangerous-yes.md).
 pub async fn view_call(
     Uses(mcp): Uses<Arc<McpService>>,
     caller: Caller,
@@ -340,7 +341,7 @@ pub async fn view_call(
 ) -> ApiResult<ViewCall> {
     let principal = viewer(&caller)?;
     let arguments = body.arguments.unwrap_or_default();
-    Ok(ok(mcp.view_call(&id, principal, &body.name, arguments, body.confirmed).await?))
+    Ok(ok(mcp.view_call(&id, principal, caller.place(), &body.name, arguments, body.confirmed).await?))
 }
 
 #[derive(Debug, Default, Deserialize)]

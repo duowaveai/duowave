@@ -348,6 +348,7 @@ export function Line({
     onDropFiles,
     onUse,
     shape,
+    ringed,
 }: {
     children: ComponentChildren;
     label: string;
@@ -364,6 +365,8 @@ export function Line({
     /** The person came to this line: a press on it, the focus in it. */
     onUse?: () => void;
     shape?: 'pill';
+    /** What is typed goes somewhere else than usual: into the list of marks. */
+    ringed?: boolean;
 }) {
     const drop = useFileDrop(onDropFiles);
     const [tall, setTall] = useState(false);
@@ -380,7 +383,7 @@ export function Line({
             {above && <div class="k-line-over">{above}</div>}
             {chips && <div class="k-line-chips">{chips}</div>}
             <div class="k-line-row">
-                <div ref={box} class={`k-line${shape === 'pill' ? ' is-pill' : ''}${tall ? ' is-tall' : ''}`} role="group" aria-label={label}>
+                <div ref={box} class={`k-line${shape === 'pill' ? ' is-pill' : ''}${tall ? ' is-tall' : ''}${ringed ? ' is-marks' : ''}`} role="group" aria-label={label}>
                     {children}
                 </div>
                 {beside}

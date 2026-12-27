@@ -17,13 +17,14 @@ export interface LanguageInfo {
     hidden?: boolean;
 }
 
+/** In the order of every choice of a language: English first, Russian lower among the rest (owner, 25.12). */
 export const LANGUAGES: LanguageInfo[] = [
-    { code: 'ru', name: 'Русский', english: 'Russian', builtIn: true },
     { code: 'en', name: 'English', english: 'English', builtIn: true },
     { code: 'de', name: 'Deutsch', english: 'German' },
     { code: 'es', name: 'Español', english: 'Spanish' },
     { code: 'fr', name: 'Français', english: 'French' },
     { code: 'pt', name: 'Português', english: 'Portuguese' },
+    { code: 'ru', name: 'Русский', english: 'Russian', builtIn: true },
     { code: 'uk', name: 'Українська', english: 'Ukrainian' },
     { code: 'tr', name: 'Türkçe', english: 'Turkish' },
     { code: 'id', name: 'Bahasa Indonesia', english: 'Indonesian' },

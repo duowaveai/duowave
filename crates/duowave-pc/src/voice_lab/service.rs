@@ -20,7 +20,7 @@ use super::clone_engines::{
     flavour, spec, verdict, Device, EngineId, EngineSpec, Flavour, Verdict, ENGINE_IDS, PACKAGES_MB,
 };
 use super::clone_servers::{
-    CloneServers, CloneServersOptions, ProcessSpawner, ServerSpawner, ServerState, StartOptions,
+    CloneServers, CloneServersOptions, ProcessSpawner, ServerSpawner, ServerState, StartOptions, BEAT_EVERY,
 };
 use super::engine_installer::{install_engine, python_of, InstallPlan};
 use super::jobs::{
@@ -405,6 +405,15 @@ impl VoiceLabService {
         tokio::spawn(async move {
             let info = lab.platform(false).await;
             tracing::info!("own voices: {}", describe_platform(&info));
+        });
+        // The voices' servers see that the app is alive; it holds the lab weakly.
+        let lab = Arc::downgrade(self);
+        tokio::spawn(async move {
+            while let Some(lab) = lab.upgrade() {
+                lab.servers.beat();
+                drop(lab);
+                tokio::time::sleep(BEAT_EVERY).await;
+            }
         });
     }
 
@@ -1008,9 +1017,8 @@ impl VoiceLabService {
 
     /// No own voice speaks any more: their servers give their memory back.
     pub async fn release(&self) {
-        for engine in ENGINE_IDS {
-            self.servers.stop(engine).await;
-        }
+        // All at once: leaving the app waits for them a few seconds only.
+        futures::future::join_all(ENGINE_IDS.map(|engine| self.servers.stop(engine))).await;
     }
 
     async fn ensure(self: &Arc<Self>, engine: EngineId, anyway: bool) -> Result<(), ApiError> {
@@ -1059,7 +1067,7 @@ impl VoiceLabService {
             .entry(engine)
             .or_insert_with(|| {
                 let lab = Arc::downgrade(self);
-                let voices = lab.clone();
+                let (voices, stuck) = (lab.clone(), lab.clone());
                 let route = SpeechRoute::limited(
                     &self.servers.url(engine),
                     self.config.timeout_ms,
@@ -1070,6 +1078,11 @@ impl VoiceLabService {
                         }
                     })),
                 );
+                let route = route.with_restart(Box::new(move || {
+                    if let Some(lab) = stuck.upgrade() {
+                        lab.unstick(engine);
+                    }
+                }));
                 // A character of several languages says each phrase in the voice of its language.
                 Arc::new(
                     route.with_voices(Box::new(move |voice, letters| voices.upgrade()?.store.said_by(voice, letters))),
@@ -1081,20 +1094,46 @@ impl VoiceLabService {
     /// A synthesis found the server gone (crashed, killed by its memory ceiling, the Mac restarted): start it again,
     /// once in a while.
     fn revive(self: &Arc<Self>, engine: EngineId) {
-        {
-            let mut restarted = locked(&self.restarted_at);
-            if restarted.get(&engine).is_some_and(|at| at.elapsed() < RESTART_PAUSE) {
-                return;
-            }
-            restarted.insert(engine, Instant::now());
+        if self.restarted_lately(engine) {
+            return;
         }
         tracing::warn!("own voice server {engine} does not answer: starting it again");
         let lab = self.clone();
         tokio::spawn(async move {
-            if let Err(error) = lab.ensure(engine, true).await {
-                tracing::warn!("own voice server {engine}: {}", error.message);
-            }
+            // One that is there and silent holds the port of the new one.
+            lab.servers.end_silent(engine).await;
+            lab.start_again(engine).await;
         });
+    }
+
+    /// A phrase never ended: the server is stuck in it and holds every next one. It is ended, whatever it does, and
+    /// started again.
+    fn unstick(self: &Arc<Self>, engine: EngineId) {
+        if self.restarted_lately(engine) {
+            return;
+        }
+        tracing::warn!("own voice server {engine} is stuck in a phrase: starting it again");
+        let lab = self.clone();
+        tokio::spawn(async move {
+            lab.servers.stop(engine).await;
+            lab.start_again(engine).await;
+        });
+    }
+
+    async fn start_again(self: &Arc<Self>, engine: EngineId) {
+        if let Err(error) = self.ensure(engine, true).await {
+            tracing::warn!("own voice server {engine}: {}", error.message);
+        }
+    }
+
+    /// Whether it was started again a moment ago; if not, it is being now.
+    fn restarted_lately(&self, engine: EngineId) -> bool {
+        let mut restarted = locked(&self.restarted_at);
+        if restarted.get(&engine).is_some_and(|at| at.elapsed() < RESTART_PAUSE) {
+            return true;
+        }
+        restarted.insert(engine, Instant::now());
+        false
     }
 
     fn start_job<W, F>(

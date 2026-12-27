@@ -559,21 +559,25 @@ pub struct DeviceState {
     me: Weak<DeviceState>,
 }
 
-static SHARED: OnceLock<Arc<DeviceState>> = OnceLock::new();
+static SHARED: RwLock<Option<Arc<DeviceState>>> = RwLock::new(None);
 
 /// The gateway's own: set at start (app.rs), or this machine by itself where nothing set it (the workshop's terminal).
 pub fn shared() -> Arc<DeviceState> {
-    SHARED
-        .get_or_init(|| {
-            let here = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-            DeviceState::new(Box::new(Machine::new(here, None, Instant::now())))
-        })
-        .clone()
+    if let Some(state) = SHARED.read().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() {
+        return state.clone();
+    }
+    let mut shared = SHARED.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let alone = || {
+        let here = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        DeviceState::new(Box::new(Machine::new(here, None, Instant::now())))
+    };
+    shared.get_or_insert_with(alone).clone()
 }
 
-/// The gateway's own, once at start; false when one already stands.
-pub fn set_shared(state: Arc<DeviceState>) -> bool {
-    SHARED.set(state).is_ok()
+/// The gateway's own, at its start. The one set last stands: the desktop app starts its gateway again inside one
+/// program, and the one before knows no other device of the home any more.
+pub fn set_shared(state: Arc<DeviceState>) {
+    *SHARED.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(state);
 }
 
 impl DeviceState {
@@ -977,6 +981,17 @@ mod tests {
             state.snapshot();
         }
         assert_eq!(probe.0.load(Ordering::SeqCst), 1);
+    }
+
+    /// The gateway started again inside one program (the first password, a new port): the apps are told by the one that
+    /// goes now.
+    #[test]
+    fn the_shared_state_is_of_the_gateway_started_last() {
+        let (before, after) = (fixed(), fixed());
+        set_shared(before.clone());
+        assert!(Arc::ptr_eq(&shared(), &before));
+        set_shared(after.clone());
+        assert!(Arc::ptr_eq(&shared(), &after));
     }
 
     #[test]

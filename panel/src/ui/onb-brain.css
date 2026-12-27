@@ -1,12 +1,5 @@
-/* Onboarding step 3, «Кто думает» (screens/onb/brain.tsx): the chips, the card of the chosen way, the sign-in wait,
-   the key form. Kit look only (--k-*). */
-
-.onb-cap { margin: 0; font-weight: 500; }
-
-.onb-who { display: flex; flex-direction: column; gap: 10px; }
-.onb-who-chip[aria-checked='true'] { background: var(--k-surface); box-shadow: var(--k-ring-strong); }
-.onb-who-tag { height: 20px; padding: 0 7px; margin-left: 6px; font-size: 11px; border-radius: 6px; }
-.onb-who-card { display: flex; flex-direction: column; gap: 8px; min-height: 64px; justify-content: center; }
+/* A state in a line, the sign-in wait and a field with its button (screens/onb/brain.tsx, sign-in-card.tsx, answer.tsx).
+   Kit look only (--k-*). */
 
 /* A line of the card: mark, two lines, an action at the right. */
 .onb-said { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -22,7 +15,6 @@
 /* The sign-in wait: the steps of ui/sign-in.tsx stay folded until «Не вернулось само?»; an error shows at once. */
 .onb-wait { display: flex; flex-direction: column; gap: 6px; }
 .onb-wait .onb-wait-manual { margin-left: 44px; color: var(--k-sub); }
-.onb-who-card .k-link-button, .onb-key > .k-link-button, .onb-local > .k-link-button { color: var(--k-sub); }
 .onb-wait-steps:not(.is-open) .k-win-x-column > .k-sub,
 .onb-wait-steps:not(.is-open) .k-win-x-column > .k-link,
 .onb-wait-steps:not(.is-open) .k-win-x-column > form { display: none; }
@@ -34,8 +26,6 @@
 .onb-inline-form { display: flex; align-items: flex-start; gap: 10px; }
 .onb-inline-form > .k-field { flex: 1; min-width: 0; }
 .onb-inline-form > .k-btn { margin-top: 26px; flex: none; }
-.onb-key { display: flex; flex-direction: column; gap: 8px; }
-.onb-key-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .onb-problem { color: var(--k-danger); }
 
 @media (max-width: 760px) {
@@ -43,6 +33,4 @@
     .onb-said-end { width: 100%; padding-left: 44px; box-sizing: border-box; }
     .onb-inline-form { flex-direction: column; align-items: stretch; }
     .onb-inline-form > .k-btn { margin-top: 0; }
-    .onb-key-more { grid-template-columns: minmax(0, 1fr); }
 }
-.onb-who-card .onb-who-more { align-self: flex-start; }

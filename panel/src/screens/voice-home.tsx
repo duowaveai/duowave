@@ -30,7 +30,7 @@ import { HearingModelsWindow, HomeVoiceRow, OwnVoiceWindow, VoicesWindow, listen
 import { SaySheet } from './say';
 import { useVariants } from './variants';
 import { KPackage, KSound } from './voice-icons';
-import { AlwaysMicRow, MicKeySection, RadioRows } from './voice-input';
+import { AlwaysMicRow, MicKeySection, OwnVoiceRow, RadioRows, VoicesApartRow } from './voice-input';
 import { ListenButton } from './voice-lab';
 import { useWhereChoice } from './where-choice';
 import '../kit/areas/set-voice.css';
@@ -338,6 +338,8 @@ function HearingSection({ anchor }: { anchor?: preact.Ref<HTMLDivElement> }) {
                 />
                 <WordRow onOpen={() => setOpen('word')} />
                 <AlwaysMicRow />
+                <OwnVoiceRow />
+                <VoicesApartRow />
                 <WhereNowRow ability="hearing" onCloud={() => setOpen('cloud')} />
             </Section>
             {problem && <Note tone="danger">{problem}</Note>}
@@ -614,7 +616,8 @@ function CharacterVoiceWindow({ voice, onClose }: { voice: ReturnType<typeof use
                 />
             </WinSection>
             {tight.length > 0 && <Note tone="warn">{t.modelNoRoom(tight.map((choice) => choice.title).join(', '), planGb(tight[0].freeDiskMb))}</Note>}
-            {pickedRow && pickedRow.ramFits === false && <Note tone="warn">{w.ramShort(planGb(pickedRow.ramMb), planGb(pickedRow.freeRamMb))}</Note>}
+            {/* The one that speaks already has its memory. */}
+            {pickedRow && engine !== current && pickedRow.ramFits === false && <Note tone="warn">{w.ramShort(planGb(pickedRow.ramMb), planGb(pickedRow.freeRamMb))}</Note>}
             {plan.turbo && !plan.turbo.up && <Note>{w.turboAway(plan.turbo.name)}</Note>}
             {note && (
                 <p class={`k-set-voice-note${note.ok ? ' is-ok' : ' is-error'}`} role={note.ok ? 'status' : 'alert'}>

@@ -93,6 +93,7 @@ const bn: PartialTranslation<typeof ru> = {
     seatTouch: 'স্ক্রিন নিয়ন্ত্রণ',
     reasonSeat: 'আসনের মডেল',
     reasonBackup: 'ব্যাকআপ নিয়ে নিয়েছে',
+    reasonSight: 'ছবি দেখতে পায়, বেছে নেওয়াটি পায় না',
     reasonCommand: 'নিয়ম: কমান্ড',
     reasonHard: 'নিয়ম: কঠিন বাক্য',
     reasonShort: 'নিয়ম: ছোট বাক্য',
@@ -258,6 +259,7 @@ const bn: PartialTranslation<typeof ru> = {
     assignAll: 'সব কাজ',
     assignPlaces: 'তার প্রজেক্টের কাজ',
     assignNamed: 'শুধু নাম ধরে ডাকলে',
+    assignOff: 'কিছু দেবেন না',
     canStart: 'কাজ শুরু করা',
     canList: 'তার কাজ দেখানো',
     canTell: 'কাজে সংযোজন নেওয়া',
@@ -285,6 +287,7 @@ const bn: PartialTranslation<typeof ru> = {
     wayReview: 'রিভিউ সহ',
     wayPlan: 'প্ল্যান সহ',
     goOn: 'চালিয়ে যান',
+    goOnWith: 'এরপর কী করতে হবে',
     openIn: (system: string) => `"${system}"-এ খুলুন`,
     // “Hand over…” (docs/plans/course-and-lessons.md, section 3)
     hand: 'হস্তান্তর…',

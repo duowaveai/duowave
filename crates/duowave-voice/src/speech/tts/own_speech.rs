@@ -1,5 +1,6 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Result};
 use bytes::Bytes;
@@ -97,6 +98,40 @@ fn voices_of(answer: &serde_json::Value) -> Vec<ComputerVoice> {
     list
 }
 
+/// Who says a phrase when the chosen cloned voice cannot: its server is stuck, starting or broken. One of the
+/// computer's simple voices (Pokka, Piper, Silero), so a home that is asked is never silent (25.12).
+pub trait StandIn: Send + Sync {
+    /// The simple voice here now that reads this text, as its server is asked for it (model, voice). None: there is none.
+    fn voice(&self, text: &str) -> Option<(String, String)>;
+    /// It may be needed in a moment: its server is started, and kept for a while.
+    fn wake(&self);
+    /// The computer's own server of simple voices, while it is being started or started again: over once it is up, or
+    /// once it is not worth waiting for. A voice chosen a moment ago is said a little later, not never (28.12: the
+    /// speaker kept silent after «Да, расскажи», its new voice's server was up eight seconds later).
+    fn coming(&self) -> futures::future::BoxFuture<'static, ()> {
+        Box::pin(async {})
+    }
+}
+
+/// How long a phrase may be in work before the stand-in says it. The owner's word (25.12): longer than a few seconds,
+/// so a voice that is only slow is still heard.
+const LATE_AFTER: Duration = Duration::from_secs(15);
+/// The stand-in's server takes a few seconds to come up: it is started before it is surely needed.
+const WAKE_AFTER: Duration = Duration::from_secs(5);
+/// A phrase in work for this long holds the voice for all the next ones: its server is started again.
+const STUCK_AFTER: Duration = Duration::from_secs(60);
+/// How long nobody has been answered before the ready phrases are made.
+const QUIET_BEFORE_WARM: Duration = Duration::from_secs(8);
+/// How long the stand-in's server is waited for.
+const STAND_IN_STARTS: Duration = Duration::from_secs(20);
+
+#[derive(Debug, Clone, Copy)]
+struct Patience {
+    wake: Duration,
+    late: Duration,
+    stuck: Duration,
+}
+
 /// Phrases in flight and waiting: for tests and the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RouteLoad {
@@ -114,6 +149,10 @@ pub struct SpeechRoute {
     max_concurrent: Option<usize>,
     slots: Option<Semaphore>,
     load: Mutex<RouteLoad>,
+    /// When the phrase in work was sent, on a route of one phrase at a time.
+    sent_at: Mutex<Option<Instant>>,
+    /// Told when a phrase has been in work for minutes: the server is to be started again.
+    on_stuck: Option<Box<dyn Fn() + Send + Sync>>,
     /// Told when the server does not answer at all (refused, gone): it can be started again.
     on_unreachable: Option<Box<dyn Fn() + Send + Sync>>,
     /// Which voice of the server says a phrase in place of the chosen one (`Voices`).
@@ -135,6 +174,8 @@ impl Drop for RoutePlace<'_> {
     fn drop(&mut self) {
         let mut load = self.route.lock();
         load.active = load.active.saturating_sub(1);
+        drop(load);
+        *self.route.sent() = None;
     }
 }
 
@@ -176,6 +217,8 @@ impl SpeechRoute {
             max_concurrent,
             slots: max_concurrent.map(Semaphore::new),
             load: Mutex::new(RouteLoad::default()),
+            sent_at: Mutex::new(None),
+            on_stuck: None,
             on_unreachable,
             voices: None,
         }
@@ -184,6 +227,20 @@ impl SpeechRoute {
     /// The route of a server whose voices may speak several languages.
     pub fn with_voices(self, voices: Voices) -> SpeechRoute {
         SpeechRoute { voices: Some(voices), ..self }
+    }
+
+    /// The route of a server that can be started again when it is stuck in a phrase.
+    pub fn with_restart(self, restart: Box<dyn Fn() + Send + Sync>) -> SpeechRoute {
+        SpeechRoute { on_stuck: Some(restart), ..self }
+    }
+
+    fn sent(&self) -> std::sync::MutexGuard<'_, Option<Instant>> {
+        self.sent_at.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// How long the phrase in work has been there; None: the route is free.
+    fn in_work(&self) -> Option<Duration> {
+        self.sent().map(|at| at.elapsed())
     }
 
     /// The voice that says a phrase, and its language when the voice's owner knows it.
@@ -243,7 +300,15 @@ impl SpeechRoute {
             },
         };
         self.lock().active += 1;
+        *self.sent() = Some(Instant::now());
         Ok(RoutePlace { route: self, _permit: permit })
+    }
+
+    /// A phrase never ended: whoever runs the server starts it again.
+    fn stuck(&self) {
+        if let Some(told) = &self.on_stuck {
+            told();
+        }
     }
 
     /// The server did not answer at all: whoever runs it is told (a cloned voice's server is started again).
@@ -263,6 +328,25 @@ impl std::fmt::Debug for SpeechRoute {
             .field("load", &self.load())
             .finish()
     }
+}
+
+/// The phrase sent, and its sound; the route is told when nothing answers there.
+async fn exchange(route: &SpeechRoute, request: reqwest::RequestBuilder) -> Result<Bytes> {
+    let answer = async {
+        let response = request.send().await?;
+        let status = response.status();
+        Ok::<_, reqwest::Error>((status, response.bytes().await?))
+    };
+    let (status, bytes) = answer.await.inspect_err(|error| {
+        if unreachable(error) {
+            route.unreachable();
+        }
+    })?;
+    if !status.is_success() {
+        let text: String = String::from_utf8_lossy(&bytes).chars().take(200).collect();
+        bail!("own speech: HTTP {} {text}", status.as_u16());
+    }
+    Ok(bytes)
 }
 
 /// Whether a synthesis failed because nothing answered at all: the voice server is not up (yet).
@@ -328,6 +412,34 @@ pub struct OwnSpeech {
     http: reqwest::Client,
     /// The voices the env's server named last (`computer_voices`), for the language of one asked by its short name.
     listed: Mutex<Vec<ComputerVoice>>,
+    stand_in: std::sync::OnceLock<Arc<dyn StandIn>>,
+    patience: Patience,
+    /// When a person's phrase was last asked for: the ready ones wait for a pause (`warm`).
+    asked_at: Mutex<Option<Instant>>,
+}
+
+/// One phrase ready to be asked for: where, and in what format it comes.
+struct Asked {
+    route: Arc<SpeechRoute>,
+    request: reqwest::RequestBuilder,
+    format: String,
+}
+
+/// A phrase's work, ended when nobody waits for it any more, unless it is left to finish (`leave`).
+struct Work(Option<tokio::task::JoinHandle<Result<Bytes>>>);
+
+impl Work {
+    fn leave(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Work {
+    fn drop(&mut self) {
+        if let Some(work) = self.0.take() {
+            work.abort();
+        }
+    }
 }
 
 impl OwnSpeech {
@@ -344,7 +456,15 @@ impl OwnSpeech {
             cache: std::sync::OnceLock::new(),
             http,
             listed: Mutex::new(Vec::new()),
+            stand_in: std::sync::OnceLock::new(),
+            patience: Patience { wake: WAKE_AFTER, late: LATE_AFTER, stuck: STUCK_AFTER },
+            asked_at: Mutex::new(None),
         }
+    }
+
+    /// Who says a cloned voice's phrase when its server is stuck or not there.
+    pub fn set_stand_in(&self, stand_in: Arc<dyn StandIn>) {
+        let _ = self.stand_in.set(stand_in);
     }
 
     /// The store of ready phrases, once the gateway knows where it lives.
@@ -381,7 +501,19 @@ impl OwnSpeech {
                 cache.note(&voice, text);
                 continue;
             }
-            match (self.synthesize_fresh(text, cancel).await, self.synthesize_wav_fresh(text, cancel).await) {
+            self.pause(cancel).await;
+            if cancel.is_cancelled() {
+                return;
+            }
+            // Said once, kept in both kinds: a slow voice took twice as long to make each phrase twice.
+            let said = match self.ask(text, cancel).await {
+                Ok(said) => said,
+                Err(error) => {
+                    tracing::debug!(target: "tts", "a ready phrase is not kept: {error:#}");
+                    continue;
+                }
+            };
+            match (Self::in_opus(said.clone()).await, Self::in_wav(said).await) {
                 (Ok(opus), Ok(wav)) => {
                     cache.put(&voice, super::phrase_cache::Sound::Opus, text, &opus.audio);
                     cache.put(&voice, super::phrase_cache::Sound::Wav, text, &wav);
@@ -391,6 +523,29 @@ impl OwnSpeech {
                 }
             }
         }
+    }
+
+    /// Waits till nobody is being answered in this voice: a ready phrase takes no place of a person's (28.12: a cloned
+    /// voice made the ready ones for two minutes, and an answer waited behind each).
+    async fn pause(&self, cancel: &CancellationToken) {
+        loop {
+            let load = self.lock().route.load();
+            let asked = self.asked().map(|at| at.elapsed());
+            let quiet = asked.is_none_or(|since| since >= QUIET_BEFORE_WARM);
+            if (quiet && load.active == 0 && load.waiting == 0) || cancel.is_cancelled() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+
+    fn asked(&self) -> Option<Instant> {
+        *self.asked_at.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// A person is answered now.
+    fn person(&self) {
+        *self.asked_at.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Instant::now());
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Chosen> {
@@ -424,17 +579,16 @@ impl OwnSpeech {
     }
 
     pub async fn synthesize(&self, text: &str, cancel: &CancellationToken) -> Result<Synthesis> {
+        self.person();
         if let Some(audio) =
             self.cache.get().and_then(|cache| cache.get(&self.voice_key(text), super::phrase_cache::Sound::Opus, text))
         {
             return Ok(Synthesis { format: "audio/opus".into(), audio });
         }
-        self.synthesize_fresh(text, cancel).await
+        Self::in_opus(self.ask_or_stand_in(text, cancel).await?).await
     }
 
-    /// The phrase from the voice server, never the store.
-    async fn synthesize_fresh(&self, text: &str, cancel: &CancellationToken) -> Result<Synthesis> {
-        let (format, bytes) = self.ask(text, cancel).await?;
+    async fn in_opus((format, bytes): (String, Bytes)) -> Result<Synthesis> {
         if format == "opus" {
             return Ok(Synthesis { format: "audio/opus".into(), audio: bytes });
         }
@@ -453,16 +607,16 @@ impl OwnSpeech {
     /// server's WAV keeps its rate — only its header is written anew, whole; a server that answers in Ogg/Opus is
     /// decoded, which gives 16 kHz.
     pub async fn synthesize_wav(&self, text: &str, cancel: &CancellationToken) -> Result<Bytes> {
+        self.person();
         if let Some(wav) =
             self.cache.get().and_then(|cache| cache.get(&self.voice_key(text), super::phrase_cache::Sound::Wav, text))
         {
             return Ok(wav);
         }
-        self.synthesize_wav_fresh(text, cancel).await
+        Self::in_wav(self.ask_or_stand_in(text, cancel).await?).await
     }
 
-    async fn synthesize_wav_fresh(&self, text: &str, cancel: &CancellationToken) -> Result<Bytes> {
-        let (format, bytes) = self.ask(text, cancel).await?;
+    async fn in_wav((format, bytes): (String, Bytes)) -> Result<Bytes> {
         let wav = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
             if format == "opus" {
                 return opus_to_wav(&bytes);
@@ -475,8 +629,119 @@ impl OwnSpeech {
         Ok(Bytes::from(wav))
     }
 
+    /// The phrase in the chosen voice, or in the stand-in's when a cloned voice is late with it or cannot say it. Late
+    /// is by the phrase in work: the ones behind it in the queue are not late while it goes on. A phrase left behind
+    /// is finished for nobody, so the queue knows when the server is free; one that never ends has it started again.
+    async fn ask_or_stand_in(&self, text: &str, cancel: &CancellationToken) -> Result<(String, Bytes)> {
+        let stand_in = self.stand_in.get().filter(|_| {
+            // Only for a cloned voice, and never a cloud's: private words come here too.
+            !Arc::ptr_eq(&self.lock().route, &self.env_route)
+                && crate::operations::networks::is_local_url(Some(self.env_route.base_url()))
+        });
+        let Some(stand_in) = stand_in else { return self.ask(text, cancel).await };
+        let Asked { route, request, format } = self.request_of(text);
+        let sent = Arc::new(AtomicBool::new(false));
+        let Patience { late, stuck, .. } = self.patience;
+        let mut work = Work(Some(tokio::spawn({
+            let (route, sent, cancel) = (route.clone(), sent.clone(), cancel.clone());
+            async move {
+                let place = route.acquire(&cancel).await?;
+                sent.store(true, Ordering::SeqCst);
+                let began = Instant::now();
+                let answered = tokio::time::timeout(stuck, exchange(&route, request)).await;
+                drop(place);
+                let answer =
+                    answered.unwrap_or_else(|_| Err(anyhow!("own speech: no answer in {} s", stuck.as_secs())));
+                // The minute is over, or the silent connection broke before it (reqwest gives one up after about half a
+                // minute): the server is stuck all the same. An answer that refuses the phrase is an answer.
+                let silent = |error: &anyhow::Error| !error.to_string().contains("HTTP ");
+                if began.elapsed() >= late && answer.as_ref().is_err_and(silent) {
+                    route.stuck();
+                }
+                answer
+            }
+        })));
+        let asked_at = Instant::now();
+        let mut woken = false;
+        let why = loop {
+            let Some(running) = work.0.as_mut() else { bail!("own speech cancelled") };
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => bail!("own speech cancelled"),
+                done = running => {
+                    work.leave();
+                    match done.map_err(|error| anyhow!("own speech: {error}")).and_then(|answer| answer) {
+                        Ok(bytes) => return Ok((format, bytes)),
+                        Err(_) if cancel.is_cancelled() => bail!("own speech cancelled"),
+                        Err(error) => break error,
+                    }
+                }
+                _ = tokio::time::sleep(self.patience.wake.min(Duration::from_millis(250))) => {
+                    let in_work = route.in_work().unwrap_or_default();
+                    if in_work >= self.patience.wake && !woken {
+                        woken = true;
+                        if stand_in.voice(text).is_some() {
+                            stand_in.wake();
+                        }
+                    }
+                    // With nobody to stand in the phrase is waited for as long as before.
+                    if in_work >= self.patience.late && stand_in.voice(text).is_some() {
+                        break anyhow!("no answer in {} s", asked_at.elapsed().as_secs());
+                    }
+                    if in_work >= Duration::from_millis(route.timeout_ms()).max(self.patience.late) {
+                        if sent.load(Ordering::SeqCst) {
+                            work.leave();
+                        }
+                        bail!("own speech: no answer in {} s", asked_at.elapsed().as_secs());
+                    }
+                }
+            }
+        };
+        if sent.load(Ordering::SeqCst) {
+            work.leave();
+        }
+        let Some((model, voice)) = stand_in.voice(text) else { return Err(why) };
+        tracing::warn!(target: "tts", "the chosen voice does not say a phrase ({why:#}): {model}/{voice} stands in");
+        stand_in.wake();
+        let deadline = Instant::now() + STAND_IN_STARTS;
+        loop {
+            match self.synthesize_wav_as(&model, &voice, text, cancel).await {
+                Ok(wav) => return Ok(("wav".into(), wav)),
+                Err(error) if is_unreachable(&error) && Instant::now() < deadline => tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_millis(300)) => {}
+                    _ = cancel.cancelled() => bail!("own speech cancelled"),
+                },
+                Err(error) if cancel.is_cancelled() => return Err(error),
+                Err(error) => {
+                    tracing::warn!(target: "tts", "the stand-in voice {model}/{voice} does not speak: {error:#}");
+                    // The chosen voice's own reason: it is what is to be put right.
+                    return Err(why);
+                }
+            }
+        }
+    }
+
     /// One phrase asked of the voice server: the format it answered in (`opus`, or a WAV) and its bytes.
     async fn ask(&self, text: &str, cancel: &CancellationToken) -> Result<(String, Bytes)> {
+        if let Some(server) = self.stand_in.get().filter(|_| Arc::ptr_eq(&self.lock().route, &self.env_route)) {
+            tokio::select! {
+                _ = server.coming() => {}
+                _ = cancel.cancelled() => bail!("own speech cancelled"),
+            }
+        }
+        let Asked { route, request, format } = self.request_of(text);
+        let place = route.acquire(cancel).await?;
+        let request = request.timeout(Duration::from_millis(route.timeout_ms()));
+        let answered = tokio::select! {
+            answered = exchange(&route, request) => answered,
+            _ = cancel.cancelled() => Err(anyhow!("own speech cancelled")),
+        };
+        drop(place);
+        Ok((format, answered?))
+    }
+
+    /// The request for a phrase in the voice chosen now.
+    fn request_of(&self, text: &str) -> Asked {
         let (config, route) = {
             let chosen = self.lock();
             (chosen.config.clone(), chosen.route.clone())
@@ -500,38 +765,11 @@ impl OwnSpeech {
             "input": input,
             "response_format": format,
         });
-        let place = route.acquire(cancel).await?;
-        let mut request = self
-            .http
-            .post(format!("{}/audio/speech", route.base_url()))
-            .json(&body)
-            .timeout(Duration::from_millis(route.timeout_ms()));
+        let mut request = self.http.post(format!("{}/audio/speech", route.base_url())).json(&body);
         if let Some(key) = api_key {
             request = request.bearer_auth(key);
         }
-        let exchange = async {
-            let response = request.send().await?;
-            let status = response.status();
-            Ok::<_, reqwest::Error>((status, response.bytes().await?))
-        };
-        let answered = tokio::select! {
-            answered = exchange => answered,
-            _ = cancel.cancelled() => {
-                drop(place);
-                bail!("own speech cancelled");
-            }
-        };
-        drop(place);
-        let (status, bytes) = answered.inspect_err(|error| {
-            if unreachable(error) {
-                route.unreachable();
-            }
-        })?;
-        if !status.is_success() {
-            let text: String = String::from_utf8_lossy(&bytes).chars().take(200).collect();
-            bail!("own speech: HTTP {} {text}", status.as_u16());
-        }
-        Ok((format, bytes))
+        Asked { route, request, format }
     }
 
     /// A voice of the computer's own server (Silero, Piper), chosen by the asker, apart from the household's: WAV as
@@ -944,6 +1182,143 @@ mod tests {
             error.to_string(),
             "resampling 360000 samples from 1000 Hz to 48000 Hz makes 17280000: more than 14400000"
         );
+    }
+
+    struct Simple {
+        woken: AtomicUsize,
+        here: bool,
+    }
+
+    impl StandIn for Simple {
+        fn voice(&self, _text: &str) -> Option<(String, String)> {
+            self.here.then(|| ("piper".to_string(), "ru_RU-irina-medium".to_string()))
+        }
+
+        fn wake(&self) {
+            self.woken.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// A cloned voice over a server that takes `slow_ms` for a phrase, a simple one beside it, and the server's
+    /// restarts counted. Late after 300 ms, stuck after 900.
+    async fn cloned(
+        slow_ms: u64,
+        here: bool,
+    ) -> (Arc<OwnSpeech>, Arc<Heard>, Arc<Heard>, Arc<Simple>, Arc<AtomicUsize>, Arc<SpeechRoute>) {
+        let (url, simple) = voice_server(500.0, 22050, 0).await;
+        let (slow_url, slow) = voice_server(300.0, 24000, slow_ms).await;
+        let restarts = Arc::new(AtomicUsize::new(0));
+        let counter = restarts.clone();
+        let route = SpeechRoute::limited(&slow_url, 600, 1, None).with_restart(Box::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+        let route = Arc::new(route);
+        let mut speech = OwnSpeech::new(config(&url, "wav"));
+        let ms = Duration::from_millis;
+        speech.patience = Patience { wake: ms(100), late: ms(300), stuck: ms(900) };
+        let stand_in = Arc::new(Simple { woken: AtomicUsize::new(0), here });
+        speech.set_stand_in(stand_in.clone());
+        speech.choose("voxtream3", "c-rick", Some(route.clone()));
+        (Arc::new(speech), slow, simple, stand_in, restarts, route)
+    }
+
+    fn rate_of(wav: &[u8]) -> u32 {
+        decode_wav(wav).unwrap().sample_rate
+    }
+
+    #[tokio::test]
+    async fn a_phrase_the_cloned_voice_is_stuck_in_is_said_by_the_stand_in_and_the_server_is_started_again() {
+        let (speech, slow, simple, stand_in, restarts, route) = cloned(5_000, true).await;
+        let cancel = CancellationToken::new();
+        let began = Instant::now();
+        // The whole answer at once: nobody waits for the ones behind the stuck one either.
+        let said = futures::future::join_all(["Раз.", "Два."].map(|text| speech.synthesize_wav(text, &cancel))).await;
+        assert_eq!(said.iter().map(|wav| rate_of(wav.as_ref().unwrap())).collect::<Vec<_>>(), [22050, 22050]);
+        assert!(began.elapsed() >= Duration::from_millis(300), "not before it is late");
+        assert!(stand_in.woken.load(Ordering::SeqCst) >= 1);
+        assert_eq!(simple.requests.lock().unwrap()[0].0["voice"], "ru_RU-irina-medium");
+        assert_eq!(slow.requests.lock().unwrap().len(), 1, "the second never reached the stuck server");
+        // The next answer does not wait again: the server is known to be stuck.
+        let again = Instant::now();
+        assert_eq!(rate_of(&speech.synthesize_wav("Три.", &cancel).await.unwrap()), 22050);
+        assert!(again.elapsed() < Duration::from_millis(280), "{:?}", again.elapsed());
+        assert_eq!(restarts.load(Ordering::SeqCst), 0, "not at once");
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert_eq!(restarts.load(Ordering::SeqCst), 1);
+        assert_eq!(route.load(), RouteLoad { active: 0, waiting: 0 }, "the queue is free");
+    }
+
+    #[tokio::test]
+    async fn a_silent_connection_that_breaks_before_the_minute_is_a_stuck_server_too() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    drop(socket);
+                });
+            }
+        });
+        let (speech, _, _, _, restarts, _) = cloned(0, true).await;
+        let counter = restarts.clone();
+        let silent =
+            SpeechRoute::limited(&format!("http://{address}/v1"), 600, 1, None).with_restart(Box::new(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+            }));
+        speech.choose("voxtream3", "c-rick", Some(Arc::new(silent)));
+        let cancel = CancellationToken::new();
+        assert_eq!(rate_of(&speech.synthesize_wav("Раз.", &cancel).await.unwrap()), 22050);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(restarts.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn phrases_behind_a_working_one_wait_for_their_own_voice() {
+        // Four of 200 ms: the last is ready after 800 ms, past the 300 that make one late, and none is.
+        let (speech, slow, simple, _, restarts, _) = cloned(200, true).await;
+        let cancel = CancellationToken::new();
+        let texts = ["Раз.", "Два.", "Три.", "Четыре."];
+        let said = futures::future::join_all(texts.map(|text| speech.synthesize_wav(text, &cancel))).await;
+        assert!(said.iter().all(|wav| rate_of(wav.as_ref().unwrap()) == 24000));
+        assert_eq!((slow.requests.lock().unwrap().len(), simple.requests.lock().unwrap().len()), (4, 0));
+        assert_eq!(restarts.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn with_nobody_to_stand_in_a_late_phrase_is_waited_for_as_before_and_then_fails() {
+        let (speech, _, simple, stand_in, _, _) = cloned(450, false).await;
+        let cancel = CancellationToken::new();
+        assert_eq!(rate_of(&speech.synthesize_wav("Раз.", &cancel).await.unwrap()), 24000, "late, but its own");
+        let (stuck, ..) = cloned(5_000, false).await;
+        assert!(stuck.synthesize_wav("Раз.", &cancel).await.is_err());
+        assert_eq!((simple.requests.lock().unwrap().len(), stand_in.woken.load(Ordering::SeqCst)), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn a_cloned_voice_that_is_not_up_is_stood_in_for_at_once_and_a_cancelled_phrase_is_not() {
+        let (speech, _, simple, _, _, _) = cloned(0, true).await;
+        speech.choose(
+            "voxtream3",
+            "c-rick",
+            Some(Arc::new(SpeechRoute::limited("http://127.0.0.1:9/v1", 600, 1, None))),
+        );
+        let cancel = CancellationToken::new();
+        assert_eq!(rate_of(&speech.synthesize_wav("Раз.", &cancel).await.unwrap()), 22050);
+
+        let (stuck, _, other, _, _, route) = cloned(5_000, true).await;
+        let hung_up = tokio::time::timeout(Duration::from_millis(150), stuck.synthesize_wav("Раз.", &cancel)).await;
+        assert!(hung_up.is_err());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(route.load(), RouteLoad::default(), "nobody waits for it: its work is dropped");
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        assert!(stuck.synthesize_wav("Два.", &cancelled).await.is_err());
+        assert_eq!(simple.requests.lock().unwrap().len(), 1);
+        assert!(other.requests.lock().unwrap().is_empty());
+        // Ready phrases are kept in the chosen voice only: the stand-in never says one ahead.
+        assert!(stuck.ask("Три.", &cancel).await.is_err());
+        assert!(other.requests.lock().unwrap().is_empty());
     }
 
     #[test]

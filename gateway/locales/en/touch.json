@@ -24,6 +24,7 @@
   "only_app_scrolls": "Only the DuoWave app can scroll.",
   "only_app_permits": "Only the DuoWave app gives the permissions.",
   "only_app_types": "Only the DuoWave app can type.",
+  "last_screenshot": "Last screenshot.jpg",
   "this_is_password": "This is a password field: only you type passwords.",
   "no_field_has": "No field has the focus: click into the field first.",
   "focus_moved_to": "The focus moved to another field while typing.",

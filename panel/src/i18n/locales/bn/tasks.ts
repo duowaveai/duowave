@@ -27,6 +27,21 @@ const words: PartialTranslation<typeof ru> = {
         checked: 'সম্পন্ন',
     },
 
+    doing: {
+        think: 'ভাবছি',
+        search: 'ইন্টারনেটে খুঁজছি',
+        fetch: (site: string) => `${site} পড়ছি`,
+        page: 'একটি পাতা পড়ছি',
+        read: 'ফাইল দেখছি',
+        edit: 'ফাইল তৈরি করছি',
+        execute: 'হিসাব করে যাচাই করছি',
+        connection: (name: string) => `দেখছি: ${name}`,
+        plan: 'পরিকল্পনা করছি',
+        write: 'উত্তর লিখছি',
+        other: 'এটা নিয়ে কাজ করছি',
+        long: 'একটু সময় লাগবে',
+    },
+
     groups: { waits: 'আপনাকে দরকার', check: 'যাচাইয়ের জন্য প্রস্তুত', goes: 'কাজ করছে', today: 'আজ হয়ে গেছে' },
     canDo: 'আমি এটা করতে পারি',
     list: 'কাজের তালিকা',

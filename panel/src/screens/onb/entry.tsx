@@ -1,4 +1,4 @@
-// One onboarding → «Вход» (docs/plans/simpler-hub.md, stage 6f): a hub on a server. Its private networks and its
+// One onboarding → «Вход» (docs/plans/onboarding-simple.md): a hub on a server. Its private networks and its
 // outside address, a QR for each, and the home password first when there is none yet (`PhoneLine` does both).
 
 import { tr } from '../../i18n';
@@ -8,7 +8,7 @@ import '../../ui/onboarding-canvas.css';
 import '../../ui/onb-hub.css';
 
 export function EntryStep() {
-    const t = tr.onbHub.entry;
+    const t = tr.onbSteps.entry;
     useStepNav({}, []);
     return (
         <div class="onb-split">

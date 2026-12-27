@@ -46,6 +46,20 @@ pub struct ModelSlot {
     pub pictures: bool,
 }
 
+/// A provider's decision model, fixed for one question (decisions.rs; docs/plans/sense-decision-models.md, stage
+/// А1): asked apart from the profiles, with the provider's own key and limits.
+#[derive(Clone)]
+pub struct Decider {
+    pub client: Arc<dyn super::decisions::DecisionClient>,
+    pub model: String,
+    /// The provider's id in «Мозг».
+    pub provider: String,
+    /// For people: «TypeSafe», «Ollama».
+    pub title: String,
+    /// The question leaves the house.
+    pub cloud: bool,
+}
+
 /// A backup for one answer: once it took over, the answer's later rounds go to it straight away — they do not wait
 /// for the first model again.
 pub struct Backup {
@@ -164,6 +178,16 @@ pub trait BrainSource: Send + Sync {
     /// A given provider's model, apart from the profiles (the workshop agent's own choice); None when there is no such
     /// provider — the caller falls back to a profile.
     fn slot_of(&self, _provider: &str, _model: &str) -> Option<ModelSlot> {
+        None
+    }
+    /// Whether this model of this provider is one of its decision models: asked with closed questions, never as a
+    /// chat (docs/plans/sense-decision-models.md, stage А1).
+    fn decides(&self, _provider: &str, _model: &str) -> bool {
+        false
+    }
+    /// A provider's decision model, to ask now; None when it is not one, or may not be asked now (its computer away,
+    /// the regulator, a limit).
+    fn decider_of(&self, _provider: &str, _model: &str) -> Option<Decider> {
         None
     }
     /// Whether a model of this profile may be asked now: false when its slot would only say why none may.

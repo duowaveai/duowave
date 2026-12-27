@@ -84,7 +84,7 @@ class OmniVoiceEngine:
     def load_voice(self, folder: Path):
         return self.prompt_class.load(str(folder / "voice.pt"))
 
-    def synthesize(self, text: str, voice) -> np.ndarray:
+    def synthesize(self, text: str, voice, gone=lambda: False) -> np.ndarray:
         audio = self.model.generate(text=text, voice_clone_prompt=voice)
         return np.asarray(audio[0], dtype=np.float32).reshape(-1)
 
@@ -123,11 +123,12 @@ class CosyVoice3Engine:
         self.model.frontend.spk2info[key] = self.torch.load(str(folder / "voice.pt"), map_location=where, weights_only=True)
         return key
 
-    def synthesize(self, text: str, voice) -> np.ndarray:
+    def synthesize(self, text: str, voice, gone=lambda: False) -> np.ndarray:
         parts = [
             output["tts_speech"].squeeze().detach().cpu().numpy().astype(np.float32)
-            for output in self.model.inference_zero_shot(
-                join_short_sentences(text), "", "", zero_shot_spk_id=voice, stream=False
+            for output in while_wanted(
+                self.model.inference_zero_shot(join_short_sentences(text), "", "", zero_shot_spk_id=voice, stream=False),
+                gone,
             )
         ]
         return np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
@@ -163,7 +164,7 @@ class VoxCPMEngine:
         words = self.torch.load(str(folder / "voice.pt"), weights_only=True)["words"]
         return str(folder / "ref.wav"), str(words)
 
-    def synthesize(self, text: str, voice) -> np.ndarray:
+    def synthesize(self, text: str, voice, gone=lambda: False) -> np.ndarray:
         reference, words = voice
         # The demo's «ultimate cloning»: the reference for the timbre, its exact words for the manner.
         audio = self.model.generate(
@@ -281,7 +282,7 @@ class VoXtream3Engine:
         voice = self.torch.load(str(folder / "voice.pt"), map_location=self.device, weights_only=True)
         return folder / "ref.wav", (voice["codes"], voice["speaker"])
 
-    def synthesize(self, text: str, voice) -> np.ndarray:
+    def synthesize(self, text: str, voice, gone=lambda: False) -> np.ndarray:
         reference, encoding = voice
         # Without a language it takes the text for English.
         language = None
@@ -289,14 +290,26 @@ class VoXtream3Engine:
             language = "uk" if re.search("[іїєґ]", text.lower()) else "ru"
         frames = [
             np.asarray(frame, dtype=np.float32).reshape(-1)
-            for frame, _ in self.model.generate_stream(
-                prompt_audio_path=reference, prompt_encoding=encoding, text=text, language=language
+            for frame, _ in while_wanted(
+                self.model.generate_stream(
+                    prompt_audio_path=reference, prompt_encoding=encoding, text=text, language=language
+                ),
+                gone,
             )
         ]
         if not frames:
             return np.zeros(0, dtype=np.float32)
         # Between sentences it sometimes stops for a second and more.
         return shorten_pauses(np.concatenate(frames), self.rate)
+
+
+def while_wanted(parts, gone):
+    """The parts of a phrase as the model gives them, until whoever asked hangs up: the model then stops in the middle
+    instead of finishing for nobody. OmniVoice and VoxCPM give a phrase in one piece and cannot stop."""
+    for part in parts:
+        if gone():
+            raise ConnectionResetError
+        yield part
 
 
 def load_engine(name: str, runtime: Path, device: str, threads: int):

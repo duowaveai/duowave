@@ -102,7 +102,7 @@
       "(putar|nyalakan|buka|mainkan) (musik|lagu|sebuah lagu|trek|playlist|playlist saya)( {query})?",
       "putar (lagu )?{query}"
     ],
-    "tale": ["(ceritakan|bacakan|putar)(kan)? (saya|aku)? ?(dongeng|cerita)( (tentang|yang tentang) {topic})?"],
+    "tale": ["(putar|putarkan) (dongeng|cerita)( (tentang|yang tentang) {topic})?"],
     "audiobook": ["(putar|nyalakan|buka) buku audio( {query})?", "(putar|nyalakan|buka) audiobook( {query})?"],
     "weather": [
       "(bagaimana|seperti apa|bagaimana keadaan) cuaca(nya)?( {asked})?",
@@ -225,7 +225,7 @@
     "radio": ["putar radio", "putar radio prambors", "nyalakan stasiun radio hard rock fm"],
     "favorites": ["putar lagu favorit saya"],
     "music": ["putar musik", "putar lagu sheila on 7", "putar lagu dari noah"],
-    "tale": ["ceritakan dongeng", "bacakan cerita tentang naga"],
+    "tale": ["putar dongeng", "putar cerita tentang naga"],
     "audiobook": ["putar buku audio"],
     "weather": ["bagaimana cuaca besok", "apakah akan hujan hari ini", "cuaca"],
     "news": ["apa kabar beritanya", "ceritakan berita tentang sepak bola"],
@@ -572,6 +572,8 @@
       "list": "Pengingat: {items}.",
       "item": "{text} {when}",
       "cancelled": "Pengingat dibatalkan.",
+      "cancelled_one": "Pengingat dibatalkan: {text}.",
+      "no_such": "Tidak ada pengingat seperti itu: {text}.",
       "fired": "Pengingat: {text}."
     },
     "later": {

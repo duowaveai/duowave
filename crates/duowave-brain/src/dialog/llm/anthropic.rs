@@ -236,18 +236,22 @@ fn body_of(settings: &LlmSettings, request: &LlmRequest, model: &str, haiku: boo
     }
     let tools_chars =
         if request.tools.is_empty() { 0 } else { js_len(&serde_json::to_string(&request.tools).unwrap_or_default()) };
-    let mut stable = json!({"type": "text", "text": request.system});
-    if js_len(&request.system) + tools_chars >= CACHE_MIN_CHARS {
-        stable["cache_control"] = json!({"type": "ephemeral"});
+    let (stable, tail) = request.instructions();
+    let mut system: Vec<Value> = Vec::new();
+    if let Some(stable) = stable {
+        let mut block = json!({"type": "text", "text": stable});
+        if js_len(stable) + tools_chars >= CACHE_MIN_CHARS {
+            block["cache_control"] = json!({"type": "ephemeral"});
+        }
+        system.push(block);
     }
-    let mut system = vec![stable];
-    if let Some(tail) = request.system_tail.as_deref().filter(|tail| !tail.is_empty()) {
-        system.push(json!({"type": "text", "text": tail}));
-    }
+    system.extend(tail.map(|tail| json!({"type": "text", "text": tail})));
     let mut body = Map::new();
     body.insert("model".into(), json!(model));
     body.insert("max_tokens".into(), json!(request.max_tokens.unwrap_or(settings.max_tokens)));
-    body.insert("system".into(), Value::Array(system));
+    if !system.is_empty() {
+        body.insert("system".into(), Value::Array(system));
+    }
     let mut messages = merged(request.messages.iter().map(to_param).collect());
     if request.cache_history {
         mark_last(&mut messages);
@@ -316,6 +320,13 @@ fn truthy(value: &Value) -> bool {
     }
 }
 
+/// A picture as Claude takes it, in a person's message and in a tool's result alike.
+fn picture_block(picture: &crate::dialog::llm::LlmPicture) -> Value {
+    json!({"type": "image", "source": {
+        "type": "base64", "media_type": picture.media_type, "data": picture.base64(),
+    }})
+}
+
 fn to_param(message: &LlmMessage) -> Value {
     match message {
         LlmMessage::Tool(results) => {
@@ -323,6 +334,12 @@ fn to_param(message: &LlmMessage) -> Value {
                 .iter()
                 .map(|result| {
                     let mut block = json!({"type": "tool_result", "tool_use_id": result.id, "content": result.content});
+                    if !result.pictures.is_empty() {
+                        let mut content = vec![json!({"type": "text", "text": result.content})];
+                        content.retain(|_| !result.content.trim().is_empty());
+                        content.extend(result.pictures.iter().map(picture_block));
+                        block["content"] = Value::Array(content);
+                    }
                     if result.is_error {
                         block["is_error"] = json!(true);
                     }
@@ -337,7 +354,7 @@ fn to_param(message: &LlmMessage) -> Value {
         }
         LlmMessage::Assistant(turn) if !turn.tool_calls.is_empty() => {
             let mut content = Vec::new();
-            if !turn.content.is_empty() {
+            if !turn.content.trim().is_empty() {
                 content.push(json!({"type": "text", "text": turn.content}));
             }
             for call in &turn.tool_calls {
@@ -348,15 +365,8 @@ fn to_param(message: &LlmMessage) -> Value {
         LlmMessage::Assistant(turn) => json!({"role": "assistant", "content": turn.content}),
         LlmMessage::User(text) => json!({"role": "user", "content": text}),
         LlmMessage::UserPictures { text, pictures } => {
-            let mut content: Vec<Value> = pictures
-                .iter()
-                .map(|picture| {
-                    json!({"type": "image", "source": {
-                        "type": "base64", "media_type": picture.media_type, "data": picture.base64(),
-                    }})
-                })
-                .collect();
-            if !text.is_empty() {
+            let mut content: Vec<Value> = pictures.iter().map(picture_block).collect();
+            if !text.trim().is_empty() {
                 content.push(json!({"type": "text", "text": text}));
             }
             json!({"role": "user", "content": content})
@@ -953,6 +963,33 @@ mod tests {
         assert_eq!(turn.native, Some(json!([{"type": "text", "text": "Привет."}])));
     }
 
+    /// Live, 25.12: an agent asked about a picture with no instructions at all, and every such request came back «system:
+    /// text content blocks must be non-empty». No block without words leaves, in the instructions or in the messages.
+    #[tokio::test]
+    async fn sends_no_instructions_when_there_are_none_and_no_block_without_words() {
+        let server = stub().await;
+        let llm = AnthropicLlm::new(settings(&server.url, true, Some("panel-key")));
+        let picture = crate::dialog::llm::LlmPicture::jpeg(vec![1, 2, 3]);
+        let messages = vec![LlmMessage::UserPictures { text: " ".into(), pictures: vec![picture] }];
+        let request = |system: &str, tail: Option<&str>| LlmRequest {
+            system: system.into(),
+            system_tail: tail.map(str::to_string),
+            messages: messages.clone(),
+            ..LlmRequest::default()
+        };
+        let sent = || server.requests.lock().unwrap().last().unwrap().0.clone();
+        for (system, tail) in [("", None), ("", Some("")), (" \n", Some("  "))] {
+            events(&llm, request(system, tail)).await.unwrap();
+            assert!(sent().get("system").is_none(), "{system:?} {tail:?}: {}", sent()["system"]);
+        }
+        assert_eq!(sent()["messages"][0]["content"].as_array().unwrap().len(), 1, "the picture alone");
+        events(&llm, request("", Some("Сейчас 10:00."))).await.unwrap();
+        assert_eq!(sent()["system"], json!([{"type": "text", "text": "Сейчас 10:00."}]));
+        events(&llm, request("Коротко.\n", Some("Сейчас 10:00."))).await.unwrap();
+        let both = json!([{"type": "text", "text": "Коротко.\n"}, {"type": "text", "text": "Сейчас 10:00."}]);
+        assert_eq!(sent()["system"], both, "with words they go as they are: the cache reads them by the byte");
+    }
+
     #[tokio::test]
     async fn does_not_mark_a_short_prompt_for_the_cache_a_write_would_cost_more_than_it_saves() {
         let server = stub().await;
@@ -1046,7 +1083,12 @@ mod tests {
             messages: vec![
                 LlmMessage::User("Найди кофе".into()),
                 LlmMessage::Assistant(turn),
-                LlmMessage::Tool(vec![ToolResult { id: "toolu_1".into(), content: "нет".into(), is_error: true }]),
+                LlmMessage::Tool(vec![ToolResult {
+                    id: "toolu_1".into(),
+                    content: "нет".into(),
+                    is_error: true,
+                    ..ToolResult::default()
+                }]),
             ],
             ..LlmRequest::default()
         };
@@ -1320,5 +1362,24 @@ mod tests {
         assert!(LlmPicture::from_data_url("https://example.com/a.png").is_none());
         assert!(LlmPicture::from_data_url("data:image/svg+xml;base64,AQID").is_none());
         assert!(LlmPicture::from_data_url("data:image/png;base64,").is_none());
+    }
+
+    #[test]
+    fn a_tools_pictures_go_inside_its_result_after_the_words() {
+        let picture = crate::dialog::llm::LlmPicture::jpeg(vec![1, 2, 3]);
+        let result = ToolResult {
+            id: "a".into(),
+            content: "[picture g-1]".into(),
+            pictures: vec![picture],
+            ..Default::default()
+        };
+        let sent = to_param(&LlmMessage::Tool(vec![result]));
+        assert_eq!(
+            sent["content"][0]["content"],
+            json!([
+                { "type": "text", "text": "[picture g-1]" },
+                { "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": "AQID" } }
+            ])
+        );
     }
 }

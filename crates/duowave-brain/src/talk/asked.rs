@@ -125,6 +125,16 @@ pub enum Kind {
     /// request of rights (the hand check of 11.12, finding 24). It is the work's waiting state: it stays open with the
     /// person past the system's call, and its answer comes into the work as the person's words.
     Question,
+    /// «Claude Code просит войти. Открыть вход?»: a work in a folder waits for its agent's own sign-in
+    /// (docs/plans/agent-sessions.md, stage 2). «Да» opens it on the computer the work is at; silence and «нет» wait.
+    Signin,
+    /// «Это к «Отели на Пхукете»?»: words heard after a work was talked about, not surely the person's own
+    /// (docs/plans/voices-apart.md): `pending.text` waits for a yes to go into the question's `work`.
+    Meant,
+    /// «Codex выключен. … Сделать без него?»: the program a phrase asked is turned off (turned_off.rs). The question's
+    /// `work` is empty; `pending.text` is the phrase, `pending.thing` the program and `pending.act` the task it was said
+    /// in. «Да» gives the phrase to the home's agent, «нет» leaves it.
+    Off,
 }
 
 /// How a question of a kind is answered on a screen (the stage's hand check of 11.12, finding 9). It is the one place
@@ -219,6 +229,9 @@ impl Kind {
         Kind::Hand,
         Kind::Cloud,
         Kind::Question,
+        Kind::Signin,
+        Kind::Meant,
+        Kind::Off,
     ];
 
     /// How a question of this kind is answered on a screen, in the reader's language. `thing` is what the work makes,
@@ -291,6 +304,10 @@ impl Kind {
                 vec![own(Answer::Yes, crate::tr!(works::follow_plan)), own(Answer::No, crate::tr!(works::stop_2))],
                 Held::Going,
             ),
+            Kind::Signin => taps(
+                vec![own(Answer::Yes, crate::tr!(works::open_signin)), own(Answer::No, crate::tr!(works::not_now))],
+                Held::Going,
+            ),
             // A system's own question: «Да» and «Нет» of a plain one; one that expects a choice or words is answered by
             // them (the clients' cards). It holds the work while it waits, past the system's call.
             Kind::Question => {
@@ -308,8 +325,9 @@ impl Kind {
             // Asked of a device, with what waits for the answer kept beside the question there (`Pending`), never on
             // a work: «Удалить черновик?» after «удали», «Поправить … или новую?», «Сделать свою копию?», «Какую?»,
             // «Сделать заново?», a paid run, «Что-то ещё добавить?», «Разбудить?», the face's offer, a project card
-            // found, and «Отдать работу в облако?» (its system waits in `pending`; the work's page asks it in its own
-            // hand-over). The brain's own question is answered by words.
+            // found, «Отдать работу в облако?» (its system waits in `pending`; the work's page asks it in its own
+            // hand-over), «Это к «…»?», and «Сделать без него?» about a program turned off. The brain's own question
+            // is answered by words.
             Kind::Delete
             | Kind::Similar
             | Kind::Copy
@@ -321,7 +339,9 @@ impl Kind {
             | Kind::Wake
             | Kind::Offer
             | Kind::Project
-            | Kind::Cloud => Answers::Voice,
+            | Kind::Cloud
+            | Kind::Meant
+            | Kind::Off => Answers::Voice,
         }
     }
 }
@@ -513,6 +533,17 @@ impl Asked {
         self.put_unless(device, question, |open| open.work == work)
     }
 
+    /// The device's question about this work is asked once more, with what waits for its answer: a yes to it did not
+    /// count yet, and the person was told how to give it (talk/allow.rs).
+    pub fn renew(&self, device: &str, work: &str) {
+        let asked = Instant::now();
+        let mut questions = self.questions();
+        let Some(question) = questions.get_mut(device).filter(|question| question.work == work) else { return };
+        question.asked = asked;
+        drop(questions);
+        self.expire_later(device, asked);
+    }
+
     /// The answer came: the question, with what waited for it, is not awaited any more.
     pub fn take(&self, device: &str) -> Option<Question> {
         self.questions().remove(device)
@@ -526,6 +557,11 @@ impl Asked {
             Some(question) if question.work == work => questions.remove(device),
             _ => None,
         }
+    }
+
+    /// The question of a work goes from every device: it was answered elsewhere.
+    pub fn forget(&self, work: &str) {
+        self.questions().retain(|_, question| question.work != work);
     }
 
     /// The device's question while its answer is awaited, whoever asked it — the layer or the brain.

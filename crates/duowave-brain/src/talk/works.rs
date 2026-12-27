@@ -26,6 +26,7 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 use super::origin::{Origin, Via};
+use crate::core::danger::Danger;
 use crate::storage::Db;
 use crate::utils::time::now_ms;
 
@@ -467,17 +468,28 @@ impl Work {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Question {
+    /// Which question it is: new for each one asked, so a tap on an old card and a yes to the one before never answer
+    /// it (docs/plans/dangerous-yes.md).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
     pub text: String,
     /// What is asked, alone, in its asker's words: `text` says before it who asks, as the voice and the chat say it.
     /// None: `text` names nobody.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bare: Option<String>,
+    /// What the voice says instead of `text`: a program's step in a few plain words, never its command as written
+    /// (said_step.rs). None: `text` is said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
     pub until: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<super::asked::Kind>,
     /// When it was last asked aloud on a device (docs/plans/audio-interface-2.md, «К3»).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asked_at: Option<u64>,
+    /// Its program shows it in a place of its own, and it is not said aloud before this (aloud.rs). None: at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aloud_at: Option<u64>,
     /// How its asking ended: none — not asked yet, or still awaited.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<Outcome>,
@@ -492,9 +504,12 @@ pub struct Question {
     /// options of a choice, or words. None — yes or no.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expects: Option<super::system::Expects>,
-    /// Its «yes» is dangerous: only a tap in the panel gives it — not the voice, the strip or a phone.
+    /// Its «yes» is dangerous: whether it counts is asked of the one rule (`core::danger::counts`, talk/allow.rs).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dangerous: bool,
+    /// What kind of dangerous: `danger_of` reads both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub danger: Option<Danger>,
     /// The sheet before the action (docs/plans/landing-chat-tasks.md §5): the chat shows it as a line of its own,
     /// «Сейчас» and the pill take its head and total. Its `ask` names the system's question.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -537,15 +552,49 @@ pub struct Fill {
 }
 
 impl Question {
-    /// A yes to a dangerous question from where it may not come: outside the home (the panel through PANEL_REMOTE or a
-    /// tunnel), or a client that is not the panel (a phone, the Mac's strip). The panel at home — this computer, the
-    /// home network, «Сети дома», a Turbo's window — gives it (docs/plans/self-host.md, stage 1). Voice is refused
-    /// further on, where it is told apart.
-    pub fn refuses_yes(&self, affirmative: bool, trusted: bool) -> Result<(), crate::platform::http::ApiError> {
-        if self.dangerous && affirmative && !trusted {
-            return Err(crate::platform::http::ApiError::forbidden(crate::tr!(works::something_dangerous_is)));
+    /// What a yes to it would do, when that is dangerous. A mark with no kind is held as the worst: a command on the
+    /// computer itself.
+    pub fn danger_of(&self) -> Option<Danger> {
+        self.dangerous.then(|| self.danger.unwrap_or(Danger::Computer))
+    }
+
+    /// Marked dangerous of this kind; None takes the mark off.
+    pub fn risky(mut self, danger: Option<Danger>) -> Question {
+        self.dangerous = danger.is_some();
+        self.danger = danger;
+        self
+    }
+
+    /// Whether a reply to a dangerous question agrees to anything: all but a no, and the last of a permission's
+    /// options, which is the hub's own no (`lets`). Words may agree, so they count as a yes.
+    pub fn agrees(&self, reply: &super::system::Reply) -> bool {
+        use super::system::Reply;
+        match reply {
+            Reply::No => false,
+            Reply::Choice(_) if self.kind == Some(super::asked::Kind::Permission) => self.lets(reply),
+            _ => true,
         }
-        Ok(())
+    }
+
+    /// Whether a reply to a permission lets more than this one act: an option between its yes and its no («Всегда
+    /// можно»).
+    pub fn for_good(&self, reply: &super::system::Reply) -> bool {
+        use super::system::{Expects, Reply};
+        match (reply, &self.expects, self.kind) {
+            (Reply::Choice(at), Some(Expects::Choice { options }), Some(super::asked::Kind::Permission)) => {
+                *at > 0 && at + 1 < options.len()
+            }
+            _ => false,
+        }
+    }
+
+    /// The question as it is read back from the records: one kept before questions had ids gets one of its own words,
+    /// the same each time.
+    fn read_back(mut self) -> Question {
+        if self.id.is_empty() {
+            self.id = super::gates::digest(&format!("{}\n{}", self.text, self.until)).chars().take(ID_CHARS).collect();
+        }
+        self
     }
 
     /// Kept past its wait, by «Не сейчас» or by silence: its answer goes to the work as words when it goes on.
@@ -585,6 +634,9 @@ pub fn reply_of_words(text: &str, expects: Option<&super::system::Expects>) -> s
     Reply::Free(text.trim().to_string())
 }
 
+/// How long a question's id is.
+const ID_CHARS: usize = 8;
+
 /// One more answer a question offers: `switch` to a cheaper set, `hand` to another system; its id and its title.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Offer {
@@ -597,16 +649,20 @@ impl Question {
     /// A question of a finished work, not asked aloud yet.
     pub fn new(text: String, until: u64, kind: super::asked::Kind) -> Question {
         Question {
+            id: crate::utils::ids::random_hex(ID_CHARS / 2),
             text,
             bare: None,
             until,
             kind: Some(kind),
             asked_at: None,
+            aloud_at: None,
+            said: None,
             outcome: None,
             reminded: false,
             offers: Vec::new(),
             expects: None,
             dangerous: false,
+            danger: None,
             sheet: None,
             entry: None,
             gate: None,
@@ -625,6 +681,11 @@ impl Question {
             Some(sheet) => super::sheet::line_of(sheet),
             None => self.bare.clone().unwrap_or_else(|| self.text.clone()),
         }
+    }
+
+    /// Its words for the voice.
+    pub fn voice(&self) -> &str {
+        self.said.as_deref().unwrap_or(&self.text)
     }
 
     /// The question still waits for the person: nobody answered it nor said «not now».
@@ -670,9 +731,11 @@ pub struct Tokens {
 pub const NOTES_MARK: &str = "DuoWave's notes for you, not the person's words:";
 
 /// What a person sees of a work's brief: its words, without DuoWave's notes for the agent under them (the hand check of
-/// 05.12: the card showed «Сейчас (знай, не пересказывай без вопроса): …»).
+/// 05.12: the card showed «Сейчас (знай, не пересказывай без вопроса): …») and without the list of the files attached
+/// for it, their places on the disk (26.12; `attach::brief_with`).
 pub fn brief_of_person(brief: &str) -> &str {
-    brief.split(NOTES_MARK).next().unwrap_or_default().trim_end()
+    let words = brief.split(NOTES_MARK).next().unwrap_or_default();
+    super::attach::without_files(words).trim_end()
 }
 
 #[allow(clippy::ptr_arg)] // serde's `serialize_with` hands the field as it is.
@@ -911,23 +974,34 @@ pub struct Works {
     /// The language of each device's latest phrase (the talk's rules hear it first): what the talk says follows it,
     /// and a work begun keeps it in its origin.
     spoken: Mutex<std::collections::HashMap<String, &'static str>>,
+    /// The language of a device before phrases not yet known to be said to the home (`heard_unsure`).
+    before: Mutex<std::collections::HashMap<String, Option<&'static str>>>,
     /// The language of a device's character, once the personas stand: the talk's language before any phrase.
     langs: std::sync::OnceLock<super::layer::Langs>,
     /// Each device's latest phrases, as said, and when, the newest first (`PHRASES` at most): a work the phrase hands
     /// over keeps it (`said`), and the picture of the device says what each began (talk/recent.rs).
-    phrases: Mutex<std::collections::HashMap<String, Vec<(String, u64)>>>,
+    phrases: Mutex<std::collections::HashMap<String, Vec<Phrase>>>,
     /// How each device's latest phrase came, when it was heard by ear: the phrase, and the recognition that heard it
     /// («on this home's computer, gigaam-v3»). A typed phrase has none (the hand check of 11.12, V2).
     ears: Mutex<std::collections::HashMap<String, (String, String)>>,
 }
 
-/// The phrases of a device kept: the latest, and the one before it.
+/// A phrase as said, when it was heard, and its turn when it is known.
+struct Phrase {
+    text: String,
+    at: u64,
+    turn: Option<String>,
+}
+
+/// The phrases of a device its picture shows: the latest, and the one before it.
 const PHRASES: usize = 2;
+/// The phrases of a device kept: as many written ones may be answered side by side.
+const PHRASES_KEPT: usize = 16;
 
 /// A device's phrase is the one a work begun now was asked with this long after it was heard (`windows.rs`).
 const PHRASE_MS: u64 = super::windows::BEGUN_PHRASE;
 
-fn short(text: &str, max: usize) -> String {
+pub(super) fn short(text: &str, max: usize) -> String {
     let text = text.trim();
     if text.chars().count() <= max {
         return text.to_string();
@@ -1003,6 +1077,7 @@ impl Works {
             cut,
             older: Mutex::new(older),
             spoken: Mutex::new(std::collections::HashMap::new()),
+            before: Mutex::new(std::collections::HashMap::new()),
             langs: std::sync::OnceLock::new(),
             phrases: Mutex::new(std::collections::HashMap::new()),
             ears: Mutex::new(std::collections::HashMap::new()),
@@ -1020,11 +1095,20 @@ impl Works {
     }
 
     /// The language the talk speaks on a device (docs/plans/multilingual-speech.md, «The language of a phrase»): its
-    /// latest phrase's; none heard yet — its character's letters (the household's when they tell nothing), Russian
-    /// until the personas are known.
+    /// latest phrase's; none heard yet — the household's; none told either — its character's letters, Russian until the
+    /// personas are known. A character's text in English says nothing of the home it speaks in (finding 36 of the hand
+    /// checks of 27.12).
     pub fn lang(&self, device: &str) -> &'static str {
         if let Some(spoken) = self.spoken(device) {
             return spoken;
+        }
+        self.lang_unspoken(device)
+    }
+
+    /// The device's language while no phrase was heard there.
+    fn lang_unspoken(&self, device: &str) -> &'static str {
+        if let Some(home) = crate::locale::text::household_now().as_deref().and_then(crate::locale::normalize) {
+            return crate::locale::packs::intern(&home);
         }
         let letters = self.langs.get().map(|langs| langs(device)).unwrap_or(crate::memory::text::Lang::Ru);
         crate::locale::packs::intern(&super::pack::Language::code(letters))
@@ -1032,14 +1116,23 @@ impl Works {
 
     /// A person's phrase on the device, as said: a work it hands over keeps it.
     pub fn phrase_on(&self, device: &str, text: &str) {
+        self.phrase_of_turn(device, text, None);
+    }
+
+    /// The same, of the phrase whose origin this is.
+    pub fn phrase_said(&self, origin: &super::Origin, text: &str) {
+        self.phrase_of_turn(&origin.device, text, origin.turn.clone());
+    }
+
+    fn phrase_of_turn(&self, device: &str, text: &str, turn: Option<String>) {
         let text = text.trim();
         if text.is_empty() {
             return;
         }
         let mut phrases = self.phrases.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let kept = phrases.entry(device.to_string()).or_default();
-        kept.insert(0, (short(text, BRIEF), now_ms()));
-        kept.truncate(PHRASES);
+        kept.insert(0, Phrase { text: short(text, BRIEF), at: now_ms(), turn });
+        kept.truncate(PHRASES_KEPT);
     }
 
     /// How the device's latest phrase came: `ear` — heard by ear, by this recognition; none — typed. Said after
@@ -1064,13 +1157,30 @@ impl Works {
     pub fn phrase_now(&self, device: &str) -> Option<String> {
         let phrases = self.phrases.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let latest = phrases.get(device).and_then(|kept| kept.first());
-        latest.filter(|(_, at)| now_ms().saturating_sub(*at) < PHRASE_MS).map(|(text, _)| text.clone())
+        latest.filter(|phrase| now_ms().saturating_sub(phrase.at) < PHRASE_MS).map(|phrase| phrase.text.clone())
+    }
+
+    /// The phrase of this origin as it was said, while it is fresh: its own turn's, whatever was said after it; with no
+    /// turn known, the device's latest.
+    pub fn phrase_of(&self, origin: &super::Origin) -> Option<String> {
+        let phrases = self.phrases.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let its = |phrase: &&Phrase| origin.same_phrase(phrase.turn.as_deref());
+        let said = phrases.get(&origin.device)?.iter().find(its);
+        said.filter(|phrase| now_ms().saturating_sub(phrase.at) < PHRASE_MS).map(|phrase| phrase.text.clone())
+    }
+
+    /// When the phrase of this origin was said, however long ago; none — nothing is known of it.
+    pub fn phrase_at(&self, origin: &super::Origin) -> Option<u64> {
+        let phrases = self.phrases.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let its = |phrase: &&Phrase| origin.same_phrase(phrase.turn.as_deref());
+        phrases.get(&origin.device)?.iter().find(its).map(|phrase| phrase.at)
     }
 
     /// The device's latest phrases and when they were heard, the newest first.
     pub fn phrases_on(&self, device: &str) -> Vec<(String, u64)> {
         let phrases = self.phrases.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        phrases.get(device).cloned().unwrap_or_default()
+        let kept = phrases.get(device).map(|kept| kept.iter().take(PHRASES));
+        kept.into_iter().flatten().map(|phrase| (phrase.text.clone(), phrase.at)).collect()
     }
 
     /// A phrase in this language on the device: the talk's words follow it from now on.
@@ -1078,6 +1188,41 @@ impl Works {
         let Some(code) = crate::locale::normalize(language) else { return };
         let code = crate::locale::packs::intern(&code);
         self.spoken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(device.to_string(), code);
+    }
+
+    /// The same of a phrase the microphone heard by itself: its rules are read in its language, but a noise or the
+    /// room's talk must not change the home's (finding 39 of 27.12: a noise read as «Yeah.» turned a Russian home's next
+    /// questions English). `taken` or `let_go` decides; several in a row are one doubt.
+    pub fn heard_unsure(&self, device: &str, language: &str) {
+        let now = self.spoken(device);
+        self.before.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).entry(device.to_string()).or_insert(now);
+        self.heard_in(device, language);
+    }
+
+    /// The device's latest phrase was said to the home: its language stays.
+    pub fn taken(&self, device: &str) {
+        self.before.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(device);
+    }
+
+    /// The device's latest phrase was not said to the home: its language is what it was.
+    pub fn let_go(&self, device: &str) {
+        let before = self.before.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(device);
+        let mut spoken = self.spoken.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match before {
+            Some(Some(language)) => drop(spoken.insert(device.to_string(), language)),
+            Some(None) => drop(spoken.remove(device)),
+            None => {}
+        }
+    }
+
+    /// The language of the device with no regard to a phrase still in doubt.
+    pub fn sure_lang(&self, device: &str) -> &'static str {
+        let before = self.before.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(device).copied();
+        match before {
+            Some(Some(language)) => language,
+            Some(None) => self.lang_unspoken(device),
+            None => self.lang(device),
+        }
     }
 
     /// The language of the device's latest phrase, if one was heard since the start.
@@ -1853,7 +1998,9 @@ fn read(db: &Db, which: &str, values: &[&dyn rusqlite::ToSql]) -> Vec<Work> {
                     again,
                     notes: serde_json::from_str(&notes).unwrap_or_default(),
                     result: result.and_then(|text| serde_json::from_str(&text).ok()),
-                    question: question.and_then(|text| serde_json::from_str(&text).ok()),
+                    question: question
+                        .and_then(|text| serde_json::from_str::<Question>(&text).ok())
+                        .map(Question::read_back),
                     card: card.and_then(|text| serde_json::from_str(&text).ok()),
                     origin,
                     said_at,
@@ -1883,17 +2030,24 @@ mod tests {
     use super::*;
     use crate::talk::origin::Activator;
 
-    /// A dangerous yes comes only from home (docs/plans/self-host.md, stage 1); a no, and a plain question's yes,
-    /// from anywhere.
+    /// Each question has an id of its own, one kept without it gets the same one each time it is read; a mark with no
+    /// kind is the worst there is; the last of a permission's options is its no.
     #[test]
-    fn a_dangerous_yes_comes_only_from_home() {
-        let mut question = Question::new("Удалить папку?".into(), 0, crate::talk::asked::Kind::Permission);
-        assert!(question.refuses_yes(true, false).is_ok(), "a plain question");
-        question.dangerous = true;
-        let refused = question.refuses_yes(true, false).err().map(|error| error.status);
-        assert_eq!(refused, Some(axum::http::StatusCode::FORBIDDEN));
-        assert!(question.refuses_yes(true, true).is_ok(), "from home");
-        assert!(question.refuses_yes(false, false).is_ok(), "a no from outside");
+    fn a_question_has_its_id_and_its_danger() {
+        use crate::talk::system::{Expects, Reply};
+        let ask = || Question::new("Удалить папку?".into(), 7, crate::talk::asked::Kind::Permission);
+        assert!(ask().id.len() == ID_CHARS && ask().id != ask().id);
+        let kept = serde_json::json!({ "text": "Удалить папку?", "until": 7, "kind": "permission", "dangerous": true });
+        let read = || serde_json::from_value::<Question>(kept.clone()).unwrap().read_back();
+        assert!(read().id.len() == ID_CHARS && read().id == read().id);
+        assert_eq!((read().danger_of(), ask().danger_of()), (Some(Danger::Computer), None));
+        assert_eq!(ask().risky(Some(Danger::Money)).danger_of(), Some(Danger::Money));
+        let mut asked = ask();
+        let options = ["Да", "Всегда можно", "Нет"].map(String::from).to_vec();
+        asked.expects = Some(Expects::Choice { options });
+        let agrees = [Reply::Yes, Reply::Choice(0), Reply::Choice(1), Reply::Choice(2), Reply::No];
+        assert_eq!(agrees.map(|reply| asked.agrees(&reply)), [true, true, true, false, false]);
+        assert!(asked.agrees(&Reply::Free("ну давай".into())));
     }
 
     /// Migration 0020 on a copy of a live database (docs/plans/work-systems.md, stage 1), by the same code as the
@@ -2515,12 +2669,12 @@ mod many {
         }
         assert_eq!(layer.works().going(), 5);
         let sixth = layer.start(typed(), "ещё одно", None, Some("Ещё"), true).unwrap();
-        assert_eq!(sixth, "Сейчас делается другое — начну следом: Ещё.", "the sixth waits in the queue");
+        assert!(crate::talk::taken::tests::waits(&sixth, "Ещё"), "the sixth waits in the queue: {sixth}");
         assert_eq!(layer.works().all(None, Some(WorkState::Queued)).len(), 1);
         for (n, title) in titles.iter().enumerate() {
             let label = format!("р{}", n + 1);
             let said = layer.add(typed(), &format!("и ещё {n}"), Some(&label), false).await.unwrap();
-            assert_eq!(said, format!("Добавлю в «{title}»."), "the work the words went to");
+            assert!(crate::talk::taken::tests::names(&said, title), "the work the words went to: {said}");
         }
         for work in layer.works().all(None, None).into_iter().filter(|work| !work.state.queued()) {
             assert_eq!(work.notes.len(), 1, "{}", work.title);

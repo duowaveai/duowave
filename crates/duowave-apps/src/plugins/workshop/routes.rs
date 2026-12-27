@@ -424,7 +424,7 @@ fn words_of(words: &str) -> Option<String> {
 
 /// «Сделать», «Доделать» and a draft's chat go to the home's agent through the one hand-over
 /// (docs/plans/agent-first.md), and the Workshop is the agent's bench at `/mcp/workshop`. The line to show
-/// («Передаю агенту.»), or why not; none when no agent is ready to take it — the Workshop makes it itself then.
+/// («Работаю над этим.»), or why not; none when no agent is ready to take it — the Workshop makes it itself then.
 async fn to_agent(
     workshop: &Workshop,
     talk: &TalkLayer,
@@ -651,7 +651,7 @@ async fn chat(
     Ok(handed_stream(said))
 }
 
-/// A draft's chat on the agent-first way: one line, «Передаю агенту.», and the end. The agent's work goes on in the
+/// A draft's chat on the agent-first way: one line, «Работаю над этим.», and the end. The agent's work goes on in the
 /// chat with its card.
 fn handed_stream(said: String) -> Response {
     let events = [WorkshopEvent::Text { text: said, ms: 0 }, WorkshopEvent::Done { ms: 0 }];
@@ -1177,7 +1177,8 @@ mod tests {
         workshop.set_skills(&store);
 
         let line = agent::skills_line(&workshop);
-        assert!(line.contains("`garden-care` (Look after the garden)") && line.contains("`duowave-cards`"), "{line}");
+        assert!(line.contains("`garden-care` (Look after the garden)") && line.contains("`duowave-desks`"), "{line}");
+        assert!(!line.contains("duowave-cards"), "a kind of an agent's answers, as the others are: {line}");
         assert!(!line.contains("duowave-plugin-authoring") && !line.contains("duowave-recipes"), "{line}");
         let doc = agent::docs(&workshop, "skill", "garden-care");
         assert!(doc.contains("Water at dawn.") && doc.contains("name «garden-care/<file>»"), "{doc}");

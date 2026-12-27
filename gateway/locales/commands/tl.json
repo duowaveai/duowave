@@ -91,9 +91,7 @@
       "(i-play|i play|buksan|ilagay)( (ang |ng )?(aking |isang )?)?(mga )?(musika|kanta|kantang|track|playlist)( {query})?",
       "i-play( ang )?{query}"
     ],
-    "tale": [
-      "(magsabi|magbasa|i-play)( sa akin)? ng( isang)? (kwento|kuwento|kwentong diwata|kwentong diwata)( tungkol sa {topic})?"
-    ],
+    "tale": ["(i-play|i play|magpatugtog)( ang| ng)?( isang)? (kwento|kuwento|kwentong diwata)( tungkol sa {topic})?"],
     "audiobook": ["(i-play|i play|buksan|ilagay)( (ang |ng )?(aking |isang )?)?audio ?book( {query})?"],
     "weather": [
       "(ano ang|kumusta ang) panahon( ngayon)?( {asked})?",
@@ -220,7 +218,7 @@
     "radio": ["i-play ang radyo", "i-play ang bbc radyo", "buksan ang radio station kiss fm"],
     "favorites": ["i-play ang mga paborito ko"],
     "music": ["i-play ng musika", "i-play ang queen", "ilagay ang kantang ni adele"],
-    "tale": ["magsabi ng kwento", "magbasa sa akin ng kwentong diwata tungkol sa dragon"],
+    "tale": ["i-play ang kwento", "magpatugtog ng kwento tungkol sa dragon"],
     "audiobook": ["i-play ng audiobook", "i-play ang isang audiobook"],
     "weather": ["ano ang panahon bukas", "mag-uulan ba ngayon", "panahon"],
     "news": ["ano ang balita", "sabihin ang balita", "balita tungkol sa putbol"],
@@ -558,6 +556,8 @@
       "list": "Mga paalala: {items}.",
       "item": "{text} {when}",
       "cancelled": "Mga paalala kinansela.",
+      "cancelled_one": "Kinansela ang paalala: {text}.",
+      "no_such": "Walang ganoong paalala: {text}.",
       "fired": "Paalala: {text}."
     },
     "later": {

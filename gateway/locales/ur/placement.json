@@ -73,6 +73,7 @@
   "panel_away_from": "گھر سے باہر کا پینل بند ہے (PANEL_REMOTE)۔",
   "only_from_this": "صرف اس کمپیوٹر سے۔",
   "only_from_home": "صرف گھر کے نیٹ ورک سے۔",
+  "only_in_window": "یہ صرف گھر پر، DuoWave کی ونڈو میں بدلا جاتا ہے۔",
   "sign_in_is": "سائن ان کرنا ضروری ہے۔",
   "no_right_right": "اجازت نہیں: {right}۔",
   "update_key_can": "اپ ڈیٹ کی کلید پڑھی نہیں جا سکتی ({error})",

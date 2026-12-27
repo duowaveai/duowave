@@ -2,6 +2,7 @@
 //! (a taken pack is never freed, `packs::leak`), so the talk reads `&'static str` as it did when the packs were Rust.
 
 use serde::de::DeserializeOwned;
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 /// A value of a pack, read from what its JSON holds.
@@ -42,6 +43,32 @@ impl<T: Leak> Leak for &'static [T] {
     type Owned = Vec<T::Owned>;
     fn leak(owned: Self::Owned) -> Result<Self, String> {
         Ok(Box::leak(all::<T>(owned)?.into_boxed_slice()))
+    }
+}
+
+/// One line in several ways, one of them said each time. A pack made before 25.12 has a single text there, which is its
+/// only way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ways(pub &'static [&'static str]);
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum OneOrSeveral {
+    One(String),
+    Several(Vec<String>),
+}
+
+impl Leak for Ways {
+    type Owned = OneOrSeveral;
+    fn leak(owned: OneOrSeveral) -> Result<Self, String> {
+        let ways = match owned {
+            OneOrSeveral::One(way) => vec![way],
+            OneOrSeveral::Several(ways) => ways,
+        };
+        match ways.is_empty() {
+            true => Err("no way to say it".into()),
+            false => Leak::leak(ways).map(Ways),
+        }
     }
 }
 
@@ -95,11 +122,14 @@ pub const RETIRED: &[(&str, &[&str])] = &[
         &["started", "busy", "later", "gone", "handed", "same", "no_builder", "workshop_names", "workshop_to"],
     ),
     ("WorkWords", &["door"]),
+    // The person is not told which agent does a task (docs/plans/chat-flow.md, decision 1).
+    ("SystemWords", &["handed_away"]),
     ("SayWords", &["door_open", "door_closed"]),
-    ("FolderWords", &["cues"]),
+    // A work that waits for its turn is said the same way whatever its kind (talk/taken.rs, `work.say.queued_next`).
+    ("FolderWords", &["cues", "queued"]),
     // The background's «done» was one template with its pointer inside; it is put together of parts now (R2 of the
     // hand check of 11.12).
-    ("BackgroundWords", &["ready", "ready_bare"]),
+    ("BackgroundWords", &["ready", "ready_bare", "queued"]),
     ("RuleWords", &["door_open", "door_close", "door_open_any", "door_close_any", "start", "hand_work", "go_on"]),
     // The screen's words of agreement are every work's now, `work.ack` (docs/plans/continuous-talk-b9.md, step 5).
     // The mouse taken holds a screen work as a «стоп» does, with its words (one pause, ScreenWave's decision 2): its own
@@ -111,11 +141,13 @@ pub const RETIRED: &[(&str, &[&str])] = &[
 /// place in the pack: a format 1 pack without them takes the English pack's words.
 pub const ADDED: &[(&[&str], &str)] = &[
     (&["work", "system"], "handed"),
-    (&["work", "system"], "handed_away"),
     (&["work", "system"], "handed_at"),
     (&["work", "system"], "starts_at"),
     (&["work", "system"], "quick"),
     (&["work", "system"], "handback"),
+    (&["work", "system"], "off"),
+    (&["work", "system"], "off_ask"),
+    (&["work", "system"], "off_kept"),
     (&["work", "ends"], "handback"),
     (&["work", "say"], "can"),
     (&["work", "say"], "enable_q"),
@@ -143,6 +175,8 @@ pub const ADDED: &[(&[&str], &str)] = &[
     (&["screen"], "card_memory_low"),
     (&["screen"], "old_driver"),
     (&["screen"], "old_linux"),
+    // Marks on files and results (docs/plans/file-marks.md).
+    (&[], "marks"),
 ];
 
 /// An object read whole: a key the shape has no field for is refused, as a misspelled one would lose its words; a

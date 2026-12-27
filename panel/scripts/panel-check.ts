@@ -42,7 +42,7 @@ import { type Cells, type GridItem, SIZES, cellOrder, convert, firstFree, fits, 
 import { stationOfferOf, stationUpdatePressable, stationUpdateStep } from '../src/station-update.ts';
 import type { StationUpdatePlan } from '../src/api.ts';
 import { bannerOffer, notOlder } from '../src/update-offer.ts';
-import { branchOf, resumeAt, stepNamed, stepsOf } from '../src/screens/onb/steps.ts';
+import { branchOf, partShown, resumeAt, stepNamed, stepsOf, waitsForLanguage } from '../src/screens/onb/steps.ts';
 import { connectedApart, offWeb, ownAgentEvery, ownAgentInFirstSteps, ownAgentMoving, ownAgentPercent, ownAgentPlace, ownAgentShown } from '../src/screens/own-agent-model.ts';
 import type { AgentLinkView, ListedAgent, OwnAgentStatus } from '../src/api.ts';
 import type { Path } from '../src/screens/brain-paths.ts';
@@ -50,6 +50,8 @@ import { inviteCode } from '../src/invite-code.ts';
 import { blockedOf, sameFeed } from '../src/magicplace/pending-feed.ts';
 import { calledBy } from '../src/magicplace/called.ts';
 import { namedLanguages, offeredIn } from '../src/magicplace/speaks.ts';
+import { LONG_MS, doingOfTool, nextMove, wordOfDoing } from '../src/chat/doing.ts';
+import { cellAt, cellName, cellsPlace, clock as markClock, isTime, keyOf, noRoom, numbered, standing, type Draft, type MarkOfResult, type MarkPlace } from '../src/marks/model.ts';
 import { repeats, workLookOf, workPlacesOf, type WorkCardView } from '../src/chat/work.ts';
 import { floatsOf, glassPaletteFromAnchors } from '../src/shell/theme-colors.ts';
 import { answerOf, answerable, answersOf, cardOfWork, cardRows } from '../src/cards/answers-model.ts';
@@ -63,6 +65,8 @@ import {
     DONE_FRESH_MS,
     HOVER_HOLD_MS,
     WING,
+    askedAloud,
+    askedOf,
     cardButtons,
     countWidth,
     islandTop,
@@ -82,6 +86,7 @@ import type { StripInput } from '../src/voice/pill-model.ts';
 import { ISLAND_SPRINGS, SpringValue, settlingTime, springProgress } from '../src/voice/spring.ts';
 import * as dictation from '../src/voice/dictation-model.ts';
 import { freeDictationKey, keysClash } from '../src/voice/key-clash.ts';
+import { SPARE_TALK_KEY, isLone, keyFromName, keyName, loneKey, lonePress, othersHeld, usualTalkKey } from '../src/voice/talk-key-model.ts';
 import { SERIES, apartOf, contrastOf, dataColors } from '../src/shell/data-colors.ts';
 import * as meetings from '../src/voice/meetings-model.ts';
 import type { PillState, TryState } from '../src/voice/dictation-model.ts';
@@ -1357,14 +1362,22 @@ check('the_panels_memory_copy_belongs_to_one_home', () => {
     expect(app.includes('setTimeout(() => setMemoryReady(true), 4000)'), 'a silent gateway holds nothing up for long');
 });
 
-check('one_onboarding_has_five_steps_and_done_on_each_branch', () => {
-    // 18.12 (docs/plans/simpler-hub.md, stage 6): one onboarding, the second step by where the hub lives, the branch
-    // picked by itself, an old record going on at its first step not done.
+check('hearing that waits for the language of the home is not said to have failed', () => {
+    const part = { side: 'here', title: '', state: 'missing' } as const;
+    expect(waitsForLanguage({ ...part, fix: 'language' }) && !partShown({ ...part, fix: 'language' }), 'no language yet: nothing is said');
+    expect(partShown({ ...part, state: 'preparing' }) && partShown({ ...part, state: 'failed', fix: 'retry' }), 'a download and a failure are');
+    expect(partShown(part) && !partShown({ ...part, side: 'none' }), 'a missing one is, unless this build has none');
+});
+
+check('the_first_steps_are_four_screens_on_each_branch', () => {
+    // docs/plans/onboarding-simple.md: four screens, the second one by where the hub lives, the branch picked by itself, an
+    // old record going on at its first step not done.
     const same = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b);
-    const tail = ['mind', 'first', 'more', 'done'];
-    expect(same(stepsOf('computer'), ['hi', 'access', 'mind', 'agent', 'first', 'more', 'done']), 'this computer: «Доступы» second, «Агент» after «Мышление и голос»');
-    expect(same(stepsOf('speaker'), ['hi', 'speaker', ...tail]), 'a speaker: «Колонка» second');
-    expect(same(stepsOf('server'), ['hi', 'entry', ...tail]), 'a server: «Вход» second');
+    expect(same(stepsOf('computer'), ['hi', 'agent', 'first', 'done']), 'this computer: «Агент» second');
+    expect(same(stepsOf('speaker'), ['hi', 'speaker', 'first', 'done']), 'a speaker: «Колонка» second');
+    expect(same(stepsOf('server'), ['hi', 'entry', 'first', 'done']), 'a server: «Вход» second');
+    expect(same(stepsOf('computer', true), ['hi', 'dictation', 'done']), '«Пока без входа» here: dictation in place of what needs a model');
+    expect(same(stepsOf('server', true), ['hi', 'entry', 'done']), '«Пока без входа» on a server: no first phrase');
     const mac = {
         kind: 'computer',
         place: 'home',
@@ -1386,21 +1399,20 @@ check('one_onboarding_has_five_steps_and_done_on_each_branch', () => {
     expect(branchOf(null, true, false) === 'speaker' && branchOf(null, false, true) === 'computer' && branchOf(null, false, false) === 'server', 'an older gateway: what the panel knows');
     const computer = stepsOf('computer');
     expect(resumeAt(computer, undefined) === 'hi', 'no record: «Привет»');
-    expect(resumeAt(computer, { step: 'mind', done: ['hi', 'access'] }) === 'mind', 'a new record at its step');
+    expect(resumeAt(computer, { step: 'agent', done: ['hi'] }) === 'agent', 'a new record at its step');
     expect(resumeAt(computer, { step: 'hello', done: ['mic', 'ai'] }) === 'agent', 'an old record at its first step not done: «Агент» is new');
     expect(resumeAt(computer, { step: 'where' }) === 'hi', 'an old record at its start');
-    expect(resumeAt(stepsOf('speaker'), { step: 'try', done: ['where', 'speaker', 'answer', 'character'] }) === 'mind', 'a speaker’s old record');
-    expect(stepNamed('ai', computer) === 'mind' && stepNamed('tools', computer) === 'more' && stepNamed('nothing', computer) === undefined, 'old steps by their new names');
+    expect(resumeAt(stepsOf('speaker'), { step: 'try', done: ['where', 'speaker', 'answer', 'character'] }) === 'first', 'a speaker’s old record');
+    expect(resumeAt(stepsOf('computer', true), { step: 'agent', done: ['hi'] }) === 'dictation', 'a record of the whole way, gone on without a sign-in');
+    expect(stepNamed('ai', computer) === 'hi' && stepNamed('mind', computer) === 'hi' && stepNamed('access', computer) === 'first' && stepNamed('more', computer) === 'done' && stepNamed('nothing', computer) === undefined, 'old steps by their new names');
     const frame = source('src/screens/onboarding.tsx');
     expect(!frame.includes('<StartScreen') && !frame.includes('WhereStep') && !frame.includes('choiceMap'), 'no doors and no «Где»');
     expect(frame.includes('branchOf(machine, onStation, actionable(perms.view))'), 'the branch by the machine and where the panel runs');
     expect(frame.includes('api.setupDone(') && frame.includes("report('skipped')") && frame.includes("report('finished')"), 'the end, finished or skipped, goes to the gateway');
     expect(frame.includes('useScan(joining &&'), 'the network is searched only once «Подключиться» is pressed');
-    const agent = source('src/screens/onb/agent.tsx');
-    expect(!agent.includes('useStepNav') && agent.includes('await api.ownAgentOn()') && agent.includes('ownAgentChoose(chosen)'), 'the agent card installs by its own button, not at «Дальше»');
     const agentStep = source('src/screens/onb/agent-step.tsx');
     const more = source('src/screens/onb/more.tsx');
-    expect(more.includes('useState<Win | null>(keptWindow)') && more.includes('patchRecord({ window: win ?? undefined })') && more.includes('if (readRecord()?.window) patchRecord({ window: undefined })'), 'a card\'s window of «Ещё можно» is in the record: after the first password restarts the hub, the steps come back into it');
+    expect(more.includes('useState<Win | null>(keptWindow)') && more.includes('patchRecord({ window: win ?? undefined })') && more.includes('if (readRecord()?.window) patchRecord({ window: undefined })'), 'a card\'s window of «Готово» is in the record: after the first password restarts the hub, the steps come back into it');
     expect(more.includes("device.roles.includes('turbo') && !device.roles.includes('centre')"), 'the hub computer is «Центр» and «Турбо» at once: that is no Turbo connected');
     expect(source('src/screens/showcase.tsx').includes("key.startsWith('package.') && key !== SNAKE_TILE"), 'the snake kept from the showcase is not one\'s own widget: the showcase stays for its third card');
     expect(source('src/ui/glass-material.css').includes(':is(.widget:not(.widget-painted), .sc-card)'), 'on glass every widget of the desk and the showcase\'s cards are frosted, an app\'s widget as our own (docs/plans/desk-widgets.md, decision 6)');
@@ -1409,8 +1421,14 @@ check('one_onboarding_has_five_steps_and_done_on_each_branch', () => {
     expect(!deskFrame.includes('widget.bare') && deskFrame.includes('<div class="widget-tools">') && deskFrame.includes('deskLookOf(paint.look)'), 'one frame for every widget: no bare widget, «⋯» floats in the corner, a look paints the frame only with a sky or a picture');
     expect(source('src/cards/look.tsx').includes("if (!sky && !look.picture) return null;"), 'on the desk an app\'s own colours and decorative scenes are not drawn (decision 7)');
     const tools = source('src/screens/onb/tools.tsx');
-    expect(tools.includes("system.plug !== AGENT_LINK") && (tools.match(/list\.systems\.filter\(foundTool\)/g) ?? []).length === 2, '«Уже на этом компьютере» lists no agent of DuoWave: the simple one is not twice on the step');
-    expect(agentStep.includes('label: installs ? t.installNext : undefined'), 'the step «Агент» says it installs: «Установить и дальше», not a plain «Дальше»');
+    expect(tools.includes("system.plug !== AGENT_LINK") && tools.includes('systems.filter(foundTool)'), 'the programs found here list no agent of DuoWave');
+    expect(tools.includes('!harness.ready.not && !systems.some((system) => system.id === harness.id)'), 'a card\'s ready agent (Codex) is a found program too, and one that is a system stands once');
+    const connections = source('src/screens/set/connections.tsx');
+    expect(connections.includes("kind === 'tool' || (kind === 'system' && !system) ? harnesses?.find") && source('src/screens/connectors.tsx').includes('<AssignChoice system={{ id: harness.id, title: harness.title }}'), '«Открыть настройки» under «Codex выключен» opens the program\'s window, and the window has the switch');
+    expect(agentStep.includes('await api.ownAgentOn()') && agentStep.includes('api.ownAgentChoose(chosen)') && agentStep.includes('onNext: async'), '«Дальше» turns the chosen agent on, there is no button of its own for it');
+    const ownSignIn = source('src/screens/onb/own-sign-in.ts');
+    expect((ownSignIn.match(/^export const OWN_SIGN_IN_SHOWN: boolean = (true|false);$/gm) ?? []).length === 1, 'DuoWave\'s own sign-in is behind one flag');
+    for (const file of ['src/screens/onb/hi.tsx', 'src/screens/onb/answer.tsx', 'src/screens/onb/dictation-step.tsx']) expect(source(file).includes('useOwnSignIn'), `${file} asks that flag`);
     const word = source('src/screens/onb/word.tsx');
     expect(word.includes('voice.here') && word.includes('setTalkVoice({ word: true })'), '«Звать по слову» only in the app on this computer');
     expect(/\^#\\\/\?onboarding/.test(source('src/app.tsx')), '#/onboarding opens the steps');
@@ -1888,11 +1906,12 @@ check('a_card_s_file_and_a_work_s_file_sheet_are_one_file_view_with_the_same_wor
     expect(!/keptAt/.test(sheet) && !/keptAt/.test(source('src/i18n/locales/ru/ask.ts')), 'no second words for «saved»');
 });
 
-check('the_chat_s_dots_say_the_tool_by_the_hub_s_name_for_people_or_a_plain_looking', () => {
+check('the_chat_s_live_line_takes_what_the_hub_says_is_done_and_an_older_hub_s_tool', () => {
     const send = source('src/chat/send.ts');
-    expect(/item\.tool = \{ name: event\.name \}/.test(send), 'the dots take the hub\'s name as it comes, none included');
+    expect(/event\.type === 'tool' && !tells/.test(send) && /item\.doing = doingOfTool\(event\)/.test(send), 'a tool speaks only for a hub that tells nothing more');
+    expect(/item\.doing = \{ kind: event\.kind, site: event\.site, name: event\.name \}/.test(send), 'the line takes what is done as it comes');
     const chat = source('src/screens/chat.tsx');
-    expect(/tr\.voice\.looking\(item\.tool\.name\)/.test(chat) && !/looking\(item\.step\)/.test(chat), 'one words for the dots');
+    expect(/<LiveLine doing=\{item\.doing\} since=\{item\.at\} \/>/.test(chat) && !/voice\.looking/.test(chat), 'one line says it, in its own words');
 });
 
 check('the_strip_window_page_is_see_through_and_posts_its_pill_s_box', () => {
@@ -2083,7 +2102,7 @@ check('the_island_shows_a_speaker_s_question_and_keeps_its_answer_to_read', () =
 check('the_dictation_pill_follows_the_stream_and_goes_clear_by_itself', () => {
     const run = (events: DictationEvent[], at = 1_000): PillState => events.reduce<PillState>((state, event) => dictation.pillNext(state, event, at), dictation.PILL_IDLE);
     const held = run([{ type: 'listening', handsFree: false, trying: false, microphone: 'Built-in', fellBack: false }, { type: 'level', level: -20 }, { type: 'text', text: 'привет' }]);
-    expect(held.phase === 'listening' && !held.handsFree && held.text === 'привет' && held.level === -20, 'a held dictation shows its level and its words');
+    expect(held.phase === 'listening' && !held.handsFree && held.text === 'привет' && held.wave.heard[0] === 1, 'a held dictation shows its wave and its words');
     // The key held, then released quickly: the gateway says «listening» again, hands-free. The timer and the words stay.
     const free = dictation.pillNext(held, { type: 'listening', handsFree: true, trying: false, microphone: 'Built-in', fellBack: false }, 5_000);
     expect(free.handsFree && free.text === 'привет' && free.since === held.since, 'going hands-free keeps the timer and the words');
@@ -2098,14 +2117,44 @@ check('the_dictation_pill_follows_the_stream_and_goes_clear_by_itself', () => {
     // After a test the app hides the pill as after a dictation, and the page goes clear with it.
     const tried = run([{ type: 'tried', text: 'x', seconds: 1, words: 1, perMinute: 60, recognizedMs: 300, atHome: true, model: 'm' }], 0);
     expect(tried.phase === 'tried' && dictation.pillAt(tried, dictation.DONE_FOR_MS).phase === 'idle', 'a test result goes after 2 s too');
+    // A microphone that opens is not listening yet; its zeros do not say so, its first real sound does.
+    const start = { handsFree: false, trying: false, microphone: 'Headset', fellBack: false };
+    const opening = run([{ type: 'opening', ...start }, { type: 'queue', left: 1 }, { type: 'level', level: -60 }]);
+    expect(opening.phase === 'opening' && opening.queue === 1, 'an opening microphone does not say «Слушаю»');
+    const hears = dictation.pillNext(opening, { type: 'listening', ...start }, 1_600);
+    expect(hears.phase === 'listening' && hears.since === 1_600 && hears.queue === 1, 'the timer counts from its first sound, the queue stays');
+    // The one before ended meanwhile: one that went in is only counted off, one that did not is named for a moment.
+    const inOrder = dictation.pillNext(hears, { type: 'queue', left: 0, ending: 'inserted' }, 2_000);
+    expect(inOrder.phase === 'listening' && inOrder.queue === 0 && inOrder.note === undefined, 'an earlier one that went in');
+    const missed = dictation.pillNext(hears, { type: 'queue', left: 0, ending: 'kept' }, 2_000);
+    expect(missed.phase === 'listening' && missed.note === 'kept' && missed.noteUntil === 2_000 + dictation.NOTE_FOR_MS, 'an earlier one that did not');
+    const kept = dictation.pillNext(hears, { type: 'done', ending: 'kept', words: 0, seconds: 9, kept: '17' }, 0);
+    expect(kept.kept === '17' && kept.until === dictation.KEPT_FOR_MS && dictation.endingKind('kept') === 'problem', '«Ещё раз» stays long enough to press');
     // The window opened after the dictation began (its first event was missed): the level alone shows it.
     expect(dictation.pillNext(dictation.PILL_IDLE, { type: 'level', level: -30 }, 0).phase === 'listening', 'a dictation already going on is shown');
     expect(dictation.pillNext(dictation.pillNext(dictation.PILL_IDLE, { type: 'finishing' }, 0), { type: 'level', level: -10 }, 0).phase === 'finishing', 'a late level does not undo «Думаю…»');
-    const bars = dictation.levelBars(-60);
-    expect(bars.length === 5 && bars.every((height) => height === 0.15), 'silence is low bars');
-    expect(dictation.levelBars(0)[2] === 1 && dictation.levelBars(0)[0] < 1, 'a loud voice fills the middle bar');
+    // The wave is measured against the room and the voice, so a quiet microphone moves it as a loud one does.
+    const wave = (levels: number[]) => levels.reduce(dictation.waveNext, dictation.PILL_IDLE.wave);
+    const room = (db: number): number[] => Array.from({ length: 40 }, (_, at) => db + (at % 3));
+    for (const [noise, voice] of [[-50, -25], [-60, -38], [-72, -50]]) {
+        const quiet = dictation.waveBars(wave(room(noise)));
+        expect(quiet.length === dictation.WAVE_BARS && quiet.every((height) => height < 0.2), `a quiet room at ${noise} dB is low bars`);
+        const speaks = dictation.waveBars(wave([...room(noise), voice, voice, voice, voice]));
+        expect(speaks[3] > 0.6 && speaks[0] > 0.4, `speech at ${voice} dB fills the wave: ${speaks}`);
+    }
+    const begins = dictation.waveBars(wave([...room(-60), -30]));
+    expect(begins[3] > 0.8 && begins[2] < 0.2 && begins[4] < 0.2, 'a sound begins in the middle');
+    const passed = dictation.waveBars(wave([...room(-60), -30, -60, -60]));
+    expect(passed[3] < 0.2 && passed[1] > 0.6 && passed[1] === passed[5], 'and runs to both ends');
+    expect(dictation.waveBars(wave([-120, -120])).every((height) => height === 0.14), 'zeros are still bars');
     expect(dictation.clockOf(65_000) === '01:05' && dictation.clockOf(-1) === '00:00', 'the timer is mm:ss');
-    expect(dictation.tailOf('раз два три четыре пять шесть', 12) === '…пять шесть' && dictation.tailOf('коротко', 12) === 'коротко', 'the pill shows the last words');
+    const more = dictation.runOf('раз два', ' раз  два три');
+    expect(more.stood === 'раз два' && more.fresh === ' три', 'only the new words run in');
+    expect(dictation.runOf('Раз два.', 'Раз два, три').fresh === ', три', 'an end that changed is new');
+    const long = dictation.runOf('а'.repeat(500), 'а'.repeat(500) + 'б');
+    expect(long.stood.length === 80 && long.fresh === 'б', 'the line keeps only what may be seen');
+    expect(dictation.runOf('', 'а'.repeat(5_000)).fresh.length === 240, 'a page opened late does not run the whole text');
+    expect(dictation.runMs(10) === 200 && dictation.runMs(320) === 2_000 && dictation.runMs(9_000) === 4_000, 'the line runs at a pace');
 });
 
 check('the_test_window_takes_only_tests', () => {
@@ -2113,6 +2162,7 @@ check('the_test_window_takes_only_tests', () => {
     const elsewhere = dictation.tryNext(ready, { type: 'listening', handsFree: false, trying: false, microphone: 'm', fellBack: false });
     expect(elsewhere.phase === 'ready', 'a dictation in another program is not the test');
     expect(dictation.tryNext(ready, { type: 'done', ending: 'inserted', words: 3, seconds: 2 }).phase === 'ready', 'nor is its ending');
+    expect(dictation.tryNext(ready, { type: 'opening', handsFree: false, trying: true, microphone: 'm', fellBack: false }).phase === 'starting', 'the test waits for the microphone');
     const listening = dictation.tryNext(ready, { type: 'listening', handsFree: false, trying: true, microphone: 'm', fellBack: false });
     const heard = dictation.tryNext(listening, { type: 'text', text: 'давай в среду' });
     expect(heard.phase === 'listening' && heard.text === 'давай в среду', 'the test shows the words as they come');
@@ -2141,7 +2191,7 @@ check('the_dictation_key_is_written_as_the_gateway_and_the_app_both_read_it', ()
     expect(dictation.keyParts('AltRight').side === 'AltRight' && dictation.keyParts('OptRight').side === 'AltRight' && dictation.keyParts('fn').side === 'Fn', 'a modifier alone, by any of its names');
     expect(dictation.sameKey('opt+shift+space', 'Alt+Shift+Space') && !dictation.sameKey('AltRight', 'Alt+Shift+Space'), 'one key written two ways');
     expect(!dictation.sideKeys('windows').includes('Fn') && !dictation.sideKeys('linux').includes('MetaRight') && dictation.sideKeys('mac').includes('Fn'), 'fn and right ⌘ only on a Mac');
-    expect(dictation.defaultKey('mac') === 'Alt+Shift+Space' && dictation.defaultKey('windows') === 'Control+Shift+Space', 'the usual key as the gateway has it');
+    expect(dictation.defaultKey('mac') === 'Alt+Space' && dictation.defaultKey('windows') === 'Control+Shift+Space', 'the usual key as the gateway has it');
 });
 
 // The talk key and the dictation key are never one key (owner, 19.12): each choice refuses the other's, and dictation
@@ -2159,11 +2209,58 @@ check('talk_key_and_dictation_key_never_share', () => {
     expect(!keysClash(talk('Space', { alt: true }), 'Alt+Shift+Space') && !keysClash(altShiftSpace, 'AltRight'), 'other keys are free');
     expect(keysClash(talk('KeyD', { meta: true, shift: true }), 'Shift+Super+D'), 'letters and ⌘ as dictation writes them');
     expect(freeDictationKey(talk('Space', { alt: true }), 'Alt+Shift+Space', 'mac') === 'Alt+Shift+Space', 'no clash keeps the chosen key');
-    expect(freeDictationKey(altShiftSpace, 'Alt+Shift+Space', 'mac') === 'Control+Shift+Space', 'a clash takes the first spare one');
+    expect(freeDictationKey(altShiftSpace, 'Alt+Shift+Space', 'mac') === 'Alt+Space', 'a clash takes the usual key');
+    expect(freeDictationKey(talk('Space', { alt: true }), 'Alt+Space', 'mac') === 'Alt+Shift+Space', 'and the first spare one where the talk holds that');
     const ctrlShiftSpace = talk('Space', { ctrl: true, shift: true });
     expect(freeDictationKey(ctrlShiftSpace, 'Control+Shift+Space', 'windows') === 'Control+Alt+Space', 'the same on Windows');
-    for (const file of ['src/screens/onb/key-picker.tsx', 'src/screens/onb/access.tsx', 'src/screens/voice-input.tsx', 'src/screens/dictation.tsx'])
+    for (const file of ['src/screens/onb/key-picker.tsx', 'src/screens/onb/key-rows.tsx', 'src/screens/voice-input.tsx', 'src/screens/dictation.tsx'])
         expect(/keysClash|freeDictationKey/.test(source(file)), `${file} keeps the two keys apart`);
+});
+
+// The talk key on a Mac is the right ⌥ alone (owner, 26.12). It types letters with other keys: only a tap and a hold with
+// nothing else count, as crates/duowave-dictation/src/talk.rs has it for every program.
+check('the_right_option_alone_is_a_tap_a_hold_or_nothing', () => {
+    expect(isLone(usualTalkKey(true)) && usualTalkKey(false) === SPARE_TALK_KEY, 'the usual key on a Mac and elsewhere');
+    const definitions = readFileSync(join(process.cwd(), '..', 'crates/duowave-base/src/settings/definitions.rs'), 'utf8');
+    for (const name of ['AltRight', 'MetaRight', 'ControlRight'])
+        expect(isLone(loneKey(name)) && new RegExp(`LONE_TALK_KEYS.*"${name}"`).test(definitions), `${name} on both sides`);
+    for (const name of ['AltRight', 'Alt+Space', 'Control+Alt+K', 'Shift+Command+1', 'Alt+F5']) {
+        const key = keyFromName(name);
+        expect(!!key && keyName(key) === name, `${name} there and back`);
+    }
+    expect(keyFromName('Hyper+Ы') === null, 'an unknown name is no key');
+    const held = { altKey: true, ctrlKey: false, metaKey: false, shiftKey: false };
+    expect(!othersHeld({ code: 'AltRight', ...held }) && othersHeld({ code: 'AltRight', ...held, shiftKey: true }), 'its own flag is not another modifier');
+
+    const did: string[] = [];
+    let waiting: Array<() => void> = [];
+    const pass = (): void => {
+        const jobs = waiting;
+        waiting = [];
+        for (const job of jobs) job();
+    };
+    const key = lonePress({ press: () => did.push('press'), release: (ms) => did.push(`release ${ms}`), drop: () => did.push('drop') }, (job) => void waiting.push(job));
+    const took = (): string => did.splice(0).join(', ');
+    key.down(0);
+    key.up(90);
+    pass();
+    expect(took() === 'press, release 90', 'a tap');
+    key.down(1000);
+    pass();
+    key.up(3000);
+    expect(took() === 'press, release 2000', 'a hold, measured from the press');
+    key.down(4000);
+    key.other();
+    pass();
+    key.up(4100);
+    expect(took() === '', 'a letter typed with it opens nothing');
+    key.down(5000);
+    pass();
+    key.other();
+    key.up(6000);
+    expect(took() === 'press, drop', 'typed slowly: what was heard is dropped');
+    expect(keysClash(loneKey('AltRight'), 'OptRight') && !keysClash(loneKey('AltRight'), 'Alt+Shift+Space'), 'the dictation key is another one');
+    expect(freeDictationKey(loneKey('AltRight'), 'AltRight', 'mac') === 'Alt+Space', 'dictation switched on over it takes its usual key');
 });
 
 check('dictation_has_its_settings_page_and_its_see_through_pill_page', () => {
@@ -2261,7 +2358,7 @@ check('a_turbo_of_a_speaker_hub_opens_the_hubs_chat_and_projects_and_its_lines_s
     // A typed line goes to the hub alone: the Turbo's own gateway keeps another chat and may have no model.
     const api = source('src/api.ts');
     expect(/if \(hubOnly\) return fetch\(gw\(path\), init\);/.test(api), 'no fall back to this computer for the hub’s line');
-    expect(/talk\(turn, \(event\) => \{[\s\S]*?\}, undefined, true\)/.test(source('src/chat/send.ts')), 'the chat’s line asks for the hub alone');
+    expect(/talk\(turn, \(event\) => \{[\s\S]*?\}, going\.stream\.signal, true\)/.test(source('src/chat/send.ts')), 'the chat’s line asks for the hub alone');
 });
 
 check('a_mode_the_hub_holds_by_itself_becomes_the_persons_when_picked_in_the_first_steps', () => {
@@ -2400,7 +2497,7 @@ check('the_board_draws_in_the_theme_s_tokens_and_the_state_s_marks_only', () => 
     expect(!/var\(--k-(ok|warn|danger|off)\)/.test(plan) && /--k-mark-ok/.test(plan) && /--k-tint-warn/.test(plan), 'the plan\'s marks are the state\'s');
     expect(!/var\(--k-(ok|warn|danger|off)\)/.test(kit.slice(kit.indexOf('.k-dot {'), kit.indexOf('.k-state {'))), 'a dot is the state\'s mark');
     const card = source('src/screens/project-card.tsx');
-    expect(/<AskSheet card=\{sheet\} \/>/.test(card), 'a question with a sheet is the chat\'s sheet');
+    expect(/<AskSheet card=\{sheet\} task=\{work\.task\} \/>/.test(card), 'a question with a sheet is the chat\'s sheet');
     expect(/class="k-chat-round"/.test(card), 'the stop is the chat\'s round button');
     expect(/placesAny\(made\.parts, 'work'\)/.test(card), 'no heading over nothing');
 });
@@ -2562,7 +2659,7 @@ check('each_kind_of_answer_of_the_hub_has_its_name_in_the_panel', () => {
     const kinds = readdirSync(skills)
         .map((name) => join(skills, name, 'SKILL.md'))
         .flatMap((path) => (existsSync(path) ? (/^  answer: (\w+)$/m.exec(readFileSync(path, 'utf8')) ?? []).slice(1) : []));
-    expect(kinds.length === 5, `the kinds: ${kinds}`);
+    expect(kinds.length === 7, `the kinds: ${kinds}`);
     for (const lang of readdirSync(join(ROOT, 'src/i18n/locales'))) {
         const words = source(`src/i18n/locales/${lang}/setAgent.ts`);
         for (const kind of kinds) expect(new RegExp(`^        ${kind}: \\{ title: '[^']+', note: '[^']+' \\},$`, 'm').test(words), `${lang}: ${kind}`);
@@ -2839,6 +2936,16 @@ check('a_task_has_one_row_in_a_chat_and_a_runs_line_is_its_agents', () => {
     expect(chatLines.namedAnswers([handed, ended]).size === 0, 'the same agent is not named again');
 });
 
+check('a_phrase_answered_later_stays_above_those_sent_after_it', () => {
+    const [question, task, next] = ['the question', 'the task', 'the next'];
+    const written = (lines: Record<string, number>) => (phrase: string) => lines[phrase];
+    const stands = (phrase: string, lines: Record<string, number>) => chatLines.standsAbove(phrase, [question, task, next], written(lines));
+    expect(stands(question, {}) === undefined, 'none is written yet: they stand as they were sent');
+    expect(stands(question, { [task]: 7 }) === 7, 'above the task, whose answer came sooner');
+    expect(stands(question, { [task]: 7, [next]: 9 }) === 7, 'above the first of them');
+    expect(stands(task, { [question]: 5 }) === undefined, 'one sent before it does not move it');
+});
+
 check('a_tasks_end_in_words_alone_is_read_in_its_chat_and_what_it_made_is_opened', () => {
     const work = (id: number, row: TaskRow) => talkLine(id, 'agent', { task: row.id, card: { kind: 'work', work: row.id, row } as never });
     const row = (id: string, more: Partial<TaskRow>) => ({ ...taskRow(id, 'done'), fresh: true, made: 0, ...more });
@@ -2918,11 +3025,16 @@ check('the_meta_says_who_thought_and_where_and_the_said_mark_how_a_phrase_came',
     expect(show(metaOf({ by: 'agent', kind: 'agent', name: 'Codex', place: 'linked' })) === 'agent|Codex|null', 'a linked agent by its name alone');
     expect(show(metaOf(undefined)) === 'null|-|null', 'no thought: the time alone');
     const person = (more: Partial<ChatLineView>) => saidOf({ who: 'person', ...more });
-    expect(person({ via: 'voice', channel: 'speaker', place: 'Кухня' })?.t === 'voice' && (person({ via: 'voice', place: 'Кухня' }) as { place?: string }).place === 'Кухня', 'said aloud with its place');
-    expect(person({ channel: 'speaker' })?.t === 'voice', 'an old speaker line was said aloud');
-    expect(person({ channel: 'phone', via: 'text' })?.t === 'phone' && person({ channel: 'telegram' })?.t === 'telegram', 'phone and Telegram');
-    expect(person({ channel: 'phone', via: 'voice' })?.t === 'phone', 'said into a phone: the phone\'s mark');
-    expect(person({ channel: 'computer', via: 'text' }) === null, 'typed here: no mark');
+    const mark = (more: Partial<ChatLineView>) => {
+        const said = person(more);
+        return said ? `${said.device} ${said.aloud ? 'aloud' : 'typed'}${said.place ? ` ${said.place}` : ''}` : null;
+    };
+    expect(mark({ via: 'voice', channel: 'speaker', place: 'Кухня' }) === 'speaker aloud Кухня', 'said to a speaker, with its place');
+    expect(mark({ channel: 'speaker' }) === 'speaker aloud', 'an old speaker line was said aloud');
+    expect(mark({ channel: 'phone', via: 'text' }) === 'phone typed' && mark({ channel: 'phone', via: 'voice' }) === 'phone aloud', 'the phone, typed and said');
+    expect(mark({ channel: 'telegram' }) === 'telegram typed', 'Telegram');
+    expect(mark({ channel: 'computer', via: 'voice' }) === 'computer aloud' && mark({ channel: 'computer', via: 'text' }) === 'computer typed', 'the microphone and the keyboard');
+    expect(mark({ channel: 'computer' }) === null, 'an old line that does not say how: no mark');
     expect(saidOf({ who: 'character', via: 'voice' }) === null, 'only a person\'s phrase has the mark');
 });
 
@@ -2939,7 +3051,18 @@ check('a_pack_line_that_does_not_fit_shows_english', () => {
     expect(fitting.count(3) === '3 Stück', 'a function of the same parameters is taken');
     const urdu = LANGUAGES.find((language) => language.code === 'ur');
     expect(!!urdu?.hidden && !!urdu.rtl, 'Urdu is hidden until the panel is mirrored');
-    expect(LANGUAGES.filter((language) => language.builtIn).map((language) => language.code).join(' ') === 'ru en', 'only ru and en are built in');
+    expect(LANGUAGES.filter((language) => language.builtIn).map((language) => language.code).join(' ') === 'en ru', 'only en and ru are built in');
+    expect(LANGUAGES[0].code === 'en' && LANGUAGES[1].code !== 'ru', 'English is the first of a list, Russian is lower');
+});
+
+// The first steps set one language for the panel and the home (25.12): an English panel over a home that had turned
+// Russian offered Russian voices, and they read the English sample.
+check('the_first_steps_change_the_panel_and_the_home_together', () => {
+    const [steps, words, client] = ['src/screens/onboarding.tsx', 'src/i18n/index.ts', 'src/api.ts'].map((file) => source(file));
+    expect(steps.includes('void pickLanguage((event.currentTarget'), 'the choice in the head goes through pickLanguage');
+    expect(/await api\.setLanguage\(code\);[\s\S]{0,80}await setLanguage\(code\);/.test(steps), 'the home first, then the panel');
+    expect(words.includes('return readChoice() ?? household ?? systemLanguage() ?? language();'), "the home's own language goes before the window's");
+    expect(client.includes('const wanted = homeLanguage(household);'), 'the first setup asks what the home has');
 });
 
 // An app's window has no network: it is told the panel's language and the pack it comes from, or it speaks English in the
@@ -2996,6 +3119,9 @@ check('the_meta_names_who_thought_only_where_it_changed', () => {
     ];
     const named = [...namedAnswers(lines)].join(' ');
     expect(named === '4 6', `the first names nobody, a line without a thought is skipped, one family is one name: ${named}`);
+    const agent = { by: 'agent', kind: 'agent', name: 'Agent', place: 'simple' } as const;
+    const beside = [...namedAnswers([{ id: 1, thought: claude }, { id: 2, thought: agent }, { id: 3, thought: claude }, { id: 4, thought: agent }, { id: 5, thought: qwen }])].join(' ');
+    expect(beside === '5', `an agent is never named, and the same model after it is not named again: ${beside}`);
 });
 
 check('a_card_joins_the_answer_above_it_inside_when_short_and_one_inside_at_most', () => {
@@ -3275,7 +3401,6 @@ check('an_agent_or_a_system_name_in_a_sentence_is_quoted_whole', () => {
         ['connectors', 'authTitle'],
         ['connectors', 'authTerminalSub'],
         ['connectors', 'terms'],
-        ['onbComputer', 'ask'],
         ['setAgent', 'noWebSearch'],
     ];
     for (const [file, key] of takers)
@@ -3573,7 +3698,7 @@ check('fenced_text_is_one_block_as_written_with_a_copy_button_even_on_one_line',
 check('the_chat_draws_answers_with_markdown_and_the_person_s_words_as_typed', () => {
     const chat = source('src/screens/chat.tsx');
     expect(chat.includes("{words && <Words text={words} reveal={fresh ? 'new' : undefined} />}"), "an answer's words are drawn with Markdown");
-    expect(chat.includes("<Words text={item.answer} live={item.state === 'going'} reveal=\"stream\" />"), 'a streaming answer is live');
+    expect(chat.includes("<Words text={item.answer} live={going && !item.doing} reveal=\"stream\" />"), 'a streaming answer is live');
     const person = chat.slice(chat.indexOf('function Person('), chat.indexOf('function CharMsg('));
     expect(person.length > 0 && !person.includes('<Words'), "the person's words stay as typed");
     const view = source('src/chat/markdown-view.tsx');
@@ -3598,7 +3723,7 @@ check('the assistant is ДиВи, ДіВі or Deevi in every language, never DiV
     }
 });
 
-// The voice list's internet voices (onb/mind.tsx): the one speaking first, four at most, no repeats.
+// The voice list's internet voices (onb/hearing-voice.tsx): the one speaking first, four at most, no repeats.
 check('the voice list shows the speaking internet voice first, four at most', () => {
     const all = ['alloy', 'ash', 'coral', 'marin', 'cedar', 'sage'];
     expect(cloudVoicesShown(all).join() === 'alloy,ash,coral,marin', 'four in the service order');
@@ -3694,7 +3819,61 @@ check('the first phrase shows a spinner on the step that goes on', () => {
     expect(pendingOf(trip([], 'привет', 'Привет!', 'answered'), false) === null, 'answered');
 });
 
+// The live line (docs/plans/phone-tasks/README.md, section 5a): the panel says every kind, and its time only once it is long.
+check('the_live_line_says_every_kind_and_counts_only_what_takes_long', () => {
+    const said = (doing: Parameters<typeof wordOfDoing>[0], passed = 0): string => {
+        const { word, of } = wordOfDoing(doing, passed);
+        return of ? `${word}:${of}` : word;
+    };
+    expect(said({ kind: 'fetch', site: 'thomann.example' }) === 'fetch:thomann.example' && said({ kind: 'fetch' }) === 'page', 'a page with a site and without');
+    expect(said({ kind: 'connection', name: 'Calendar' }) === 'connection:Calendar' && said({ kind: 'connection' }) === 'other', 'a connection with a name and without');
+    for (const kind of ['think', 'search', 'read', 'edit', 'execute', 'plan', 'write'] as const) expect(said({ kind }, LONG_MS) === kind, `${kind} has its own word`);
+    expect(said(undefined) === 'other' && said({ kind: 'other' }, LONG_MS - 1) === 'other', 'a plain word at first');
+    expect(said(undefined, LONG_MS) === 'long' && said({ kind: 'dance' } as never, LONG_MS) === 'long', 'and that it needs time later');
+    expect(said(doingOfTool({ name: 'Weather' })) === 'connection:Weather' && said(doingOfTool({})) === 'other', 'an older hub tells a tool alone');
+    expect(nextMove(0) === 20_000 && nextMove(19_990) === 10 && nextMove(20_000) === 1000 && nextMove(25_400) === 600, 'nothing, then seconds');
+    expect(nextMove(60_000) === 60_000 && nextMove(150_000) === 30_000, 'then minutes');
+});
+
+// Marks (docs/plans/file-marks.md, section 1): the panel numbers a list as the hub will (`files::mark`, the same cases there).
+check('marks_are_numbered_along_the_thing_and_gathered_on_nothing_of_the_panel_s_places', () => {
+    const made = (key: string, place?: MarkPlace, more: Partial<Draft> = {}): Draft => ({ key, result: 'r-1', version: 1, title: '', look: 'film', words: key, at: 0, ...(place ? { place } : {}), ...more });
+    const numbers = (drafts: Draft[], known?: number): string => numbered(drafts, known).map(({ n, draft }) => `${n}${draft.key}`).join(' ');
+    expect(numbers([made('c', { at: 30 }), made('w'), made('a', { at: 2.5 }), made('b', { at: 2.51 })]) === '1a 2b 3c 4w', 'a film goes along its time, about all of it last');
+    expect(numbers([made('b', { x: 0.1, y: 0.1, page: 2 }), made('a', { x: 0.9, y: 0.9, page: 1 }), made('c', { x: 0, y: 0, page: 2 })]) === '1a 2b 3c', 'pages go in order, spots as they were made');
+    expect(numbers([made('c', { from: 'B10' }), made('b', { from: 'C2' }), made('a', { from: 'B2' })]) === '1a 2b 3c', 'cells go by rows as numbers');
+    expect(numbers([made('x', undefined, { result: 'r-2' }), made('a', { at: 1 })]) === '1x 2a', 'things stand as they came');
+    expect(numbers([made('a', { at: 1 }), made('q', undefined, { answer: 3 })], 5) === '3q 5a', 'an answer keeps the number of its question, a new one goes on');
+    expect(cellName(0, 1) === 'A1' && cellName(26, 7) === 'AA7' && cellAt('AA7')?.column === 26 && cellAt('7') === null, 'cells have the letters of a sheet');
+    expect(JSON.stringify(cellsPlace({ column: 2, row: 5 }, { column: 1, row: 4 })) === '{"from":"B4","to":"C5"}', 'cells pulled backwards are named from the upper left');
+    expect(markClock(6.9) === '0:06' && markClock(3723) === '1:02:03', 'a time as people read it');
+    expect(noRoom(Array.from({ length: 50 }, (_, at) => made(`${at}`)), 'x') === 'many' && noRoom([], 'x'.repeat(1001)) === 'long' && noRoom([made('a')], 'x', 'a') === null, 'the limits of the hub');
+    const sent = (n: number, more: Partial<MarkOfResult>): MarkOfResult => ({ n, line: 7, result: 'r-1', version: 1, title: '', look: 'film', words: '', state: 'wait', ...more });
+    const marks = [sent(1, {}), sent(2, { state: 'done', now: { version: 2, place: { at: 9 } } }), sent(3, { state: 'asks' })];
+    expect(standing(marks, 1, null).map(({ n }) => n).join() === '1,3', 'one that is done is not drawn over the thing');
+    const [became] = standing(marks, 2, keyOf(7, 2));
+    expect(became?.n === 2 && isTime(became.place) && became.place.at === 9, 'looked at, it stands where it is now');
+    // The module can be put anywhere: it knows no screens.
+    const folder = join(ROOT, 'src/marks');
+    const files = readdirSync(folder, { recursive: true }).map(String).filter((name) => /\.tsx?$/.test(name));
+    for (const name of files) for (const [, from] of readFileSync(join(folder, name), 'utf8').matchAll(/from '(\.[^']+)'/g)) expect(!/\/(screens|chat|tasks|projects|results|talk|shell)\//.test(from), `marks/${name} imports ${from}`);
+});
+
 // docs/plans/phone-cards/README.md: the phones draw a card's sizes, the desk's cells and the skies by these files.
+check('a_yes_said_aloud_is_to_the_newest_dangerous_question_in_sight', () => {
+    const card = (id: string, q: string | null) =>
+        ({ id, card: { buttons: [{ text: 'Разрешить', tap: 'answer', with: { answer: 'yes', ...(q ? { q } : {}) }, ...(q ? { read: true } : {}) }] } }) as unknown as ClientCardView;
+    const [plain, first, second] = [card('a', null), card('b', 'q-b'), card('c', 'q-c')];
+    expect(askedOf(plain.card) === null && askedOf(first.card) === 'q-b', 'only a button that has to be read names its question');
+    const seen: Record<string, number> = { a: 900, b: 500, c: 800 };
+    const at = (now: number, dotted: string[] = []) => askedAloud([plain, first, second], (id) => seen[id], (id) => dotted.includes(id), now)?.id ?? null;
+    expect(at(1_000) === 'c', 'the newest one');
+    expect(at(1_000, ['c']) === 'b', 'not the one the person folded');
+    expect(at(1_000 + ASK_FOR_MS) === null, 'none that folded by itself');
+    const [button] = cardButtons(first.card).buttons;
+    expect(button.read === true && button.main && !cardButtons(plain.card).buttons[0].read, 'the button keeps that it has to be read');
+});
+
 check('the_phones_rules_of_cards_and_the_desk_are_the_panel_s', () => {
     // The public tree has no plans.
     if (!existsSync(PHONE_SAMPLES)) return;

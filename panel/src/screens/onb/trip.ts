@@ -1,4 +1,4 @@
-// Which line of «Первая фраза» (onb/hello.tsx) goes on now: plain logic, checked by panel-check.
+// Which line of «Первая фраза» (onb/first.tsx) goes on now: plain logic, checked by panel-check.
 
 import type { RequestStep, RequestView } from '../../api';
 

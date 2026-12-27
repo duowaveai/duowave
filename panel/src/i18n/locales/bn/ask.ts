@@ -38,6 +38,8 @@ const bn: PartialTranslation<typeof ru> = {
         later: 'এখন নয়',
         putOff: 'পিছিয়ে দেওয়া হয়েছে',
         unfold: (head: string) => `খুলুন: ${head}`,
+        /** Where the home lets no such yes: over the web, on a phone it was taken from. */
+        onlyHome: 'এর অনুমতি বাড়িতে, DuoWave উইন্ডোতে দেওয়া যায়।',
         tapOnly: 'শুধু ট্যাপে',
         working: 'উত্তর পাঠানো হচ্ছে…',
     },

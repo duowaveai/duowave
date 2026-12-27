@@ -59,17 +59,9 @@ pub fn attach(app: &Arc<App>) {
     let parts: crate::talk::Parts = Provides::provide(app.as_ref());
     // The switch picks ours or the talk layer's stand-in per phrase (docs/plans/thinking.md, «implementation»).
     // The computer's own «Готово»: of the works its ear began, unless its person talks on a phone now (decision 1 of
-    // docs/plans/phone-ear.md: «Готово» goes where the person talks).
-    let ears = {
-        let talks = Arc::downgrade(&app.pc.phone_talks);
-        Arc::new(move |origin: &crate::core::origin::Origin| {
-            origin.device == COMPUTER && talks.upgrade().and_then(|talks| talks.computer_notices_to()).is_none()
-        })
-    };
-    let local = crate::links::thinking::door(
-        app,
-        Arc::new(TalkThinking::for_ears(parts, app.personas.clone(), people(app), ears)),
-    );
+    // docs/plans/phone-ear.md: «Готово» goes where the person talks; `TalkLayer::ear_for`).
+    let local =
+        crate::links::thinking::door(app, Arc::new(TalkThinking::new(parts, app.personas.clone(), people(app))));
     // The «Готово» of the hub's works this channel's phrases began: their changes come on the hub's live channel,
     // which this gateway relays to its panels anyway.
     let peers = Arc::downgrade(app);
@@ -83,6 +75,7 @@ pub fn attach(app: &Arc<App>) {
     }));
     // The talk is the home's centre's: this computer's own, or the station's whose Turbo it is (reconciliation
     // 26.11, point 3).
+    let sounds = port.clone();
     let thinking = Arc::new(HomeThinking { local, app: Arc::downgrade(app), turns: Arc::default(), hub_works });
     let channel = VoiceChannel::start(Deps {
         port,
@@ -92,6 +85,7 @@ pub fn attach(app: &Arc<App>) {
         settings: app.settings.clone(),
         events: app.events.clone(),
         others: others(app),
+        names: names(app),
         trips: Arc::new(EarTrips(Arc::downgrade(app))),
         course: {
             let db = app.db.clone();
@@ -107,10 +101,25 @@ pub fn attach(app: &Arc<App>) {
             Arc::new(move |person| talks.took_on_computer(person.as_deref()))
         },
         turn_model: turn_model(app),
+        voice_model: voice_model(),
     });
     if app.pc.voice.set(channel.clone()).is_err() {
         return;
     }
+    app.talk.set_ear_here();
+    // A yes by voice to the most dangerous counts only in the quiet (docs/plans/dangerous-yes.md): no other program
+    // plays, and our own voice, which says «Скажите «да, оплати»», is silent.
+    let speaks = Arc::downgrade(&channel);
+    app.talk.set_quiet(Arc::new(move || {
+        use crate::core::danger::Quiet;
+        let ours = speaks.upgrade().is_some_and(|channel| channel.view().state == crate::channel::State::Speaking);
+        match sounds.others_sound() {
+            _ if ours => Quiet::No,
+            Some(true) => Quiet::No,
+            Some(false) => Quiet::Yes,
+            None => Quiet::Unknown,
+        }
+    }));
     // A command said to the screen by voice listens on in this channel (docs/plans/continuous-talk.md, А2).
     app.pc.touch.hear_with(&channel);
     // The timers the gateway keeps on this computer ring here (stage 6 of docs/plans/agent-first-decisions.md): the
@@ -171,6 +180,23 @@ pub(super) fn turn_model(app: &App) -> Option<crate::channel::TurnModel> {
     }
 }
 
+/// The model that tells voices apart, for the computer's and the phones' ears (docs/plans/voices-apart.md): carried
+/// inside the program, made ready once, at the first phrase it is asked about.
+pub(super) fn voice_model() -> Option<crate::channel::VoiceModel> {
+    use duowave_voice::speech::voices::model::Voices;
+    static MODEL: std::sync::OnceLock<Option<Voices>> = std::sync::OnceLock::new();
+    Some(Arc::new(|speech: &[f32], secs: f32| {
+        let model = MODEL.get_or_init(|| match Voices::load() {
+            Ok(model) => Some(model),
+            Err(error) => {
+                tracing::warn!(target: "talk", "the voices' model did not load, voices are not told apart: {error:#}");
+                None
+            }
+        });
+        model.as_ref().ok_or_else(|| anyhow::anyhow!("no model"))?.print(speech, secs)
+    }))
+}
+
 /// Whether a work's notice is said: the screen's own «Отвечать голосом» for its works (docs/plans/continuous-talk.md,
 /// А5); the computer's and a phone's channel read it the same way.
 pub(super) fn says_work(app: &Arc<App>) -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
@@ -186,6 +212,31 @@ pub(super) fn says_work(app: &Arc<App>) -> Arc<dyn Fn(&str) -> bool + Send + Syn
 /// household's voice (decision 3).
 fn people(app: &Arc<App>) -> People {
     people_of(app)
+}
+
+/// What the assistant is called: the character that answers, by its name in each language the home holds when it is the
+/// built-in one, and the words it is called by. A stop said over the answer may have it beside («ДиВи, хватит»).
+pub(super) fn names(app: &Arc<App>) -> Arc<dyn Fn() -> Vec<String> + Send + Sync> {
+    let weak: Weak<App> = Arc::downgrade(app);
+    Arc::new(move || {
+        let Some(app) = weak.upgrade() else { return Vec::new() };
+        let answering = app.memory.answering();
+        let mut names = vec![answering.title];
+        if answering.id == crate::dialog::system_prompt::ALICE {
+            names.extend(crate::talk::pack::held().iter().map(|pack| pack.name.to_string()));
+        }
+        for package in app.plugins.installed_all() {
+            for activator in &package.manifest.contributes.activators {
+                names.push(activator.title.clone());
+                names.extend(activator.heard.iter().cloned());
+            }
+        }
+        if let Some(brought) = app.plugins.character_word() {
+            names.push(brought.word.title);
+            names.extend(brought.word.heard);
+        }
+        names
+    })
 }
 
 /// The words of the home's stations, once one is on the line: «Алиса», the words of the activator apps (К9) and the
@@ -416,18 +467,22 @@ fn hub_notice(hub: &str, work: &Value) -> Option<Notice> {
     }
     let id = work.get("id").and_then(Value::as_str)?;
     let line = work.pointer("/result/line").and_then(Value::as_str).filter(|line| !line.is_empty())?;
-    let mut device = work.pointer("/origin/device").and_then(Value::as_str);
+    let mut origin = work.get("origin");
     let mut at = work.get("startedAt").and_then(Value::as_u64).unwrap_or(0);
     for note in work.get("notes").and_then(Value::as_array).into_iter().flatten() {
         let noted = note.get("at").and_then(Value::as_u64).unwrap_or(0);
         if noted >= at {
             at = noted;
-            device = note.pointer("/origin/device").and_then(Value::as_str);
+            origin = note.get("origin");
         }
     }
-    if device != Some(COMPUTER) {
+    let of = |field: &str| origin.and_then(|origin| origin.get(field)).and_then(Value::as_str);
+    if of("device") != Some(COMPUTER) {
         return None;
     }
+    // Asked by voice a little while ago: the person waits, and it is said at night too (docs/plans/voiced-results.md).
+    let by_voice = of("via") == Some("voice") && of("timer").is_none();
+    let waited = by_voice && at + crate::talk::windows::WAITED > crate::utils::time::now_ms();
     let asks = work.pointer("/question/kind").is_some_and(|kind| !kind.is_null());
     Some(Notice {
         notice: format!("{HUB_NOTICE}{hub}:{id}"),
@@ -440,6 +495,7 @@ fn hub_notice(hub: &str, work: &Value) -> Option<Notice> {
         to: Some(door::Hint { device: Some(COMPUTER.to_string()), ..door::Hint::default() }),
         until: None,
         expects: Expects::Free,
+        waited,
     })
 }
 
@@ -479,6 +535,7 @@ fn door_of_json(event: &Value, failed_line: &str) -> Vec<What> {
             let name = event.get("name").and_then(Value::as_str).filter(|name| !name.trim().is_empty());
             vec![What::Wait { why: WaitWhy::Tool, expect_ms: None, name: name.map(str::to_string) }]
         }
+        Some("doing") => serde_json::from_value(event.clone()).map(What::Doing).into_iter().collect(),
         Some("done") => {
             let (said, ms) = (text("said"), event.get("ms").and_then(Value::as_u64).unwrap_or(0));
             let mut whats = Vec::new();

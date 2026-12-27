@@ -15,6 +15,7 @@ const uk: PartialTranslation<typeof ru> = {
     toolsSummary: (on: number, total: number) => `Увімкнено інструментів: ${on} з ${total}`,
     toolsChanged: (n: number) => `Змінилися: ${n}`,
     instructionsWait: 'Інструкція чекає на схвалення',
+    windowsWait: 'Вікна чекають на дозвіл',
 
     addTitle: 'Додати сервер MCP',
     addAbout: 'Готові вже перевірені. Свої ви підключаєте на власний розсуд.',
@@ -158,6 +159,10 @@ const uk: PartialTranslation<typeof ru> = {
     windowNotRead: 'Адреси вікна стануть відомі, коли воно відкриється.',
     windowAsked: (list: string) => `Вікно просить нові адреси: ${list}. Доки їх немає, воно працює без них.`,
     windowApprove: 'Дозволити адреси',
+    windowWaits: 'У інструмента з’явилося вікно. Доки ви його не дозволили, інструмент відповідає словами.',
+    windowAllow: 'Дозволити вікно',
+    serverWindows: 'У сервера є вікна. Разом із ними він змінює й самі інструменти, тому поки відповідає словами. Після ввімкнення вікон змінені інструменти потрібно ввімкнути знову.',
+    serverWindowsShow: 'Показувати вікна',
     tryIt: 'Спробувати',
     argsLabel: (title: string) => `Аргументи ${title}`,
     call: 'Викликати',

@@ -14,7 +14,7 @@ import {
     AgentLinkView,
     AlwaysShown,
     AssignMode,
-    ClaudePluginView,
+    SessionPluginView,
     ConnectorSettings,
     ConnectorState,
     ContactView,
@@ -31,7 +31,9 @@ import {
     problemOf,
 } from '../api';
 import { BRANDS, type BrandId } from '../brand-icons';
+import { noteTalkChange } from '../chat/state';
 import { tr } from '../i18n';
+import { formatDate } from '../i18n/format';
 import { KClose, KPlus } from '../kit/icons';
 import { Button, Chip, DangerRow, Field, IconButton, Input, Note, Row, State, Tile, Toggle, type Tone } from '../kit/parts';
 import { timeAgo } from '../time';
@@ -848,13 +850,17 @@ function AlertsWindow({
 
 /** The answer to «Что поручать …?» as things are set up now. */
 export function modeOf(setup: WorkSystemsSetup | null, id: string): AssignMode {
+    if (setup?.off?.includes(id)) return 'off';
     if (setup?.default === id) return 'all';
     if (Object.values(setup?.folders ?? {}).includes(id)) return 'places';
     return 'named';
 }
 
-/** Which works a system of works gets: all, those in its projects, only when named. Acts at once. */
-function AssignChoice({ system, setup, onAssigned }: { system: WorkSystemView; setup: WorkSystemsSetup | null; onAssigned: (setup: WorkSystemsSetup) => void }) {
+/** Whom the choice is about: a system of works, or an agent of our own runner, which is only named or off. */
+type Assigned = Pick<WorkSystemView, 'id' | 'title'> & Partial<Pick<WorkSystemView, 'can' | 'plug'>>;
+
+/** Which works a program gets: all, those in its projects, only when named, none. Acts at once. */
+function AssignChoice({ system, setup, onAssigned }: { system: Assigned; setup: WorkSystemsSetup | null; onAssigned: (setup: WorkSystemsSetup) => void }) {
     const t = tr.connectors;
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -862,14 +868,21 @@ function AssignChoice({ system, setup, onAssigned }: { system: WorkSystemView; s
         setBusy(true);
         setError(null);
         api.assignWorkSystem(system.id, mode as AssignMode)
-            .then(onAssigned)
+            .then((fresh) => {
+                onAssigned(fresh);
+                // «Открыть настройки» under «Codex выключен» leaves the open chat with it.
+                noteTalkChange('talk.changed');
+            })
             .catch((e) => setError(problemOf(e)))
             .finally(() => setBusy(false));
     };
     const options: RadioOption[] = [
-        { value: 'all', title: tr.router.assignAll },
-        ...(system.can.places ? [{ value: 'places', title: tr.router.assignPlaces }] : []),
+        // One that only watches (Claude Code by hand) begins a work when it is named, through DuoWave's own runner.
+        ...(system.can?.start ? [{ value: 'all', title: tr.router.assignAll }] : []),
+        ...(system.can?.start && system.can.places ? [{ value: 'places', title: tr.router.assignPlaces }] : []),
         { value: 'named', title: tr.router.assignNamed },
+        // An agent of one's own takes tasks by its own switch, in its window.
+        ...(system.plug === 'agent-link' ? [] : [{ value: 'off', title: tr.router.assignOff }]),
     ];
     return (
         <>
@@ -1253,8 +1266,10 @@ function facts(harness: HarnessView): Array<{ title: string; value: string }> {
     if (not?.why === 'no-key') signIn = t.noKey;
     else if (ready.signedIn === true) signIn = ready.pays === 'key' ? t.signedInKey : ready.pays === 'plan' ? t.signedInPlan : t.signedIn;
     else if (ready.signedIn === null && !harness.builtin && !not) signIn = t.signInThere(harness.title);
-    else if (ready.signedIn === false) signIn = t.signedOut(harness.title);
+    else if (ready.signedIn === false) signIn = harness.ownSignin ? t.signedOutShort : t.signedOut(harness.title);
     else if (!not && ready.version) signIn = t.signInUnknown;
+    if (signIn && ready.signedIn === true && ready.signedUntil)
+        signIn = `${signIn}. ${t.signedUntil(formatDate(ready.signedUntil, { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))}`;
     if (signIn) rows.push({ title: t.factSignIn, value: signIn });
     if (not && !['missing', 'old', 'unknown', 'no-key', 'signed-out'].includes(not.why) && not.detail) rows.push({ title: t.factWhy, value: not.detail });
     return rows;
@@ -1262,9 +1277,70 @@ function facts(harness: HarnessView): Array<{ title: string; value: string }> {
 
 /** An AI tool in a row: ready, and a line about it. */
 export function harnessLine(harness: HarnessView): string {
+    if (harness.pluginOld) return tr.connectors.byHandOldLine;
     if (harness.description) return harness.description;
-    if (harness.builtin) return harness.pluginOld ? tr.connectors.byHandOldLine : tr.connectors.claudeAbout;
+    if (harness.builtin) return tr.connectors.claudeAbout;
     return facts(harness)[0]?.value ?? '';
+}
+
+/** How often the program is asked while the person signs in in the terminal, and for how long. */
+const SIGNIN_POLL_MS = 4000;
+const SIGNIN_WAIT_MS = 10 * 60 * 1000;
+
+/**
+ * «Открыть вход» (docs/plans/agent-sessions.md): the program's own sign-in in a terminal of the home's computer. While
+ * the person signs in there, the program is asked whether it is done. `done`: it is signed in already, so this is anew.
+ */
+export function OpenSignin({ id, done, onSigned }: { id: string; done: boolean; onSigned: () => void }) {
+    const t = tr.connectors;
+    const [busy, setBusy] = useState(false);
+    const [opened, setOpened] = useState(0);
+    const [problem, setProblem] = useState<string | null>(null);
+    const signed = useRef(onSigned);
+    signed.current = onSigned;
+    useEffect(() => {
+        // Signed in already: the program says yes from the first, and there is nothing to wait for.
+        if (!opened || done) return;
+        const abort = new AbortController();
+        const timer = window.setInterval(() => {
+            if (Date.now() - opened > SIGNIN_WAIT_MS) return window.clearInterval(timer);
+            api.signinNow(id, abort.signal).then(
+                (now) => {
+                    if (abort.signal.aborted || now.needed || !now.signedIn) return;
+                    setOpened(0);
+                    signed.current();
+                },
+                () => undefined,
+            );
+        }, SIGNIN_POLL_MS);
+        return () => {
+            abort.abort();
+            window.clearInterval(timer);
+        };
+    }, [id, opened, done]);
+    const open = () => {
+        setBusy(true);
+        setProblem(null);
+        api.openSignin(id)
+            .then(() => setOpened(Date.now()))
+            .catch((e) => setProblem(problemOf(e)))
+            .finally(() => setBusy(false));
+    };
+    return (
+        <>
+            <div class="k-set-agent-actions">
+                <Button size="sm" kind={done ? 'plain' : 'dark'} busy={busy} disabled={busy || !can('settings.edit')} onClick={open}>
+                    {done ? t.openSigninAgain : t.openSignin}
+                </Button>
+            </div>
+            {opened > 0 && (
+                <p class="k-field-note" role="status">
+                    {t.signinOpened}
+                </p>
+            )}
+            <Problem text={problem} />
+        </>
+    );
 }
 
 /**
@@ -1272,7 +1348,19 @@ export function harnessLine(harness: HarnessView): string {
  * where its program is, and its plugin for the terminal. A card's agent: where its program is and its terms; an agent
  * that asks nothing before commands says so.
  */
-export function HarnessWindow({ harness, onClose, onChanged }: { harness: HarnessView; onClose: () => void; onChanged: (fresh: HarnessView) => void }) {
+export function HarnessWindow({
+    harness,
+    setup,
+    onAssigned,
+    onClose,
+    onChanged,
+}: {
+    harness: HarnessView;
+    setup: WorkSystemsSetup | null;
+    onAssigned: (setup: WorkSystemsSetup) => void;
+    onClose: () => void;
+    onChanged: (fresh: HarnessView) => void;
+}) {
     const t = tr.connectors;
     const [path, setPath] = useState(harness.pathSet ?? '');
     const [key, setKey] = useState('');
@@ -1305,6 +1393,14 @@ export function HarnessWindow({ harness, onClose, onChanged }: { harness: Harnes
             .catch((e) => setError(problemOf(e)))
             .finally(() => setBusy(null));
     };
+    const readAgain = () =>
+        api.harnesses().then(
+            (answer) => {
+                const fresh = answer.harnesses.find((one) => one.id === harness.id);
+                if (fresh) onChanged(fresh);
+            },
+            () => undefined,
+        );
     const pathChanged = path !== (harness.pathSet ?? '');
     const keyChanged = builtin && auth === 'key' && !!key.trim();
     const dirty = pathChanged || keyChanged;
@@ -1330,12 +1426,14 @@ export function HarnessWindow({ harness, onClose, onChanged }: { harness: Harnes
             footer={dirty || busy === 'save' ? <SaveBar dirty={dirty} busy={busy === 'save'} what={t.unsaved} onRevert={revert} onSave={save} /> : undefined}
         >
             <p class="k-lead">{harness.description ?? (builtin ? t.claudeLead : t.toolLead)}</p>
+            {setup && <AssignChoice system={{ id: harness.id, title: harness.title }} setup={setup} onAssigned={onAssigned} />}
             {card?.asks === false && <Note tone="warn">{t.noQuestions}</Note>}
             <WinSection title={t.factsTitle} group>
                 {facts(harness).map((fact) => (
                     <Row key={fact.title} title={fact.title} sub={fact.value} compact />
                 ))}
             </WinSection>
+            {harness.ownSignin && auth === 'terminal' && <OpenSignin id={harness.id} done={harness.ready.signedIn === true} onSigned={() => void readAgain()} />}
             {install && (
                 <WinSection title={t.installTitle}>
                     <p class="k-sub">{t.installLead}</p>
@@ -1389,21 +1487,22 @@ export function HarnessWindow({ harness, onClose, onChanged }: { harness: Harnes
                     {t.terms(harness.title)}
                 </a>
             )}
-            {builtin && <ByHand old={harness.pluginOld} onUpdated={() => onChanged({ ...harness, pluginOld: undefined })} />}
+            {(builtin || card?.sessions) && <ByHand harness={harness} onUpdated={() => onChanged({ ...harness, pluginOld: undefined })} />}
             <Problem text={error} />
         </Sheet>
     );
 }
 
 /**
- * Claude Code run by you in the terminal (docs/plans/work-systems.md, stage 3): DuoWave sees its sessions anyway. The
- * plugin of DuoWave for Claude Code brings the rest. You put it in yourself with two commands and take it out the same
- * way. A plugin older than the one the gateway writes (`old`, heard from its hooks) is offered an update: DuoWave runs
- * the two commands, and when it cannot, shows them.
+ * A program whose sessions you begin yourself in the terminal (docs/plans/agent-sessions.md): Claude Code, or one of a
+ * catalog card. DuoWave's plugin for it tells DuoWave of them. You put it in yourself with the commands and take it out
+ * the same way; `inside` is what is left to do in the program itself. A plugin older than the one the gateway writes
+ * (`pluginOld`, heard from its hooks) is offered an update: DuoWave runs the commands, and when it cannot, shows them.
  */
-function ByHand({ old, onUpdated }: { old?: { heard: string; need: string }; onUpdated: () => void }) {
+function ByHand({ harness, onUpdated }: { harness: HarnessView; onUpdated: () => void }) {
     const t = tr.connectors;
-    const [plugin, setPlugin] = useState<ClaudePluginView | null>(null);
+    const { id, title, pluginOld: old } = harness;
+    const [plugin, setPlugin] = useState<SessionPluginView | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [updating, setUpdating] = useState(false);
@@ -1413,7 +1512,7 @@ function ByHand({ old, onUpdated }: { old?: { heard: string; need: string }; onU
         setUpdating(true);
         setProblem(null);
         try {
-            const result = await api.claudePluginRun('update');
+            const result = await api.sessionPluginRun(id, 'update');
             if (result.done) {
                 setUpdated(true);
                 onUpdated();
@@ -1427,7 +1526,7 @@ function ByHand({ old, onUpdated }: { old?: { heard: string; need: string }; onU
         }
         // Not updated from here: the commands to run by hand.
         try {
-            setPlugin(plugin ?? (await api.claudePlugin()));
+            setPlugin(plugin ?? (await api.sessionPlugin(id)));
             setUpdateByHand(true);
         } catch (e) {
             setProblem(problemOf(e));
@@ -1436,18 +1535,18 @@ function ByHand({ old, onUpdated }: { old?: { heard: string; need: string }; onU
     const show = () => {
         setBusy(true);
         setProblem(null);
-        api.claudePlugin()
+        api.sessionPlugin(id)
             .then(setPlugin)
             .catch((e) => setProblem(problemOf(e)))
             .finally(() => setBusy(false));
     };
     return (
         <WinSection title={t.byHandTitle}>
-            <p class="k-sub">{t.byHandAbout}</p>
+            <p class="k-sub">{t.byHandAbout(title)}</p>
             {old && !updated && (
                 <>
                     <p class="k-field-note" role="alert">
-                        {t.byHandOld(old.heard, old.need)}
+                        {t.byHandOld(title, old.heard, old.need)}
                     </p>
                     {!updateByHand && (
                         <div class="k-set-agent-actions">
@@ -1460,7 +1559,7 @@ function ByHand({ old, onUpdated }: { old?: { heard: string; need: string }; onU
             )}
             {updated && (
                 <p class="k-field-note" role="status">
-                    {t.byHandUpdated}
+                    {t.byHandUpdated(title)}
                 </p>
             )}
             {updateByHand && plugin && !updated && (
@@ -1480,11 +1579,17 @@ function ByHand({ old, onUpdated }: { old?: { heard: string; need: string }; onU
                 <>
                     {plugin.elsewhere && (
                         <p class="k-field-note" role="alert">
-                            {t.byHandElsewhere(plugin.elsewhere)}
+                            {t.byHandElsewhere(title, plugin.elsewhere)}
                         </p>
                     )}
                     <p class="k-field-note">{t.byHandInstall}</p>
                     <CopyBlock text={plugin.install.join('\n')} label={t.byHandInstall} rows={linesOf(plugin.install)} />
+                    {!!plugin.inside?.length && (
+                        <>
+                            <p class="k-field-note">{t.byHandInside(title)}</p>
+                            <CopyBlock text={plugin.inside.join('\n')} label={t.byHandInside(title)} rows={linesOf(plugin.inside)} />
+                        </>
+                    )}
                     <p class="k-field-note">{t.byHandRemove}</p>
                     <CopyBlock text={plugin.remove.join('\n')} label={t.byHandRemove} rows={linesOf(plugin.remove)} />
                 </>

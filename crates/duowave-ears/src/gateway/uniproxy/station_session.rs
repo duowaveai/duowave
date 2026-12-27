@@ -2802,6 +2802,13 @@ impl StationSession {
         }
     }
 
+    /// A skill's card, for the line under the answer in the chat.
+    fn skill_card(&self, card: Option<serde_json::Value>) {
+        if let Some(talk) = &self.deps.talk {
+            talk.skill_card(&self.device_tag, None, card);
+        }
+    }
+
     /// The short memory a phrase of this station goes to: the station's own, or the project's its words named.
     fn talk_key(&self, text: &str) -> crate::dialog::TalkKey {
         match &self.deps.talk {
@@ -3000,7 +3007,7 @@ impl StationSession {
             card,
             private,
         } = outcome;
-        crate::skills::skill::show_card(&self.device_tag, card);
+        self.skill_card(card);
         if let Some(on_spoken) = on_spoken {
             answer.after_spoken(on_spoken);
         }
@@ -3394,7 +3401,7 @@ impl StationSession {
                 }
                 match event.what {
                     What::Private { instead, home, .. } => {
-                        session.only_say(&session.lock(), &answer, Private { instead, home });
+                        session.only_say(&session.lock(), &answer, Private { instead, home, ..Private::default() });
                     }
                     What::Say { text, .. } => {
                         if let Some((_, timer)) = &early {
@@ -3782,6 +3789,7 @@ impl StationSession {
         } else if contributed.is_some() {
             toolbox.rounds = Some(3);
         }
+        toolbox.held_back = contributed.as_ref().map(|offer| offer.held_back.clone()).unwrap_or_default();
         let safe_mcp = mcp.clone();
         let safe_contributed = contributed.clone();
         toolbox.safe_after_taint = Some(Arc::new(move |offered: &[crate::dialog::llm::LlmTool]| {
@@ -3879,7 +3887,7 @@ impl StationSession {
             }
             Resolution::Own(skill) => skill,
         };
-        let outcome = skill.execute(&intent, &context).await?;
+        let outcome = skill.execute(&intent, &context).await?.whole().await?;
         if let Some(trip) = &trip {
             trip.step(RequestPhase::Think, Some(brain.by), Some(&brain.what));
         }
@@ -3895,7 +3903,7 @@ impl StationSession {
                 );
             }
         }
-        crate::skills::skill::show_card(&self.device_tag, outcome.card.clone());
+        self.skill_card(outcome.card.clone());
         // A lookup's words are the model's, an act's speech is said as its own line (fix 4).
         Ok(outcome.into_tool(intent.capability))
     }

@@ -478,11 +478,11 @@
 .k-cards-from-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
 .k-cards-from-acts .k-btn-sm { height: 30px; padding: 0 12px; font-size: 13px; }
 .k-cards-from-note { margin: 0; font-size: 12px; line-height: 16px; color: var(--k-sub); }
-/* A narrow card in the chat (under 320): a thing's value and button go under its title, the title keeps its width.
-   The desk keeps its own drawing. */
-.k-cards-at.is-narrow .k-cards-item { flex-wrap: wrap; align-items: flex-start; }
-.k-cards-at.is-narrow .k-cards-item-main { flex: 1 1 calc(100% - 60px); }
-.k-cards-at.is-narrow .k-cards-item-end {
+/* A narrow card in the chat (under 320): a thing's buttons and a long value go under its title, the title keeps its
+   width. The desk keeps its own drawing. */
+.k-cards-at.is-narrow .k-cards-item.is-under { flex-wrap: wrap; align-items: flex-start; }
+.k-cards-at.is-narrow .k-cards-item.is-under .k-cards-item-main { flex: 1 1 calc(100% - 60px); }
+.k-cards-at.is-narrow .k-cards-item.is-under .k-cards-item-end {
     flex: 1 1 100%;
     flex-direction: row;
     align-items: center;

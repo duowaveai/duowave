@@ -17,7 +17,12 @@
 //! - **Rule 4:** each pause and each going on is the event `work.state` of the work's course, `how = said`, by the
 //!   person who asked.
 
-use super::layer::TalkLayer;
+use std::sync::Arc;
+
+use super::layer::{AgentReach, TalkLayer};
+use super::origin::Origin;
+use super::pack;
+use super::work_tools::Refusal;
 use super::works::{Work, WorkState};
 use crate::course::{self, kinds, Event, How};
 use crate::utils::time::now_ms;
@@ -36,6 +41,9 @@ pub const BY_AGENT: &str = ":agent";
 pub const TWICE: &str = ":twice";
 /// Two stops of the hub this close, with the same work going on at both, are «twice» (ms).
 pub const TWICE_WITHIN: u64 = 10 * 60_000;
+/// How long the person waits to hear whether a closed session took their words: its program comes up by then, or its
+/// refusal is told as the work's end.
+const TAKES_WITHIN: std::time::Duration = std::time::Duration::from_secs(8);
 /// The hub's own start: nothing goes on before it.
 const SETTLED_IN: std::time::Duration = std::time::Duration::from_secs(10);
 /// How often and how long the works that wait are looked at after a start.
@@ -244,6 +252,73 @@ impl TalkLayer {
         Ok(going)
     }
 
+    /// Words to an ended work whose own session goes on with them (`Can.goes_on`, docs/plans/agent-sessions.md): the
+    /// session takes them, and the same work goes on. None: its system has no such way.
+    pub(super) async fn say_to_session(
+        &self,
+        work: &Work,
+        origin: &Origin,
+        text: &str,
+    ) -> Option<Result<Work, Refusal>> {
+        let executor = self.systems()?;
+        let target = work.target.as_deref()?;
+        let (system, session) = executor.resolve(target)?;
+        if !system.can().goes_on {
+            return None;
+        }
+        let pack = pack::of(self.lang_of_origin(origin));
+        if let Some(refused) = self.agent_refused(origin, AgentReach::Folder, pack.work.system.agent_admin_only) {
+            return Some(Err(Refusal::Said(refused)));
+        }
+        // Each turn of a session is a work of its own: the last one goes on.
+        let before = self.works.of_target(super::systems::SYSTEM_EXECUTOR, target).unwrap_or_else(|| work.clone());
+        let files = if origin.marks.is_some() { Vec::new() } else { self.files_with(origin) };
+        let words = super::attach::brief_with(&origin.told(text), &files, pack);
+        // Going before the session hears them: its first events find a work that takes them.
+        self.works.update(&before.id, |work| {
+            work.state = WorkState::Working;
+            work.result = None;
+            work.question = None;
+            work.said_at = None;
+            work.ended_at = None;
+        });
+        let back = |why: String| {
+            self.works.update(&before.id, |work| {
+                work.state = before.state;
+                work.result = before.result.clone();
+                work.question = before.question.clone();
+                work.said_at = before.said_at;
+                work.ended_at = before.ended_at;
+            });
+            Some(Err(Refusal::Said(why)))
+        };
+        let name = system.id();
+        let to = session.clone();
+        let mut telling = tokio::spawn(async move { system.tell(&to, &words, super::system::When::After).await });
+        match tokio::time::timeout(TAKES_WITHIN, &mut telling).await {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(refusal))) => return back(refusal.why),
+            Ok(Err(error)) => return back(error.to_string()),
+            // The program is still coming up: when it does not, the work ends with why.
+            Err(_) => {
+                let executor = Arc::downgrade(&executor);
+                tokio::spawn(async move {
+                    let Ok(Err(refusal)) = telling.await else { return };
+                    let Some(executor) = executor.upgrade() else { return };
+                    let outcome =
+                        super::system::Outcome { summary: Some(refusal.why), ..super::system::Outcome::default() };
+                    let state = super::system::SystemState::Failed;
+                    executor.heard(&name, super::system::SystemEvent::Ended { work: session, state, outcome });
+                });
+            }
+        }
+        let going = self.works.get(&before.id)?;
+        let who = origin.who.as_deref().map(course::person).unwrap_or_else(|| course::HOUSEHOLD.into());
+        self.state_said(&going, &who, "added", before.state.as_str());
+        self.told(&going, "resumed");
+        Some(Ok(self.noted(&going, origin, text).unwrap_or(going)))
+    }
+
     /// A work that waits for the person's answer after its run ended, untouched for `HELD_FOR`, ends done, quietly:
     /// its question is dropped, its result kept. Named later, it goes on as a follow-up (layer 1).
     fn expire_waiting(&self, now: u64) {
@@ -313,10 +388,28 @@ impl TalkLayer {
         course::read(db, &filter).unwrap_or_default().iter().any(|stored| by_stop(&stored.event))
     }
 
+    /// A task given to an agent that never began — it was away («начнёт, когда вернётся»), or the task stood in the
+    /// queue — waits for that agent again: the stop cut nothing of it (26.12: it stayed interrupted for good). One
+    /// whose agent is not known yet is left for the next look (`restarted`).
+    fn wait_again(&self) {
+        let Some(systems) = self.systems() else { return };
+        let agents: Vec<String> = systems.listed_agents().into_iter().map(|agent| agent.id).collect();
+        let never_began = |work: &Work| {
+            let agent = work.system.as_ref().is_some_and(|system| agents.contains(system));
+            work.kind == super::works::SYSTEM && work.target.is_none() && agent
+        };
+        for work in self.works.cut_where(never_began) {
+            let Some(agent) = work.system.clone() else { continue };
+            tracing::info!(target: "talk", "work {}: never began, it waits for {agent} again", work.id);
+            self.wait_for_agent(&work, &agent);
+        }
+    }
+
     /// The works the hub's stop cut are held: from the start they stand paused, with nothing lost. One that waited for a
     /// yes to its step keeps the question and stands in «Ждёт вас»; whatever else its run asked has nobody to take the
     /// answer. A work whose executor is not here yet is left for the next look (`restarted`).
     pub fn hold_cut(&self) {
+        self.wait_again();
         let goes_on = |work: &Work| self.executor(&work.executor).is_some_and(|executor| executor.resumes(work));
         for work in self.works.cut_where(goes_on) {
             if work.question.is_some() && !super::gates::asks_to_let(&work) {

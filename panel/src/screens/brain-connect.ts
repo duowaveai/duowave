@@ -74,20 +74,21 @@ function newest(models: string[], patterns: RegExp[]): string | null {
 }
 
 /** OpenRouter не советует моделей: быструю и умную ищем в его списке у известных семейств. */
-const OPENROUTER_FAST = [/^anthropic\/claude-haiku-[\d.]+$/, /^openai\/gpt-[\d.]+-mini$/, /^google\/gemini-[\d.]+-flash$/];
-const OPENROUTER_SMART = [/^anthropic\/claude-sonnet-[\d.]+$/, /^openai\/gpt-[\d.]+$/, /^google\/gemini-[\d.]+-pro$/];
+const OPENROUTER_FAST = [/^anthropic\/claude-sonnet-[\d.]+$/, /^openai\/gpt-[\d.]+-terra$/, /^google\/gemini-[\d.]+-flash$/];
+const OPENROUTER_SMART = [/^anthropic\/claude-opus-[\d.]+$/, /^openai\/gpt-[\d.]+-sol$/, /^google\/gemini-[\d.]+-(?:carbon|pro)$/];
+
+/** The models advised of an account: what the hub found in its own list, else its service's usual ones. */
+export const advisedOf = (provider: ProviderView, preset: ProviderPreset | undefined): { fast: string; smart?: string } | undefined => provider.suggested ?? preset?.suggested;
 
 /**
  * «Выбрали за вас»: быстрая и умная для провайдера. Советы пресета (Claude, YandexGPT), у OpenRouter — свежие из
  * известных семейств, иначе та, что ответила на проверку (как «Отвечать ею» у «Добавить провайдера»). Умной нет —
  * «как быстрая».
  */
-function picksFor(provider: ProviderView, preset: ProviderPreset | undefined, checked?: string): { fast: BrainPick | null; smart: BrainPick | null } {
+export function picksFor(provider: ProviderView, preset: ProviderPreset | undefined, checked?: string): { fast: BrainPick | null; smart: BrainPick | null } {
     const at = (model: string | null | undefined): BrainPick | null => (model ? { provider: provider.id, model } : null);
-    if (preset?.suggested) {
-        const smart = preset.suggested.smart !== preset.suggested.fast ? preset.suggested.smart : null;
-        return { fast: at(preset.suggested.fast), smart: at(smart) };
-    }
+    const advised = advisedOf(provider, preset);
+    if (advised) return { fast: at(advised.fast), smart: at(advised.smart !== advised.fast ? advised.smart : null) };
     if (provider.preset === 'openrouter') {
         const fast = newest(provider.models, OPENROUTER_FAST) ?? checked ?? provider.models[0];
         const smart = newest(provider.models, OPENROUTER_SMART);

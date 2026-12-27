@@ -50,10 +50,13 @@ pub struct WorkRules {
 impl TalkLayer {
     /// The project a work is in: the project thread of its chat. None — a task, outside any project.
     pub fn project_of(&self, work: &Work) -> Option<super::threads::Thread> {
-        work.origin
-            .thread
-            .as_deref()
-            .and_then(|thread| self.chat().and_then(|chat| super::threads::thread(chat.db(), thread).ok().flatten()))
+        self.project(work.origin.thread.as_deref()?)
+    }
+
+    /// A thread that is a project. None — the general chat, or one that is gone.
+    pub(super) fn project(&self, thread: &str) -> Option<super::threads::Thread> {
+        self.chat()
+            .and_then(|chat| super::threads::thread(chat.db(), thread).ok().flatten())
             .filter(|thread| thread.kind == super::threads::ThreadKind::Project)
     }
 

@@ -6,21 +6,32 @@
 //! when its name is taken, and its text is read for the model. What stays held and unsent goes after 24 hours.
 //!
 //! The routes (the talk's right, `use:chat`; a guest may not attach):
-//! - `POST /api/v1/talk/files?name=` with the bytes as the body → the held file (`Held`): 25 MB at most;
+//! - `POST /api/v1/talk/files?name=` with the bytes as the body → the held file (`Held`). Of any size: the bytes go to
+//!   the disk as they come, while `LEFT_FREE` of it stays free;
+//! - `POST /api/v1/talk/files/begin {name, size}` → `{id, piece}`, then `POST /api/v1/talk/files/<id>/piece?at=` with at
+//!   most `piece` bytes, one after another → `{received, held?}`: the same for a big file. One request of a phone away
+//!   from home, or of a second computer's panel, carries 16 MB at most (helpers/link.rs `BODY_MAX`), and a piece that
+//!   did not come is sent again alone;
+//! - `GET /api/v1/talk/files/room` → the room there is, asked before a big upload, and whether this computer's app can
+//!   show the system's window to pick files;
+//! - `POST /api/v1/talk/files/pick` — that window, for a panel on this computer: the picked files are taken by their
+//!   paths, as dropped ones are, with no upload;
 //! - `GET /api/v1/talk/files?ids=a-…,a-…` → the held files of these ids (the open chat reads a drop's);
 //! - `DELETE /api/v1/talk/files/{id}` — a chip's cross;
-//! - `GET /api/v1/talk/files/{id}/preview` → a held picture made small, as a JPEG.
+//! - `GET /api/v1/talk/files/{id}/preview` → a held picture made small, as a JPEG;
+//! - `POST /api/v1/talk/files/{id}/frame?at=` with a JPEG: a frame of a held film at one of the seconds its `frames`
+//!   name, where this computer cannot cut the film itself (gateway/media/frames.rs).
 //!
 //! A station's own gateway takes no files: its chat has no files' floor, and the routes say so in words.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime};
 
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
@@ -32,13 +43,16 @@ use crate::bus::{Bus, BusFolders, Trail};
 use crate::core::identity::permissions::use_of;
 use crate::core::identity::principal::household_principal;
 use crate::core::identity::{Principal, Role};
+use crate::gateway::media::{frames, Grant};
 use crate::mcp::agent_media::AGENT_FOLDER;
-use crate::platform::http::{ok, ApiError, ApiResult, Caller, Uses};
+use crate::platform::http::{ok, ApiError, ApiResult, Body as Said, Caller, Uses, Zone};
 use crate::skills::capabilities::CapabilityName;
 use crate::talk::attach::{
-    AttachedFile, Content, Goes, Held, Kind, Output, Place, Snapshot, Stamp, Taken, TalkFiles, MOST_BYTES,
+    AttachedFile, Content, Film, Goes, Held, HeldPaths, Kind, Output, Place, Received, Snapshot, Stamp, Taken,
+    TalkFiles, LEFT_FREE,
 };
 use crate::talk::chat::{Chat, PROJECTS};
+use crate::talk::subject::{sight_of, Sight, FRAMES};
 use crate::talk::threads::{Thread, ThreadKind};
 use crate::utils::time::now_ms;
 
@@ -47,6 +61,18 @@ pub const CHAT_FOLDER: &str = "Chat";
 /// A held file and its words, in its own folder of the holding place.
 const META: &str = "meta.json";
 const BYTES: &str = "file";
+/// An upload while it comes.
+const PART: &str = "part";
+/// What is known of a file that comes in pieces, until the last of them.
+const COMING: &str = "coming.json";
+/// The biggest piece, in bytes: half of what one request carries over the home's link.
+const PIECE: usize = 8 * 1024 * 1024;
+/// A frame a screen made, in bytes: 640 pixels are some 60 KB.
+const FRAME_MOST: usize = 2 * 1024 * 1024;
+/// How often an upload looks at the room left, in bytes received.
+const LOOK_EVERY: usize = 64 * 1024 * 1024;
+/// The small picture of a mark is at most this big, in bytes.
+const SMALL_PICTURE: u64 = 25 * 1024 * 1024;
 /// A held picture made small, its longer side.
 const PREVIEW_SIDE: u32 = 160;
 
@@ -62,6 +88,14 @@ struct Meta {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source: Option<PathBuf>,
     at: u64,
+}
+
+/// `coming.json` of a file that comes in pieces: what it will be, and who sends it.
+#[derive(Debug, Serialize, Deserialize)]
+struct Coming {
+    name: String,
+    size: u64,
+    owner: String,
 }
 
 /// The home folder's files for the chat: held, placed, read.
@@ -104,6 +138,13 @@ impl HomeTalkFiles {
         Some((dir, meta))
     }
 
+    /// A file that comes in pieces, for the person who sends it.
+    fn coming(places: &Places, principal: &Principal, id: &str) -> Option<(PathBuf, Coming)> {
+        let dir = HomeTalkFiles::holding(places).join(Some(id).filter(|id| valid_id(id))?);
+        let coming: Coming = serde_json::from_slice(&std::fs::read(dir.join(COMING)).ok()?).ok()?;
+        (coming.owner == principal.id).then_some((dir, coming))
+    }
+
     /// A held file a person may use: their own, or one dropped on this computer's window.
     fn mine(places: &Places, principal: &Principal, id: &str) -> Result<(PathBuf, Meta), ApiError> {
         HomeTalkFiles::meta(places, id)
@@ -123,6 +164,18 @@ impl HomeTalkFiles {
             }
             _ => (None, false),
         };
+        // Its frames are for a model that sees: a film the computer cannot cut is cut by the screen that has it.
+        let film = (sight_of(&meta.name) == Sight::Film && !frames::cuts(&meta.name)).then(|| {
+            let bytes = match (&meta.source, &files) {
+                (Some(source), _) => source.clone(),
+                (None, Some(files)) => HomeTalkFiles::holding(files.places()).join(id).join(BYTES),
+                (None, None) => PathBuf::new(),
+            };
+            let link = files.as_ref().filter(|_| meta.owner.is_none());
+            let link = link.and_then(|files| files.media().give(&bytes, Grant { app: None, home_only: true }).ok());
+            (frames::evenly(frames::seconds(&bytes), FRAMES), link.map(|link| link.url))
+        });
+        let (frames, film) = film.unwrap_or_default();
         Held {
             id: id.to_string(),
             name: meta.name.clone(),
@@ -132,6 +185,8 @@ impl HomeTalkFiles {
             ask,
             sees: (self.sight)(),
             place,
+            frames,
+            film,
         }
     }
 
@@ -175,19 +230,13 @@ impl HomeTalkFiles {
 }
 
 impl TalkFiles for HomeTalkFiles {
-    fn hold(&self, principal: &Principal, name: &str, bytes: &[u8]) -> Result<Held, ApiError> {
-        if principal.role == Some(Role::Guest) {
-            return Err(ApiError::forbidden(crate::tr!(plugins::guest_cannot_add)));
-        }
-        let name = file_name(name);
-        if bytes.len() as u64 > MOST_BYTES {
-            return Err(too_big());
-        }
-        let files = self.files()?;
-        let (id, dir) = self.new_slot(files.places())?;
-        let meta =
-            Meta { name, size: bytes.len() as u64, owner: Some(principal.id.clone()), source: None, at: now_ms() };
-        let written = std::fs::write(dir.join(BYTES), bytes)
+    fn hold(&self, principal: &Principal, name: &str, received: &Path) -> Result<Held, ApiError> {
+        not_a_guest(principal)?;
+        let slot = received.parent().and_then(|dir| Some((dir.file_name()?.to_str()?.to_string(), dir.to_path_buf())));
+        let (id, dir) = slot.filter(|(id, _)| valid_id(id)).ok_or_else(|| ApiError::internal("not a place of ours"))?;
+        let size = std::fs::metadata(received).map(|meta| meta.len()).unwrap_or(0);
+        let meta = Meta { name: file_name(name), size, owner: Some(principal.id.clone()), source: None, at: now_ms() };
+        let written = std::fs::rename(received, dir.join(BYTES))
             .and_then(|_| std::fs::write(dir.join(META), serde_json::to_vec(&meta).unwrap_or_default()));
         if let Err(error) = written {
             let _ = std::fs::remove_dir_all(&dir);
@@ -196,30 +245,94 @@ impl TalkFiles for HomeTalkFiles {
         Ok(self.view(&id, &meta))
     }
 
-    fn hold_paths(&self, paths: &[PathBuf]) -> Vec<Held> {
-        let Ok(files) = self.files() else { return Vec::new() };
+    fn receiving(&self) -> Result<PathBuf, ApiError> {
+        let files = self.files()?;
+        let dir = self.new_slot(files.places())?.1;
+        Ok(dir.join(PART))
+    }
+
+    fn begin(&self, principal: &Principal, name: &str, size: u64) -> Result<String, ApiError> {
+        not_a_guest(principal)?;
+        if let Some(room) = self.room().filter(|room| size > *room) {
+            return Err(no_room(room));
+        }
+        let received = self.receiving()?;
+        let dir = received.parent().unwrap_or(&received);
+        let coming = Coming { name: file_name(name), size, owner: principal.id.clone() };
+        std::fs::File::create(&received)
+            .and_then(|_| std::fs::write(dir.join(COMING), serde_json::to_vec(&coming).unwrap_or_default()))
+            .map_err(|error| ApiError::internal(error.to_string()))?;
+        Ok(dir.file_name().map(|id| id.to_string_lossy().to_string()).unwrap_or_default())
+    }
+
+    fn piece(&self, principal: &Principal, id: &str, at: u64, bytes: &[u8]) -> Result<Received, ApiError> {
+        use std::io::{Seek, SeekFrom, Write};
+        let files = self.files()?;
+        let received = at.saturating_add(bytes.len() as u64);
+        let Some((dir, coming)) = HomeTalkFiles::coming(files.places(), principal, id) else {
+            // The answer to the last piece was lost on its way, and the piece came again.
+            let (_, meta) = HomeTalkFiles::mine(files.places(), principal, id)?;
+            let over = !bytes.is_empty() && meta.size == received;
+            let held = over.then(|| self.view(id, &meta));
+            let held = held.ok_or_else(|| ApiError::not_found(crate::tr!(plugins::there_is_no_such_file)))?;
+            return Ok(Received { received, held: Some(held) });
+        };
+        let broken = |error: std::io::Error| ApiError::internal(error.to_string());
+        let mut file = std::fs::File::options().write(true).open(dir.join(PART)).map_err(broken)?;
+        let here = file.metadata().map_err(broken)?.len();
+        if at > here || received > coming.size {
+            return Err(ApiError::conflict(format!("this piece does not follow: {here} of {} are here", coming.size)));
+        }
+        if self.room() == Some(0) {
+            return Err(no_room(0));
+        }
+        // An old piece that came late changes nothing after it.
+        file.seek(SeekFrom::Start(at)).map_err(broken)?;
+        file.write_all(bytes).map_err(broken)?;
+        drop(file);
+        if received < coming.size {
+            return Ok(Received { received, held: None });
+        }
+        let held = self.hold(principal, &coming.name, &dir.join(PART))?;
+        let _ = std::fs::remove_file(dir.join(COMING));
+        Ok(Received { received, held: Some(held) })
+    }
+
+    fn room(&self) -> Option<u64> {
+        let holding = HomeTalkFiles::holding(self.files().ok()?.places());
+        let free = crate::operations::system_memory::free_disk_mb(&holding)? * 1024 * 1024;
+        Some(free.saturating_sub(LEFT_FREE))
+    }
+
+    fn hold_paths(&self, paths: &[PathBuf]) -> HeldPaths {
+        let Ok(files) = self.files() else { return HeldPaths::default() };
         let places = files.places();
-        let mut held = Vec::new();
+        let mut taken = HeldPaths::default();
         for path in paths.iter().filter(|path| path.is_file()) {
             let size = std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
-            if size > MOST_BYTES {
-                tracing::info!(target: "chat", "a dropped file over {} MB is not attached", MOST_BYTES / 1024 / 1024);
-                continue;
-            }
+            // A file of the home folder is used where it lies: a film is talked about too.
+            let inside = home_place(places, path).is_some();
             let name = file_name(&path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default());
             let Ok((id, dir)) = self.new_slot(places) else { continue };
-            // A file of the home folder is used where it lies; any other is copied now: it may go before the send.
-            let inside = home_place(places, path).is_some();
-            let copied = inside || std::fs::copy(path, dir.join(BYTES)).is_ok();
+            // Any other is copied now: it may go before the send. A clone takes no room; a copy from another disk does.
+            let bytes = dir.join(BYTES);
+            let cloned = inside || crate::files::clone::clone(path, &bytes).unwrap_or(false);
+            if !cloned && self.room().is_some_and(|room| size > room) {
+                tracing::info!(target: "chat", "the disk has no room for a dropped file");
+                let _ = std::fs::remove_dir_all(&dir);
+                taken.no_room = true;
+                continue;
+            }
+            let copied = cloned || std::fs::copy(path, &bytes).is_ok();
             let meta = Meta { name, size, owner: None, source: inside.then(|| path.clone()), at: now_ms() };
             if !copied || std::fs::write(dir.join(META), serde_json::to_vec(&meta).unwrap_or_default()).is_err() {
                 tracing::warn!(target: "chat", "a dropped file is not held");
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;
             }
-            held.push(self.view(&id, &meta));
+            taken.held.push(self.view(&id, &meta));
         }
-        held
+        taken
     }
 
     fn held(&self, principal: &Principal, ids: &[String]) -> Vec<Held> {
@@ -233,7 +346,11 @@ impl TalkFiles for HomeTalkFiles {
 
     fn forget(&self, principal: &Principal, id: &str) -> Result<(), ApiError> {
         let files = self.files()?;
-        let (dir, _) = HomeTalkFiles::mine(files.places(), principal, id)?;
+        // A file still coming goes as well.
+        let dir = match HomeTalkFiles::coming(files.places(), principal, id) {
+            Some((dir, _)) => dir,
+            None => HomeTalkFiles::mine(files.places(), principal, id)?.0,
+        };
         std::fs::remove_dir_all(dir).map_err(|error| ApiError::internal(error.to_string()))
     }
 
@@ -244,8 +361,25 @@ impl TalkFiles for HomeTalkFiles {
             return Err(ApiError::not_found(crate::tr!(plugins::this_file_has)));
         }
         let source = meta.source.clone().unwrap_or_else(|| dir.join(BYTES));
-        let kept = files.places().files.parent().map(Path::to_path_buf).unwrap_or_default().join("folder-previews");
-        crate::utils::preview::preview(&source, PREVIEW_SIDE, &kept).map_err(ApiError::bad_request)
+        crate::utils::preview::preview(&source, PREVIEW_SIDE, &previews(files.places())).map_err(ApiError::bad_request)
+    }
+
+    fn frame(&self, principal: &Principal, id: &str, at: f64, picture: &[u8]) -> Result<bool, ApiError> {
+        let files = self.files()?;
+        let (dir, meta) = HomeTalkFiles::mine(files.places(), principal, id)?;
+        let film = meta.source.unwrap_or_else(|| dir.join(BYTES));
+        let asked = frames::evenly(frames::seconds(&film), FRAMES);
+        let asked = sight_of(&meta.name) == Sight::Film && asked.iter().any(|known| (known - at).abs() < 0.01);
+        Ok(asked && frames::put(&film, at, picture, &previews(files.places())))
+    }
+
+    fn held_bytes(&self, principal: &Principal, id: &str) -> Result<Vec<u8>, String> {
+        let files = self.files().map_err(|error| error.to_string())?;
+        let (dir, meta) = HomeTalkFiles::mine(files.places(), principal, id).map_err(|error| error.to_string())?;
+        if meta.size > SMALL_PICTURE {
+            return Err("too big for a small picture".into());
+        }
+        std::fs::read(meta.source.unwrap_or_else(|| dir.join(BYTES))).map_err(|error| error.to_string())
     }
 
     fn take(
@@ -279,6 +413,35 @@ impl TalkFiles for HomeTalkFiles {
         text::readable(&name).then(|| text::text_of(file).ok()).flatten()
     }
 
+    fn may_read(&self, file: &Path) -> bool {
+        let Ok(files) = self.files() else { return false };
+        let folder = home_place(files.places(), file).as_deref().and_then(folder_address);
+        folder.is_some_and(|folder| files.may_model(&folder))
+    }
+
+    fn may_leave(&self, file: &Path) -> bool {
+        let Ok(files) = self.files() else { return false };
+        let folder = home_place(files.places(), file).as_deref().and_then(folder_address);
+        folder.is_some_and(|folder| files.rule(&folder).model)
+    }
+
+    fn film(&self, file: &Path, at: &[f64], most: usize) -> Film {
+        let Ok(files) = self.files() else { return Film::default() };
+        let seconds = frames::seconds(file);
+        // A screen made them all: some of these when fewer are asked.
+        let by_screen = at.is_empty() && !frames::cuts(&file.to_string_lossy());
+        let at = match at {
+            [] => frames::evenly(seconds, if by_screen { FRAMES } else { most }),
+            at => at.to_vec(),
+        };
+        let mut found = frames::frames(file, &at, &previews(files.places()));
+        if by_screen && found.len() > most {
+            let every = found.len().div_ceil(most.max(1));
+            found = found.into_iter().step_by(every).collect();
+        }
+        Film { seconds, frames: found.into_iter().map(|frame| (frame.at, frame.jpeg)).collect() }
+    }
+
     fn glance(&self, address: &str) -> Option<crate::talk::attach::Glance> {
         let path = self.file_at(address)?;
         let name = path.file_name()?.to_string_lossy().to_string();
@@ -307,6 +470,29 @@ impl TalkFiles for HomeTalkFiles {
     fn snapshot(&self, place: &Place) -> Option<Snapshot> {
         let files = self.files().ok()?;
         snapshot_of(&folder_of(files.places(), place)?)
+    }
+
+    fn folder_at(&self, place: &Place) -> Option<(PathBuf, String)> {
+        let files = self.files().ok()?;
+        let folder = folder_of(files.places(), place)?;
+        Some(match place {
+            Place::Project(name) => (folder, format!("files/project/{name}")),
+            Place::Task(name) => (folder, format!("files/home/{AGENT_FOLDER}/{name}")),
+        })
+    }
+
+    fn address_at(&self, file: &Path) -> Option<String> {
+        home_place(self.files().ok()?.places(), file).map(|place| address_of(&place))
+    }
+
+    fn place_for(&self, address: &str) -> Option<PathBuf> {
+        let files = self.files().ok()?;
+        let spot = files.places().spot(&Address::parse(address).ok()?)?;
+        crate::bus::providers::files::path::writable(&spot.root, &spot.rest).ok()
+    }
+
+    fn copies_folder(&self) -> Option<PathBuf> {
+        Some(self.files().ok()?.places().home.join(AGENT_FOLDER).join(CHAT_FOLDER))
     }
 
     fn take_to_project(&self, goes: &Goes) -> Result<Taken, String> {
@@ -527,12 +713,12 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     if std::fs::rename(from, to).is_ok() {
         return Ok(());
     }
-    std::fs::copy(from, to)?;
+    crate::files::clone::copy(from, to)?;
     std::fs::remove_file(from)
 }
 
 /// Where a path lies in the home folder, as people read it (`Projects/Ремонт/смета.csv`); none outside it.
-fn home_place(places: &Places, path: &Path) -> Option<String> {
+pub(crate) fn home_place(places: &Places, path: &Path) -> Option<String> {
     let home = places.home.canonicalize().unwrap_or_else(|_| places.home.clone());
     let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let rest = real.strip_prefix(&home).ok()?;
@@ -541,7 +727,7 @@ fn home_place(places: &Places, path: &Path) -> Option<String> {
 }
 
 /// The bus address of a place in the home folder: a project's `files/project/<name>/…`, else `files/home/…`.
-fn address_of(place: &str) -> String {
+pub(crate) fn address_of(place: &str) -> String {
     match place.strip_prefix(&format!("{PROJECTS}/")) {
         Some(rest) => format!("files/project/{rest}"),
         None => format!("files/home/{place}"),
@@ -578,6 +764,9 @@ fn content_of(path: &Path, name: &str, kind: Kind) -> Content {
     if lower.ends_with(".xls") {
         return Content::Unread(crate::tr!(plugins::old_excel_format));
     }
+    if sight_of(name) == Sight::Film {
+        return Content::Film;
+    }
     if !text::readable(name) {
         return Content::Other;
     }
@@ -586,6 +775,11 @@ fn content_of(path: &Path, name: &str, kind: Kind) -> Content {
         Err(why) if lower.ends_with(".pdf") && why == crate::tr!(plugins::this_pdf_has) => Content::Scan,
         Err(why) => Content::Unread(why),
     }
+}
+
+/// Where the pictures made small are kept, a film's frames among them.
+fn previews(places: &Places) -> PathBuf {
+    places.files.parent().map(Path::to_path_buf).unwrap_or_default().join("folder-previews")
 }
 
 /// The held files older than their time go.
@@ -602,18 +796,40 @@ fn sweep(holding: &Path, ttl: Duration) {
     }
 }
 
-fn too_big() -> ApiError {
-    ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, crate::tr!(plugins::file_is_over, max = MOST_BYTES / 1024 / 1024))
+/// The disk has no room for a file: said with what there is, in GB.
+fn no_room(room: u64) -> ApiError {
+    let free = format!("{:.1}", room as f64 / 1024.0 / 1024.0 / 1024.0);
+    ApiError::new(StatusCode::INSUFFICIENT_STORAGE, crate::tr!(plugins::no_room_for_file, free = free))
+}
+
+fn not_a_guest(principal: &Principal) -> Result<(), ApiError> {
+    match principal.role {
+        Some(Role::Guest) => Err(ApiError::forbidden(crate::tr!(plugins::guest_cannot_add))),
+        _ => Ok(()),
+    }
+}
+
+/// The system's window to pick files: the desktop app's, set once at its start. Its title in; the files picked out,
+/// none when the person closed the window.
+pub type FilesPicker = Arc<dyn Fn(String) -> futures::future::BoxFuture<'static, Vec<PathBuf>> + Send + Sync>;
+
+static PICKER: OnceLock<FilesPicker> = OnceLock::new();
+
+/// The desktop app gives its window to pick files.
+pub fn set_files_picker(picker: FilesPicker) {
+    let _ = PICKER.set(picker);
 }
 
 crate::route_needs!(Arc<Chat>);
 
 pub fn routes<S: RouteNeeds>() -> Router<S> {
     Router::new()
-        .route(
-            "/api/v1/talk/files",
-            get(list).post(upload).layer(DefaultBodyLimit::max(MOST_BYTES as usize + 64 * 1024)),
-        )
+        .route("/api/v1/talk/files", get(list).post(upload).layer(DefaultBodyLimit::disable()))
+        .route("/api/v1/talk/files/begin", axum::routing::post(begin))
+        .route("/api/v1/talk/files/{id}/piece", axum::routing::post(piece).layer(DefaultBodyLimit::max(PIECE)))
+        .route("/api/v1/talk/files/{id}/frame", axum::routing::post(frame).layer(DefaultBodyLimit::max(FRAME_MOST)))
+        .route("/api/v1/talk/files/room", get(room))
+        .route("/api/v1/talk/files/pick", axum::routing::post(pick))
         .route("/api/v1/talk/files/{id}", axum::routing::delete(remove))
         .route("/api/v1/talk/files/{id}/preview", get(preview))
 }
@@ -634,17 +850,131 @@ async fn upload(
     Uses(chat): Uses<Arc<Chat>>,
     caller: Caller,
     Query(query): Query<UploadQuery>,
-    bytes: Bytes,
+    headers: HeaderMap,
+    body: Body,
 ) -> ApiResult<Held> {
     let (files, principal) = floor(&chat, &caller)?;
+    not_a_guest(&principal)?;
     let name = query.name.unwrap_or_default();
-    if bytes.len() as u64 > MOST_BYTES {
-        return Err(too_big());
+    let length = headers.get(header::CONTENT_LENGTH).and_then(|length| length.to_str().ok()?.parse::<u64>().ok());
+    if let Some(room) = files.room().filter(|room| length.is_some_and(|length| length > *room)) {
+        return Err(no_room(room));
     }
-    let held = tokio::task::spawn_blocking(move || files.hold(&principal, &name, &bytes))
-        .await
-        .map_err(|error| ApiError::internal(error.to_string()))??;
-    Ok(ok(held))
+    let received = files.receiving()?;
+    let held = match receive(&*files, body, &received).await {
+        Ok(()) => {
+            let (files, received) = (files.clone(), received.clone());
+            tokio::task::spawn_blocking(move || files.hold(&principal, &name, &received))
+                .await
+                .unwrap_or_else(|error| Err(ApiError::internal(error.to_string())))
+        }
+        Err(error) => Err(error),
+    };
+    // A part of a file nobody sends any more.
+    if let (Err(_), Some(dir)) = (&held, received.parent()) {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    held.map(ok)
+}
+
+#[derive(Debug, Deserialize)]
+struct BeginBody {
+    #[serde(default)]
+    name: String,
+    size: u64,
+}
+
+async fn begin(
+    Uses(chat): Uses<Arc<Chat>>,
+    caller: Caller,
+    Said(body): Said<BeginBody>,
+) -> ApiResult<serde_json::Value> {
+    let (files, principal) = floor(&chat, &caller)?;
+    let begun = tokio::task::spawn_blocking(move || files.begin(&principal, &body.name, body.size));
+    let id = begun.await.map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok(ok(serde_json::json!({ "id": id, "piece": PIECE })))
+}
+
+#[derive(Debug, Deserialize)]
+struct PieceQuery {
+    at: u64,
+}
+
+async fn piece(
+    Uses(chat): Uses<Arc<Chat>>,
+    caller: Caller,
+    UrlPath(id): UrlPath<String>,
+    Query(query): Query<PieceQuery>,
+    bytes: Bytes,
+) -> ApiResult<Received> {
+    let (files, principal) = floor(&chat, &caller)?;
+    let put = tokio::task::spawn_blocking(move || files.piece(&principal, &id, query.at, &bytes));
+    put.await.map_err(|error| ApiError::internal(error.to_string()))?.map(ok)
+}
+
+#[derive(Debug, Deserialize)]
+struct FrameQuery {
+    at: f64,
+}
+
+async fn frame(
+    Uses(chat): Uses<Arc<Chat>>,
+    caller: Caller,
+    UrlPath(id): UrlPath<String>,
+    Query(query): Query<FrameQuery>,
+    picture: Bytes,
+) -> ApiResult<serde_json::Value> {
+    let (files, principal) = floor(&chat, &caller)?;
+    let put = tokio::task::spawn_blocking(move || files.frame(&principal, &id, query.at, &picture));
+    let kept = put.await.map_err(|error| ApiError::internal(error.to_string()))??;
+    Ok(ok(serde_json::json!({ "kept": kept })))
+}
+
+/// The bytes of an upload go to the disk as they come. It stops when the disk has no more room.
+async fn receive(files: &dyn TalkFiles, body: Body, to: &Path) -> Result<(), ApiError> {
+    use futures::StreamExt;
+    use tokio::io::AsyncWriteExt;
+    let broken = |error: std::io::Error| ApiError::internal(error.to_string());
+    let mut file = tokio::fs::File::create(to).await.map_err(broken)?;
+    let mut parts = body.into_data_stream();
+    let mut since = 0;
+    while let Some(part) = parts.next().await {
+        let part = part.map_err(|error| ApiError::bad_request(error.to_string()))?;
+        file.write_all(&part).await.map_err(broken)?;
+        since += part.len();
+        if since > LOOK_EVERY {
+            since = 0;
+            if files.room() == Some(0) {
+                return Err(no_room(0));
+            }
+        }
+    }
+    file.flush().await.map_err(broken)
+}
+
+/// What a panel knows before it takes a file.
+#[derive(Debug, Serialize)]
+struct RoomView {
+    /// The biggest file there is room for, in bytes; none — the hub does not know.
+    room: Option<u64>,
+    /// This computer's app shows the system's window to pick files.
+    pick: bool,
+}
+
+async fn room(Uses(chat): Uses<Arc<Chat>>, caller: Caller) -> ApiResult<RoomView> {
+    let (files, _) = floor(&chat, &caller)?;
+    Ok(ok(RoomView { room: files.room(), pick: PICKER.get().is_some() && caller.zone == Zone::Local }))
+}
+
+/// Files picked in the system's window on this computer: taken by their paths, with no upload.
+async fn pick(Uses(chat): Uses<Arc<Chat>>, caller: Caller) -> ApiResult<HeldPaths> {
+    let (files, principal) = floor(&chat, &caller)?;
+    not_a_guest(&principal)?;
+    caller.zone_at_least(Zone::Local)?;
+    let picker = PICKER.get().cloned().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::files_cannot_be)))?;
+    let picked = picker(crate::tr!(plugins::add_files_to_chat)).await;
+    let taken = tokio::task::spawn_blocking(move || files.hold_paths(&picked));
+    taken.await.map(ok).map_err(|error| ApiError::internal(error.to_string()))
 }
 
 async fn list(
@@ -718,6 +1048,87 @@ mod tests {
         assert!(kept.starts_with("# Созвон"));
         let guest = crate::core::identity::principal::user_principal("u-2", "Гость", Role::Guest, None);
         assert!(talk.keep(&guest, address, false).is_err());
+    }
+
+    fn home() -> (tempfile::TempDir, Arc<HomeTalkFiles>, Places, Principal) {
+        let dir = tempfile::tempdir().unwrap();
+        let (bus, _) = crate::bus::tests::bus();
+        let places = Places::new(&dir.path().join("data"), &dir.path().join("content"), false);
+        bus.set_files(Arc::new(crate::bus::providers::files::Files::new(places.clone(), Arc::new(|_| 64))));
+        let owner = crate::core::identity::principal::user_principal("u-1", "Аня", Role::Admin, None);
+        (dir, HomeTalkFiles::new(bus, Arc::new(|| true)), places, owner)
+    }
+
+    /// Section 9 of docs/plans/chat-attach.md: a big file comes in pieces. One sent twice stands once, one that does not
+    /// follow is refused with what is here, nobody else adds to it, and the last one makes it a held file.
+    #[test]
+    fn a_big_file_comes_in_pieces_and_a_lost_one_is_sent_again() {
+        let (_dir, talk, _, owner) = home();
+        let other = crate::core::identity::principal::user_principal("u-2", "Петя", Role::Admin, None);
+        let id = talk.begin(&owner, "отпуск.mp4", 10).unwrap();
+        assert!(talk.held(&owner, std::slice::from_ref(&id)).is_empty(), "not a file yet");
+        assert_eq!(talk.piece(&owner, &id, 0, b"0123").unwrap(), Received { received: 4, held: None });
+        assert_eq!(talk.piece(&owner, &id, 0, b"0123").unwrap().received, 4, "sent again");
+        assert_eq!(talk.piece(&owner, &id, 4, b"45").unwrap().received, 6);
+        assert_eq!(talk.piece(&owner, &id, 0, b"0123").unwrap().received, 4, "late: what came after it stays");
+        assert_eq!(talk.piece(&owner, &id, 6, b"67").unwrap().received, 8);
+        assert_eq!(talk.piece(&owner, &id, u64::MAX, b"4").unwrap_err().status, StatusCode::CONFLICT);
+        assert_eq!(talk.piece(&owner, &id, 9, b"9").unwrap_err().status, StatusCode::CONFLICT, "a gap before it");
+        assert_eq!(talk.piece(&owner, &id, 4, b"456789-").unwrap_err().status, StatusCode::CONFLICT, "too long");
+        assert_eq!(talk.piece(&other, &id, 4, b"456789").unwrap_err().status, StatusCode::NOT_FOUND);
+        let held = talk.piece(&owner, &id, 4, b"456789").unwrap().held.expect("all of it");
+        assert_eq!((held.id.as_str(), held.name.as_str(), held.size), (id.as_str(), "отпуск.mp4", 10));
+        assert_eq!(talk.held_bytes(&owner, &id).unwrap(), b"0123456789");
+        let again = talk.piece(&owner, &id, 4, b"456789").unwrap().held.expect("its answer was lost: the same file");
+        assert_eq!(again.id, id);
+        assert!(
+            talk.piece(&owner, &id, 0, b"0123").is_err() && talk.piece(&owner, &id, 10, b"").is_err(),
+            "it is over"
+        );
+
+        // A cross on a file still coming, and one the disk has no room for.
+        let id = talk.begin(&owner, "ещё.mp4", 10).unwrap();
+        talk.forget(&owner, &id).unwrap();
+        assert!(talk.piece(&owner, &id, 0, b"0").is_err());
+        assert_eq!(talk.begin(&owner, "всё.mov", 1 << 60).unwrap_err().status, StatusCode::INSUFFICIENT_STORAGE);
+        let guest = crate::core::identity::principal::user_principal("u-3", "Гость", Role::Guest, None);
+        assert!(talk.begin(&guest, "a.txt", 1).is_err());
+    }
+
+    /// The hand check of 25.12: a film over 25 MB dropped on the window did not come, with no word about it.
+    #[test]
+    fn a_dropped_film_comes_whatever_its_size() {
+        let (dir, talk, places, owner) = home();
+        let film = dir.path().join("ролик.mp4");
+        std::fs::File::create(&film).unwrap().set_len(300 * 1024 * 1024).unwrap();
+        let taken = talk.hold_paths(&[film, dir.path().join("нет.mp4")]);
+        assert!(!taken.no_room);
+        assert_eq!(taken.held.iter().map(|held| held.size).collect::<Vec<_>>(), [300 * 1024 * 1024]);
+        assert!(talk.held_bytes(&owner, &taken.held[0].id).is_err(), "never whole in memory");
+        assert!(HomeTalkFiles::holding(&places).join(&taken.held[0].id).join(BYTES).is_file());
+    }
+
+    /// Where the computer cannot cut a film, the screen gives its frames, at the seconds asked and no others.
+    #[test]
+    fn a_screen_gives_the_frames_of_a_film() {
+        let (_dir, talk, places, owner) = home();
+        let received = talk.receiving().unwrap();
+        std::fs::write(&received, b"no film a computer knows").unwrap();
+        let held = talk.hold(&owner, "отпуск.webm", &received).unwrap();
+        if !frames::cuts("отпуск.webm") {
+            assert_eq!(held.frames, [0.0, 1.0, 3.0], "its length is not known");
+        }
+        let mut picture = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(64, 32, image::Rgb([20, 120, 200]))
+            .write_to(&mut picture, image::ImageFormat::Png)
+            .unwrap();
+        let picture = picture.into_inner();
+        assert!(talk.frame(&owner, &held.id, 1.0, &picture).unwrap());
+        assert!(!talk.frame(&owner, &held.id, 7.5, &picture).unwrap(), "nobody asked for it");
+        assert!(!talk.frame(&owner, &held.id, 3.0, b"no picture").unwrap());
+        let file = HomeTalkFiles::holding(&places).join(&held.id).join(BYTES);
+        let film = talk.film(&file, &[1.0], 8);
+        assert_eq!(film.frames.len(), 1);
     }
 
     /// A project's folder is kept as `Projects/<name>`, and `Projects` was put before it once more.

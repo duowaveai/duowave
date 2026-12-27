@@ -93,6 +93,7 @@ const id: PartialTranslation<typeof ru> = {
     seatTouch: 'Kontrol layar',
     reasonSeat: 'model kursi',
     reasonBackup: 'Cadangan mengambil alih',
+    reasonSight: 'bisa melihat gambar, yang dipilih tidak',
     reasonCommand: 'aturan: perintah',
     reasonHard: 'aturan: frasa sulit',
     reasonShort: 'aturan: frasa pendek',
@@ -258,6 +259,7 @@ const id: PartialTranslation<typeof ru> = {
     assignAll: 'Semua pekerjaan',
     assignPlaces: 'Pekerjaan di proyeknya',
     assignNamed: 'Hanya saat saya menyebutnya',
+    assignOff: 'Jangan beri tugas',
     canStart: 'memulai pekerjaan',
     canList: 'mendaftar pekerjaannya',
     canTell: 'menerima tambahan tugas',
@@ -285,6 +287,7 @@ const id: PartialTranslation<typeof ru> = {
     wayReview: 'Dengan tinjauan',
     wayPlan: 'Dengan rencana',
     goOn: 'Lanjutkan',
+    goOnWith: 'Apa yang dikerjakan selanjutnya',
     openIn: (system: string) => `Buka di "${system}"`,
     // “Hand over…” (docs/plans/course-and-lessons.md, section 3)
     hand: 'Serahkan…',

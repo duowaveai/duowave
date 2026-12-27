@@ -174,15 +174,18 @@ pub fn steer(
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push(format!("wait_tool@{}", names.join(",")));
-        if live {
-            // A device that ignores `wait` (the computer) hears the filler: it is Thinking's to say, once a turn.
-            if filler && !said && !filled.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                out_slow.say(&filler_words);
-            }
-            // The next words are late: the audio side fills the silence by its own rules too. The wait names the tool
-            // as its call told it, for people: never the tool's id (the hand check of 11.12, finding 20).
-            out_slow.tools_late();
+        if !live {
+            return false;
         }
+        // A device that ignores `wait` (the computer) hears the filler: it is Thinking's to say, once a turn.
+        let fills = filler && !said && !filled.swap(true, std::sync::atomic::Ordering::SeqCst);
+        if fills {
+            out_slow.say(&filler_words);
+        }
+        // The next words are late: the audio side fills the silence by its own rules too. The wait names the tool as
+        // its call told it, for people: never the tool's id (the hand check of 11.12, finding 20).
+        out_slow.tools_late();
+        fills
     });
     Steer { seen: None, ran: None, before: Some(before), slow: live.then_some(slow), slow_ms: tool_ms }
 }
@@ -309,6 +312,16 @@ mod tests {
 
     /// The rounds of a timed model under `by_time`: what was said, the waits sent, the requests made.
     async fn rounds(delays: &[u64], calls: usize, limits: Limits) -> (Vec<String>, Vec<What>, Vec<LlmRequest>) {
+        let (said, events, requests, _) = rounds_written(delays, calls, limits).await;
+        (said, events, requests)
+    }
+
+    /// The same, with the answer's text as the screen gets it, piece by piece.
+    async fn rounds_written(
+        delays: &[u64],
+        calls: usize,
+        limits: Limits,
+    ) -> (Vec<String>, Vec<What>, Vec<LlmRequest>, String) {
         let timed = Arc::new(Timed {
             delays: delays.to_vec(),
             calls,
@@ -334,18 +347,22 @@ mod tests {
         toolbox.rounds = Some(8);
         // Today's filler would be said here; by time it is not.
         toolbox.filler = Some(LOOKUP_FILLER);
+        let written = crate::dialog::AsWritten::new();
+        let context = DialogContext { written: Some(written.clone()), ..DialogContext::default() };
         let said: Vec<String> = dialog
-            .answer_steered("k", "что там", DialogContext::default(), CancellationToken::new(), Some(toolbox), steer)
+            .answer_steered("k", "что там", context, CancellationToken::new(), Some(toolbox), steer)
             .filter_map(|phrase| async move { phrase.ok() })
             .collect()
             .await;
+        let mut writing = crate::dialog::Writing::new(Some(written));
+        let text: String = said.iter().map(|phrase| writing.piece(phrase).written).collect();
         drop(out);
         let mut events = Vec::new();
         while let Ok(event) = receiver.try_recv() {
             events.push(event.what);
         }
         let requests = timed.requests.lock().unwrap().clone();
-        (said, events, requests)
+        (said, events, requests, text)
     }
 
     fn waits(events: &[What]) -> Vec<(WaitWhy, Option<u64>)> {
@@ -378,6 +395,14 @@ mod tests {
         assert!(matches!((filler, tool), (Some(filler), Some(tool)) if filler < tool), "{events:?}");
         let fillers = events.iter().filter(|what| matches!(what, What::Say { .. })).count();
         assert_eq!(fillers, 1, "once a turn: {events:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn by_time_the_answer_s_text_starts_a_paragraph_after_the_filler() {
+        let (_, _, _, after) = rounds_written(&[300, 300, 300], 2, Limits { filler: true, ..limits() }).await;
+        assert_eq!(after, "\n\nГотово.", "«Сейчас посмотрю.» stands before it on the screen");
+        let (_, _, _, alone) = rounds_written(&[300, 300, 300], 2, limits()).await;
+        assert_eq!(alone, "Готово.", "nothing was said before it");
     }
 
     #[tokio::test(start_paused = true)]

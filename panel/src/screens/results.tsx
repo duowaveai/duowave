@@ -12,12 +12,13 @@ import { usePages } from '../pages';
 import { SORTS } from '../results/kinds';
 import { ResultCard } from '../results/parts';
 import { dayTitle } from '../time';
+import { ShownRoom } from './shown-room';
 import { TasksHead, useTasksProject } from './tasks-head';
 
 const PAGE = 48;
 
 /** The sort chosen, till the panel is closed: a result opened and left leads back to the same page. */
-let chosen: ResultSort | null = null;
+let chosen: ResultSort = 'main';
 
 export function ResultsPage() {
     const t = tr.results;
@@ -26,12 +27,12 @@ export function ResultsPage() {
     const [sort, setSort] = useState(chosen);
     const openResult = useOpenResult(t.backAll);
     const { items, more, problem, reread } = usePages<ResultView>({
-        of: `${project ?? ''}/${sort ?? ''}`,
+        of: `${project ?? ''}/${sort}`,
         page: PAGE,
         version,
-        read: (asked, signal) => api.results({ project, sort: sort ?? undefined, ...asked }, signal).then((page) => ({ items: page.results, next: page.next })),
+        read: (asked, signal) => api.results({ project, sort, ...asked }, signal).then((page) => ({ items: page.results, next: page.next })),
     });
-    const pick = (next: ResultSort | null) => {
+    const pick = (next: ResultSort) => {
         chosen = next;
         setSort(next);
     };
@@ -48,16 +49,14 @@ export function ResultsPage() {
             <div class="k-kd">
                 <div class="k-kd-in">
                     <div class="k-kd-sorts" role="group" aria-label={t.sortsLabel}>
-                        <button type="button" class="k-tk-tab" aria-pressed={sort === null} onClick={() => pick(null)}>
-                            {t.sorts.all}
-                        </button>
                         {SORTS.map(({ id, icon: Icon }) => (
                             <button key={id} type="button" class="k-tk-tab" aria-pressed={sort === id} onClick={() => pick(id)}>
-                                <Icon size={15} />
+                                {Icon && <Icon size={15} />}
                                 {t.sorts[id]}
                             </button>
                         ))}
                     </div>
+                    {sort === 'shown' && <ShownRoom version={version} />}
                     {problem && (
                         <Note tone="warn">
                             {problem} <Button size="sm" onClick={reread}>{tr.chat.retry}</Button>
@@ -73,7 +72,7 @@ export function ResultsPage() {
                             </div>
                         </section>
                     ))}
-                    {items?.length === 0 && <p class="k-kd-none">{sort ? t.noneOfSort : t.none}</p>}
+                    {items?.length === 0 && <p class="k-kd-none">{sort === 'main' ? t.none : sort === 'shown' ? t.noneShown : t.noneOfSort}</p>}
                     {more && (
                         <Button size="sm" class="k-tk-later" onClick={more}>
                             {t.earlier}

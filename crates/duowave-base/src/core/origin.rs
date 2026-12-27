@@ -6,8 +6,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::core::danger::Place;
 use crate::core::identity::principal::{Principal, PrincipalKind};
 use crate::core::identity::Role;
+
+pub use duowave_hearing::voices::Voice;
 
 /// The device of a talk without a station: the journal's requests carry it, and the talk's state is kept under it.
 pub const COMPUTER: &str = "computer";
@@ -131,6 +134,31 @@ impl About {
     }
 }
 
+/// The marks that came with a phrase (docs/plans/file-marks.md): places shown in things, with what to do at each.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Marked {
+    /// Their set, by its id: the marks themselves are kept by talk/marks.rs.
+    pub set: String,
+    /// The things they are on, each at the version it was marked in.
+    pub on: Vec<About>,
+    /// All of them in words for whoever does them, written where the phrase comes in. The journal's copy has none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub words: String,
+}
+
+impl Marked {
+    /// Words as whoever does them reads them: with the marks after them. Told twice, they are said once.
+    pub fn told(&self, words: &str) -> String {
+        if self.words.is_empty() || words.contains(&self.words) {
+            return words.to_string();
+        }
+        match words.trim_end() {
+            "" => self.words.clone(),
+            words => format!("{words}\n\n{}", self.words),
+        }
+    }
+}
+
 /// A place in a page: what it says and its path there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Shown {
@@ -169,6 +197,9 @@ pub struct Origin {
     /// in front of the person as it was said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<About>,
+    /// The marks it carries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marks: Option<Marked>,
     /// The language of the phrase, a code (`ru`, `de`): a work keeps it with its origin, so what it says later, with
     /// no phrase behind it, is said in the language it was asked in (docs/plans/multilingual-speech.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -194,6 +225,25 @@ pub struct Origin {
     /// and sites are then agreed to in the panel at home only. Not kept in the records.
     #[serde(skip)]
     pub home: bool,
+    /// Where a yes in it comes from (docs/plans/dangerous-yes.md, `core::danger::Place`): the route sets it from its
+    /// caller, a voice's from the device that heard. Nobody's until somebody says: from there no dangerous yes counts.
+    /// Not kept in the records.
+    #[serde(skip)]
+    pub place: Place,
+    /// The question a tap answers, by the id its button carries (`with.q`): a button of an old card never answers the
+    /// question that stands there now. Empty: a tap that named none. None: a phrase, whose question is noted as it
+    /// comes in (talk/allow.rs). Not kept in the records.
+    #[serde(skip)]
+    pub q: Option<String>,
+    /// The phrase itself: its turn's id. What is decided on a phrase and what it began are looked for by it (`lane`,
+    /// `same_phrase`). None — nobody's phrase, or one read back from the records. Not kept in the records.
+    #[serde(skip)]
+    pub turn: Option<String>,
+    /// Whose voice said it, as the ear heard (docs/plans/voices-apart.md): the one the home talks with, another's, or
+    /// nobody can tell. None — not judged: a typed phrase, the person's own press, a speaker's room, or «Различать
+    /// голоса» is off. Not kept in the records.
+    #[serde(skip)]
+    pub voice: Option<Voice>,
 }
 
 impl Origin {
@@ -211,12 +261,17 @@ impl Origin {
             thread: None,
             task: None,
             about: None,
+            marks: None,
             language: None,
             timer: None,
             timed: None,
             role: None,
             household: false,
             home: false,
+            place: if via == Via::Voice { Place::COMPUTER_VOICE } else { Place::Nobody },
+            q: None,
+            turn: None,
+            voice: None,
         }
     }
 
@@ -234,6 +289,7 @@ impl Origin {
             thread: None,
             task: None,
             about: None,
+            marks: None,
             language: None,
             timer: None,
             timed: None,
@@ -241,6 +297,10 @@ impl Origin {
             household: false,
             // A station hears its own room.
             home: true,
+            place: Place::SpeakerVoice,
+            q: None,
+            turn: None,
+            voice: None,
         }
     }
 
@@ -260,6 +320,7 @@ impl Origin {
             thread: None,
             task: None,
             about: None,
+            marks: None,
             language: None,
             timer: None,
             timed: None,
@@ -267,6 +328,10 @@ impl Origin {
             household: false,
             // A station hears its own room.
             home: true,
+            place: Place::SpeakerVoice,
+            q: None,
+            turn: None,
+            voice: None,
         }
     }
 
@@ -282,14 +347,43 @@ impl Origin {
         self
     }
 
-    /// Words said here as a model reads them: with the result they point at.
+    /// Words said here as a model reads them: with the result they point at, and the marks that came with them.
     pub fn told(&self, words: &str) -> String {
-        self.about.as_ref().map_or_else(|| words.to_string(), |about| about.told(words))
+        let words = self.about.as_ref().map_or_else(|| words.to_string(), |about| about.told(words));
+        match &self.marks {
+            Some(marks) => marks.told(&words),
+            None => words,
+        }
+    }
+
+    /// The things its words are about: the one it points at, and those it carries marks on.
+    pub fn things(&self) -> impl Iterator<Item = &About> {
+        self.about.iter().chain(self.marks.iter().flat_map(|marks| &marks.on))
+    }
+
+    /// For the journal: the marks by their set, without their words. They stand with the person's line.
+    pub fn for_journal(mut self) -> Origin {
+        if let Some(marks) = &mut self.marks {
+            marks.words.clear();
+        }
+        self
     }
 
     /// Said inside the home, or not: as the caller's zone says.
     pub fn at_home(mut self, home: bool) -> Origin {
         self.home = home;
+        self
+    }
+
+    /// A tap that answers the question of this id; none named — it answers no dangerous one.
+    pub fn to_question(mut self, q: Option<&str>) -> Origin {
+        self.q = Some(q.unwrap_or_default().trim().to_string());
+        self
+    }
+
+    /// Where a yes in it comes from.
+    pub fn from_place(mut self, place: Place) -> Origin {
+        self.place = place;
         self
     }
 
@@ -313,6 +407,24 @@ impl Origin {
         origin
     }
 
+    /// What is decided on this phrase is kept under this. A written phrase stands by itself: several are answered side
+    /// by side, and every panel and phone of a home is one device. A spoken one is its device's: a later one there takes
+    /// its place.
+    pub fn lane(&self) -> &str {
+        match &self.turn {
+            Some(turn) if self.via == Via::Text => turn,
+            _ => &self.device,
+        }
+    }
+
+    /// Whether what was kept of the phrase of `turn` is this one's: not when both are known and differ.
+    pub fn same_phrase(&self, turn: Option<&str>) -> bool {
+        match (self.turn.as_deref(), turn) {
+            (Some(mine), Some(its)) => mine == its,
+            _ => true,
+        }
+    }
+
     /// Said by the home's admin: they may begin a work in a folder.
     pub fn admin(&self) -> bool {
         self.role == Some(Role::Admin)
@@ -324,6 +436,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_written_phrase_stands_by_itself_and_a_spoken_one_is_its_devices() {
+        let of = |activator, turn: &str| Origin { turn: Some(turn.into()), ..Origin::computer(activator) };
+        let (one, two) = (of(Activator::Text, "t-1"), of(Activator::Text, "t-2"));
+        assert_eq!((one.lane(), two.lane()), ("t-1", "t-2"));
+        assert_eq!(of(Activator::Button, "t-3").lane(), COMPUTER);
+        assert_eq!(Origin::computer(Activator::Text).lane(), COMPUTER, "no phrase known");
+        assert!(one.same_phrase(Some("t-1")) && one.same_phrase(None) && !one.same_phrase(Some("t-2")));
+        assert!(Origin::computer(Activator::Text).same_phrase(Some("t-2")));
+    }
+
+    #[test]
     fn a_typed_phrase_is_text_and_the_rest_is_voice() {
         assert_eq!(Origin::computer(Activator::Text).via, Via::Text);
         assert_eq!(Origin::computer(Activator::Button).via, Via::Voice);
@@ -333,6 +456,30 @@ mod tests {
             serde_json::json!({"activator": "answer", "device": "computer", "via": "voice"})
         );
         assert_eq!(Activator::parse("word"), None, "the computer has no wake word yet");
+    }
+
+    /// What a phrase points at and the marks that came with it reach whoever does it once, and the journal without words.
+    #[test]
+    fn the_marks_of_a_phrase_are_told_once_and_not_in_the_journal() {
+        let about = |result: &str| About {
+            result: result.into(),
+            version: 2,
+            place: None,
+            words: Some(format!("the film “{result}”")),
+        };
+        let words = "Marks on “Film”:\n1. 0:06: Brighter";
+        let marks = Marked { set: "m-1".into(), on: vec![about("r-1"), about("r-2")], words: words.into() };
+        let marked = Origin { marks: Some(marks), ..Origin::computer(Activator::Text) };
+        assert_eq!(marked.told(""), words);
+        let told = marked.told("For the site");
+        assert_eq!(told, format!("For the site\n\n{words}"));
+        assert_eq!(marked.told(&told), told, "once");
+        let open = Origin { about: Some(about("r-3")), ..marked.clone() };
+        assert_eq!(open.told("Now"), format!("Now\n[These words are about the film “r-3”.]\n\n{words}"));
+        assert_eq!(open.things().map(|thing| thing.result.as_str()).collect::<Vec<_>>(), ["r-3", "r-1", "r-2"]);
+        let journal = open.for_journal();
+        assert!(!serde_json::to_string(&journal).unwrap().contains("Brighter"));
+        assert_eq!(journal.marks.unwrap().set, "m-1");
     }
 
     #[test]

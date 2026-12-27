@@ -27,6 +27,21 @@ const words: PartialTranslation<typeof ru> = {
         checked: 'Đã hoàn thành',
     },
 
+    doing: {
+        think: 'Đang suy nghĩ',
+        search: 'Đang tìm trên internet',
+        fetch: (site: string) => `Đang đọc ${site}`,
+        page: 'Đang đọc một trang',
+        read: 'Đang xem tệp',
+        edit: 'Đang chuẩn bị tệp',
+        execute: 'Đang tính và kiểm tra',
+        connection: (name: string) => `Đang xem: ${name}`,
+        plan: 'Đang lập kế hoạch',
+        write: 'Đang viết câu trả lời',
+        other: 'Đang làm việc này',
+        long: 'Tôi cần thêm chút thời gian',
+    },
+
     groups: { waits: 'Cần bạn', check: 'Chờ kiểm tra', goes: 'Đang chạy', today: 'Xong hôm nay' },
     canDo: 'Mình có thể làm',
     list: 'Danh sách nhiệm vụ',

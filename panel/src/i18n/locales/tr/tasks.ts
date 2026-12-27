@@ -27,6 +27,21 @@ const words: PartialTranslation<typeof ru> = {
         checked: 'Tamamlandı',
     },
 
+    doing: {
+        think: 'Düşünüyorum',
+        search: 'İnternette arıyorum',
+        fetch: (site: string) => `${site} okunuyor`,
+        page: 'Bir sayfa okuyorum',
+        read: 'Dosyalara bakıyorum',
+        edit: 'Dosyayı hazırlıyorum',
+        execute: 'Hesaplayıp kontrol ediyorum',
+        connection: (name: string) => `Bakıyorum: ${name}`,
+        plan: 'Plan hazırlıyorum',
+        write: 'Yanıtı yazıyorum',
+        other: 'Üzerinde çalışıyorum',
+        long: 'Biraz zamana ihtiyacım var',
+    },
+
     groups: { waits: 'Sizi bekliyor', check: 'Kontrole hazır', goes: 'Çalışıyor', today: 'Bugün bitenler' },
     canDo: 'Bunu yapabilirim',
     list: 'Görev listesi',

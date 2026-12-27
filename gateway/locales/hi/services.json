@@ -712,6 +712,7 @@
   "this_does_not_look": "यह ElevenLabs कुंजी जैसा नहीं लगता",
   "this_character_s": "इस किरदार की आवाज़ अभी बोल रही है — पहले दूसरी आवाज़ चुनें।",
   "this_character_s_voice": "इस किरदार की आवाज़ यहाँ नहीं गूँजेगी: इसका कोई मॉडल इस मशीन पर नहीं चलता।",
+  "dictation_sound_is_gone": "यह आवाज़ अब नहीं है या अभी पहचानी जा रही है।",
   "dictation_works_in": "डिक्टेशन कंप्यूटर पर DuoWave ऐप में काम करता है।",
   "this_key_cannot": "यह कुंजी डिक्टेशन के लिए नहीं चलेगी: {problem}",
   "there_is_no_such_language": "ऐसी भाषा नहीं है।",
@@ -965,6 +966,8 @@
   "first_turn_your": "पहले अपने लिए कोड चालू करें: «सेटिंग्स» → «लोग और ऐक्सेस» → «कोड से साइन इन»। इनके बिना रिमोट पैनल नहीं खुलेगा।",
   "role_member_or": "role: member या guest। आवाज़ से एडमिन के अधिकार कभी नहीं मिलते",
   "agent_no_safe": "agent: no, safe या all",
+  "yes_from_none": "{row}: none, but_most या all",
+  "desk_by_voice_bool": "desk_by_voice: true या false",
   "password_is_too": "पासवर्ड बहुत लंबा है।",
   "password_at_least": "पासवर्ड — कम से कम {min} अक्षर।",
   "administrator_needs_password": "एडमिन को पासवर्ड चाहिए: वह पैनल में साइन इन करता है।",
@@ -1048,5 +1051,9 @@
   "linux_firewall_declined": "पासवर्ड विंडो बंद कर दी गई। फ़ायरवॉल में कोई बदलाव नहीं हुआ।",
   "linux_firewall_failed": "फ़ायरवॉल ने नियम स्वीकार नहीं किया: {said}",
   "linux_firewall_no_pkexec": "पासवर्ड विंडो (pkexec) नहीं खुली: {error}",
-  "window_not_again": "यह विंडो रिफ़्रेश नहीं हो सकती: इसका टूल बंद है, पैसे लेता है या डेटा बदलता है।"
+  "window_not_again": "यह विंडो रिफ़्रेश नहीं हो सकती: इसका टूल बंद है, पैसे लेता है या डेटा बदलता है।",
+  "no_decision_models_here": "इस प्रोवाइडर के पास कोई फ़ैसला मॉडल नहीं है।",
+  "too_many_decision_models": "नाम से {max} से ज़्यादा फ़ैसला मॉडल नहीं जोड़े जा सकते।",
+  "decision_did_not_read": "मॉडल ने वैसा जवाब नहीं दिया जैसा फ़ैसला मॉडल देते हैं।",
+  "decision_model_writes_no_words": "यह फ़ैसला मॉडल है: यह टेक्स्ट नहीं लिखता। इसे “फ़ैसला मॉडल” पंक्ति में चुनें।"
 }

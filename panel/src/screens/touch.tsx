@@ -400,6 +400,7 @@ export function TouchSetPage() {
                         onClick={() => setOpen('rights')}
                     />
                     <Row title={t.notesTitle} sub={t.notesSub} onClick={() => setOpen('notes')} />
+                    <Row title={t.lastShotTitle} sub={t.lastShotSub} />
                     <Row
                         title={t.whoTitle}
                         sub={view.settings.stations ? t.whoStationsSub : t.whoSub}
@@ -432,6 +433,7 @@ export function TouchSetPage() {
                         }
                     />
                 </Section>
+                {thinking?.cloud && <Note tone="warn">{t.shotsOnline(thinking.title)}</Note>}
                 {view.settings.stations && <Note tone="warn">{t.whoStationsWarn}</Note>}
             </details>
             <details class="k-touch-fold">

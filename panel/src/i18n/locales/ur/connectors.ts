@@ -179,6 +179,11 @@ const words: PartialTranslation<typeof ru> = {
     signedInKey: 'ہو گیا، API کلید سے ادائیگی ہوتی ہے',
     signedOut: (title: string) => `نہیں ہوا۔ ٹرمینل میں ”${title}“ کھولیں اور سائن اِن کریں۔`,
     signInThere: (title: string) => `”${title}“ خود سائن اِن جانچتا ہے۔ ٹرمینل میں اس میں سائن اِن کریں۔`,
+    signedOutShort: 'نہیں ہوا',
+    openSignin: 'سائن اِن کھولیں',
+    openSigninAgain: 'دوبارہ سائن اِن کریں',
+    signinOpened: 'سائن اِن گھر کے کمپیوٹر کے ٹرمینل میں کھلا ہے۔ وہیں سائن اِن کریں۔ DuoWave نہ پاس ورڈ دیکھتا ہے نہ کوڈ۔',
+    signedUntil: (at: string) => `${at} تک کارآمد`,
     signInUnknown: 'جانچا نہیں جا سکتا',
     noKey: 'کلید نہیں ہے۔ نیچے درج کریں۔',
     factWhy: 'تیار کیوں نہیں',
@@ -198,18 +203,19 @@ const words: PartialTranslation<typeof ru> = {
     pathPlaceholder: '/usr/local/bin/claude',
     terms: (title: string) => `”${title}“ کی شرائط`,
     byHandTitle: 'ٹرمینل میں',
-    byHandAbout:
-        'DuoWave ان Claude Code سیشنز کو دیکھتا ہے جو آپ خود شروع کرتے ہیں، اور ”کیا حال ہے“ کا جواب دیتا ہے۔ Claude Code کے لیے DuoWave کا پلگ اِن باقی سب شامل کرتا ہے: آواز سے اجازت کے سوال، باری کا اختتام اور کام میں اضافے۔ اسے خود ٹرمینل میں دو کمانڈز سے انسٹال کریں۔ اسی طرح ہٹایا جا سکتا ہے۔',
+    byHandAbout: (title: string) =>
+        `DuoWave ان ${title} سیشنز کو دیکھتا ہے جو آپ خود شروع کرتے ہیں، اور ”کیا حال ہے“ کا جواب دیتا ہے۔ ${title} کے لیے DuoWave کا پلگ اِن باقی سب شامل کرتا ہے: آواز سے اجازت کے سوال، باری کا اختتام اور کام میں اضافے۔ اسے خود ٹرمینل میں کمانڈز سے انسٹال کریں۔ اسی طرح ہٹایا جا سکتا ہے۔`,
     byHandShow: 'کمانڈز دکھائیں',
     byHandInstall: 'پلگ اِن انسٹال کریں',
     byHandRemove: 'پلگ اِن ہٹائیں',
-    byHandElsewhere: (path: string) => `Claude Code پہلے سے ${path} فولڈر کا ایک اور DuoWave پلگ اِن جانتا ہے۔ پہلے ”پلگ اِن ہٹائیں“ کی کمانڈز سے اسے ہٹائیں، پھر یہ انسٹال کریں۔`,
+    byHandElsewhere: (title: string, path: string) => `${title} پہلے سے ${path} فولڈر کا ایک اور DuoWave پلگ اِن جانتا ہے۔ پہلے ”پلگ اِن ہٹائیں“ کی کمانڈز سے اسے ہٹائیں، پھر یہ انسٹال کریں۔`,
     byHandOldLine: 'DuoWave پلگ اِن کو اپ ڈیٹ چاہیے',
-    byHandOld: (heard: string, need: string) =>
-        `Claude Code کے لیے DuoWave کا پلگ اِن پرانا ہے: ورژن ${heard} انسٹال ہے، ${need} چاہیے۔ جب تک اپ ڈیٹ نہ ہو، DuoWave ٹرمینل سیشنز کے مراحل نہیں دیکھتا اور خطرناک مرحلے کو چلنے سے پہلے نہیں روک سکتا۔`,
+    byHandOld: (title: string, heard: string, need: string) =>
+        `${title} کے لیے DuoWave کا پلگ اِن پرانا ہے: ورژن ${heard} انسٹال ہے، ${need} چاہیے۔ جب تک اپ ڈیٹ نہ ہو، DuoWave ٹرمینل سیشنز کے مراحل نہیں دیکھتا اور خطرناک مرحلے کو چلنے سے پہلے نہیں روک سکتا۔`,
     byHandUpdate: 'پلگ اِن اپ ڈیٹ کریں',
-    byHandUpdated: 'پلگ اِن اپ ڈیٹ ہو گیا۔ یہ اس کے بعد شروع ہونے والے Claude Code سیشنز میں کام کرے گا۔',
+    byHandUpdated: (title: string) => `پلگ اِن اپ ڈیٹ ہو گیا۔ یہ اس کے بعد شروع ہونے والے ${title} سیشنز میں کام کرے گا۔`,
     byHandUpdateByHand: 'یہاں سے اپ ڈیٹ نہ ہو سکا۔ یہ کمانڈز ٹرمینل میں چلائیں۔',
+    byHandInside: (title: string) => `پھر ”${title}“ کھولیں اور وہاں یہ کمانڈز ایک ایک کر کے درج کریں۔ پروگرام پوچھے گا کہ کیا آپ پلگ اِن پر بھروسا کرتے ہیں۔`,
     agentsMoved: 'ایجنٹس اور کام کے نظام ”کنکشنز“ میں ہیں۔',
 };
 

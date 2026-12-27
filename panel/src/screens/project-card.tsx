@@ -353,7 +353,7 @@ function Question({ work, row }: { work: WorkView; row: BoardRow }) {
     const question = work.question;
     if (!question) return null;
     const sheet = row.mayAnswer ? sheetCardOf(work, question) : null;
-    if (sheet) return <AskSheet card={sheet} />;
+    if (sheet) return <AskSheet card={sheet} task={work.task} />;
     const head = typeof question.sheet?.head === 'string' ? question.sheet.head : question.text;
     return (
         <section class="k-ask k-board-ask" role="group" aria-label={head}>

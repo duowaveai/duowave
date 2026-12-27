@@ -3,11 +3,17 @@
 
 use std::time::Duration;
 
-use super::Tone;
+use super::{CallTone, Tone};
 
 /// Handy's files, unchanged: 16-bit PCM, stereo, 44.1 kHz.
 const MARIMBA_START: &[u8] = include_bytes!("../../sounds/marimba_start.wav");
 const MARIMBA_STOP: &[u8] = include_bytes!("../../sounds/marimba_stop.wav");
+
+/// The call's sounds, made by `scripts/dev/call-sounds.py`: 16-bit PCM, one channel, 48 kHz.
+const CALL_START: &[u8] = include_bytes!("../../sounds/call_start.wav");
+const CALL_END: &[u8] = include_bytes!("../../sounds/call_end.wav");
+const CALL_HEARD: &[u8] = include_bytes!("../../sounds/call_heard.wav");
+const CALL_YOURS: &[u8] = include_bytes!("../../sounds/call_yours.wav");
 
 /// How much higher the dictation plays the marimba: a fourth (B4 and B3 become E5 and E4).
 const HIGHER: f64 = 4.0 / 3.0;
@@ -105,6 +111,19 @@ pub fn marimba(tone: Tone) -> Clip {
     };
     // A file the program carries always reads; the beeps stand in should one not.
     file.and_then(wav).unwrap_or_else(|| beeps(tone))
+}
+
+/// The call's sound of `tone`, at full volume: four quick round drops at its start, three lower and slower ones at its
+/// end, a muffled tom for a turn's two marks (the owner's pick of 26.12).
+pub fn call(tone: CallTone) -> Clip {
+    let (file, instead) = match tone {
+        CallTone::Start => (CALL_START, Tone::Start),
+        CallTone::End => (CALL_END, Tone::Stop),
+        CallTone::Heard => (CALL_HEARD, Tone::Stop),
+        CallTone::Yours => (CALL_YOURS, Tone::Start),
+    };
+    // A file the program carries always reads; the beeps stand in should one not.
+    wav(file).unwrap_or_else(|| beeps(instead))
 }
 
 /// The beeps: plain sines, apart from the marimba. The start and the stop stand in for it only should its file not
@@ -221,6 +240,20 @@ mod tests {
             assert!(dictation.samples.last().unwrap().abs() < 0.01);
             assert!((peak(&dictation) - peak(&made)).abs() < 0.05, "{tone:?}");
         }
+    }
+
+    #[test]
+    fn the_call_has_its_own_sounds_and_its_marks_are_the_quieter() {
+        for (tone, ms) in [(CallTone::Start, 330), (CallTone::End, 330), (CallTone::Heard, 450), (CallTone::Yours, 500)]
+        {
+            let sound = call(tone);
+            assert_eq!((sound.rate, sound.length()), (48_000, Duration::from_millis(ms)), "{tone:?}");
+            // No click at either end.
+            assert!(sound.samples[0].abs() < 0.01 && sound.samples.last().unwrap().abs() < 0.01, "{tone:?}");
+        }
+        let marks = peak(&call(CallTone::Heard)).max(peak(&call(CallTone::Yours)));
+        let ends = peak(&call(CallTone::Start)).min(peak(&call(CallTone::End)));
+        assert!(marks > 0.1 && marks < ends, "{marks} against {ends}");
     }
 
     #[test]

@@ -25,18 +25,20 @@ use tokio_util::sync::CancellationToken;
 
 use super::helper_models::{HelperKind, HelperState, ModelHelper, ModelHelpers, Reach};
 use super::presets::{
-    headers_for, model_for, no_address, preset_of, suggested_of, ProviderKind, ProviderPreset, HELPER_NO_ADDRESS,
-    HELPER_PRESET, PROVIDER_PRESETS,
+    headers_for, model_for, no_address, preset_of, suggested_of, Decides, ProviderKind, ProviderPreset,
+    HELPER_NO_ADDRESS, HELPER_PRESET, PROVIDER_PRESETS,
 };
 use crate::config::{DialogConfig, DialogProvider, ModelPair, ModelProfile, LLM_EFFORTS};
 use crate::core::availability::{State as Answering, CLOUDS_SHUT};
 use crate::core::events::{Actor, EventBus, GatewayEvent};
 use crate::dialog::llm::brain::{
     serialize_kind, Backup, BrainModels, BrainNow, BrainOrigin, BrainProfile, BrainProfiles, BrainSource, BrainStatus,
-    EnvBrain, ModelSlot, ENV_PROVIDER, WORDS_PROVIDER,
+    Decider, EnvBrain, ModelSlot, ENV_PROVIDER, WORDS_PROVIDER,
 };
+use crate::dialog::llm::decisions::{self, Asked, Decision, DecisionApi, DecisionClient};
 use crate::dialog::llm::limits::{LimitView, Quota};
 use crate::dialog::llm::openai_chat::{tokens_field_for, OPENAI_BASE_URL};
+use crate::dialog::llm::sight;
 use crate::dialog::llm::unreachable::Unreachable;
 use crate::dialog::llm::{
     bearer_of, create_llm, describe_http_error as describe, Access, AccessProblem, ErrorWords, LlmClient, LlmEvent,
@@ -57,6 +59,8 @@ use crate::utils::time::now_iso;
 
 /// A check's request may not wait longer: a spoken answer could not either.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
+/// A local server's own list of models (`own_list`) waits at most this long: it has just answered with the other one.
+const OWN_LIST_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A service's list of models is good for this long (`refresh_lists`).
 const LIST_FRESH: chrono::Duration = chrono::Duration::hours(24);
@@ -85,6 +89,17 @@ const DEFAULTS_SMART: &str = "defaults.smart";
 /// The plan's models its service says see pictures (DuoWave's `capabilities.vision`), as a JSON list: replaced at each
 /// sign-in with the rest of the service's word.
 const DEFAULTS_SEEING: &str = "defaults.seeing";
+/// The models that see pictures by their service's own list (dialog/llm/sight.rs, `told`), as a JSON list, replaced
+/// with each list of models. Not there: the service does not say, and the names decide. For the gateway alone.
+const MODELS_SEEING: &str = "models.seeing";
+/// A provider's decision models (docs/plans/sense-decision-models.md, stage А1), kept in its row's `options` beside
+/// the service's other words, each a JSON list: those its service lists itself, and those a person added by their
+/// names. Never the card's form to change (`update` keeps them).
+const DECISIONS_PREFIX: &str = "decisions.";
+const DECISIONS_LISTED: &str = "decisions.listed";
+const DECISIONS_ADDED: &str = "decisions.added";
+/// Decision models added by name to one provider, at most.
+const DECISIONS_ADDED_MAX: usize = 20;
 /// The provider's own wait for the first phrase, whole seconds, kept in its `options` (the panel's «Ждать первого
 /// слова»): unset — its preset's (`first_word_ms`), else LLM_TIMEOUT_MS.
 const FIRST_WORD: &str = "firstWordS";
@@ -188,6 +203,30 @@ impl ProviderRow {
             Reach::Mine
         }
     }
+
+    /// How its decision models are asked and found; none: the provider has none.
+    fn decides(&self) -> Option<Decides> {
+        preset_of(&self.preset).and_then(|preset| preset.decides)
+    }
+
+    /// A list kept in its `options` as JSON; none kept: empty.
+    fn kept_list(&self, name: &str) -> Vec<String> {
+        self.options.get(name).and_then(|list| serde_json::from_str(list).ok()).unwrap_or_default()
+    }
+
+    /// Its decision models, each once: its preset's own names first (the versioned ones), then those its service
+    /// lists, then those added by name. Empty for a provider that has none.
+    fn decision_models(&self) -> Vec<String> {
+        let Some(decides) = self.decides() else { return Vec::new() };
+        let mut models: Vec<String> = Vec::new();
+        let named = decides.suggested.iter().map(|name| name.to_string());
+        for model in named.chain(self.kept_list(DECISIONS_LISTED)).chain(self.kept_list(DECISIONS_ADDED)) {
+            if !model.is_empty() && !models.contains(&model) {
+                models.push(model);
+            }
+        }
+        models
+    }
 }
 
 /// A provider as the panel shows it: never its key, only whether one is set.
@@ -204,6 +243,16 @@ pub struct ProviderView {
     pub needs_key: bool,
     pub editable_url: bool,
     pub models: Vec<String>,
+    /// The models advised of what it lists now (`named_model`): the panel marks them and takes them for a new key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggested: Option<AdvisedModels>,
+    /// Its decision models (docs/plans/sense-decision-models.md): asked with closed questions apart from its chat,
+    /// never offered as the fast, the smart or the backup one.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub decision_models: Vec<String>,
+    /// Those of them a person added by name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub decision_added: Vec<String>,
     pub check: Option<ProviderCheck>,
     /// Its questions leave the house.
     pub cloud: bool,
@@ -227,6 +276,14 @@ pub struct ProviderView {
     pub helper: Option<ProviderHelper>,
     /// How long it is waited for when its card sets nothing (`options.firstWordS`), in seconds.
     pub first_word_default_s: u64,
+}
+
+/// The fast and the smart model advised of one account's.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AdvisedModels {
+    pub fast: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub smart: Option<String>,
 }
 
 /// The helper behind a provider, for its mark in «Мозг».
@@ -344,6 +401,12 @@ struct Built {
     client: Arc<dyn LlmClient>,
 }
 
+/// A provider's decision client and the stamp it was built for, as `Built`.
+struct BuiltDecider {
+    stamp: String,
+    client: Arc<dyn DecisionClient>,
+}
+
 pub struct BrainService {
     config: DialogConfig,
     db: Arc<Db>,
@@ -357,6 +420,8 @@ pub struct BrainService {
     /// it too, so a key never meets another provider's address.
     mutation: Mutex<()>,
     clients: Mutex<HashMap<String, Built>>,
+    /// The decision clients of the providers that have decision models, built as `clients` are.
+    deciders: Mutex<HashMap<String, BuiltDecider>>,
     /// The access of each provider signed in with tokens, by id with its `created_at`: one per provider, so its
     /// clients and checks share one renewal at a time.
     accesses: Mutex<HashMap<String, (String, Arc<TokenAccess>)>>,
@@ -517,6 +582,7 @@ impl BrainService {
             state: RwLock::new(State::default()),
             mutation: Mutex::new(()),
             clients: Mutex::new(HashMap::new()),
+            deciders: Mutex::new(HashMap::new()),
             accesses: Mutex::new(HashMap::new()),
             limits: Mutex::new(HashMap::new()),
             helpers: OnceLock::new(),
@@ -678,10 +744,16 @@ impl BrainService {
                 (Some(preset), Some(value)) => {
                     // The service's word on the access and on its models is not the panel's to change.
                     let mut given = fields(preset, Some(value));
+                    let kept = |name: &str| {
+                        name == MODELS_SEEING
+                            || [ACCESS_PREFIX, DEFAULTS_PREFIX, DECISIONS_PREFIX]
+                                .iter()
+                                .any(|prefix| name.starts_with(prefix))
+                    };
                     given.extend(
                         row.options
                             .iter()
-                            .filter(|(name, _)| name.starts_with(ACCESS_PREFIX) || name.starts_with(DEFAULTS_PREFIX))
+                            .filter(|(name, _)| kept(name))
                             .map(|(name, value)| (name.clone(), value.clone())),
                     );
                     // Not named: the wait stays as it was; named empty: back to the default.
@@ -1011,6 +1083,14 @@ impl BrainService {
                 if model.is_empty() {
                     return Err(ApiError::bad_request(crate::tr!(services::choose_model)));
                 }
+                // A decision model writes no words: it answers no profile (it has a row of its own in «Мозг»).
+                let decides = rows
+                    .iter()
+                    .filter(|row| row.id == provider)
+                    .any(|row| row.decision_models().contains(&model) || row.decides().is_some_and(|d| d.only));
+                if decides {
+                    return Err(ApiError::bad_request(crate::tr!(services::decision_model_writes_no_words)));
+                }
                 Some(BrainPick { provider: provider.to_string(), model })
             };
             match profile {
@@ -1054,8 +1134,10 @@ impl BrainService {
     /// ApiError inside; a service that fails is a plain error (the route answers 500, as Nest did).
     pub async fn models(&self, id: &str) -> anyhow::Result<Vec<String>> {
         let (row, settings) = self.paired(id)?;
-        let models = match self.list_models(&row, &settings).await {
-            Ok(models) => models,
+        // Its decision models first: a service that lists both kinds in one list must not offer one as a chat model.
+        let deciding = self.list_deciders(&row, &settings).await;
+        let Listed { mut models, seeing } = match self.list_models(&row, &settings).await {
+            Ok(listed) => listed,
             // Ollama or LM Studio not running or not installed: an everyday state the first steps look for, not a
             // fault — said in words, the reason in the log at info.
             Err(error) if preset_of(&row.preset).is_some_and(|preset| preset.local) => {
@@ -1064,6 +1146,9 @@ impl BrainService {
             }
             Err(error) => return Err(error),
         };
+        if let Some(deciding) = &deciding {
+            models.retain(|model| !deciding.contains(model));
+        }
         let _mutation = self.lock();
         // Kept only on the provider that was asked: one that took its id since keeps its own list.
         self.db
@@ -1074,8 +1159,197 @@ impl BrainService {
                 )
             })
             .map_err(ApiError::from)?;
+        self.keep_option(&row, MODELS_SEEING, seeing.map(|seeing| json!(seeing).to_string()))?;
+        if let Some(deciding) = deciding {
+            self.keep_option(&row, DECISIONS_LISTED, Some(json!(deciding).to_string()))?;
+        }
         self.reload()?;
         Ok(models)
+    }
+
+    /// The decision models a provider's service lists itself, asked now. None: its preset has none or does not list
+    /// them (they are added by name), or the list did not come: what was kept stays.
+    async fn list_deciders(&self, row: &ProviderRow, settings: &LlmSettings) -> Option<Vec<String>> {
+        self.list_deciders_as(row, settings, row.decides()?).await
+    }
+
+    /// The same, asked the way `decides` says.
+    async fn list_deciders_as(
+        &self,
+        row: &ProviderRow,
+        settings: &LlmSettings,
+        decides: Decides,
+    ) -> Option<Vec<String>> {
+        if !decides.lists {
+            return None;
+        }
+        match decisions::listed(settings, decides.dialect).await {
+            Ok(listed) => Some(listed),
+            Err(error) => {
+                let error = self.secrets.redact(&format!("{error:#}"));
+                tracing::info!(target: "brain", "{}: its decision models are not listed: {error}", row.id);
+                None
+            }
+        }
+    }
+
+    /// One of the gateway's own keys of a row's `options` set, or taken away: on the provider that was read, as it is
+    /// stored now, so a change of its card made meanwhile stays. The caller holds `mutation`.
+    fn keep_option(&self, row: &ProviderRow, name: &str, value: Option<String>) -> Result<(), ApiError> {
+        let Some(stored) = self.stored_row(&row.id)?.filter(|stored| stored.created_at == row.created_at) else {
+            return Ok(());
+        };
+        let mut options = stored.options;
+        match value {
+            Some(value) => options.insert(name.to_string(), value),
+            None => options.remove(name),
+        };
+        self.db.with(|c| {
+            c.execute(
+                "UPDATE llm_providers SET options = ?3 WHERE id = ?1 AND created_at = ?2",
+                params![row.id, row.created_at, json!(options).to_string()],
+            )
+        })?;
+        Ok(())
+    }
+
+    /// The decision models a person added to a provider by their names (docs/plans/sense-decision-models.md, stage
+    /// А1): where its service's list does not show them, or tells them from no other (Ollama). The whole list, as it
+    /// is to be from now on. Only a provider that can be asked to decide takes them.
+    pub fn set_decision_models(
+        &self,
+        id: &str,
+        names: &[String],
+        actor: Option<Actor>,
+    ) -> Result<ProviderView, ApiError> {
+        let seen = self.seen();
+        let view = {
+            let _mutation = self.lock();
+            let row = self.stored_row(id)?.ok_or_else(missing)?;
+            if row.decides().is_none() {
+                return Err(ApiError::bad_request(crate::tr!(services::no_decision_models_here)));
+            }
+            let mut added: Vec<String> = Vec::new();
+            for name in names {
+                let name: String = name.trim().chars().take(200).collect();
+                if !name.is_empty() && !added.contains(&name) {
+                    added.push(name);
+                }
+            }
+            if added.len() > DECISIONS_ADDED_MAX {
+                return Err(ApiError::bad_request(crate::tr!(
+                    services::too_many_decision_models,
+                    max = DECISIONS_ADDED_MAX
+                )));
+            }
+            self.keep_option(&row, DECISIONS_ADDED, (!added.is_empty()).then(|| json!(added).to_string()))?;
+            self.reload()?;
+            self.provider_view(&self.row(id)?, &seen)
+        };
+        self.events.emit(GatewayEvent::BrainChanged {
+            change: "provider.updated".into(),
+            provider_id: Some(id.to_string()),
+            actor,
+        });
+        Ok(view)
+    }
+
+    /// Whether this model of this provider is one of its decision models.
+    pub fn decides(&self, provider: &str, model: &str) -> bool {
+        let (rows, _) = self.snapshot();
+        rows.iter().any(|row| row.id == provider && row.decision_models().iter().any(|name| name == model))
+    }
+
+    /// A provider's decision model, to ask now, with the provider's own key, headers and limits. None: no such
+    /// provider, the model is not one of its decision models, or it may not be asked now: its computer away, the
+    /// regulator, a limit that runs.
+    pub fn decider(&self, provider: &str, model: &str) -> Option<Decider> {
+        let seen = self.seen();
+        let _mutation = self.lock();
+        let (rows, _) = self.snapshot();
+        let row = rows.iter().find(|row| row.id == provider)?;
+        let decides = row.decides()?;
+        if !row.decision_models().iter().any(|name| name == model) {
+            return None;
+        }
+        if !matches!(judge_row(row, model, &seen).judged, Judged::Open) {
+            return None;
+        }
+        let stamp = self.stamp_of(row, &seen);
+        let mut deciders = self.deciders.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let client = match deciders.get(&row.id).filter(|built| built.stamp == stamp) {
+            Some(built) => built.client.clone(),
+            None => {
+                let client: Arc<dyn DecisionClient> =
+                    Arc::new(DecisionApi::new(self.settings_of(row, &seen), decides.dialect));
+                deciders.insert(row.id.clone(), BuiltDecider { stamp, client: client.clone() });
+                client
+            }
+        };
+        Some(Decider {
+            client,
+            model: model.to_string(),
+            provider: row.id.clone(),
+            title: title_of(row, &seen),
+            cloud: cloud_now(row, &seen),
+        })
+    }
+
+    /// «Проверить» of a provider that has decision models only: its list, and one small question with the time of its
+    /// answer. Such a provider has no chat to ask a word of, and no tools.
+    async fn check_decider(
+        &self,
+        row: &ProviderRow,
+        settings: &LlmSettings,
+        decides: Decides,
+        model: Option<&Value>,
+    ) -> Result<ProviderCheck, ApiError> {
+        let at = now_iso();
+        let listed = self.list_deciders_as(row, settings, decides).await;
+        {
+            let _mutation = self.lock();
+            if let Some(listed) = listed {
+                self.keep_option(row, DECISIONS_LISTED, Some(json!(listed).to_string()))?;
+            }
+        }
+        let given = text(model, 200);
+        let known = self.stored_row(&row.id)?.map(|stored| stored.decision_models()).unwrap_or_default();
+        let target = Some(given).filter(|model| !model.is_empty()).or_else(|| known.first().cloned());
+        let Some(target) = target else {
+            let problem = Some(crate::tr!(services::service_did_not_name));
+            return self.save_check(
+                row,
+                &[],
+                ProviderCheck { at, ok: false, model: None, first_word_ms: None, tools: None, problem },
+            );
+        };
+        let request = Decision {
+            model: target.clone(),
+            state: vec![("phrase".into(), json!("yes"))],
+            questions: vec![Asked::named("check", "Is the phrase a yes or a no?", &["yes".into(), "no".into()])],
+        };
+        let api = DecisionApi::new(settings.clone(), decides.dialect);
+        let result = match api.decide(request, CancellationToken::new()).await {
+            Ok(decided) if decided.of("check").is_some() => ProviderCheck {
+                at,
+                ok: true,
+                model: Some(target),
+                first_word_ms: Some(decided.ms),
+                tools: None,
+                problem: None,
+            },
+            Ok(_) => {
+                let problem = Some(crate::tr!(services::decision_did_not_read));
+                ProviderCheck { at, ok: false, model: Some(target), first_word_ms: None, tools: None, problem }
+            }
+            Err(error) => {
+                let detail = self.secrets.redact(&check_detail(&error));
+                tracing::warn!(target: "brain", "{}: the check of {target} failed: {detail}", row.title);
+                let problem = Some(self.problem_of(&error));
+                ProviderCheck { at, ok: false, model: Some(target), first_word_ms: None, tools: None, problem }
+            }
+        };
+        self.save_check(row, &[], result)
     }
 
     /// «Проверить»: the list of models, a short answer with the time to the first word, and whether the model calls a
@@ -1084,13 +1358,26 @@ impl BrainService {
         // The row and its key as they are now, together: a provider that takes the id during the check gets
         // neither this check nor its key sent to this address.
         let (row, settings) = self.paired(id)?;
-        let preset = preset_of(&row.preset);
+        if let Some(decides) = row.decides().filter(|decides| decides.only) {
+            return self.check_decider(&row, &settings, decides, model).await;
+        }
         let at = now_iso();
         let mut models = row.models.clone();
         let mut list_problem = None;
+        // Its decision models are found with its list, and are no chat models of it.
+        let deciding = self.list_deciders(&row, &settings).await;
         match self.list_models(&row, &settings).await {
-            Ok(listed) => models = listed,
+            Ok(listed) => {
+                models = listed.models;
+                let _mutation = self.lock();
+                self.keep_option(&row, MODELS_SEEING, listed.seeing.map(|seeing| json!(seeing).to_string()))?;
+            }
             Err(error) => list_problem = Some(self.problem_of(&error)),
+        }
+        if let Some(deciding) = deciding {
+            models.retain(|model| !deciding.contains(model));
+            let _mutation = self.lock();
+            self.keep_option(&row, DECISIONS_LISTED, Some(json!(deciding).to_string()))?;
         }
         let (_, choice) = self.snapshot();
         let given = text(model, 200);
@@ -1098,12 +1385,7 @@ impl BrainService {
         let target = Some(given)
             .filter(|model| !model.is_empty())
             .or_else(|| chosen.map(|pick| pick.model.clone()).filter(|model| !model.is_empty()))
-            .or_else(|| {
-                preset
-                    .and_then(|preset| preset.suggested.as_ref())
-                    .map(|s| s.fast.to_string())
-                    .filter(|m| !m.is_empty())
-            })
+            .or_else(|| named_model(&ProviderRow { models: models.clone(), ..row.clone() }, ModelProfile::Fast))
             .or_else(|| models.first().cloned().filter(|model| !model.is_empty()));
         let Some(target) = target else {
             let problem = list_problem.unwrap_or_else(|| crate::tr!(services::service_did_not_name));
@@ -1361,11 +1643,20 @@ impl BrainService {
             kind: row.kind,
             title: title_of(row, seen),
             base_url: row.base_url.clone(),
-            options: row.options.clone(),
+            options: row
+                .options
+                .iter()
+                .filter(|(name, _)| name.as_str() != MODELS_SEEING)
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect(),
             key: self.secrets.mask(&key_of(&row.id)),
             needs_key: preset.is_some_and(|preset| preset.needs_key),
             editable_url: preset.is_none_or(|preset| preset.editable_url),
             models: row.models.clone(),
+            suggested: named_model(row, ModelProfile::Fast)
+                .map(|fast| AdvisedModels { fast, smart: named_model(row, ModelProfile::Smart) }),
+            decision_models: row.decision_models(),
+            decision_added: row.kept_list(DECISIONS_ADDED),
             check: row.last_check.clone(),
             cloud,
             local: !cloud,
@@ -1525,17 +1816,7 @@ impl BrainService {
     /// changed — a helper's row's also when its helper's address or key did. The caller holds `mutation`: the row and
     /// the key it reads belong to one provider.
     fn client_of(&self, row: &ProviderRow, seen: &Seen) -> Arc<dyn LlmClient> {
-        let reached = match row.helper().and_then(|id| seen.helper(id)) {
-            Some(helper) => format!("|{}|{}", helper.base_url, helper.key.as_deref().unwrap_or_default()),
-            None => String::new(),
-        };
-        let stamp = format!(
-            "{}|{}|{}|{}{reached}",
-            row.created_at,
-            row.updated_at,
-            self.secrets.mask(&key_of(&row.id)).hint.unwrap_or_default(),
-            self.effort()
-        );
+        let stamp = self.stamp_of(row, seen);
         let mut clients = self.clients.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(built) = clients.get(&row.id).filter(|built| built.stamp == stamp) {
             return built.client.clone();
@@ -1543,6 +1824,22 @@ impl BrainService {
         let client = build(&self.settings_of(row, seen));
         clients.insert(row.id.clone(), Built { stamp, client: client.clone() });
         client
+    }
+
+    /// What a provider's client was built for: the row (or the provider under its id), its key, the thinking depth,
+    /// and for a helper's row its helper's address and key. A client is rebuilt when it changes.
+    fn stamp_of(&self, row: &ProviderRow, seen: &Seen) -> String {
+        let reached = match row.helper().and_then(|id| seen.helper(id)) {
+            Some(helper) => format!("|{}|{}", helper.base_url, helper.key.as_deref().unwrap_or_default()),
+            None => String::new(),
+        };
+        format!(
+            "{}|{}|{}|{}{reached}",
+            row.created_at,
+            row.updated_at,
+            self.secrets.mask(&key_of(&row.id)).hint.unwrap_or_default(),
+            self.effort()
+        )
     }
 
     fn status_of(&self, rows: &[ProviderRow], choice: &Brain) -> BrainStatus {
@@ -1566,9 +1863,13 @@ impl BrainService {
         }
     }
 
-    /// The service's chat models, asked with the settings `paired` read for this row.
-    async fn list_models(&self, row: &ProviderRow, settings: &LlmSettings) -> anyhow::Result<Vec<String>> {
+    /// The service's chat models, asked with the settings `paired` read for this row, and which of them see.
+    async fn list_models(&self, row: &ProviderRow, settings: &LlmSettings) -> anyhow::Result<Listed> {
         let preset = preset_of(&row.preset);
+        // A provider of decision models only has no chat model to list.
+        if row.decides().is_some_and(|decides| decides.only) {
+            return Ok(Listed::default());
+        }
         let base = settings.base_url.as_deref().unwrap_or("").trim_end_matches('/').to_string();
         let mut headers = HeaderMap::new();
         // The key, or the fresh token of a sign-in (renewed first when it is about to run out).
@@ -1605,7 +1906,7 @@ impl BrainService {
         if !status.is_success() {
             // A service without a list (YandexGPT) still has its suggested models.
             if let (404, Some(preset)) = (status.as_u16(), preset.filter(|preset| preset.suggested.is_some())) {
-                return Ok(suggested_of(preset));
+                return Ok(Listed { models: suggested_of(preset), seeing: None });
             }
             let body = response.text().await.unwrap_or_default();
             bail!("HTTP {}: {}", status.as_u16(), head(&body, 200));
@@ -1636,11 +1937,18 @@ impl BrainService {
             listed.into_iter().filter(|id| !NOT_CHAT.is_match(id)).collect()
         };
         if chat.is_empty() {
-            return Ok(preset.filter(|preset| preset.suggested.is_some()).map(suggested_of).unwrap_or_default());
+            let models = preset.filter(|preset| preset.suggested.is_some()).map(suggested_of).unwrap_or_default();
+            return Ok(Listed { models, seeing: None });
         }
         chat.sort_by(|a, b| locale_cmp(a, b));
         chat.dedup();
-        Ok(chat)
+        let entries = [body.get("data"), body.get("models")].into_iter().flatten().find_map(Value::as_array);
+        let seeing = match own_list_of(&row.preset, &base) {
+            // Ollama and LM Studio say it in a list of their own, beside the one in OpenAI's format.
+            Some(url) => sight::seeing_in(row.kind.provider(), &chat, &own_list(&url, bearer.as_deref()).await),
+            None => sight::seeing_in(row.kind.provider(), &chat, entries.map_or(&[], Vec::as_slice)),
+        };
+        Ok(Listed { models: chat, seeing })
     }
 
     /// The check on the card of the provider that was checked; one that took its id since keeps its own card.
@@ -2027,14 +2335,59 @@ fn speaking(slot: ModelSlot, cell: &ProviderCell, backup: bool) -> ModelSlot {
     ModelSlot { client, ..slot }
 }
 
+/// What a service's list of models gave: the chat models, and those of them that see pictures, when it says that.
+#[derive(Debug, Default)]
+struct Listed {
+    models: Vec<String>,
+    seeing: Option<Vec<String>>,
+}
+
+/// The address of a local server's own list of models, which says what each can: Ollama's `/api/tags`, LM Studio's
+/// `/api/v0/models`. `base` is its address in OpenAI's format, `…/v1`.
+fn own_list_of(preset: &str, base: &str) -> Option<String> {
+    let path = match preset {
+        "ollama" => "/api/tags",
+        "lmstudio" => "/api/v0/models",
+        _ => return None,
+    };
+    Some(format!("{}{path}", base.trim_end_matches("/v1").trim_end_matches('/')))
+}
+
+/// That list, asked now, with the server's key when it has one. A server that does not have it, an older one, says nothing: the names decide.
+async fn own_list(url: &str, bearer: Option<&str>) -> Vec<Value> {
+    let asked = async {
+        let request = client().get(url).timeout(OWN_LIST_TIMEOUT);
+        let request = match bearer {
+            Some(key) => request.bearer_auth(key),
+            None => request,
+        };
+        let response = request.send().await?.error_for_status()?;
+        response.json::<Value>().await
+    };
+    match asked.await {
+        Ok(body) => {
+            let entries = [body.get("models"), body.get("data")].into_iter().flatten().find_map(Value::as_array);
+            entries.cloned().unwrap_or_default()
+        }
+        Err(error) => {
+            tracing::debug!(target: "brain", "{url}: which models see is not known: {}", describe(&error));
+            Vec::new()
+        }
+    }
+}
+
 /// Whether a provider's model sees pictures (dialog/llm/sight.rs): what its service said of its models (DuoWave's
-/// `capabilities.vision`), else the model's name. DuoWave's models before it said so are taken as blind.
+/// `capabilities.vision` at the sign-in, another's list of models), else the model's name. DuoWave's models before it
+/// said so are taken as blind.
 fn sees_on_row(row: &ProviderRow, model: &str) -> bool {
     if let Some(seeing) = row.options.get(DEFAULTS_SEEING) {
         let seeing: Vec<String> = serde_json::from_str(seeing).unwrap_or_default();
         return seeing.iter().any(|seeing| seeing == model);
     }
-    row.preset != super::presets::DUOWAVE_PRESET && crate::dialog::llm::sight::sees_by_name(row.kind.provider(), model)
+    if row.options.contains_key(MODELS_SEEING) && row.models.iter().any(|listed| listed == model) {
+        return row.kept_list(MODELS_SEEING).iter().any(|seeing| seeing == model);
+    }
+    row.preset != super::presets::DUOWAVE_PRESET && sight::sees_by_name(row.kind.provider(), model)
 }
 
 /// The words as a model: none may be asked, and they say why at once.
@@ -2134,8 +2487,8 @@ fn wants_backup(rows: &[ProviderRow], choice: &Brain, seen: &Seen) -> bool {
 }
 
 /// The backup the gateway may take: the first cloud by keys in the panel's order, with its key or its sign-in, whose
-/// service names a fast model exactly — with its list known, the first hint the list holds by its exact id (a leading
-/// `models/` cut, the listed id taken); without one, the preset's suggested fast model. Also the clouds with hints whose
+/// service names a fast model — with its list known, the newest of the first hint's line the list holds
+/// (`newest_of_line`); without one, the preset's suggested fast model. Also the clouds with hints whose
 /// list is not known yet: theirs is asked for. A cloud «Выход в интернет» refuses now (`refused`, by the row's id) is
 /// passed by, its list not asked: it would not answer in the computer's place.
 fn candidate<'a>(
@@ -2158,20 +2511,17 @@ fn candidate<'a>(
             unlisted.push(row);
             continue;
         }
-        let listed = preset
-            .fast
-            .iter()
-            .find_map(|hint| row.models.iter().find(|model| model.strip_prefix("models/").unwrap_or(model) == *hint));
+        let listed = preset.fast.iter().find_map(|hint| newest_of_line(hint, &row.models));
         if let Some(model) = listed {
-            return (Some((row.id.clone(), model.clone())), unlisted);
+            return (Some((row.id.clone(), model)), unlisted);
         }
     }
     (None, unlisted)
 }
 
 /// A row's model for a profile as its service names it: its own word kept at its sign-in (DuoWave's `defaults`), then
-/// the preset's suggestion while its list holds it (or is not known yet); for the fast profile also a fast model of the
-/// preset its list holds by its exact id. None — it names none.
+/// the preset's suggestion, the newest of its line its list holds (as it stands while the list is not known yet); for the
+/// fast profile also a fast model of the preset, found the same way. None — it names none.
 fn named_model(row: &ProviderRow, profile: ModelProfile) -> Option<String> {
     let own_word = match profile {
         ModelProfile::Fast => DEFAULTS_FAST,
@@ -2181,19 +2531,59 @@ fn named_model(row: &ProviderRow, profile: ModelProfile) -> Option<String> {
         return Some(model.clone());
     }
     let preset = preset_of(&row.preset)?;
-    let id = |model: &str| model.strip_prefix("models/").unwrap_or(model).to_string();
-    let listed = |model: &str| row.models.is_empty() || row.models.iter().any(|known| id(known) == model);
+    let listed = |model: &str| match row.models.is_empty() {
+        true => Some(model.to_string()),
+        false => newest_of_line(model, &row.models),
+    };
     let suggested = preset.suggested.as_ref().map(|suggested| match profile {
         ModelProfile::Fast => suggested.fast,
         ModelProfile::Smart => suggested.smart,
     });
-    if let Some(model) = suggested.filter(|model| !model.is_empty() && listed(model)) {
-        return Some(model.to_string());
+    if let Some(model) = suggested.filter(|model| !model.is_empty()).and_then(listed) {
+        return Some(model);
     }
     if profile == ModelProfile::Fast {
-        return preset.fast.iter().find_map(|hint| row.models.iter().find(|model| id(model) == *hint)).cloned();
+        return preset.fast.iter().find_map(|hint| newest_of_line(hint, &row.models));
     }
     None
+}
+
+/// A model's line and its version in it: `claude-sonnet-5-6` is 5.6 of `claude-sonnet-#`, `gpt-6.1-terra` 6.1 of
+/// `gpt-#-terra`. A version is a part of one or two digits (`5`, `6.1`, `v4`): a size (`20b`) and a date (`2512`,
+/// `20260401`) belong to the name, so a dated copy or a preview is a line of its own.
+fn line_of(model: &str) -> (String, Vec<u32>) {
+    let mut line: Vec<&str> = Vec::new();
+    let mut version = Vec::new();
+    for part in model.strip_prefix("models/").unwrap_or(model).split('-') {
+        let numbers: Option<Vec<u32>> = part
+            .strip_prefix('v')
+            .unwrap_or(part)
+            .split('.')
+            .map(|number| Some(number).filter(|number| number.len() <= 2).and_then(|number| number.parse().ok()))
+            .collect();
+        match numbers {
+            Some(numbers) => {
+                version.extend(numbers);
+                if line.last() != Some(&"#") {
+                    line.push("#");
+                }
+            }
+            None => line.push(part),
+        }
+    }
+    (line.join("-"), version)
+}
+
+/// The newest model of `model`'s line among the ones a service lists, by the id it lists: an advice written here is
+/// overtaken by the service's next version of the same line, and an account not given it yet gets the one before.
+fn newest_of_line(model: &str, listed: &[String]) -> Option<String> {
+    let (line, _) = line_of(model);
+    listed
+        .iter()
+        .map(|known| (known, line_of(known)))
+        .filter(|(_, (known_line, _))| *known_line == line)
+        .max_by(|(_, (_, one)), (_, (_, other))| one.cmp(other))
+        .map(|(known, _)| known.clone())
 }
 
 /// An account «Выбирать самому» may take: a provider of the panel with its key or its sign-in — not a helper's model,
@@ -2928,6 +3318,14 @@ impl BrainSource for BrainService {
         self.pick_of(provider, model).ok()
     }
 
+    fn decides(&self, provider: &str, model: &str) -> bool {
+        BrainService::decides(self, provider, model)
+    }
+
+    fn decider_of(&self, provider: &str, model: &str) -> Option<Decider> {
+        self.decider(provider, model)
+    }
+
     fn reachable(&self, profile: ModelProfile) -> bool {
         self.reachable_slot(profile).is_some()
     }
@@ -3140,6 +3538,49 @@ pub mod tests {
         brain.remove(&second.id, None).unwrap();
     }
 
+    /// Who sees pictures is the service's word where its list has it (OpenRouter's `input_modalities`; Ollama's own
+    /// list beside the one in OpenAI's format), over what the name says; the names decide where it has none.
+    #[tokio::test]
+    async fn the_services_list_says_which_models_see() {
+        let word = |id: &str, takes: &[&str]| json!({"id": id, "architecture": {"input_modalities": takes}});
+        let told = json!({"data": [word("new/eyes", &["text", "image"]), word("gpt-4o-words", &["text"])]});
+        let bare = json!({"data": [{"id": "mine:7b"}, {"id": "gemma3:4b"}]});
+        let tags = json!({"models": [{"name": "mine:7b", "capabilities": ["completion", "vision"]},
+            {"name": "gemma3:4b", "capabilities": ["completion"]}]});
+        let give = |list: Value| axum::routing::get(move || std::future::ready(axum::Json(list.clone())));
+        let app = axum::Router::new()
+            .route("/told/v1/models", give(told))
+            .route("/own/v1/models", give(bare.clone()))
+            .route("/own/api/tags", give(tags))
+            .route("/bare/v1/models", give(bare));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let (brain, _) = brain();
+        let add = |preset: &str, path: &str| {
+            brain.add(&input(json!({"preset": preset, "baseUrl": format!("{url}/{path}/v1")})), None).unwrap().id
+        };
+        let sees = |id: &str, model: &str| brain.pick_of(id, model).unwrap().pictures;
+
+        let cloud = add("custom-openai", "told");
+        assert_eq!((sees(&cloud, "new/eyes"), sees(&cloud, "gpt-4o-words")), (false, true), "by the names so far");
+        brain.models(&cloud).await.unwrap();
+        assert_eq!((sees(&cloud, "new/eyes"), sees(&cloud, "gpt-4o-words")), (true, false));
+        assert!(sees(&cloud, "gpt-4o"), "a model the list does not have: by its name");
+        // The gateway's own word: the panel neither gets it nor takes it away with the card's form.
+        let view = brain.update(&cloud, &input(json!({"title": "Облако", "options": {}})), None).unwrap();
+        assert!(!view.options.contains_key(MODELS_SEEING), "{:?}", view.options);
+        assert!(sees(&cloud, "new/eyes"));
+
+        let home = add("ollama", "own");
+        brain.models(&home).await.unwrap();
+        assert_eq!((sees(&home, "mine:7b"), sees(&home, "gemma3:4b")), (true, false));
+        // An older Ollama without that word, and any server that says nothing: the names.
+        let old = add("ollama", "bare");
+        brain.models(&old).await.unwrap();
+        assert_eq!((sees(&old, "mine:7b"), sees(&old, "gemma3:4b")), (false, true));
+    }
+
     #[tokio::test]
     async fn reads_the_models_the_chatgpt_plan_lists_by_slug() {
         let list = json!({"models": [
@@ -3309,6 +3750,109 @@ pub mod tests {
         brain.update(&provider.id, &input(json!({"key": "sk-wrong-key-0000"})), None).unwrap();
         let refused = brain.models(&provider.id).await.unwrap_err();
         assert!(refused.to_string().contains("401"), "{refused}");
+    }
+
+    #[tokio::test]
+    async fn a_provider_of_decision_models_offers_them_apart_and_never_as_a_chat_model() {
+        let (brain, _) = brain();
+        let provider = brain.add(&input(json!({"preset": "typesafe", "key": "ts-test-key-1234"})), None).unwrap();
+        assert_eq!(provider.base_url.as_deref(), Some("https://api.typesafe.ai/v1"));
+        assert!(provider.models.is_empty() && provider.cloud && provider.needs_key);
+        // The versioned names are offered before its service was ever asked: an alias can move.
+        assert_eq!(provider.decision_models, ["jev-1.16.0", "jev-1.14.0"]);
+        assert!(provider.decision_added.is_empty());
+        assert!(brain.decides(&provider.id, "jev-1.16.0") && !brain.decides(&provider.id, "gpt-5"));
+        assert!(!brain.decides("nobody", "jev-1.16.0"));
+
+        // It answers no profile: not the fast, the smart or the backup one, whatever the name.
+        for profile in ["fast", "smart", "backup"] {
+            let pick = object(json!({profile: {"provider": provider.id, "model": "jev-1.16.0"}}));
+            let refused = brain.choose(&pick, None).unwrap_err();
+            assert!(refused.message.contains("модель решений"), "{refused}");
+        }
+        assert!(brain.choose(&object(json!({"fast": {"provider": provider.id, "model": "x"}})), None).is_err());
+        assert!(brain.view().choice.fast.is_none());
+
+        // Asked as a decision model with the provider's own key; a name that is not one of its models is nobody.
+        let decider = brain.decider(&provider.id, "jev-1.16.0").expect("its decision model");
+        assert_eq!((decider.provider.as_str(), decider.model.as_str()), (provider.id.as_str(), "jev-1.16.0"));
+        assert!(decider.cloud && decider.title == "TypeSafe");
+        assert!(brain.decider(&provider.id, "jev-0").is_none() && brain.decider("nobody", "jev-1.16.0").is_none());
+
+        // A name added by hand stands beside them, once, and stays through a change of the card.
+        let named = [" jev-1.13.0 ".to_string(), "jev-1.13.0".to_string(), String::new(), "jev-1.16.0".to_string()];
+        let view = brain.set_decision_models(&provider.id, &named, None).unwrap();
+        assert_eq!(view.decision_added, ["jev-1.13.0", "jev-1.16.0"]);
+        assert_eq!(view.decision_models, ["jev-1.16.0", "jev-1.14.0", "jev-1.13.0"]);
+        let renamed = brain.update(&provider.id, &input(json!({"title": "Решения", "options": {}})), None).unwrap();
+        assert_eq!(renamed.decision_models, ["jev-1.16.0", "jev-1.14.0", "jev-1.13.0"]);
+        assert!(brain.decides(&provider.id, "jev-1.13.0"));
+        let none = brain.set_decision_models(&provider.id, &[], None).unwrap();
+        assert!(none.decision_added.is_empty() && !brain.decides(&provider.id, "jev-1.13.0"));
+        let many: Vec<String> = (0..=DECISIONS_ADDED_MAX).map(|n| format!("m{n}")).collect();
+        assert!(brain.set_decision_models(&provider.id, &many, None).is_err());
+
+        // A provider with no decision models takes none.
+        let claude = brain.add(&input(json!({"preset": "claude", "key": "sk-ant-test-0000"})), None).unwrap();
+        assert!(claude.decision_models.is_empty());
+        let refused = brain.set_decision_models(&claude.id, &["jev-1.16.0".to_string()], None).unwrap_err();
+        assert!(refused.message.contains("нет моделей решений"), "{refused}");
+        assert!(brain.set_decision_models("nobody", &[], None).is_err());
+        assert!(serde_json::to_value(brain.view().providers.last().unwrap()).unwrap().get("decisionModels").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_model_server_decides_with_the_models_named_by_hand_and_a_probe_asks_one_question() {
+        use crate::dialog::llm::decisions::tests::stub;
+        let (stub, url) = stub().await;
+        let (brain, _) = brain();
+        let provider = brain.add(&input(json!({"preset": "custom-openai", "baseUrl": url})), None).unwrap();
+        // A server at an address of one's own tells a decision model from no other: none until one is named.
+        assert!(provider.decision_models.is_empty() && brain.decider(&provider.id, "tev1").is_none());
+        brain.set_decision_models(&provider.id, &["tev1".to_string()], None).unwrap();
+        assert!(brain.decides(&provider.id, "tev1"));
+        // Its chat models may still be chosen: only the named one is a decision model.
+        brain.choose(&object(json!({"fast": {"provider": provider.id, "model": "chat-model"}})), None).unwrap();
+        assert!(brain.choose(&object(json!({"smart": {"provider": provider.id, "model": "tev1"}})), None).is_err());
+
+        *stub.answer.lock().unwrap() = (
+            200,
+            json!({
+                "model": "tev1",
+                "answers": {"check": {"type": "choice", "choice": "yes", "probabilities": {"yes": 0.9, "no": 0.1}}},
+                "usage": {"input_tokens": 40, "output_tokens": 1}
+            }),
+        );
+        let decider = brain.decider(&provider.id, "tev1").expect("the named model decides");
+        assert!(!decider.cloud);
+        let request = Decision {
+            model: decider.model.clone(),
+            state: vec![("phrase".into(), json!("да"))],
+            questions: vec![Asked::named("check", "Yes or no?", &["yes".into(), "no".into()])],
+        };
+        let decided = decider.client.decide(request, CancellationToken::new()).await.unwrap();
+        assert_eq!(decided.of("check").unwrap(), &vec![("yes".to_string(), 0.9), ("no".to_string(), 0.1)]);
+        assert_eq!(stub.asked.lock().unwrap()[0].0, "/v1/systemone");
+        // The same client until the card or the key changes.
+        let again = brain.decider(&provider.id, "tev1").unwrap();
+        assert!(Arc::ptr_eq(&decider.client, &again.client));
+        brain.update(&provider.id, &input(json!({"key": "another-key-0000"})), None).unwrap();
+        assert!(!Arc::ptr_eq(&decider.client, &brain.decider(&provider.id, "tev1").unwrap().client));
+
+        // «Проверить» of a provider that has decision models only: its list, one small question, the time it took.
+        let (row, settings) = brain.paired(&provider.id).unwrap();
+        let only = Decides { dialect: decisions::Dialect::Systemone, only: true, lists: true, suggested: &[] };
+        let check = brain.check_decider(&row, &settings, only, Some(&json!("tev1"))).await.unwrap();
+        assert!(check.ok && check.first_word_ms.is_some() && check.tools.is_none(), "{check:?}");
+        assert_eq!(check.model.as_deref(), Some("tev1"));
+        assert_eq!(brain.view().providers[0].decision_models, ["jev-latest", "jev-preview", "tev1"]);
+        // An answer that is not a decision model's is said so, and a refusal in the service's words.
+        *stub.answer.lock().unwrap() = (200, json!({"answers": {}}));
+        let unread = brain.check_decider(&row, &settings, only, Some(&json!("tev1"))).await.unwrap();
+        assert!(!unread.ok && unread.problem.as_deref().is_some_and(|problem| problem.contains("модели решений")));
+        *stub.answer.lock().unwrap() = (404, json!({"error": "model 'tev1' not found"}));
+        let missing = brain.check_decider(&row, &settings, only, Some(&json!("tev1"))).await.unwrap();
+        assert!(!missing.ok && missing.problem.is_some(), "{missing:?}");
     }
 
     #[tokio::test]
@@ -4308,13 +4852,13 @@ pub mod tests {
         let view = brain.view();
         assert_eq!(
             view.choice.backup,
-            Some(BrainPick { provider: claude.id.clone(), model: "claude-haiku-5-5".into() })
+            Some(BrainPick { provider: claude.id.clone(), model: "claude-sonnet-5-6".into() })
         );
         assert_eq!(view.choice.backup_by, Some(BackupBy::Gateway));
         let note = view.note.unwrap();
         assert_eq!(note.kind, "backupAuto");
         assert!(
-            note.text.contains("claude-haiku-5-5 (Claude)") && note.text.contains("могут стоить денег"),
+            note.text.contains("claude-sonnet-5-6 (Claude)") && note.text.contains("могут стоить денег"),
             "{}",
             note.text
         );
@@ -4445,11 +4989,11 @@ pub mod tests {
         let claude = brain.add(&input(json!({"preset": "claude", "key": "sk-ant-test-0001"})), None).unwrap().id;
         brain.keep_auto();
         let view = brain.view();
-        assert_eq!(view.choice.fast, Some(BrainPick { provider: claude.clone(), model: "claude-haiku-5-5".into() }));
-        assert_eq!(view.choice.smart, Some(BrainPick { provider: claude.clone(), model: "claude-sonnet-5-5".into() }));
+        assert_eq!(view.choice.fast, Some(BrainPick { provider: claude.clone(), model: "claude-sonnet-5-6".into() }));
+        assert_eq!(view.choice.smart, Some(BrainPick { provider: claude.clone(), model: "claude-opus-5-6".into() }));
         let shown = serde_json::to_value(&view.choice).unwrap();
         assert_eq!((&shown["autoFast"], &shown["autoSmart"]), (&json!(true), &json!(true)));
-        assert_eq!(brain.status().profiles.fast.unwrap().model, "claude-haiku-5-5", "it answers");
+        assert_eq!(brain.status().profiles.fast.unwrap().model, "claude-sonnet-5-6", "it answers");
         // An account later in the panel's order takes nothing while the first answers.
         let openai = brain.add(&input(json!({"preset": "openai", "key": "sk-test-key-1234"})), None).unwrap().id;
         listed(&brain, &openai, &["gpt-5", "gpt-5.4-mini"]);
@@ -4492,8 +5036,15 @@ pub mod tests {
         assert_eq!(named_model(&duowave, ModelProfile::Fast).as_deref(), Some("dw-fast"));
         assert_eq!(named_model(&duowave, ModelProfile::Smart).as_deref(), Some("dw-smart"));
         assert_eq!(named_model(&row("duowave", &[], &["dw-fast"]), ModelProfile::Fast), None, "no word: none");
-        assert_eq!(named_model(&row("claude", &[], &[]), ModelProfile::Smart).as_deref(), Some("claude-sonnet-5-5"));
-        assert_eq!(named_model(&row("claude", &[], &["claude-opus-5-5"]), ModelProfile::Smart), None, "left the list");
+        assert_eq!(named_model(&row("claude", &[], &[]), ModelProfile::Smart).as_deref(), Some("claude-opus-5-6"));
+        let listed = |models: &[&str]| named_model(&row("claude", &[], models), ModelProfile::Smart);
+        assert_eq!(listed(&["claude-haiku-5-5"]), None, "no Opus in the list");
+        // The newest of the advised line, by its number and not by its letters; a dated copy is no newer version.
+        assert_eq!(listed(&["claude-opus-5-5", "claude-opus-4-8"]).as_deref(), Some("claude-opus-5-5"));
+        let ahead = ["claude-opus-5-6", "claude-opus-5-10", "claude-opus-5-6-20261101", "claude-sonnet-6"];
+        assert_eq!(listed(&ahead).as_deref(), Some("claude-opus-5-10"));
+        assert_eq!(line_of("gpt-6.1-terra"), ("gpt-#-terra".into(), vec![6, 1]));
+        assert_eq!(line_of("openai/gpt-oss-20b"), ("openai/gpt-oss-20b".into(), vec![]));
         let gemini = row("gemini", &[], &["models/gemini-2.5-pro", "models/gemini-2.5-flash"]);
         assert_eq!(named_model(&gemini, ModelProfile::Fast).as_deref(), Some("models/gemini-2.5-flash"));
         assert_eq!(named_model(&gemini, ModelProfile::Smart), None);

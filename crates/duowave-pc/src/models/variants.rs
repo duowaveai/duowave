@@ -165,6 +165,8 @@ pub struct HearingRow {
     pub size_mb: u64,
     pub installed: bool,
     pub serving: bool,
+    /// The language's first model («первая для вашего языка»).
+    pub first: bool,
     /// The more accurate model for the language («точнее для вашего языка»).
     pub better: bool,
 }
@@ -436,12 +438,9 @@ fn hearings(shop: &ModelsView, language: Option<&str>) -> Vec<HearingRow> {
     let Some(local) = &shop.local_asr else { return Vec::new() };
     let serving = local.serving.clone().or_else(|| local.model.clone());
     let better = language.and_then(local_catalog::default_for).map(|entry| entry.model);
+    let first = language.map(|code| local_catalog::first_for(code).model);
     let mut models: Vec<String> = Vec::new();
-    for model in [serving.clone(), language.map(|code| local_catalog::first_for(code).model.to_string())]
-        .into_iter()
-        .flatten()
-        .chain(better.map(str::to_string))
-    {
+    for model in [serving.clone(), first.map(str::to_string)].into_iter().flatten().chain(better.map(str::to_string)) {
         if !models.contains(&model) {
             models.push(model);
         }
@@ -457,7 +456,8 @@ fn hearings(shop: &ModelsView, language: Option<&str>) -> Vec<HearingRow> {
                 size_mb: entry.size.div_ceil(1_000_000),
                 installed: local.installed.contains(&model),
                 serving: serving.as_deref() == Some(model.as_str()),
-                better: better == Some(model.as_str()) && serving.as_deref() != Some(model.as_str()),
+                first: first == Some(model.as_str()),
+                better: better == Some(model.as_str()),
                 model,
             })
         })

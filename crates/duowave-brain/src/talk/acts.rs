@@ -79,19 +79,11 @@ impl ActBy {
 }
 
 impl TalkLayer {
-    /// The works of a device the acts see: going, held, queued; begun there or last spoken to there, of its context
-    /// (talk/focus.rs: a hold talked about there within `windows::REMEMBERED`). A work outside, only watched here (a
-    /// Claude Code session), is not ours to act on (the owner's check 70 of 19.12).
-    pub fn works_now(&self, device: &str) -> Vec<Work> {
-        let mut works: Vec<Work> =
-            self.context_of(device, now_ms()).into_iter().map(|(work, _)| work).filter(|work| !work.ended()).collect();
-        works.sort_by_key(|work| work.started_at);
-        works
-    }
-
     /// The works a phrase said here may act on, as the moment shows them. Inside a task it is that task's run, talked
     /// about now, and no other: «какую?» has nothing to choose from (docs/plans/task-threads.md, section 4). With none,
-    /// typed words act on nothing there, and words said aloud act on the device's works (talk/focus.rs).
+    /// typed words act on nothing there, and words said aloud act on the device's works (talk/focus.rs): going, held,
+    /// queued; begun there or last spoken to there, of its context, and in a project's chat of that project. A work
+    /// outside, only watched here (a Claude Code session), is not ours to act on (the owner's check 70 of 19.12).
     fn works_of(&self, at: Spot<'_>) -> Vec<WorkNow> {
         if let Some(live) = at.task.and_then(|task| self.live_of_task(task)) {
             return vec![self.work_now_at(at.device, &live, true, Some(0))];
@@ -99,7 +91,11 @@ impl TalkLayer {
         if at.task.is_some() && at.channel == Channel::Typed {
             return Vec::new();
         }
-        self.works_now(at.device).iter().map(|work| self.work_now(at.device, at.channel, work)).collect()
+        let mut works: Vec<Work> =
+            self.context_at(at, now_ms(), |work| !work.ended()).into_iter().map(|(work, _)| work).collect();
+        works.retain(|work| !work.ended());
+        works.sort_by_key(|work| work.started_at);
+        works.iter().map(|work| self.work_now(at.device, at.channel, work)).collect()
     }
 
     /// A work as the moment shows it to a phrase of this channel: when the device talked about it, and whether that
@@ -178,27 +174,25 @@ impl TalkLayer {
     /// decider that acts on a phrase — the act on a work (`thinking/aim.rs`, the reader), the hand-over to the agent
     /// (`first.rs`) — claims the phrase's turn first; the first claim stands, and a later decider of the same turn leaves
     /// it. True: this decider acts (it claimed the turn now, or had it). A turn none can name (`""`) is never held back.
-    pub fn claim(&self, device: &str, turn: &str, by: &'static str) -> bool {
+    /// `lane`: the phrase's (`Origin::lane`): one written meanwhile claims its own, and takes nothing from this one.
+    pub fn claim(&self, lane: &str, turn: &str, by: &'static str) -> bool {
         if turn.is_empty() {
             return true;
         }
-        let mut claims = self.claims.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        match claims.get(device) {
-            Some((claimed, who)) if claimed == turn && *who != by => {
-                tracing::info!(target: "talk", "{device}: the phrase of {turn} was acted on by {who}, {by} leaves it");
-                false
-            }
-            _ => {
-                claims.insert(device.to_string(), (turn.to_string(), by));
-                true
-            }
+        let taken = self.claims.with(lane, |claim| match claim {
+            Some((claimed, who)) if claimed == turn && *who != by => (None, Some(*who)),
+            _ => (Some((turn.to_string(), by)), None),
+        });
+        if let Some(who) = taken {
+            tracing::info!(target: "talk", "{lane}: the phrase of {turn} was acted on by {who}, {by} leaves it");
         }
+        taken.is_none()
     }
 
     /// «Какую?» of the works an act fits, asked by the code (М1, fix 15 of the recheck of 21.12: «Stop.» with two
     /// works being made held the second without asking): the question waits with the act, and the answer («вторую»)
     /// does it to the work chosen (`ready.rs`, `Kind::Which`). The line to say; None — none of the works stands.
-    pub fn ask_which(&self, device: &str, ids: &[String], act: Act, text: &str) -> Option<String> {
+    pub fn ask_which(&self, origin: &Origin, ids: &[String], act: Act, text: &str) -> Option<String> {
         let works: Vec<Work> = ids.iter().filter_map(|id| self.works.get(id)).collect();
         if works.is_empty() {
             return None;
@@ -209,13 +203,12 @@ impl TalkLayer {
             act => act.as_str(),
         };
         let words = (name == "add").then_some(text);
-        Some(self.which(device, &works, name, words).for_person(pack::of(self.lang(device))))
+        Some(self.which(origin, &works, name, words).for_person(pack::of(self.lang(&origin.device))))
     }
 
     /// Whether a phrase's turn was claimed by an act already (`claim`), and by whom.
-    pub fn claimed(&self, device: &str, turn: &str) -> Option<&'static str> {
-        let claims = self.claims.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        claims.get(device).filter(|(claimed, _)| claimed == turn).map(|(_, by)| *by)
+    pub fn claimed(&self, lane: &str, turn: &str) -> Option<&'static str> {
+        self.claims.get(lane).filter(|(claimed, _)| claimed == turn).map(|(_, by)| by)
     }
 
     /// Does an act to a work: the one path (step 1 of Б9). Checked against the work's state, done, and written as
@@ -270,7 +263,7 @@ impl TalkLayer {
                 self.act_on_work(origin, "stop", work.clone()).await?;
                 fill(say.cancelled, &[("title", &title)])
             }
-            Act::Status if !work.going() => super::work_tools::state_line(work, &title, say),
+            Act::Status if !work.going() => self.stands_line(origin, work, &title, say).await,
             Act::Status => self.act_on_work(origin, "status", work.clone()).await?,
             Act::Home | Act::Quiet | Act::NotUs | Act::Nod | Act::New | Act::Empty => {
                 return Err(Refusal::UnknownAction)
@@ -539,6 +532,38 @@ pub(super) mod tests {
         assert!(line(WorkState::Done).contains("готово"), "a done work is done");
     }
 
+    /// docs/plans/voiced-results.md, rule 5: «Что там с борщом?» about a finished work is answered with what came of
+    /// it (it was «Рецепт борща: готово.»), and, heard, it is not told once more.
+    #[test]
+    fn the_status_of_a_finished_work_is_what_came_of_it() {
+        let (layer, _keeper) = layer();
+        let work = going(&layer, "Рецепт борща");
+        let done = |summary: Option<&str>| {
+            layer
+                .works
+                .update(&work.id, |work| {
+                    work.state = WorkState::Done;
+                    work.said_at = None;
+                    work.result = Some(super::super::works::WorkResult {
+                        line: "Рецепт борща: готово.".into(),
+                        summary: summary.map(str::to_string),
+                        ..Default::default()
+                    });
+                })
+                .unwrap()
+        };
+        let asked = |work: &Work| {
+            let origin = voice();
+            let status = layer.apply(&origin, Act::Status, work, "что там с борщом?", ActBy::Words);
+            futures::executor::block_on(status).unwrap()
+        };
+        let said = asked(&done(Some("Свёкла, капуста и полтора часа на плите.")));
+        assert!(said.contains("полтора часа") && said.contains("Рецепт борща"), "{said}");
+        assert!(layer.works.get(&work.id).unwrap().said_at.is_some(), "heard: not told once more");
+        let said = asked(&done(None));
+        assert!(said.to_lowercase().contains("готово"), "nothing kept: its state, {said}");
+    }
+
     /// A hold not taken back ends by itself after `HELD_FOR` (variant А of 20.12): stopped, its executor let go, and
     /// nothing said. A project's hold is the project's to take back: it stays.
     #[test]
@@ -615,6 +640,9 @@ pub(super) mod tests {
         assert_eq!(layer.claimed(&device, "t1"), Some("act"));
         assert!(layer.claim(&device, "t2", "agent"), "the next phrase is free");
         assert!(layer.claim("kitchen", "t2", "act"), "another device's phrase is its own");
+        // Two written side by side: each claims its own turn, and the first one's claim stands after the second's.
+        assert!(layer.claim("t3", "t3", "act") && layer.claim("t4", "t4", "agent"));
+        assert!(!layer.claim("t3", "t3", "agent"), "still the act's, whatever was written meanwhile");
         assert!(layer.claim(&device, "", "act") && layer.claim(&device, "", "agent"), "a turn none can name");
     }
 
@@ -627,13 +655,13 @@ pub(super) mod tests {
         let hotels = going(&layer, "Отели в Сочи");
         let dinner = going(&layer, "Рецепты ужина");
         let ids = [dinner.id.clone(), hotels.id.clone()];
-        let line = layer.ask_which(&device, &ids, Act::Pause, "Stop.").unwrap();
+        let line = layer.ask_which(&voice(), &ids, Act::Pause, "Stop.").unwrap();
         assert_eq!(line, "Какую: «Рецепты ужина» или «Отели в Сочи»?");
         let open = layer.asked.open(&device).unwrap();
         assert_eq!(open.kind, super::super::asked::Kind::Which);
         let pending = open.pending.unwrap();
         assert_eq!((pending.act.as_deref(), pending.choices), (Some("pause"), ids.to_vec()));
-        assert_eq!(layer.ask_which(&device, &["404".to_string()], Act::Pause, "Stop."), None, "none stands");
+        assert_eq!(layer.ask_which(&voice(), &["404".to_string()], Act::Pause, "Stop."), None, "none stands");
     }
 
     /// Fix 3 of the recheck of 21.12: the words for a held work were refused and the face began a new work. Words for a

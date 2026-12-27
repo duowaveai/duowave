@@ -240,7 +240,7 @@
 .k-chat-said { display: flex; align-items: center; gap: 4px; margin-bottom: -6px; font-size: 12px; line-height: 16px; opacity: 0.7; }
 .k-chat-said > svg { flex: none; }
 /* How a phrase came in: a mark at the end of its words, a room beside it (the owner's choice of 16.12). */
-.k-chat-said-tag { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 6px; vertical-align: -1px; font-size: 11px; line-height: 14px; white-space: nowrap; opacity: 0.55; }
+.k-chat-said-tag { display: inline-flex; align-items: center; gap: 4px; margin: -8px -6px -8px 0; padding: 8px 6px; border: 0; background: none; color: inherit; cursor: pointer; vertical-align: -5px; font-size: 11px; line-height: 14px; white-space: nowrap; opacity: 0.55; }
 .k-chat-said-tag > svg { flex: none; }
 /* What became of words said into a work (docs/plans/continuous-talk-b9.md, step 5): a tick, a list, a green tick. */
 .k-chat-went { display: inline-flex; align-items: center; margin-inline-start: 6px; vertical-align: -1px; opacity: 0.55; }
@@ -270,14 +270,35 @@
 .k-chat-where.is-out { color: var(--k-out); }
 .k-chat-where.is-agent { color: var(--k-agent); }
 
-/* While it thinks: three dots of 6, each moving for a second; the tool it called beside them. Still with reduced motion. */
-.k-chat-bub.is-typing { flex-direction: row; align-items: center; gap: 4px; padding: 14px 16px; }
-.k-chat-bub.is-typing > i { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--k-sub); opacity: 0.35; animation: k-typing 1s ease-in-out infinite; }
-.k-chat-bub.is-typing > i:nth-child(2) { animation-delay: 0.2s; }
-.k-chat-bub.is-typing > i:nth-child(3) { animation-delay: 0.4s; }
+/* The live line (docs/plans/chat-flow.md, section 1): what is done now, in one line that changes in place. The icon and
+   the words come up as the ones before leave; a light runs over the words while it goes. Still with reduced motion. */
+.k-live { display: flex; align-items: center; gap: 8px; box-sizing: border-box; max-width: 100%; min-height: 30px; padding: 0 4px; font-size: 14px; line-height: 20px; color: var(--k-sub); animation: k-chat-fade-in 0.24s ease-out both; }
+.k-live-ic { flex: none; display: grid; place-items: center; width: 18px; height: 18px; }
+.k-live-ic > span { grid-area: 1 / 1; display: grid; place-items: center; animation: k-live-icon 0.3s ease-out both; }
+.k-live-ic > .is-gone { animation: k-live-icon-gone 0.2s ease-in both; }
+.k-live-dots { display: flex; gap: 3px; }
+.k-live-dots > i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: k-typing 1s ease-in-out infinite; }
+.k-live-dots > i:nth-child(2) { animation-delay: 0.2s; }
+.k-live-dots > i:nth-child(3) { animation-delay: 0.4s; }
+.k-live-w { display: grid; min-width: 0; }
+.k-live-w > span { grid-area: 1 / 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: k-live-in 0.3s ease-out both; }
+.k-live-w > .is-gone { animation: k-live-gone 0.2s ease-in both; }
+.k-live-w em { font-style: normal; background: linear-gradient(100deg, var(--k-sub) 40%, var(--k-text) 50%, var(--k-sub) 60%) 100% 0 / 260% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: k-live-light 2.4s linear infinite; }
+.k-live-t { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; }
+/* The same words in a task's row: quiet, its ring moves already. */
+.k-live-row { display: flex; min-width: 0; }
+.k-live-row > .k-live-t { white-space: pre; font-size: inherit; }
 @keyframes k-typing { 0%, 100% { opacity: 0.35; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
-@media (prefers-reduced-motion: reduce) { .k-chat-bub.is-typing > i { animation: none; opacity: 0.6; } }
-.k-chat-typing-step { margin-left: 6px; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+@keyframes k-live-icon { from { opacity: 0; transform: scale(0.6); } }
+@keyframes k-live-icon-gone { to { opacity: 0; transform: scale(0.6); } }
+@keyframes k-live-in { from { opacity: 0; transform: translateY(9px); } }
+@keyframes k-live-gone { to { opacity: 0; transform: translateY(-9px); } }
+@keyframes k-live-light { to { background-position: -30% 0; } }
+@media (prefers-reduced-motion: reduce) {
+    .k-live, .k-live-ic > span, .k-live-w > span, .k-live-dots > i { animation: none; }
+    :is(.k-live-ic, .k-live-w) > .is-gone { display: none; }
+    .k-live-w em { animation: none; background: none; color: inherit; }
+}
 
 .k-chat-system { align-self: center; margin: 0; font-size: 13px; line-height: 18px; color: var(--k-sub); text-align: center; }
 
@@ -504,7 +525,11 @@
 .k-ask-peek { box-sizing: border-box; padding: 10px 12px; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); min-width: 0; }
 .k-ask-peek.is-lines { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 18px; }
 .k-ask-peek.is-lines > p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.k-ask-code { margin: 0; padding: 10px 12px; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); font-family: var(--k-font-mono); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; }
+.k-ask-code { margin: 0; padding: 10px 12px; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); font-family: var(--k-font-mono); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 236px; overflow: auto; }
+/* A long one shows its beginning, twelve lines, and opens in place. */
+.k-ask-code.is-cut { overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 196px, transparent); mask-image: linear-gradient(to bottom, #000 196px, transparent); }
+.k-ask-code.is-whole { max-height: min(60vh, 640px); }
+.k-ask-cut, .k-ask-home { margin: 0; color: var(--k-sub); }
 .k-ask-total, .k-ask-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); font-size: 14px; line-height: 20px; }
 .k-ask-total > span, .k-ask-row-main { flex: 1 1 auto; min-width: 0; }
 .k-ask-row-main { display: flex; flex-direction: column; }

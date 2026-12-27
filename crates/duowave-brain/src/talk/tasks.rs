@@ -125,8 +125,15 @@ pub struct TaskRow {
     /// What it asks, is at or ended with, in words; the state's own word is the screen's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<String>,
+    /// What it does at this moment, while it goes (doing.rs): the row's one line in the screen's own words, in place of
+    /// `line`. None: its agent does not tell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doing: Option<crate::door::Doing>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plan: Option<Steps>,
+    /// How many of its marks something was said of (marks.rs), while its run has any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marks: Option<super::marks::Count>,
     /// What the order goes by: the start of its run while it is open, its end after.
     pub at: u64,
     /// When the task began.
@@ -559,11 +566,13 @@ impl<'a> Tasks<'a> {
             state,
             check,
             line: self.line(current, state),
+            doing: self.talk.doing_of(current).filter(|_| talk && state == TaskState::Going),
             plan: current
                 .plan
                 .as_ref()
                 .filter(|plan| plan.total > 0)
                 .map(|plan| Steps { done: plan.done, total: plan.total }),
+            marks: self.talk.marks().filter(|_| talk).and_then(|marks| marks.count(current)),
             at: ended_at.unwrap_or(current.started_at),
             started_at: first.started_at,
             ended_at,

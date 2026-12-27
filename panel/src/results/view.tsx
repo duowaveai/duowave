@@ -10,11 +10,15 @@ import { CardMediaContext, CardParts, type CardData } from '../cards/parts';
 import { Words } from '../chat/markdown-view';
 import { tr } from '../i18n';
 import { Stage } from '../kit/parts';
+import { MarkedMedia } from '../marks/kinds/film';
+import { isMarked, type Layer } from '../marks/kinds/layer';
+import { MarkedPicture } from '../marks/kinds/picture';
+import { MarkedText } from '../marks/kinds/text';
 import { MediaStage } from '../media/stage';
 import { Example, faceWord } from '../screens/draft-tile';
 import { useSmallPicture, useWholePicture } from './blob';
 import { kindIcon, noView } from './kinds';
-import { PageFrame, type Spot } from './page-frame';
+import { PageFrame } from './page-frame';
 import { PdfPages } from './pdf';
 import { ReadBody, useRead } from './read';
 
@@ -30,25 +34,24 @@ interface WholeProps {
     version: number;
     /** «Открыть в…» stands in its menu. */
     opens: boolean;
-    /** «Показать место» is on. */
-    picking?: boolean;
-    onSpot?: (spot: Spot) => void;
+    /** Its marks (docs/plans/file-marks.md); none: it only opens. */
+    layer?: Layer;
     onEscape?: () => void;
 }
 
-export function Whole({ result, version, opens, picking, onSpot, onEscape }: WholeProps) {
+export function Whole({ result, version, opens, layer, onEscape }: WholeProps) {
     const { id } = result;
     switch (result.kind) {
         case 'page':
-            return <PageFrame id={id} version={version} title={result.title} picking={picking} onSpot={onSpot} onEscape={onEscape} />;
+            return <PageFrame id={id} version={version} title={result.title} layer={layer} onEscape={onEscape} />;
         case 'window':
             return <PageFrame id={id} version={version} title={result.title} isWindow onEscape={onEscape} />;
         case 'file':
-            return <File result={result} version={version} opens={opens} />;
+            return <File result={result} version={version} opens={opens} layer={layer} />;
         case 'card':
             return <Card result={result} />;
         case 'message':
-            return <Read id={id} version={version} look="message" />;
+            return <Read id={id} version={version} look="message" layer={layer} />;
         case 'widget':
         case 'game':
         case 'app':
@@ -60,30 +63,30 @@ export function Whole({ result, version, opens, picking, onSpot, onEscape }: Who
     }
 }
 
-function File({ result, version, opens }: WholeProps) {
+function File({ result, version, opens, layer }: WholeProps) {
     const file = result.file;
     if (!file?.there) return <Nothing result={result} text={tr.results.copyGone} />;
     switch (file.look) {
         case 'picture':
-            return <Picture result={result} version={version} opens={opens} />;
+            return <Picture result={result} version={version} opens={opens} layer={layer} />;
         case 'pdf':
-            return <PdfPages id={result.id} version={version} opens={opens} />;
+            return <PdfPages id={result.id} version={version} opens={opens} layer={layer} />;
         case 'text':
         case 'markdown':
         case 'document':
         case 'table':
-            return <Read id={result.id} version={version} />;
+            return <Read id={result.id} version={version} layer={layer} />;
         case 'sound':
         case 'film':
-            return <Played result={result} version={version} opens={opens} />;
+            return <Played result={result} version={version} opens={opens} layer={layer} />;
         case 'first':
-            return <FirstPage result={result} version={version} opens={opens} />;
+            return <FirstPage result={result} version={version} opens={opens} layer={layer} />;
         default:
             return <Nothing result={result} text={noView(opens)} />;
     }
 }
 
-function Read({ id, version, look }: { id: string; version: number; look?: 'message' }) {
+function Read({ id, version, look, layer }: { id: string; version: number; look?: 'message'; layer?: Layer }) {
     const { view, problem } = useRead(id, version, false);
     if (problem) return <Trouble text={problem} />;
     if (!view) return <p class="k-rs-cut">{tr.results.opening}</p>;
@@ -91,10 +94,12 @@ function Read({ id, version, look }: { id: string; version: number; look?: 'mess
     if (look === 'message' && view.kind === 'markdown')
         return (
             <div class="k-rs-paper is-message">
-                <Words text={view.text} />
+                <MarkedText layer={layer}>
+                    <Words text={view.text} />
+                </MarkedText>
             </div>
         );
-    return <ReadBody view={view} />;
+    return <ReadBody view={view} layer={layer} />;
 }
 
 const Trouble = ({ text }: { text: string }) => (
@@ -104,7 +109,7 @@ const Trouble = ({ text }: { text: string }) => (
 );
 
 /** A picture by the size of its place; a tap shows it as it is, to be looked over. */
-function Picture({ result, version, opens }: WholeProps) {
+function Picture({ result, version, opens, layer }: WholeProps) {
     const t = tr.results;
     const ext = result.file?.ext.toLowerCase() ?? '';
     const asIs = DRAWN.includes(ext) || !result.file?.small;
@@ -113,6 +118,7 @@ function Picture({ result, version, opens }: WholeProps) {
     const { url, failed } = asIs ? whole : made;
     const [large, setLarge] = useState(false);
     if (failed) return <Nothing result={result} text={noView(opens)} />;
+    if (isMarked(layer) && url) return <MarkedPicture url={url} title={result.title} layer={layer} />;
     return (
         <button type="button" class={`k-rs-photo${large ? ' is-large' : ''}`} aria-pressed={large} aria-label={large ? t.asIs : t.larger} title={large ? t.asIs : t.larger} onClick={() => setLarge(!large)}>
             {url && <img src={url} alt={result.title} draggable={false} />}
@@ -121,22 +127,23 @@ function Picture({ result, version, opens }: WholeProps) {
 }
 
 /** Presentations and the like on a Mac: their first page, large. */
-function FirstPage({ result, version, opens }: WholeProps) {
+function FirstPage({ result, version, opens, layer }: WholeProps) {
     const { url, failed } = useSmallPicture(result, version, LARGE);
     if (failed) return <Nothing result={result} text={noView(opens)} />;
     return (
         <figure class="k-rs-first">
-            {url && <img src={url} alt={result.title} />}
+            {url && (isMarked(layer) ? <MarkedPicture url={url} title={result.title} layer={layer} long /> : <img src={url} alt={result.title} />)}
             <figcaption class="k-rs-cut">{tr.results.firstPage}</figcaption>
         </figure>
     );
 }
 
 /** A sound or a film, played by the home's own player; its address is asked again when it closed. */
-function Played({ result, version }: WholeProps) {
+function Played({ result, version, layer }: WholeProps) {
     const [link, setLink] = useState<MediaLink | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [asked, setAsked] = useState(0);
+    const [media, setMedia] = useState<HTMLMediaElement | null>(null);
     const poster = useSmallPicture(result.file?.look === 'film' && result.file.small ? result : null, version, POSTER);
     useEffect(() => {
         const stop = new AbortController();
@@ -152,7 +159,15 @@ function Played({ result, version }: WholeProps) {
         setAsked(1);
         return true;
     };
-    return <div class={`k-rs-played is-${result.file?.look}`}>{link && <MediaStage link={link} poster={poster.url} onStale={again} />}</div>;
+    return (
+        <div class={`k-rs-played is-${result.file?.look}${isMarked(layer) ? ' is-marked' : ''}`}>
+            {link && (
+                <MarkedMedia layer={layer} media={media} film={result.file?.look === 'film'}>
+                    <MediaStage link={link} poster={poster.url} onStale={again} bare={isMarked(layer)} onElement={setMedia} />
+                </MarkedMedia>
+            )}
+        </div>
+    );
 }
 
 const still = () => undefined;

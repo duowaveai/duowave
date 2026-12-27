@@ -93,6 +93,7 @@ const words: PartialTranslation<typeof ru> = {
     seatTouch: 'Điều khiển màn hình',
     reasonSeat: 'mô hình của chỗ',
     reasonBackup: 'Dự phòng tiếp quản',
+    reasonSight: 'xem được hình, mô hình đã chọn thì không',
     reasonCommand: 'luật: một lệnh',
     reasonHard: 'luật: câu khó',
     reasonShort: 'luật: câu ngắn',
@@ -258,6 +259,7 @@ const words: PartialTranslation<typeof ru> = {
     assignAll: 'Mọi công việc',
     assignPlaces: 'Công việc trong dự án của nó',
     assignNamed: 'Chỉ khi tôi gọi tên',
+    assignOff: 'Không giao gì',
     canStart: 'bắt đầu một công việc',
     canList: 'liệt kê công việc của nó',
     canTell: 'nhận phần bổ sung cho tác vụ',
@@ -285,6 +287,7 @@ const words: PartialTranslation<typeof ru> = {
     wayReview: 'Có xem lại',
     wayPlan: 'Có kế hoạch',
     goOn: 'Tiếp tục',
+    goOnWith: 'Làm gì tiếp theo',
     openIn: (system: string) => `Mở trong "${system}"`,
     // “Hand over…” (docs/plans/course-and-lessons.md, section 3)
     hand: 'Chuyển cho…',

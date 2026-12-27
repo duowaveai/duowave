@@ -79,6 +79,9 @@ pub struct ParsedReminder {
     /// hours neither overflows nor wraps into the past, and `set` turns down a moment no Date holds.
     pub at: f64,
     pub text: String,
+    /// The person named a clock time: it is said back, not how long is left (28.12: «в 1:37» came back as «через 2
+    /// минуты», and nobody could tell whether it was heard right).
+    pub by_clock: bool,
 }
 
 /// Milliseconds since the epoch of a wall-clock time in a day `day_shift` days on, at an offset.
@@ -113,7 +116,8 @@ fn moment(when: When, now: DateTime<Utc>, timezone: &str) -> f64 {
 /// pack's words; None without a time. The words around the time that change nothing («где-то», «around») are skipped.
 pub fn parse_reminder_in(words: &Words, request: &str, now: DateTime<Utc>, timezone: &str) -> Option<ParsedReminder> {
     let read = words.read_request(&words.plain(request))?;
-    Some(ParsedReminder { at: moment(read.when, now, timezone), text: read.text })
+    let by_clock = matches!(read.when, When::At { .. });
+    Some(ParsedReminder { at: moment(read.when, now, timezone), text: read.text, by_clock })
 }
 
 /// `parse_reminder_in` by the pack of the request's language (`commands::pack_for_text`).
@@ -212,7 +216,7 @@ impl RemindersSkill {
                 });
                 self.store.set(device, reminders);
                 let in_seconds = js::round((at - now.timestamp_millis()) as f64 / 1000.0) as i64;
-                let when = if in_seconds < 6 * 3600 {
+                let when = if in_seconds < 6 * 3600 && !parsed.by_clock {
                     say_in(language, in_seconds)
                 } else {
                     say_day_and_time(language, &clock, &today)
@@ -250,8 +254,39 @@ impl RemindersSkill {
                 Outcome { card, ..say("reminders.list", &[("items", &said.join(", "))]) }
             }
             "cancel" => {
-                self.store.set(device, Vec::new());
-                say("reminders.cancelled", &[])
+                let Some(which) = js::string_param(&intent.params, "which").filter(|which| !which.trim().is_empty())
+                else {
+                    self.store.set(device, Vec::new());
+                    return Ok(say("reminders.cancelled", &[]));
+                };
+                let mut reminders = self.store.get(device);
+                let found = named(&reminders, which, timezone);
+                match found.as_slice() {
+                    [] if reminders.is_empty() => say("reminders.none", &[]),
+                    [] => say("reminders.no_such", &[("text", which.trim())]),
+                    [id] => {
+                        let at = reminders.iter().position(|reminder| reminder.id == *id).unwrap_or_default();
+                        let gone = reminders.remove(at);
+                        self.store.set(device, reminders);
+                        say("reminders.cancelled_one", &[("text", &gone.text)])
+                    }
+                    several => {
+                        let lines: Vec<String> = reminders
+                            .iter()
+                            .filter(|reminder| several.contains(&reminder.id))
+                            .map(|reminder| {
+                                let clock = at_clock(reminder.at, timezone);
+                                let clock = clock.map(|clock| clock.format("%Y-%m-%d %H:%M ").to_string());
+                                format!("{}{}", clock.unwrap_or_default(), reminder.text)
+                            })
+                            .collect();
+                        let facts = format!(
+                            "Nothing was cancelled: several reminders fit. Ask which one, by its time.\n{}",
+                            lines.join("\n")
+                        );
+                        Outcome { data: Some(facts), ..Outcome::default() }
+                    }
+                }
             }
             other => anyhow::bail!("reminders: unknown action {other}"),
         })
@@ -274,12 +309,14 @@ impl RemindersSkill {
         }
         let text = js::string_param(params, "text").filter(|text| !text.is_empty())?;
         if let Some(in_seconds) = js::number_param(params, "inSeconds") {
-            return Some(ParsedReminder { at: now.timestamp_millis() as f64 + in_seconds * 1000.0, text: text.into() });
+            let at = now.timestamp_millis() as f64 + in_seconds * 1000.0;
+            return Some(ParsedReminder { at, text: text.into(), by_clock: false });
         }
         let at = js::string_param(params, "at")?;
         let Some(date) = js::string_param(params, "date") else {
             let clock = crate::skills::text::parse_clock(at)?;
-            return Some(ParsedReminder { at: moment(When::At { day: 0, clock }, now, timezone), text: text.into() });
+            let at = moment(When::At { day: 0, clock }, now, timezone);
+            return Some(ParsedReminder { at, text: text.into(), by_clock: true });
         };
         let numbers =
             |text: &str, separator: char| -> Vec<f64> { text.split(separator).map(js::string_to_number).collect() };
@@ -292,7 +329,7 @@ impl RemindersSkill {
         let at = midnight.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis() as f64
             + (time[0] * 60.0 + time[1]) * 60_000.0
             - f64::from(clock.offset_seconds) * 1000.0;
-        Some(ParsedReminder { at, text: text.into() })
+        Some(ParsedReminder { at, text: text.into(), by_clock: true })
     }
 
     /// Says what is due; a device that is offline is tried again until GIVE_UP_MS.
@@ -329,6 +366,26 @@ impl RemindersSkill {
         }
         self.delivering.store(false, Ordering::SeqCst);
     }
+}
+
+/// The reminders a person's words name, by their ids: those that share the most words with them, a clock time among
+/// the words. None shares any: an empty list; one that is named exactly is alone in it.
+fn named(reminders: &[StoredReminder], which: &str, timezone: &str) -> Vec<String> {
+    let clocks: Vec<String> = which
+        .split(|c: char| !c.is_ascii_digit() && c != ':')
+        .filter_map(|word| word.split_once(':'))
+        .filter_map(|(hours, minutes)| Some((hours.parse::<u32>().ok()?, minutes.parse::<u32>().ok()?)))
+        .map(|(hours, minutes)| format!("{hours:02}:{minutes:02}"))
+        .collect();
+    let words = crate::memory::text::stems(which);
+    let shared = |reminder: &StoredReminder| {
+        let text = crate::memory::text::stems(&reminder.text);
+        let clock = at_clock(reminder.at, timezone).map(|clock| clock.format("%H:%M").to_string());
+        words.iter().filter(|word| text.contains(word)).count()
+            + clocks.iter().filter(|said| Some(*said) == clock.as_ref()).count()
+    };
+    let most = reminders.iter().map(shared).max().unwrap_or(0);
+    reminders.iter().filter(|_| most > 0).filter(|one| shared(one) == most).map(|one| one.id.clone()).collect()
 }
 
 /// The wall clock of a moment where the station is; None where no Date holds it, as no Intl formats it.
@@ -376,33 +433,41 @@ mod tests {
         let parsed = |text: &str| parse_reminder(text, now(), "Asia/Dubai");
         assert_eq!(
             parsed("через 5 минут выключить чайник"),
-            Some(ParsedReminder { at: base + 300_000.0, text: "выключить чайник".into() })
+            Some(ParsedReminder {
+                at: base + 300_000.0, text: "выключить чайник".into(), by_clock: false
+            })
         );
         assert_eq!(
             parsed("через минуту что пора идти"),
-            Some(ParsedReminder { at: base + 60_000.0, text: "пора идти".into() })
+            Some(ParsedReminder { at: base + 60_000.0, text: "пора идти".into(), by_clock: false })
         );
         assert_eq!(
             parsed("завтра в 9 утра купить хлеб"),
-            Some(ParsedReminder { at: utc(2026, 11, 2, 5, 0), text: "купить хлеб".into() })
+            Some(ParsedReminder { at: utc(2026, 11, 2, 5, 0), text: "купить хлеб".into(), by_clock: true })
         );
         assert_eq!(
             parsed("в 15:30 позвонить маме"),
-            Some(ParsedReminder { at: utc(2026, 11, 1, 11, 30), text: "позвонить маме".into() })
+            Some(ParsedReminder {
+                at: utc(2026, 11, 1, 11, 30), text: "позвонить маме".into(), by_clock: true
+            })
         );
         assert_eq!(parsed("купить хлеб"), None);
         // Live (06.12): «где-то» before «в» answered «Скажите, когда напомнить».
         assert_eq!(
             parsed("завтра где-то в 12:00 зарегаться в discord"),
-            Some(ParsedReminder { at: utc(2026, 11, 2, 8, 0), text: "зарегаться в discord".into() })
+            Some(ParsedReminder {
+                at: utc(2026, 11, 2, 8, 0), text: "зарегаться в discord".into(), by_clock: true
+            })
         );
         assert_eq!(
             parsed("завтра часов в 9 утра купить хлеб"),
-            Some(ParsedReminder { at: utc(2026, 11, 2, 5, 0), text: "купить хлеб".into() })
+            Some(ParsedReminder { at: utc(2026, 11, 2, 5, 0), text: "купить хлеб".into(), by_clock: true })
         );
         assert_eq!(
             parsed("примерно через 5 минут выключить чайник"),
-            Some(ParsedReminder { at: base + 300_000.0, text: "выключить чайник".into() })
+            Some(ParsedReminder {
+                at: base + 300_000.0, text: "выключить чайник".into(), by_clock: false
+            })
         );
     }
 
@@ -481,7 +546,7 @@ mod tests {
         assert_eq!(said(tomorrow), "Хорошо, напомню завтра в 09:00.");
         let dated =
             skill.execute(&set(json!({"text": "полить цветы", "at": "15:30", "date": "2026-11-01"})), &context).await;
-        assert_eq!(said(dated), "Хорошо, напомню через 1 час 30 минут.");
+        assert_eq!(said(dated), "Хорошо, напомню в 15:30.", "a clock time is said back as one");
         let tonight = skill.execute(&set(json!({"text": "закрыть окна", "at": "23:00"})), &context).await;
         assert_eq!(said(tonight), "Хорошо, напомню в 23:00.");
         let list = skill.execute(&Intent::new(CapabilityName::Reminders, "list"), &context).await;
@@ -493,6 +558,31 @@ mod tests {
         assert_eq!(said(none), "Напоминаний нет.");
         let unread = skill.execute(&set(json!({"request": "купить хлеб"})), &context).await;
         assert_eq!(said(unread), "Скажите, когда напомнить: например, напомни через десять минут выключить чайник.");
+    }
+
+    /// 28.12: «отмени напоминание про чайник» took every reminder with it.
+    #[tokio::test]
+    async fn one_reminder_is_cancelled_by_its_words_or_its_time_and_the_rest_stay() {
+        let skill = RemindersSkill::new(StateStore::open(Arc::new(Db::memory()), "reminders"));
+        let context = context("ru", now());
+        for (text, at) in [("выключить чайник", "15:30"), ("купить хлеб", "16:00"), ("купить молоко", "17:05")]
+        {
+            skill.execute(&set(json!({"text": text, "at": at})), &context).await.unwrap();
+        }
+        let cancel = |which: &str| Intent {
+            params: json!({ "which": which }).as_object().cloned().unwrap(),
+            ..Intent::new(CapabilityName::Reminders, "cancel")
+        };
+        let left = || -> Vec<String> { skill.store.get("h:test").into_iter().map(|one| one.text).collect() };
+        let other = skill.execute(&cancel("полить цветы"), &context).await.unwrap();
+        assert_eq!(other.speech.as_deref(), Some("Не нашла такого напоминания: полить цветы."));
+        let both = skill.execute(&cancel("купить"), &context).await.unwrap();
+        assert!(both.speech.is_none() && both.data.unwrap().contains("17:05 купить молоко"), "the model asks which");
+        assert_eq!(left().len(), 3);
+        let kettle = skill.execute(&cancel("про чайник"), &context).await.unwrap();
+        assert_eq!(kettle.speech.as_deref(), Some("Напоминание отменено: выключить чайник."));
+        skill.execute(&cancel("в 17:05"), &context).await.unwrap();
+        assert_eq!(left(), ["купить хлеб"]);
     }
 
     #[tokio::test]
@@ -566,7 +656,7 @@ mod tests {
     fn every_reminders_reply_is_in_both_built_in_packs() {
         for language in ["ru", "en"] {
             let pack = commands::pack(language).unwrap();
-            for id in ["ask", "set", "none", "list", "item", "cancelled", "fired"] {
+            for id in ["ask", "set", "none", "list", "item", "cancelled", "cancelled_one", "no_such", "fired"] {
                 assert!(pack.say.line(&format!("reminders.{id}")).is_some(), "{language}: reminders.{id}");
             }
         }

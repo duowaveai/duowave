@@ -118,7 +118,8 @@ impl Chat {
         named
             .into_iter()
             .filter_map(|(name, address)| {
-                Some(ChatFile { path: files.file_at(&address)?, name, place: address, at: asked.at })
+                let (path, place) = (files.file_at(&address)?, address.clone());
+                Some(ChatFile { path, name, place, address, at: asked.at, open: false })
             })
             .collect()
     }
@@ -266,6 +267,7 @@ mod tests {
             task: Some("1".into()),
             side: true,
             about: None,
+            marks: None,
         };
         let lines = [
             line(1, 10, Who::Person, "сделай страницу", "r1", None),

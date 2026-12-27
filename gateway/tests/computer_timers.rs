@@ -227,6 +227,33 @@ async fn a_timer_typed_to_the_computer_is_set_with_an_ok_receipt_and_counted_dow
     gateway.stop().await;
 }
 
+/// The desktop app starts its gateway again inside itself (after the first password, on a new port): the timer's line
+/// stands in the chat of the gateway that answers, not of the one before.
+#[tokio::test]
+async fn a_timers_line_stands_in_the_chat_of_the_gateway_that_answers() {
+    let llm = ChatStub::start().await;
+    face_with_timers(&llm);
+    let (before, _, _before_bell) = gateway_with_bell(&llm).await;
+    let (gateway, admin, _bell) = gateway_with_bell(&llm).await;
+    said(&gateway, &admin, "Поставь таймер на три минуты").await;
+
+    let threads = message(gateway.get("/api/v1/talk/threads").signed(&admin), StatusCode::OK).await;
+    let main = format!("/api/v1/talk/threads/{}/messages", threads["main"]["id"].as_str().expect("a general chat"));
+    let mut cards = Vec::new();
+    for _ in 0..300 {
+        let page = message(gateway.get(&main).signed(&admin), StatusCode::OK).await;
+        let lines = page["lines"].as_array().cloned().unwrap_or_default();
+        cards = lines.into_iter().map(|line| line["card"].clone()).filter(|card| card["kind"] == "timer").collect();
+        if !cards.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(cards.len(), 1, "the timer's line under the answer");
+    before.stop().await;
+    gateway.stop().await;
+}
+
 /// The face lists every timer of the computer and cancels one by its name; «Сейчас»'s card cancels the other. A
 /// cancel by voice and by a button are told apart in the course.
 #[tokio::test]

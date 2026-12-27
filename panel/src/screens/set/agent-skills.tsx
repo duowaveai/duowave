@@ -75,7 +75,7 @@ export function SkillsSection({ sets = [] }: { sets?: SetView[] }) {
                     <Row
                         key={skill.name}
                         title={skill.name}
-                        sub={`${originOf(skill)}. ${skill.description}`}
+                        sub={`${originOf(skill)}. ${skill.talk ? `${t.skillTalk}. ` : ''}${skill.description}`}
                         end={
                             skill.origin === 'bundled' || skill.origin === 'catalog' ? (
                                 toggle(skill, skill.name)

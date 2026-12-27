@@ -9,7 +9,7 @@
 # server is the same with the programs agents work with (Claude Code, Codex, git, Node, uv), for a hub on a server of
 # one's own (docs/plans/self-host.md): the release tags it <version>-server, compose.yaml builds and pulls it.
 ARG NODE_VERSION=26
-ARG RUST_VERSION=1.90
+ARG RUST_VERSION=1.99
 ARG ALPINE_VERSION=3.22
 # uv and uvx for the server image (a FROM needs its version here, before the first stage). Bumped by hand.
 ARG UV_VERSION=0.13.15

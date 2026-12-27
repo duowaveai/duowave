@@ -55,22 +55,22 @@ impl ShortMemory for Said {
     }
 }
 
-struct Bench {
-    talk: Arc<TalkLayer>,
-    chat: Arc<Chat>,
-    one: Arc<StandIn>,
+pub(super) struct Bench {
+    pub(super) talk: Arc<TalkLayer>,
+    pub(super) chat: Arc<Chat>,
+    pub(super) one: Arc<StandIn>,
     two: Arc<StandIn>,
     said: Arc<Said>,
-    dir: tempfile::TempDir,
+    pub(super) dir: tempfile::TempDir,
     _keep: Arc<SystemExecutor>,
 }
 
-fn admin() -> Principal {
+pub(super) fn admin() -> Principal {
     user_principal("p1", "Аня", Role::Admin, None)
 }
 
 /// Typed on the computer by the home's admin, in the chat.
-fn typed() -> Origin {
+pub(super) fn typed() -> Origin {
     Origin::computer(Activator::Text).of(&admin())
 }
 
@@ -90,16 +90,17 @@ fn agent(id: &str) -> Arc<StandIn> {
     Arc::new(StandIn::new(id, can))
 }
 
-fn bench() -> Bench {
+pub(super) fn bench() -> Bench {
     let db = Arc::new(Db::memory());
     let events = EventBus::new();
     let talk = TalkLayer::new(Some(db.clone()), events.clone());
     let chat = Chat::new(db.clone(), events.clone(), talk.clone(), None);
     talk.set_chat(Arc::downgrade(&chat));
     let dir = tempfile::tempdir().unwrap();
-    let results = Results::new(db, events, Some(dir.path().join("results")));
+    let results = Results::new(db.clone(), events, crate::files::History::new(db, Some(dir.path().into())));
     results.set_files(Arc::new(Disk(dir.path().to_path_buf())));
     talk.set_results(results);
+    talk.set_marks(super::marks::Marks::new(talk.works().db().cloned().unwrap(), Some(dir.path().join("talk"))));
     let systems = Systems::new();
     let (one, two) = (agent("one"), agent("two"));
     systems.add(one.clone());
@@ -115,7 +116,7 @@ fn more(named: Option<&str>) -> More<'_> {
     More { named, ..More::by(Why::Sense) }
 }
 
-async fn until(what: &str, check: impl Fn() -> bool) {
+pub(super) async fn until(what: &str, check: impl Fn() -> bool) {
     for _ in 0..200 {
         if check() {
             return;
@@ -127,14 +128,14 @@ async fn until(what: &str, check: impl Fn() -> bool) {
 
 impl Bench {
     /// A task given in the chat, begun by its agent.
-    async fn task(&self, text: &str) -> Work {
+    pub(super) async fn task(&self, text: &str) -> Work {
         let origin = typed().in_thread(Some(self.chat.main_of(&admin()).unwrap().id));
         let handed = self.talk.give_to_agent(origin, text, None, None, Why::Sense, None, Default::default()).unwrap();
         self.begun(&handed.work.id).await
     }
 
     /// The run once its agent named it.
-    async fn begun(&self, id: &str) -> Work {
+    pub(super) async fn begun(&self, id: &str) -> Work {
         let named = || {
             let work = self.talk.works().get(id)?;
             work.target.as_deref().is_some_and(|target| !target.contains('~')).then_some(work)
@@ -144,7 +145,7 @@ impl Bench {
     }
 
     /// The run ends at its agent with these words.
-    async fn end(&self, agent: &StandIn, work: &Work, words: &str) {
+    pub(super) async fn end(&self, agent: &StandIn, work: &Work, words: &str) {
         let id = work.target.as_deref().unwrap().split_once('/').unwrap().1.to_string();
         agent.end(&id, SystemState::Ready, words);
         until("it ended", || self.talk.works().get(&work.id).is_some_and(|work| work.ended())).await;
@@ -165,7 +166,7 @@ impl Bench {
         self.leaves_at(work, &format!("files/work/{}/{name}", work.id), text);
     }
 
-    fn leaves_at(&self, work: &Work, address: &str, text: &str) {
+    pub(super) fn leaves_at(&self, work: &Work, address: &str, text: &str) {
         let file = self.dir.path().join(address);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
@@ -203,6 +204,81 @@ impl Bench {
         until("the start", || agent.starts().len() >= n).await;
         agent.starts().last().cloned().unwrap()
     }
+}
+
+/// Finding 24 of the hand checks of 26.12: words said in the talk of a session its system only watches are told why
+/// they have no way to it, and nobody makes a task of them; an agent the person names takes them.
+#[tokio::test]
+async fn words_in_the_talk_of_a_session_not_heard_are_told_why_and_go_to_nobody() {
+    let bench = bench();
+    let session = bench.one.begin_watched("tes-d3");
+    let of = || bench.talk.works().of_target(super::systems::SYSTEM_EXECUTOR, &format!("one/{session}"));
+    until("the session is a work", || of().is_some()).await;
+    let task = of().unwrap().task;
+    let text = "сделай ещё 2 подобных файла";
+    let refused = bench.inside(&task, text, None).await;
+    assert!(matches!(&refused, Err(Refusal::Said(why)) if why == "Этот сеанс не слышит DuoWave."), "refused with why");
+    assert!(bench.one.starts().is_empty() && bench.two.starts().is_empty(), "nobody else took it");
+    assert_eq!(bench.talk.unheard_in(&task, None).map(|(work, _)| work.id), of().map(|work| work.id));
+    let given = bench.inside(&task, text, Some("two")).await.unwrap();
+    assert_eq!(given.work.system.as_deref(), Some("two"), "the agent named has it");
+}
+
+/// Finding 25 of the same: a session no hook tells of waits for its person and goes on by its list alone, and the
+/// words of the wait do not stay.
+#[tokio::test]
+async fn a_listed_session_s_wait_is_told_and_its_words_go_with_it() {
+    let bench = bench();
+    let session = bench.one.begin_watched("tes-d3");
+    let of = || bench.talk.works().of_target(super::systems::SYSTEM_EXECUTOR, &format!("one/{session}"));
+    until("the session is a work", || of().is_some()).await;
+    let executor = bench.talk.systems().unwrap();
+    let step = || bench.talk.work_notes(&of().unwrap()).step;
+    bench.one.lists(&session, SystemState::WaitsPerson, Some("Ждёт вашего ответа в терминале."));
+    executor.poll().await;
+    assert_eq!(step().as_deref(), Some("Ждёт вашего ответа в терминале."));
+    bench.one.lists(&session, SystemState::Working, None);
+    executor.poll().await;
+    assert_eq!(step(), None);
+    bench.one.lists(&session, SystemState::WaitsPerson, Some("Ждёт вашего ответа в терминале."));
+    executor.poll().await;
+    bench.one.lists(&session, SystemState::Ready, None);
+    executor.poll().await;
+    until("it ended", || of().is_some_and(|work| work.ended())).await;
+    let line = of().unwrap().result.map(|result| result.line).unwrap_or_default();
+    assert!(!line.contains("Ждёт вашего ответа"), "a wait is no result: {line}");
+}
+
+/// A file sent with words for a run that waits goes to it with them (docs/plans/chat-attach.md, section 9).
+#[tokio::test]
+async fn a_file_sent_to_a_run_that_waits_stands_in_its_task() {
+    use super::attach::{AttachedFile, Content, Kind};
+    let bench = bench();
+    let first = bench.task("сделай страницу о поездке").await;
+    let next = bench.inside(&first.task, "проверь тексты", Some("two")).await.unwrap().work.id;
+    let origin = Origin { turn: Some("with-a-file".into()), ..typed().in_task(Some(first.task.clone())) };
+    bench.talk.works().phrase_said(&origin, "и вот этот файл");
+    let path = bench.dir.path().join("Chat/план.md");
+    bench.talk.attached(
+        &origin,
+        &[AttachedFile {
+            id: "a-1".into(),
+            name: "план.md".into(),
+            place: "Chat/план.md".into(),
+            address: "files/home/Chat/план.md".into(),
+            path: path.clone(),
+            size: 4,
+            kind: Kind::Other,
+            content: Content::Text("план".into()),
+        }],
+    );
+    bench.talk.go_on_in(origin, &first.task, "и вот этот файл", more(Some("two"))).await.unwrap();
+    assert_eq!(bench.state(&next), WorkState::Queued);
+
+    bench.end(&bench.one, &first, "Страница готова.").await;
+    let start = bench.start(&bench.two, 1).await;
+    assert!(start.task.contains("и вот этот файл"), "{}", start.task);
+    assert!(start.task.contains(&path.display().to_string()), "{}", start.task);
 }
 
 /// Words said inside a task whose run goes are that run's; after its end they begin its next run, by the same agent,
@@ -245,6 +321,26 @@ async fn more_work_on_a_task_is_the_same_task_by_the_same_agent() {
     assert_eq!(bench.talk.works().in_task(&first.id).len(), 3);
 }
 
+/// The model that sent the words into a task that goes wrote what the person is told of it: they hear that, not a ready
+/// line (the owner's word of 25.12). With another task going beside it, the line names this one.
+#[tokio::test]
+async fn words_into_a_going_task_are_answered_by_the_model_that_sent_them() {
+    let bench = bench();
+    let first = bench.task("найди отели в Лиссабоне").await;
+    let says = async |text: &str, says: &str| {
+        let origin = typed().in_task(Some(first.task.clone()));
+        let more = More { says: Some(says), ..more(None) };
+        bench.talk.go_on_in(origin, &first.task, text, more).await.unwrap()
+    };
+    let handed = says("и сколько стоит завтрак", "Посмотрю и завтраки, чуть позже").await;
+    assert_eq!((handed.said.as_str(), handed.began), ("Посмотрю и завтраки, чуть позже.", false));
+    assert_eq!(handed.work.id, first.id, "the words are in the run that goes");
+
+    bench.task("найди билеты в Лиссабон").await;
+    let handed = says("и у моря", "Посмотрю те, что у моря, чуть позже.").await;
+    assert!(super::taken::tests::names(&handed.said, &first.title), "{}", handed.said);
+}
+
 /// A task has one run at a time: another agent named takes the next one once this one ends, and is told the task's
 /// talk, for it holds nothing of it. The first agent called back hears what came between.
 #[tokio::test]
@@ -256,7 +352,7 @@ async fn another_agent_waits_for_the_run_that_goes_and_is_told_the_task() {
     let next = handed.work.id.clone();
     assert!(handed.began);
     assert_eq!(bench.state(&next), WorkState::Queued, "it waits");
-    assert_eq!(handed.said, "Сейчас делается другое — начну следом: Проверь тексты.");
+    assert!(super::taken::tests::waits(&handed.said, "Проверь тексты"), "{}", handed.said);
     assert!(bench.two.starts().is_empty());
 
     // Words for the run that waits are read when it begins.
@@ -442,7 +538,9 @@ async fn a_line_of_the_chat_becomes_a_task() {
     let (said, task) = bench.talk.task_of_line(typed(), &admin(), answer).unwrap();
     let start = bench.start(&bench.one, 1).await;
     assert!(start.task.starts_with("собери смету поездки"), "{}", start.task);
-    assert!(start.task.contains(&file.display().to_string()), "its own file: {}", start.task);
+    let copy = bench.dir.path().join("files/home/Agent/Chat/смета.csv");
+    assert!(start.task.contains(&copy.display().to_string()), "its own file, as a copy to change: {}", start.task);
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), "билеты,300");
     assert_eq!(
         start.memory.before.unwrap(),
         "Person: в марте едем в Лиссабон\nDuoWave: Хорошее время.\n\
@@ -705,10 +803,24 @@ async fn a_task_is_one_row_with_its_results_and_its_talk() {
     assert_eq!((row.state, row.work.as_str(), row.made, row.fresh), (TaskState::Going, first.id.as_str(), 0, false));
     assert!(row.can.stop && !row.can.again && row.talk && row.project.is_none(), "{row:?}");
 
+    // What its agent does now is the row's, in words of the screen's own; an ended task does nothing.
+    let id = bench.begun(&first.id).await.target.unwrap().split_once('/').unwrap().1.to_string();
+    let does = |kind| {
+        let doing = Some(crate::door::Doing::of(kind));
+        bench.one.tell_all(super::system::SystemEvent::Doing { work: id.clone(), doing });
+    };
+    assert_eq!(bench.row(&admin(), &first.id).unwrap().doing, None);
+    does(crate::door::DoingKind::Search);
+    until("the row says it", || bench.row(&admin(), &first.id).unwrap().doing.is_some()).await;
+    let row = serde_json::to_value(bench.row(&admin(), &first.id).unwrap()).unwrap();
+    assert_eq!(row["doing"], serde_json::json!({ "kind": "search" }));
+
     bench.leaves(&first, "hotels.html", "<p>три отеля</p>");
     bench.end(&bench.one, &first, "Нашла три отеля. Все рядом с рекой.").await;
+    does(crate::door::DoingKind::Read);
     let row = bench.row(&admin(), &first.id).unwrap();
     assert_eq!((row.state, row.line.as_deref()), (TaskState::Done, Some("Нашла три отеля.")));
+    assert_eq!(row.doing, None);
     assert_eq!((row.made, row.fresh, row.results[0].title.as_str()), (1, true, "hotels"));
     assert_eq!(Some(row.at), row.ended_at);
 
@@ -1052,4 +1164,37 @@ async fn a_kept_answer_goes_into_the_task_its_first_words_begin() {
     let work = bench.begun(&handed.unwrap().work.id).await;
     assert_eq!(results.get(&kept.id).unwrap().task.as_deref(), Some(work.task.as_str()));
     assert_eq!(results.of_task(&work.task).len(), 1, "it is that task's from now on");
+}
+
+/// The hand check of 26.12: «сделай фото светлее» in one project went as words to the task of another, and «стоп» there
+/// asked which of the two projects' tasks. In a project a phrase that names no task means the project's own.
+#[tokio::test]
+async fn in_a_project_a_phrase_that_names_no_task_means_the_projects_own() {
+    use crate::sense::{Act, Pick};
+    let bench = bench();
+    let project = |title: &str| bench.chat.create_project(&admin(), title).unwrap().id;
+    let (house, photos) = (project("Дом"), project("Два фото"));
+    let give = |thread: &str, text: &str| {
+        let origin = typed().in_thread(Some(thread.to_string()));
+        bench.talk.give_to_agent(origin, text, None, None, Why::Sense, None, Default::default()).unwrap().work.id
+    };
+    let first = bench.begun(&give(&house, "сделай дом жёлтым")).await;
+    let at = |thread: &str| typed().in_thread(Some(thread.to_string()));
+    let aloud = |thread: &str| Origin { via: crate::talk::origin::Via::Voice, ..at(thread) };
+
+    // Nothing of its own goes in the project: typed words mean no other's; a stop said aloud still finds what goes.
+    assert!(matches!(bench.talk.meant(&at(&photos), Some(Act::Add)), Pick::None));
+    assert!(bench.talk.moment(&at(&photos), false, false).works.is_empty());
+    assert_eq!(bench.talk.moment(&aloud(&photos), false, false).works.len(), 1);
+
+    let second = bench.begun(&give(&photos, "сделай фото светлее")).await;
+    for origin in [at(&photos), aloud(&photos)] {
+        let moment = bench.talk.moment(&origin, false, false);
+        assert_eq!(moment.works.iter().map(|work| work.id.as_str()).collect::<Vec<_>>(), [second.id.as_str()]);
+        assert!(matches!(bench.talk.meant(&origin, Some(Act::Cancel)), Pick::Near(work) if work.id == second.id));
+    }
+    assert!(matches!(bench.talk.meant(&at(&house), Some(Act::Cancel)), Pick::Near(work) if work.id == first.id));
+    // The general chat sees both, and asks.
+    let main = bench.chat.main_of(&admin()).unwrap().id;
+    assert!(matches!(bench.talk.meant(&at(&main), Some(Act::Cancel)), Pick::Which(both) if both.len() == 2));
 }

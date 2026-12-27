@@ -87,6 +87,7 @@
   "too_often": "Con demasiada frecuencia",
   "you_skipped_such": "Omitiste mensajes como estos",
   "sense_decided": "Lo decidió «Sentido»",
+  "was_not_heard": "No se oyó, queda en el chat",
   "delayed_command_can": "Un comando pospuesto solo se puede cancelar.",
   "no_new_decisions": "No hay decisiones nuevas en el registro de eventos.",
   "sense": "Sentido",
@@ -120,5 +121,9 @@
   "no_small_model": "No hay modelo pequeño elegido para Sense.",
   "only_this_computer": "Los mensajes del bot de este equipo solo los lee su propio hogar.",
   "not_now_why": "ahora no: {why}",
-  "computer_is_asleep": "El equipo está dormido. Lo haré cuando despierte."
+  "computer_is_asleep": "El equipo está dormido. Lo haré cuando despierte.",
+  "not_a_decision_model": "«{model}» no es un modelo de decisión.",
+  "too_many_candidates": "No se pueden comparar más de {max} modelos.",
+  "no_decision_model": "No hay ningún modelo de decisión elegido.",
+  "decider_has_no_switch": "Un modelo de decisión se activa por sí solo cuando pasa la verificación."
 }

@@ -38,6 +38,8 @@ const tl: PartialTranslation<typeof ru> = {
         later: 'Hindi ngayon',
         putOff: 'Pinagpaliban',
         unfold: (head: string) => `Buksan: ${head}`,
+        /** Where the home lets no such yes: over the web, on a phone it was taken from. */
+        onlyHome: 'Mapapayagan ito sa bahay, sa window ng DuoWave.',
         tapOnly: 'Sa tap lang',
         working: 'Pinapadala ang sagot…',
     },

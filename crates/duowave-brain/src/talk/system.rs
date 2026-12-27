@@ -14,6 +14,8 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::core::danger::Danger;
+
 /// The contract's number: a card names the one it was written for.
 pub const CONTRACT: u32 = 1;
 
@@ -108,6 +110,15 @@ pub struct Can {
     /// «Брать задачи»; a box on a Турбо is (its id has `@`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub takes: bool,
+    /// Words to a work of it whose turn is over go on in the work's own session: the system finds the way itself, or
+    /// says why there is none (docs/plans/agent-sessions.md). An agent of its own (`anywhere`) goes on by a new start
+    /// after the ended work instead.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub goes_on: bool,
+    /// «Стоп» is taken at the work's next step: what runs now goes to its end (a session begun by hand hears it by a
+    /// hook). The answer says so, and never «Остановлено» of a work that still goes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stops_next: bool,
     /// How «стоп» holds a work of it (docs/plans/continuous-talk-b9-fixes.md, layer 1), said by the system, never
     /// guessed from the rest. A peer that does not know the field sends none: it cannot hold.
     #[serde(default, skip_serializing_if = "Hold::cannot")]
@@ -400,9 +411,12 @@ pub struct Question {
     pub id: String,
     pub text: String,
     pub expects: Expects,
-    /// Marked dangerous: never approved by voice (D3), only by a tap.
+    /// Marked dangerous: its yes counts by the one rule (`core::danger`), whoever asks.
     #[serde(default)]
     pub dangerous: bool,
+    /// What kind of dangerous. None beside the mark: a computer of an earlier version sent it, held as the worst.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub danger: Option<Danger>,
     /// The sheet before the action (docs/plans/landing-chat-tasks.md §5): what is about to be done, its peek, its sum
     /// and the hub's facts, as the hub built it (`mcp/sheet.rs`). None: today's question.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -421,6 +435,40 @@ pub struct Question {
     /// this very step through, and no other (`TalkLayer::let_through`). None: such a yes is told in words only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<String>,
+    /// The system shows the question in a place of its own, where the person may sit: it is said aloud only when no
+    /// answer came for this long, in ms (docs/plans/agent-sessions.md, decision 1). The panel and the phones show it at
+    /// once. None: said at once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aloud_after_ms: Option<u64>,
+    /// The step it asks to allow, by its parts: the voice says what it does, not `text` (said_step.rs). None: `text`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<StepAsked>,
+}
+
+/// A step a program asks to run, as its hook tells it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepAsked {
+    /// In the steps' words: `execute`, `edit`, `read`, `fetch`, …
+    pub kind: String,
+    /// The program's own name of the tool.
+    pub tool: String,
+    /// The whole command, the file's path or the address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub what: Option<String>,
+    /// The folder the program works in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// What the program says the step is for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+impl Question {
+    /// What a yes to it would do, when that is dangerous.
+    pub fn danger_of(&self) -> Option<Danger> {
+        self.dangerous.then(|| self.danger.unwrap_or(Danger::Computer))
+    }
 }
 
 /// The person's answer to a question.
@@ -513,6 +561,8 @@ pub enum SystemEvent {
     Step { work: String, line: String },
     /// It asks the person.
     Asks { work: String, question: Question },
+    /// Its question was answered in the system itself, or is no more: nobody waits for an answer here.
+    Answered { work: String, ask: String },
     /// What it spent so far, in millionths of a dollar, and how exact that is.
     Spent { work: String, usd_micro: u64, mark: Spend },
     /// A limit holds it: until when, if said.
@@ -555,6 +605,9 @@ pub enum SystemEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         line: Option<String>,
     },
+    /// What it does at this moment, for the one line of its row (docs/plans/chat-flow.md, section 1). State, not
+    /// history: it is written nowhere. None: nothing is known of it any more.
+    Doing { work: String, doing: Option<crate::door::Doing> },
     /// Anything else, as it came: counted, never acted on.
     Unknown { work: Option<String>, raw: String },
 }
@@ -576,8 +629,10 @@ impl SystemEvent {
             | SystemEvent::Left { .. }
             | SystemEvent::Ended { .. }
             | SystemEvent::Settled { .. }
+            | SystemEvent::Answered { .. }
             | SystemEvent::Read { .. }
             | SystemEvent::Used { .. }
+            | SystemEvent::Doing { .. }
             | SystemEvent::Unknown { .. } => false,
         }
     }
@@ -589,6 +644,7 @@ impl SystemEvent {
             SystemEvent::State { .. } => "state",
             SystemEvent::Step { .. } => "step",
             SystemEvent::Asks { .. } => "asks",
+            SystemEvent::Answered { .. } => "answered",
             SystemEvent::Spent { .. } => "spent",
             SystemEvent::Limit { .. } => "limit",
             SystemEvent::Left { .. } => "left",
@@ -598,6 +654,7 @@ impl SystemEvent {
             SystemEvent::Plan { .. } => "plan",
             SystemEvent::Read { .. } => "read",
             SystemEvent::Used { .. } => "used",
+            SystemEvent::Doing { .. } => "doing",
             SystemEvent::Unknown { .. } => "unknown",
         }
     }
@@ -609,6 +666,7 @@ impl SystemEvent {
             SystemEvent::State { work, .. }
             | SystemEvent::Step { work, .. }
             | SystemEvent::Asks { work, .. }
+            | SystemEvent::Answered { work, .. }
             | SystemEvent::Spent { work, .. }
             | SystemEvent::Limit { work, .. }
             | SystemEvent::Left { work, .. }
@@ -617,6 +675,7 @@ impl SystemEvent {
             | SystemEvent::Tail { work, .. }
             | SystemEvent::Plan { work, .. }
             | SystemEvent::Used { work, .. }
+            | SystemEvent::Doing { work, .. }
             | SystemEvent::Read { work } => Some(work),
             SystemEvent::Unknown { work, .. } => work.as_deref(),
         }
@@ -668,6 +727,10 @@ pub trait WorkSystem: Send + Sync {
     fn takes_words(&self, _work: &str) -> bool {
         let can = self.can();
         can.tell_now || can.tell_after
+    }
+    /// Why this work takes no words, for the person who said them in its own talk; none — the system has no words for it.
+    fn why_no_words(&self, _work: &str) -> Option<String> {
+        None
     }
     /// Whether words told to this going work now reach its doer at its next step (`When::Now`), rather than after
     /// its turn ends (`When::After`): what `can` says of the system, unless the system knows better of one work (an
@@ -873,7 +936,7 @@ pub mod stand_in {
             StandIn::new(id, can)
         }
 
-        fn tell_all(&self, event: SystemEvent) {
+        pub fn tell_all(&self, event: SystemEvent) {
             let listeners: Vec<SystemListener> = self.listeners.lock().unwrap().clone();
             for listener in listeners {
                 listener(&self.id, event.clone());
@@ -902,6 +965,13 @@ pub mod stand_in {
             let id = self.begin_outside(title);
             self.watched.lock().unwrap().insert(id.clone());
             id
+        }
+
+        /// How its list shows it from now on, told to nobody.
+        pub fn lists(&self, work: &str, state: SystemState, line: Option<&str>) {
+            if let Some((seen, _)) = self.works.lock().unwrap().get_mut(work) {
+                (seen.state, seen.line) = (state, line.map(str::to_string));
+            }
         }
 
         /// A session run by hand works again, its next turn, and tells nobody: only a list shows it.
@@ -944,10 +1014,13 @@ pub mod stand_in {
                 text: text.into(),
                 expects: Expects::YesNo,
                 dangerous,
+                danger: dangerous.then_some(Danger::Outside),
                 sheet: None,
                 own: false,
                 wait_ms: None,
                 step: None,
+                aloud_after_ms: None,
+                about: None,
             };
             self.asks(work, question);
             id
@@ -962,10 +1035,13 @@ pub mod stand_in {
                 text: step.into(),
                 expects: Expects::YesNo,
                 dangerous: true,
+                danger: Some(Danger::Command),
                 sheet: Some(serde_json::json!({ "head": step, "code": step })),
                 own: false,
                 wait_ms: Some(wait.as_millis() as u64),
                 step: Some(step.into()),
+                aloud_after_ms: None,
+                about: None,
             };
             self.asks(work, question);
             id
@@ -979,10 +1055,13 @@ pub mod stand_in {
                 text: text.into(),
                 expects,
                 dangerous: false,
+                danger: None,
                 sheet: None,
                 own: true,
                 wait_ms: None,
                 step: None,
+                aloud_after_ms: None,
+                about: None,
             };
             self.asks(work, question);
             id
@@ -1129,6 +1208,10 @@ pub mod stand_in {
             let Some((_, told)) = works.get_mut(work) else { return Err(Refusal::because("no such work")) };
             told.push(text.into());
             Ok(())
+        }
+
+        fn why_no_words(&self, work: &str) -> Option<String> {
+            self.watched.lock().unwrap().contains(work).then(|| "Этот сеанс не слышит DuoWave.".to_string())
         }
 
         fn takes_words(&self, work: &str) -> bool {

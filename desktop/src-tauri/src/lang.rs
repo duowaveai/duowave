@@ -1,5 +1,6 @@
 // The app's own words (tray, splash texts, notifications) in the language of the home: Russian or English.
-// The home's language is the gateway's (`GET /api/v1/language`) once it answers; until then the system's.
+// The home's language is the gateway's: it runs in this process and keeps it (`locale::text::household_now`); before it
+// has one, its answer (`GET /api/v1/language`), and until then the system's.
 // No language, or a language without a translation, is English.
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -64,6 +65,9 @@ pub fn system_language() -> Option<String> {
 fn current() -> u8 {
     if cfg!(test) {
         return RU;
+    }
+    if let Some(language) = duowave::locale::text::household_now() {
+        return code_of(&language);
     }
     match HOME.load(Ordering::Relaxed) {
         UNSET => system(),

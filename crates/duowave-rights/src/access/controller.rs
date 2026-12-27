@@ -19,6 +19,7 @@ use super::factors::{Begun, DeviceView, FactorView};
 use super::passwords::password_problem;
 use super::users_repository::PersonView;
 use super::users_service::MAX_NAME;
+use super::yes_from::YesRows;
 use super::{audit_service, js_prefix, AccessService};
 use crate::config::Config;
 use crate::core::capabilities::CAPABILITY_NAMES;
@@ -57,6 +58,7 @@ where
         .route("/api/v1/users/{id}", patch(update_person).delete(remove_person))
         .route("/api/v1/users/{id}/logout-everywhere", post(sign_out_person))
         .route("/api/v1/household", get(household).put(set_household))
+        .route("/api/v1/household/yes", get(yes_from).put(set_yes_from))
         .route("/api/v1/api-keys", get(api_keys).post(create_key))
         .route("/api/v1/api-keys/{id}", delete(revoke_key))
         .merge(audit_service::routes())
@@ -608,7 +610,39 @@ async fn set_household(
     Body(body): Input,
 ) -> ApiResult<Household> {
     caller.permitted(USERS_MANAGE)?;
+    // What a voice may give an agent is no less than a dangerous yes: only at one of the home's own screens.
+    caller.at_home_window()?;
     Ok(ok(access.household.set(&body, caller.actor())?))
+}
+
+/// «Кто может разрешать», and whether this caller may change it.
+#[derive(Debug, Serialize)]
+struct YesView {
+    #[serde(flatten)]
+    rows: YesRows,
+    change: bool,
+}
+
+/// Who may change it: an admin signed in, a person, at one of the home's own screens. A key has no such word.
+fn may_change_yes(caller: &Caller) -> Result<(), ApiError> {
+    let person = caller.permitted(USERS_MANAGE)?.kind == PrincipalKind::User;
+    caller.at_home_window()?;
+    if person {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden(crate::tr!(placement::only_in_window)))
+    }
+}
+
+/// «Кто может разрешать» (docs/plans/dangerous-yes.md): the places that may allow a dangerous step.
+async fn yes_from(Uses(access): Uses<Arc<AccessService>>, caller: Caller) -> ApiResult<YesView> {
+    caller.permitted(STATION_VIEW)?;
+    Ok(ok(YesView { rows: access.yes_rows(), change: may_change_yes(&caller).is_ok() }))
+}
+
+async fn set_yes_from(Uses(access): Uses<Arc<AccessService>>, caller: Caller, Body(body): Input) -> ApiResult<YesView> {
+    may_change_yes(&caller)?;
+    Ok(ok(YesView { rows: access.set_yes_rows(&body, caller.actor())?, change: true }))
 }
 
 async fn api_keys(Uses(access): Uses<Arc<AccessService>>, caller: Caller) -> ApiResult<Vec<ApiKeyView>> {

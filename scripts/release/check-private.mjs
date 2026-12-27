@@ -27,7 +27,7 @@ const GENERAL = [
     ['a Telegram bot token', /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/],
     // A home folder names its person; the usual placeholders and CI's are fine, and so is the home server's API
     // (/home/v1, gateway/src/home_server) and the gateway's own `/api/v1/home/…` (the home's voice waiting, 19.11).
-    ['a home folder', /(?:\/Users|(?<!\/api\/v1|#)\/home)\/(?!(?:node|runner|user|owner|pi|v1|<[^>]+>|\$USER|\$\{USER\})\/)[a-z][\w.-]*\//],
+    ['a home folder', /(?:\/Users|(?<!\/api\/v1|#)\/home)\/(?!(?:node|runner|user|owner|me|pi|v1|<[^>]+>|\$USER|\$\{USER\})\/)[a-z][\w.-]*\//],
 ];
 
 /**
@@ -43,6 +43,15 @@ const VOICE_ALLOWED = new Set([
     'crates/duowave-dictation/sounds/marimba_stop.wav',
     'panel/src/voice/sounds/marimba_start.mp3',
     'panel/src/voice/sounds/marimba_stop.mp3',
+    // A call's sounds: drops and a tom made from nothing by scripts/dev/call-sounds.py, no recording in them.
+    'crates/duowave-dictation/sounds/call_start.wav',
+    'crates/duowave-dictation/sounds/call_end.wav',
+    'crates/duowave-dictation/sounds/call_heard.wav',
+    'crates/duowave-dictation/sounds/call_yours.wav',
+    'panel/src/voice/sounds/call_start.mp3',
+    'panel/src/voice/sounds/call_end.mp3',
+    'panel/src/voice/sounds/call_heard.mp3',
+    'panel/src/voice/sounds/call_yours.mp3',
 ]);
 
 /** Binary and generated files the checks would only misread. */

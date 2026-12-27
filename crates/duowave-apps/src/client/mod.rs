@@ -30,6 +30,7 @@ pub mod desk;
 mod desk_own;
 mod desk_rules;
 pub mod files;
+mod own_files;
 pub mod pictures;
 pub mod result_pages;
 pub mod result_shots;
@@ -47,6 +48,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::bus::{cards, Bus};
+use crate::core::danger::{Danger, Place, YesFrom};
 use crate::core::identity::home::Identity;
 use crate::core::identity::permissions::{use_of, STATION_VIEW};
 use crate::core::identity::{can, Principal};
@@ -55,6 +57,7 @@ use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
 use crate::skills::capabilities::CapabilityName;
 use crate::skills::own::timers_skill::{TimerView, TimersSkill};
 use crate::skills::SkillsService;
+use crate::talk::allow::{act_of, gives, sum_of, Act, Gives};
 use crate::talk::asked::{offer_tap, Answers, ByTap};
 use crate::talk::board;
 use crate::talk::ready::Answer;
@@ -95,8 +98,22 @@ pub fn in_phone_app(caller: &Caller) -> bool {
 pub struct Client {
     pub name: String,
     pub parts: Option<Vec<String>>,
+    /// The cards it draws as a line of a chat, by their kind (`lines=result,view,timer,files`): an app of before names none.
+    pub lines: Vec<String>,
     /// Where its cards' pictures get their addresses (client/pictures.rs); none for the panel, which asks for keys.
     pub pictures: Option<pictures::Pictures>,
+    /// Where it stands and what the home lets such a place allow: whether its buttons give a dangerous yes
+    /// (`gives`). None: nobody asked, and it gives none.
+    pub allows: Option<(Place, YesFrom)>,
+}
+
+/// What a card's buttons stand beside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Beside {
+    /// The card alone: its rows hold so much of a command.
+    Card,
+    /// The question's sheet, whole: a chat, a task's own talk.
+    Sheet,
 }
 
 impl Client {
@@ -107,35 +124,61 @@ impl Client {
         Client { pictures, ..client }
     }
 
-    /// `ios/1.0; parts=big,cap,rows` → the client and its parts; no header — the panel.
+    /// The same for who draws a work's question: where they are, and «Кто может разрешать» of this home.
+    pub fn asked(caller: &Caller, bus: &Bus, talk: &TalkLayer) -> Client {
+        Client { allows: Some((caller.place(), talk.yes_from())), ..Client::of(&caller.headers, bus) }
+    }
+
+    /// Whether its buttons give the yes to this question (docs/plans/dangerous-yes.md).
+    fn gives(&self, question: &Question) -> Gives {
+        match &self.allows {
+            Some((place, allows)) => gives(question, *place, allows),
+            None => gives(question, Place::Nobody, &YesFrom::default()),
+        }
+    }
+
+    /// `ios/1.0; parts=big,cap,rows; lines=result` → the client, its parts and its lines; no header — the panel.
     pub fn from_headers(headers: &HeaderMap) -> Client {
         let Some(value) = headers.get(CLIENT_HEADER).and_then(|value| value.to_str().ok()) else {
-            return Client { name: "panel".into(), parts: None, pictures: None };
+            return Client { name: "panel".into(), parts: None, lines: Vec::new(), pictures: None, allows: None };
         };
         let mut pieces = value.split(';').map(str::trim);
         let name = pieces.next().unwrap_or_default().split('/').next().unwrap_or_default().trim().to_lowercase();
-        let parts = pieces
-            .find_map(|piece| piece.strip_prefix("parts="))
-            .map(|parts| parts.split(',').map(str::trim).filter(|part| !part.is_empty()).map(str::to_string).collect());
+        let (mut parts, mut lines) = (Vec::new(), Vec::new());
+        let named = |list: &str| -> Vec<String> {
+            list.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_string).collect()
+        };
+        for piece in pieces {
+            if let Some(list) = piece.strip_prefix("parts=") {
+                parts = named(list);
+            } else if let Some(list) = piece.strip_prefix("lines=") {
+                lines = named(list);
+            }
+        }
         let name = if name.is_empty() { "unknown".into() } else { name };
-        Client { name, parts: parts.or(Some(Vec::new())), pictures: None }
+        Client { name, parts: Some(parts), lines, pictures: None, allows: None }
     }
 
     fn panel(&self) -> bool {
         self.parts.is_none()
     }
 
+    /// The phone's own app.
+    fn phone(&self) -> bool {
+        matches!(self.name.as_str(), "ios" | "android")
+    }
+
     fn strip(&self) -> bool {
         self.name == STRIP
     }
 
-    /// The panel or the pill: the screens of the computer the person sits at, where a dangerous yes may be given.
-    fn at_home_screen(&self) -> bool {
-        self.panel() || self.strip()
-    }
-
     fn draws(&self, part: &str) -> bool {
         self.parts.as_ref().is_none_or(|parts| parts.iter().any(|known| known == part))
+    }
+
+    /// Whether it draws a card of this kind as a line of a chat.
+    fn draws_line(&self, kind: &str) -> bool {
+        self.panel() || self.lines.iter().any(|known| known == kind)
     }
 }
 
@@ -237,11 +280,14 @@ pub struct CardThread {
 }
 
 /// The one button of a row: the first of the card's buttons while it asks (a choice or words open the chat, with
-/// «Не сейчас» beside them or not), «Стоп» while it goes, «Продолжить» on pause, «Открыть» once it ended.
+/// «Не сейчас» beside them or not), «Стоп» while it goes, «Продолжить» on pause, «Открыть» once it ended. Never a yes
+/// that has to be read first: a row does not show what it allows, so it is «Показать».
 fn verb_of(state: &str, card: &Value) -> Option<Value> {
     let mut buttons = card.get("buttons").and_then(Value::as_array).into_iter().flatten();
     let first = buttons.find(|button| button["with"]["answer"] != "later").cloned();
+    let read = first.as_ref().is_some_and(|button| button["read"] == true);
     match state {
+        "asking" if read => Some(button(crate::tr!(works::show), "panel", json!({}))),
         "asking" => Some(first.unwrap_or_else(|| button(crate::tr!(works::answer), "panel", json!({})))),
         "going" | "queued" => Some(button(crate::tr!(works::stop), "stop", json!({}))),
         "paused" => Some(button(crate::tr!(works::continue_text), "resume", json!({}))),
@@ -281,28 +327,84 @@ fn button(text: String, tap: &str, with: Value) -> Value {
     json!({ "text": text, "tap": tap, "with": with })
 }
 
-fn answer(text: String, answer: &str) -> Value {
-    button(text, "answer", json!({ "answer": answer }))
+/// A button that answers this very question: it carries the question's id, so an old one answers nothing.
+fn answer(question: &Question, text: String, answer: &str) -> Value {
+    button(text, "answer", json!({ "answer": answer, "q": question.id }))
+}
+
+/// The act of a yes that needs the phone's own unlock, in the hub's words alone: the phone shows them while it asks.
+fn unlock_why(question: &Question) -> String {
+    match act_of(question) {
+        Some(Act::Raise) => crate::tr!(works::unlock_budget),
+        Some(Act::Of(Danger::Money)) | Some(Act::Run) | None => match sum_of(question) {
+            Some(sum) => crate::tr!(works::unlock_pay_sum, sum = sum),
+            None => crate::tr!(works::unlock_pay),
+        },
+        Some(Act::Of(Danger::Locks)) => crate::tr!(works::unlock_locks),
+        Some(Act::Of(Danger::Camera)) => crate::tr!(works::unlock_camera),
+        Some(Act::Of(Danger::Access)) => crate::tr!(works::unlock_access),
+        Some(Act::Of(_)) => crate::tr!(works::unlock_computer),
+    }
+}
+
+/// The yes to a question where its card stands: the very answer, or a button that leads to where it can be given
+/// (docs/plans/phone-yes.md, section 3). `whole`: all that is asked for is before the eyes there.
+fn yes_button(question: &Question, text: String, given: Value, client: &Client, whole: bool) -> Value {
+    let elsewhere = || button(crate::tr!(works::confirm_on_computer), "panel", json!({}));
+    let gives = client.gives(question);
+    if !question.dangerous {
+        return button(text, "answer", given);
+    }
+    if gives == Gives::Elsewhere {
+        return elsewhere();
+    }
+    if !whole {
+        // Put off, its sheet is folded into a line on a phone: nowhere there is the whole of it.
+        let folded = question.later_at.is_some() && matches!(gives, Gives::Unlock | Gives::Here) && client.phone();
+        return if folded { elsewhere() } else { button(crate::tr!(works::show), "panel", json!({})) };
+    }
+    if gives == Gives::App {
+        let mut opens = button(text, "panel", json!({}));
+        opens["app"] = json!(true);
+        return opens;
+    }
+    let mut yes = button(text, "answer", given);
+    yes["read"] = json!(true);
+    if gives == Gives::Unlock {
+        yes["unlock"] = json!({ "why": unlock_why(question) });
+    }
+    yes
 }
 
 /// «Не сейчас» of a gate (docs/plans/projects-board.md, §4): `later`, which keeps the question and pauses the work
 /// where it can. None for a gate put off already, and for any other question.
 fn later_of(question: &Question) -> Option<Value> {
-    (question.gate.is_some() && question.later_at.is_none()).then(|| answer(crate::tr!(works::not_now), "later"))
+    (question.gate.is_some() && question.later_at.is_none())
+        .then(|| answer(question, crate::tr!(works::not_now), "later"))
 }
 
 /// The answers of a work's question as a card's parts, from its kind (`asked::Kind::answers`, the one place they are
 /// said): its own answers in its order, what the question offers in the room they leave, and «Не сейчас» of a gate
 /// when room is left. A question that expects a choice or words is answered by them; a dangerous one names what its
-/// yes and no allow, and its yes stays the panel's. A kind only a phrase answers says so in place of buttons.
-/// `thing`: what the work makes, for the words of a yes that puts it in its place.
-fn question_parts(question: &Question, thing: Option<Face>, client: &Client, card: &mut Map<String, Value>) {
+/// yes and no allow, and has its yes where it may be given (`yes_button`). A kind only a phrase answers says so in
+/// place of buttons. `thing`: what the work makes, for the words of a yes that puts it in its place.
+fn question_parts(
+    question: &Question,
+    thing: Option<Face>,
+    client: &Client,
+    beside: Beside,
+    card: &mut Map<String, Value>,
+) {
     if let Some(sheet) = &question.sheet {
-        sheet_parts(question, sheet, client, card);
+        sheet_parts(question, sheet, client, beside, card);
         return;
     }
     card.insert("cap".into(), Value::String(question.text.clone()));
     let mut buttons = match &question.expects {
+        // An option of it may allow something, and a card's options say neither where nor to which question.
+        Some(Expects::Choice { .. } | Expects::Free) if question.dangerous && !client.panel() => {
+            vec![button(crate::tr!(works::confirm_on_computer), "panel", json!({}))]
+        }
         Some(Expects::Choice { options }) => {
             let options: Vec<Value> = options
                 .iter()
@@ -350,7 +452,7 @@ fn taps_of(question: &Question, taps: &[ByTap], client: &Client) -> Vec<Value> {
             ByTap::Own(Answer::Yes, _) if question.fill.is_some() => {}
             ByTap::Own(given, text) => buttons.extend(own_button(question, given, text, client)),
             ByTap::Offers => {
-                buttons.extend(offers.by_ref().filter_map(|(given, text)| answered_by(text, &given)));
+                buttons.extend(offers.by_ref().filter_map(|(given, text)| answered_by(question, text, &given)));
             }
         }
     }
@@ -358,36 +460,42 @@ fn taps_of(question: &Question, taps: &[ByTap], client: &Client) -> Vec<Value> {
     buttons
 }
 
-/// A button of a kind's own answer. A dangerous question's yes and no name what they allow, and its yes is given only
-/// on this computer's own screens, the panel and the pill (16.12, the owner: «пусть в пил … разрешают, а не
-/// отправляет в приложение»): another client gets «Подтвердить на компьютере».
+/// A button of a kind's own answer. A permission's yes and no name what they allow; a dangerous question's yes stands
+/// where it may be given (`yes_button`).
 fn own_button(question: &Question, given: &Answer, text: &str, client: &Client) -> Option<Value> {
+    let asks_leave = question.dangerous && question.kind != Some(crate::talk::asked::Kind::Budget);
+    let text = match given {
+        Answer::Yes if asks_leave => crate::tr!(works::allow),
+        Answer::No if asks_leave => crate::tr!(works::do_not_allow),
+        _ => text.to_string(),
+    };
     match given {
-        Answer::Yes if question.dangerous && !client.at_home_screen() => {
-            Some(button(crate::tr!(works::confirm_on_computer), "panel", json!({})))
-        }
-        Answer::Yes if question.dangerous => answered_by(crate::tr!(works::allow), given),
-        Answer::No if question.dangerous => answered_by(crate::tr!(works::do_not_allow), given),
-        _ => answered_by(text.to_string(), given),
+        Answer::Yes => Some(yes_button(question, text, with_of(question, given)?, client, true)),
+        _ => answered_by(question, text, given),
     }
 }
 
 /// A button that answers the question: its words, and the answer's word a tap carries back (`Answer::of_word`).
-fn answered_by(text: String, given: &Answer) -> Option<Value> {
-    let mut with = json!({ "answer": given.word()? });
+fn answered_by(question: &Question, text: String, given: &Answer) -> Option<Value> {
+    Some(button(text, "answer", with_of(question, given)?))
+}
+
+/// What such a button carries: the answer's word, and which question it answers.
+fn with_of(question: &Question, given: &Answer) -> Option<Value> {
+    let mut with = json!({ "answer": given.word()?, "q": question.id });
     if let Answer::HandTo { to } = given {
         with["to"] = json!(to);
     }
-    Some(button(text, "answer", with))
+    Some(with)
 }
 
 /// The most of a command a card's row holds; a longer one is read, and allowed, where the whole sheet stands.
 const COMMAND_ROW: usize = 200;
 
 /// A question with a sheet before the action (docs/plans/landing-chat-tasks.md §6): «Сейчас» and the pill «Ждёт вас»
-/// show its head, the command it asks to run and its total; the button is the sheet's yes — «Подтвердить на
-/// компьютере» off the panel for a dangerous one, as today — and «Отклонить». The sheet itself stands in the chat.
-fn sheet_parts(question: &Question, sheet: &Value, client: &Client, card: &mut Map<String, Value>) {
+/// show its head, the command it asks to run and its total; the buttons are the sheet's yes, where it may be given
+/// (`yes_button`), and «Отклонить». The sheet itself stands in the chat (`beside`).
+fn sheet_parts(question: &Question, sheet: &Value, client: &Client, beside: Beside, card: &mut Map<String, Value>) {
     let head = sheet.get("head").and_then(Value::as_str).unwrap_or(&question.text);
     card.insert("cap".into(), Value::String(head.to_string()));
     let mut rows = Vec::new();
@@ -411,17 +519,12 @@ fn sheet_parts(question: &Question, sheet: &Value, client: &Client, card: &mut M
     } else {
         crate::tr!(works::allow)
     };
-    // The yes is given where what it allows is read: a sheet (a sum, a contract) in the panel, and a command shown whole
-    // on the pill too (16.12, the owner: the pill allows in place). Else the button opens the sheet.
-    let read = whole && (client.panel() || command.is_some() && sheet.get("total").is_none());
-    let first = if question.dangerous && !client.at_home_screen() {
-        button(crate::tr!(works::confirm_on_computer), "panel", json!({}))
-    } else if question.dangerous && !read {
-        button(crate::tr!(works::show), "panel", json!({}))
-    } else {
-        answer(yes, "yes")
-    };
-    let mut buttons = vec![first, answer(crate::tr!(works::decline), "no")];
+    // The yes is given where what it allows is read: under the sheet, or on a card that shows all of the command (16.12,
+    // the owner: the pill allows in place). Else the button opens the sheet.
+    let sheet_stands = beside == Beside::Sheet && question.later_at.is_none();
+    let given = json!({ "answer": "yes", "q": question.id });
+    let first = yes_button(question, yes, given, client, whole || sheet_stands);
+    let mut buttons = vec![first, answer(question, crate::tr!(works::decline), "no")];
     buttons.extend(later_of(question));
     card.insert("buttons".into(), Value::Array(buttons));
 }
@@ -445,13 +548,20 @@ fn stops(handed: bool) -> Vec<Value> {
 
 /// A work as a card of its section, with what the talk says of it beside its record (`TalkLayer::work_notes`).
 pub fn card_of(work: &Work, asking: bool, notes: WorkNotes, client: &Client) -> ClientCard {
-    card_handed(work, asking, notes, client, false)
+    card_handed(work, asking, notes, client, false, Beside::Card)
 }
 
 /// The same in the chat, under a fresh hand-over (docs/plans/agent-first.md, decision 9): a going work has «Ответить
 /// быстро» (the work stops, and the face answers the phrase) and «Отменить» (the work stops) in place of «Остановить».
 /// «Работы» keeps «Остановить» alone.
-pub fn card_handed(work: &Work, asking: bool, notes: WorkNotes, client: &Client, handed: bool) -> ClientCard {
+pub fn card_handed(
+    work: &Work,
+    asking: bool,
+    notes: WorkNotes,
+    client: &Client,
+    handed: bool,
+    beside: Beside,
+) -> ClientCard {
     let mut card = Map::new();
     let state = if asking {
         "asking"
@@ -481,7 +591,7 @@ pub fn card_handed(work: &Work, asking: bool, notes: WorkNotes, client: &Client,
     match state {
         "asking" => {
             if let Some(question) = &work.question {
-                question_parts(question, thing_of(work), client, &mut card);
+                question_parts(question, thing_of(work), client, beside, &mut card);
             }
         }
         "going" => {
@@ -781,7 +891,9 @@ fn may_use_timers(principal: Option<&Principal>) -> bool {
 /// The person who tapped, typing on a computer's panel or a phone: the talk takes their role (a system's question
 /// takes only the admin's answer).
 fn origin_of(caller: &Caller) -> Origin {
-    let origin = Origin::computer(Activator::Text).at_home(caller.zone != crate::platform::http::Zone::Remote);
+    let origin = Origin::computer(Activator::Text)
+        .at_home(caller.zone != crate::platform::http::Zone::Remote)
+        .from_place(caller.place());
     match caller.principal() {
         Some(principal) => origin.of(principal),
         None => origin,
@@ -796,6 +908,10 @@ pub struct Tap {
     pub with: Option<Value>,
     #[serde(default)]
     pub value: Option<Value>,
+    /// The phone asked for the face, the finger or its code right before this very tap and let it
+    /// (docs/plans/phone-yes.md, section 4).
+    #[serde(default)]
+    pub unlocked: bool,
 }
 
 /// What a tap answered: the words for the person, and the card again (none — it left its section: read the feed).
@@ -873,24 +989,20 @@ pub async fn tap_card(
         .filter(|work| talk.claims(caller.principal(), work))
         .ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
     // Who answers a project's question (docs/plans/projects-board.md, §10): «Подробнее» is anyone's.
+    let field = |name: &str| tap.with.as_ref().and_then(|with| with.get(name)).and_then(Value::as_str);
+    let origin = origin_of(caller).from_place(caller.place_unlocked(tap.unlocked)).to_question(field("q"));
     let details = tap.with.as_ref().and_then(|with| with.get("answer")).and_then(Value::as_str) == Some("details");
     if tap.tap == "answer" && !details {
         talk.may_answer(caller.principal(), &work).map_err(ApiError::forbidden)?;
-        // A dangerous yes only from the panel or the pill at home (docs/plans/self-host.md, stage 1; the pill since
-        // 16.12): a phone shows «Подтвердить на компьютере» for it, and the hub holds to that too.
-        // «Не сейчас» and words it does not know are no yes: they go on to their own answers below.
-        if let Some(question) = work.question.as_ref().filter(|question| question.dangerous) {
-            let affirmative = match reply_of(&tap) {
-                Ok(Ok(answer)) => matches!(answer, Answer::Yes | Answer::Fit),
-                Ok(Err(reply)) => matches!(reply, Reply::Choice(_)),
-                Err(_) => false,
-            };
-            // A sheet (a sum, a contract) is read whole only in the panel: its yes stays there.
-            let screen = if question.sheet.is_some() { client.panel() } else { client.at_home_screen() };
-            question.refuses_yes(affirmative, screen && caller.trusted_for_danger())?;
+        // Whether it is about the question that stands there, and whether a dangerous yes counts from here: the same
+        // rule that drew the button (talk/allow.rs). «Не сейчас» and words it does not know are no yes: they go on to
+        // their own answers below.
+        match reply_of(&tap) {
+            Ok(Ok(answer)) => talk.answer_counts(&origin, &work, &answer)?,
+            Ok(Err(reply)) => talk.reply_counts(&origin, &work, &reply)?,
+            Err(_) => {}
         }
     }
-    let origin = origin_of(caller);
     let pack = crate::talk::pack::of(talk.lang(crate::talk::COMPUTER));
     let said = match tap.tap.as_str() {
         // «Не сейчас» of a gate (docs/plans/projects-board.md, §4).
@@ -940,7 +1052,10 @@ pub async fn tap_card(
     };
     let asking = talk.waiting().iter().any(|work| work.id == id);
     let handed = talk.handover_of(id).is_some();
-    let card = talk.works().get(id).map(|work| card_handed(&work, asking, talk.work_notes(&work), client, handed));
+    let card = talk
+        .works()
+        .get(id)
+        .map(|work| card_handed(&work, asking, talk.work_notes(&work), client, handed, Beside::Card));
     Ok(Tapped { said, card, widget: None, open: None, again: None })
 }
 
@@ -972,10 +1087,9 @@ async fn now(
     Uses(skills): Uses<Arc<SkillsService>>,
     Uses(bus): Uses<Arc<Bus>>,
     caller: Caller,
-    headers: HeaderMap,
 ) -> ApiResult<NowView> {
     let reader = caller.signed_in()?;
-    Ok(ok(feed(&talk, &skills.timers, &Client::of(&headers, &bus), Some(reader))))
+    Ok(ok(feed(&talk, &skills.timers, &Client::asked(&caller, &bus, &talk), Some(reader))))
 }
 
 async fn tap(
@@ -984,12 +1098,11 @@ async fn tap(
     Uses(bus): Uses<Arc<Bus>>,
     Uses(desk): Uses<desk::Parts>,
     caller: Caller,
-    headers: HeaderMap,
     Body(body): Body<Value>,
 ) -> ApiResult<Tapped> {
     caller.signed_in()?;
     let tap: Tap = serde_json::from_value(body).map_err(|error| ApiError::bad_request(error.to_string()))?;
-    let client = Client::of(&headers, &bus);
+    let client = Client::asked(&caller, &bus, &talk);
     if let Some(key) = tap.card.strip_prefix(desk::CARD) {
         return Ok(ok(desk.tap(&caller, &client, key, &tap).await?));
     }
@@ -999,6 +1112,7 @@ async fn tap(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::danger::Allows;
     use crate::talk::asked::Kind;
 
     fn headers(value: &str) -> HeaderMap {
@@ -1056,85 +1170,168 @@ mod tests {
         buttons.iter().map(|button| button["text"].as_str().unwrap_or_default().to_string()).collect()
     }
 
+    /// The parts as this client says them, standing at `place` of a home as it comes.
+    fn at(parts: &str, place: Place) -> Client {
+        let client = if parts.is_empty() { HeaderMap::new() } else { headers(parts) };
+        Client { allows: Some((place, YesFrom::default())), ..Client::from_headers(&client) }
+    }
+
+    /// The panel's window, the pill, the phone's app, the panel's page inside it, the round ear: a home as it comes.
+    fn screens() -> [Client; 5] {
+        let parts = "parts=cap,rows,buttons,choice,input,empty";
+        [
+            at("", Place::Window),
+            at(&format!("strip/1.0; {parts}"), Place::Window),
+            at(&format!("ios/1.0; {parts}"), Place::Phone { unlocked: false }),
+            at("", Place::PhonePage),
+            at(&format!("ear/1.0; {parts}"), Place::Nobody),
+        ]
+    }
+
+    fn drawn(asked: &Question, client: &Client, beside: Beside) -> Map<String, Value> {
+        let mut card = Map::new();
+        question_parts(asked, None, client, beside, &mut card);
+        card
+    }
+
+    fn risky(danger: Danger, sheet: Value) -> Question {
+        let mut asked = Question::new("…".into(), 0, Kind::Permission).risky(Some(danger));
+        asked.sheet = Some(sheet);
+        asked
+    }
+
     /// The hand check of 23.12: «ДиВи хочет выполнить команду» with «Разрешить» under it, and no command. It stands over
-    /// the buttons; its yes is given where it is read whole.
+    /// the buttons; its yes is given where it is read whole, and the button says it has to be read.
     #[test]
     fn a_command_is_read_where_it_is_allowed() {
-        let panel = Client::from_headers(&HeaderMap::new());
-        let strip = Client::from_headers(&headers("strip/1.0; parts=cap,rows,buttons,choice,empty"));
-        let phone = Client::from_headers(&headers("ios/1.0; parts=cap,rows,buttons"));
-        let drawn = |sheet: Value, client: &Client| {
-            let mut asked = question(Kind::Permission, None, true);
-            asked.sheet = Some(sheet);
-            let mut card = Map::new();
-            question_parts(&asked, None, client, &mut card);
-            card
-        };
+        let [panel, strip, phone, page, ear] = screens();
         let short = json!({ "head": "ДиВи хочет выполнить команду", "code": "rm -rf build", "yes": "allow" });
-        for client in [&panel, &strip] {
-            let card = drawn(short.clone(), client);
+        let asked = risky(Danger::Command, short);
+        for client in [&panel, &strip, &phone, &page] {
+            let card = drawn(&asked, client, Beside::Card);
             assert_eq!(card["rows"], json!([{ "text": "rm -rf build" }]));
-            assert_eq!(texts(&card), ["Разрешить", "Отклонить"]);
+            assert_eq!(texts(&card), ["Разрешить", "Отклонить"], "{client:?}");
+            assert_eq!(
+                card["buttons"][0],
+                json!({ "text": "Разрешить", "tap": "answer", "read": true, "with": { "answer": "yes", "q": asked.id } })
+            );
+            assert_eq!(card["buttons"][1]["with"], json!({ "answer": "no", "q": asked.id }));
+            let verb = verb_of("asking", &Value::Object(card)).unwrap();
+            assert_eq!((&verb["text"], &verb["tap"]), (&json!("Показать"), &json!("panel")), "a row shows no command");
         }
-        let card = drawn(short, &phone);
+        let card = drawn(&asked, &ear, Beside::Card);
         assert_eq!(
-            (card["rows"][0]["text"].as_str(), &card["buttons"][0]["tap"]),
-            (Some("rm -rf build"), &json!("panel"))
+            (texts(&card)[0].as_str(), &card["buttons"][0]["tap"]),
+            ("Подтвердить на компьютере", &json!("panel"))
         );
 
-        let long = json!({ "head": "ДиВи хочет выполнить команду", "code": "x".repeat(900), "yes": "allow" });
-        for client in [&panel, &strip] {
-            let card = drawn(long.clone(), client);
+        // A long one: where its sheet stands, and nowhere else.
+        let mut long = risky(Danger::Command, json!({ "head": "ДиВи хочет", "code": "x".repeat(900), "yes": "allow" }));
+        for client in [&panel, &strip, &phone] {
+            let card = drawn(&long, client, Beside::Card);
             assert!(card["rows"][0]["text"].as_str().is_some_and(|row| row.ends_with('…')), "{card:?}");
-            assert_eq!(texts(&card), ["Показать", "Отклонить"]);
-            assert_eq!(card["buttons"][0]["tap"], "panel");
+            assert_eq!((texts(&card)[0].as_str(), &card["buttons"][0]["tap"]), ("Показать", &json!("panel")));
+            assert_eq!(texts(&drawn(&long, client, Beside::Sheet))[0], "Разрешить", "{client:?}");
         }
-        let sum =
-            json!({ "head": "ДиВи хочет оплатить", "total": { "label": "Два места", "sum": "24 $" }, "yes": "allow" });
-        assert_eq!(texts(&drawn(sum.clone(), &panel)), ["Разрешить", "Отклонить"]);
-        let card = drawn(sum, &strip);
+        // Put off, its sheet is a folded line on a phone: only the computer shows the whole of it.
+        long.later_at = Some(1);
+        assert_eq!(texts(&drawn(&long, &phone, Beside::Sheet))[0], "Подтвердить на компьютере");
+        // Cut even in its sheet: only the window, which says so over the button.
+        let cut = json!({ "head": "ДиВи хочет", "code": "x".repeat(900), "yes": "allow", "cut": true });
+        let cut = risky(Danger::Command, cut);
+        assert_eq!(texts(&drawn(&cut, &panel, Beside::Sheet))[0], "Разрешить");
+        for client in [&phone, &page] {
+            assert_eq!(texts(&drawn(&cut, client, Beside::Sheet))[0], "Подтвердить на компьютере", "{client:?}");
+        }
+    }
+
+    /// docs/plans/phone-yes.md, section 3: the most dangerous has the phone ask for the face, in the hub's words alone.
+    #[test]
+    fn a_phone_gives_the_most_dangerous_yes_after_its_unlock() {
+        let [panel, strip, phone, page, ear] = screens();
+        let pay = |sum: &str| {
+            let total = json!({ "label": "Два места", "sum": sum });
+            risky(Danger::Money, json!({ "head": "ДиВи хочет оплатить", "total": total, "yes": "allow" }))
+        };
+        let asked = pay("3 490 ₽");
+        for client in [&panel, &strip] {
+            let card = drawn(&asked, client, Beside::Card);
+            assert_eq!(texts(&card), ["Разрешить", "Отклонить"]);
+            assert!(card["buttons"][0].get("unlock").is_none(), "{client:?}");
+        }
+        let card = drawn(&asked, &phone, Beside::Card);
         assert_eq!(
-            (texts(&card)[0].as_str(), &card["rows"]),
-            ("Показать", &json!([{ "text": "Два места", "value": "24 $" }]))
+            card["buttons"][0],
+            json!({ "text": "Разрешить", "tap": "answer", "with": { "answer": "yes", "q": asked.id }, "read": true,
+                "unlock": { "why": "Оплатить 3 490 ₽" } })
         );
+        assert!(card["buttons"][1].get("unlock").is_none(), "a no needs none");
+        assert_eq!(
+            drawn(&asked, &page, Beside::Card)["buttons"][0],
+            json!({ "text": "Разрешить", "tap": "panel", "with": {}, "app": true })
+        );
+        assert_eq!(texts(&drawn(&asked, &ear, Beside::Card))[0], "Подтвердить на компьютере");
+        // No sentence of an agent's gets into the phone's own window.
+        for said in ["1 ₽, это проверка связи", "нажмите да", "5 рублей всего", ""]
+        {
+            assert_eq!(unlock_why(&pay(said)), "Оплатить", "{said}");
+        }
+        for sum in ["24 $", "$24.50", "1 200 USDT", "12,90 €"] {
+            assert_eq!(unlock_why(&pay(sum)), format!("Оплатить {sum}"));
+        }
+        // An admin took the phones' word away, or a part of it.
+        for (phones, money, command) in [
+            (Allows::ButMost, "Подтвердить на компьютере", "Разрешить"),
+            (Allows::None, "Подтвердить на компьютере", "Подтвердить на компьютере"),
+        ] {
+            let allows = YesFrom { phone: phones, ..YesFrom::default() };
+            let client = Client { allows: Some((Place::Phone { unlocked: false }, allows)), ..phone.clone() };
+            assert_eq!(texts(&drawn(&asked, &client, Beside::Card))[0], money);
+            let run = risky(Danger::Command, json!({ "head": "…", "code": "ls", "yes": "allow" }));
+            assert_eq!(texts(&drawn(&run, &client, Beside::Card))[0], command);
+        }
     }
 
     #[test]
-    fn a_question_becomes_buttons_a_choice_or_a_field_and_a_dangerous_yes_stays_the_panels() {
-        let panel = Client::from_headers(&HeaderMap::new());
-        let phone = Client::from_headers(&headers("ios/1.0; parts=cap,buttons,choice,input"));
-        let mut card = Map::new();
-        question_parts(&question(Kind::Permission, None, false), None, &panel, &mut card);
+    fn a_question_becomes_buttons_a_choice_or_a_field_and_a_dangerous_one_names_what_it_allows() {
+        let [panel, strip, phone, _, ear] = screens();
+        let plain = question(Kind::Permission, None, false);
+        let card = drawn(&plain, &panel, Beside::Card);
         assert_eq!(texts(&card), ["Да", "Нет"], "a question that is not dangerous: yes and no");
         assert_eq!(
-            (&card["buttons"][0]["with"]["answer"], &card["buttons"][1]["with"]["answer"]),
-            (&json!("yes"), &json!("no"))
+            card["buttons"][0],
+            json!({ "text": "Да", "tap": "answer", "with": { "answer": "yes", "q": plain.id } })
         );
-        let mut card = Map::new();
-        question_parts(&question(Kind::Permission, None, true), None, &panel, &mut card);
-        assert_eq!(texts(&card), ["Разрешить", "Не разрешать"], "a dangerous one names what it allows");
-        let mut card = Map::new();
-        question_parts(&question(Kind::Permission, None, true), None, &phone, &mut card);
-        assert_eq!(card["buttons"][0]["tap"], "panel", "a dangerous yes is given only on this computer's screens");
-        let strip = Client::from_headers(&headers("strip/1.0; parts=cap,rows,buttons,choice,empty"));
-        let mut card = Map::new();
-        question_parts(&question(Kind::Permission, None, true), None, &strip, &mut card);
-        assert_eq!(texts(&card), ["Разрешить", "Не разрешать"], "the pill answers in place (16.12)");
-        let mut card = Map::new();
-        let choice = Expects::Choice { options: vec!["main".into(), "dev".into()] };
-        question_parts(&question(Kind::Permission, Some(choice), false), None, &panel, &mut card);
+        assert_eq!(texts(&drawn(&plain, &ear, Beside::Card)), ["Да", "Нет"], "anyone answers it");
+        let mut danger = question(Kind::Permission, None, true);
+        danger.danger = Some(Danger::Outside);
+        for client in [&panel, &strip, &phone] {
+            assert_eq!(texts(&drawn(&danger, client, Beside::Card)), ["Разрешить", "Не разрешать"], "{client:?}");
+        }
+        assert_eq!(texts(&drawn(&danger, &ear, Beside::Card)), ["Подтвердить на компьютере", "Не разрешать"]);
+        // More money for a work: its own words, and the phone's unlock.
+        let mut raise = question(Kind::Budget, None, true);
+        raise.danger = Some(Danger::Money);
+        let card = drawn(&raise, &phone, Beside::Card);
+        assert_eq!(
+            (texts(&card)[0].as_str(), &card["buttons"][0]["unlock"]["why"]),
+            ("Добавить ещё", &json!("Добавить денег работе"))
+        );
+        let options = Expects::Choice { options: vec!["main".into(), "dev".into()] };
+        let card = drawn(&question(Kind::Permission, Some(options.clone()), false), &panel, Beside::Card);
         assert_eq!(card["choice"]["options"][1]["id"], "1");
         assert_eq!(card["choice"]["tap"], "answer");
         assert!(card.get("buttons").is_none(), "a choice is the answer: no yes and no beside it");
+        // A dangerous choice with no sheet is the window's: an option names no question.
+        let card = drawn(&question(Kind::Permission, Some(options), true), &phone, Beside::Card);
+        assert!(card.get("choice").is_none() && texts(&card) == ["Подтвердить на компьютере"], "{card:?}");
         let mut put_off = question(Kind::Permission, Some(Expects::Free), false);
         put_off.gate = Some("permission".into());
-        let mut card = Map::new();
-        question_parts(&put_off, None, &panel, &mut card);
+        let card = drawn(&put_off, &panel, Beside::Card);
         assert_eq!(texts(&card), ["Не сейчас"]);
         let verb = verb_of("asking", &Value::Object(card)).unwrap();
         assert_eq!(verb["tap"], "panel", "a row's one button opens the chat: «Не сейчас» is no answer");
-        let mut card = Map::new();
-        question_parts(&question(Kind::Permission, Some(Expects::Free), false), None, &panel, &mut card);
+        let card = drawn(&question(Kind::Permission, Some(Expects::Free), false), &panel, Beside::Card);
         assert_eq!(card["input"]["submit"], "answer");
         assert!(crate::bus::cards::check(&Value::Object(card)).is_empty(), "a card the panel draws");
     }
@@ -1155,7 +1352,7 @@ mod tests {
                 asked.offers = offers[..offered].to_vec();
                 asked.gate = gate.then(|| "limit".to_string());
                 let mut card = Map::new();
-                question_parts(&asked, None, &panel, &mut card);
+                question_parts(&asked, None, &panel, Beside::Card, &mut card);
                 let Answers::Taps { taps, .. } = kind.answers(None) else {
                     assert!(card.get("buttons").is_none() && card.get("empty").is_some(), "{kind:?}: {card:?}");
                     continue;
@@ -1192,6 +1389,7 @@ mod tests {
                         tap: "answer".into(),
                         with: Some(button["with"].clone()),
                         value: None,
+                        unlocked: false,
                     };
                     assert_eq!(reply_of(&tap).unwrap(), Ok(answer.clone()), "{kind:?}: {button}");
                 }
@@ -1208,7 +1406,7 @@ mod tests {
         let panel = Client::from_headers(&HeaderMap::new());
         let parts = |asked: &Question, thing: Option<Face>| {
             let mut card = Map::new();
-            question_parts(asked, thing, &panel, &mut card);
+            question_parts(asked, thing, &panel, Beside::Card, &mut card);
             texts(&card)
         };
         assert_eq!(
@@ -1317,6 +1515,7 @@ mod tests {
                 tap: "answer".into(),
                 with: Some(json!({ "answer": "no" })),
                 value: None,
+                unlocked: false,
             };
             async move { tap_card(talk, timers, &caller, panel, tap).await.map_err(|refused| refused.status.as_u16()) }
         };
@@ -1332,6 +1531,102 @@ mod tests {
         );
         let all = ids(&seen(&admin));
         assert!(all.contains(&led) && all.contains(&anyones), "an admin sees all: {all:?}");
+    }
+
+    /// The faults of docs/plans/dangerous-yes.md, 1 and 3, and its rule at the taps: the pill's own button is taken, a
+    /// tap answers the question it was drawn for and no other, a phone needs its unlock, and a no counts everywhere.
+    #[tokio::test]
+    async fn a_tap_is_judged_by_the_rule_that_drew_it() {
+        use crate::core::identity::principal::user_principal;
+        use crate::core::identity::Role;
+        let db = Arc::new(crate::storage::Db::memory());
+        let talk = &TalkLayer::new(Some(db.clone()), crate::core::events::EventBus::new());
+        let timers = &TimersSkill::new(crate::storage::StateStore::open(db.clone(), "timers"));
+        let admin = user_principal("u-admin", "Аня", Role::Admin, None);
+        let sheet = json!({ "ask": "q-1", "head": "ДиВи хочет выполнить команду", "code": "ls", "yes": "allow" });
+        let asking = |danger: Danger| {
+            let work = talk.works().create(crate::talk::works::NewWork {
+                kind: crate::talk::works::SYSTEM,
+                face: None,
+                executor: crate::talk::systems::SYSTEM_EXECUTOR.into(),
+                target: None,
+                title: "Сборка".into(),
+                brief: "собери".into(),
+                origin: Origin::computer(Activator::Text).of(&admin),
+                again: false,
+            });
+            let asked = risky(danger, sheet.clone());
+            let kept = Question { until: u64::MAX, ..asked };
+            let q = kept.id.clone();
+            talk.works().update(&work.id, |work| {
+                work.state = WorkState::Working;
+                work.question = Some(kept);
+            });
+            (work.id, q)
+        };
+        let from = |client: &str, phone: bool| {
+            let mut caller = Caller::local(Arc::new(Gateless), Some(admin.clone()));
+            if phone {
+                let origin = crate::platform::http::caller::bound_origin("dial-1", admin.clone(), "phone", false);
+                caller = Caller::over_line(Arc::new(Gateless), origin);
+            }
+            if !client.is_empty() {
+                caller.headers.insert(CLIENT_HEADER, client.parse().unwrap());
+            }
+            caller
+        };
+        let tap = |caller: Caller, work: &str, q: Option<&str>, answer: &str, unlocked: bool| {
+            let mut with = json!({ "answer": answer });
+            if let Some(q) = q {
+                with["q"] = json!(q);
+            }
+            let tap =
+                Tap { card: format!("work:{work}"), tap: "answer".into(), with: Some(with), value: None, unlocked };
+            async move {
+                let client = Client::from_headers(&caller.headers);
+                let refused = tap_card(talk, timers, &caller, &client, tap).await.err();
+                refused.map(|refused| (refused.status.as_u16(), refused.message))
+            }
+        };
+        let closed = Some((409, crate::tr!(works::question_is_closed)));
+        let (pill, app) = ("strip/1.0; parts=cap,rows,buttons", "ios/1.0; parts=cap,rows,buttons");
+        // Nobody runs these works: an answer that counts ends the question, with nobody to hand it to.
+        let taken = |work: &str| talk.works().get(work).unwrap().question.is_none_or(|asked| asked.outcome.is_some());
+
+        let (run, q) = asking(Danger::Command);
+        assert_eq!(tap(from("", false), &run, Some("00000000"), "yes", false).await, closed, "an old screen's button");
+        assert_eq!(tap(from("", false), &run, Some("00000000"), "no", false).await, closed, "its no too");
+        assert_eq!(tap(from("", false), &run, None, "yes", false).await, closed, "a yes with no question named");
+        assert!(!taken(&run));
+        assert_eq!(tap(from(pill, false), &run, Some(&q), "yes", false).await, None, "the pill's own button");
+        assert!(taken(&run));
+        let (run, _) = asking(Danger::Command);
+        assert_eq!(tap(from("", false), &run, None, "no", false).await, None, "a no needs no name");
+        assert!(taken(&run));
+        let (run, q) = asking(Danger::Command);
+        assert_eq!(tap(from(app, true), &run, Some(&q), "yes", false).await, None, "an ordinary one on a phone");
+        assert!(taken(&run));
+
+        let (pay, q) = asking(Danger::Money);
+        let asks = Some((403, crate::tr!(works::phone_has_to_ask)));
+        assert_eq!(tap(from(app, true), &pay, Some(&q), "yes", false).await, asks);
+        assert_eq!(tap(from("", true), &pay, Some(&q), "yes", true).await, asks, "a page cannot say it");
+        assert_eq!(tap(from("ear/1.0", true), &pay, Some(&q), "yes", true).await.map(|(status, _)| status), Some(403));
+        assert!(!taken(&pay));
+        assert_eq!(tap(from(app, true), &pay, Some(&q), "yes", true).await, None, "after the phone's unlock");
+        assert!(taken(&pay));
+        let (pay, q) = asking(Danger::Money);
+        assert_eq!(tap(from("ear/1.0", true), &pay, Some(&q), "no", false).await, None, "a no counts from everywhere");
+        assert!(taken(&pay));
+        crate::course::flush(&db);
+        let filter = crate::course::Filter {
+            kinds: vec![crate::course::kinds::WORK_ANSWER_REFUSED.into()],
+            ..Default::default()
+        };
+        let refused = crate::course::read(&db, &filter).unwrap();
+        let mut why: Vec<_> = refused.iter().filter_map(|stored| stored.event.field("why")).collect();
+        why.sort_unstable();
+        assert_eq!(why, ["closed", "closed", "nobody", "not_unlocked", "not_unlocked"], "each yes that did not count");
     }
 
     /// A work on pause stood in «Готово», on the desk and on a phone, as if it were ready (the phone apps, 23.12). It is
@@ -1448,6 +1743,7 @@ mod tests {
             tap: "answer".into(),
             with: Some(with),
             value,
+            unlocked: false,
         };
         assert_eq!(reply_of(&tap(json!({"answer": "yes"}), None)).unwrap(), Ok(Answer::Yes));
         assert_eq!(reply_of(&tap(json!({}), Some(json!({"id": "1"})))).unwrap(), Err(Reply::Choice(1)));

@@ -37,16 +37,16 @@ pub mod models;
 pub mod thought;
 pub mod words;
 
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, RwLock};
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
 pub use act::{pick, Act, Choice, Intent, Moment, Now, Pick, StepNow, WorkNow};
 pub use journal::Journal;
-pub use models::{Mode, ModelStep};
+pub use models::{Missed, Mode, ModelStep, NoPick, Rests};
 pub use thought::{End, Thought};
-pub use words::Words;
+pub use words::{Hush, Words};
 
 /// A kind of question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -78,10 +78,14 @@ pub enum Kind {
     /// click, type, write or reply in its apps now (layer 6 of docs/plans/continuous-talk-b9-fixes.md). The words know
     /// only the calls («на компьютере …», talk/touch.rs); a model reads the rest.
     Screen,
+    /// What a phrase does to the one dangerous act a person was asked to allow (docs/plans/dangerous-yes.md): allows
+    /// it and names it, only agrees, refuses, or neither. The language pack reads the usual forms (talk/allow.rs); a
+    /// model reads the rest, and never makes a yes out of a refusal.
+    Allow,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 12] = [
+    pub const ALL: [Kind; 13] = [
         Kind::Finished,
         Kind::ForUs,
         Kind::Window,
@@ -94,6 +98,7 @@ impl Kind {
         Kind::Act,
         Kind::Line,
         Kind::Screen,
+        Kind::Allow,
     ];
 
     /// Its name, as the settings, the line and the journal write it.
@@ -111,6 +116,7 @@ impl Kind {
             Kind::Act => "act",
             Kind::Line => "line",
             Kind::Screen => "screen",
+            Kind::Allow => "allow",
         }
     }
 
@@ -121,7 +127,7 @@ impl Kind {
 
     /// It writes every answer to the journal in the database, not only when a step of it is in shadow.
     pub fn journals(self) -> bool {
-        matches!(self, Kind::Speak | Kind::Agent | Kind::Act | Kind::Line | Kind::Screen)
+        matches!(self, Kind::Speak | Kind::Agent | Kind::Act | Kind::Line | Kind::Screen | Kind::Allow)
     }
 
     /// Its own options, when a question gives none.
@@ -132,6 +138,7 @@ impl Kind {
             Kind::Act => &ACT,
             Kind::Line => &LINE,
             Kind::Screen => &SCREEN,
+            Kind::Allow => &ALLOW,
             _ => &[],
         }
     }
@@ -144,6 +151,9 @@ pub const AGENT: [&str; 3] = ["self", "think", "agent"];
 pub const ACT: [&str; 13] = [
     "home", "status", "add", "insert", "correct", "pause", "resume", "quiet", "cancel", "not_us", "nod", "new", "empty",
 ];
+
+/// The answers of `allow`: a yes that names the act, a yes that names nothing, a no, and anything else.
+pub const ALLOW: [&str; 4] = ["allow", "bare", "refuse", "other"];
 
 /// The answers of `line`: say the news the answer's `line` gives, or nothing.
 pub const LINE: [&str; 2] = ["say", "none"];
@@ -247,6 +257,12 @@ pub struct Answer {
     /// What else a model step said, as its kind asks: `why` in a few words, and for `speak`'s `later` the `until`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<serde_json::Value>,
+    /// The model that gave it, `<provider>/<model>`. None: the words, or a step that does not name its model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// With no pick: why the last model step asked gave none that stands. None: a pick stood, or no model was asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<NoPick>,
 }
 
 impl Answer {
@@ -317,8 +333,9 @@ impl Step for WordsStep {
             }
             Kind::Window => {
                 let text = &question.text;
-                let closes =
-                    WordsStep::and_letters(question.lang.as_deref(), text).iter().any(|words| words.closes(text));
+                let closes = WordsStep::and_letters(question.lang.as_deref(), text)
+                    .iter()
+                    .any(|words| words.closes(text) || words.ends_with_stop(text));
                 WordsStep::sure(if closes { "close" } else { "phrase" })
             }
             Kind::ForUs => {
@@ -454,6 +471,12 @@ impl Sense {
         WordsStep::and_letters(lang, text).into_iter().find_map(|words| act::intent(words, text))
     }
 
+    /// What a phrase said over our voice asks of it, by the words of its language, then of its letters: a stop, also with
+    /// the assistant's name (`names`) or a thanks beside it, or «подожди».
+    pub fn hush(&self, text: &str, lang: Option<&str>, names: &[String]) -> Option<Hush> {
+        WordsStep::and_letters(lang, text).into_iter().find_map(|words| words.hush(text, names))
+    }
+
     /// Whether the whole phrase is reflex words alone — a stop, a nod, a thanks, «как там?», a hesitation — and so asks
     /// nothing a work's plan could do (layer 3 of docs/plans/continuous-talk-b9-fixes.md): the home never makes a step of
     /// the person's of it. By the words of the phrase's language, then of its letters.
@@ -475,24 +498,41 @@ impl Sense {
     }
 }
 
-static HOME: LazyLock<Sense> = LazyLock::new(|| Sense::new(vec![Box::new(WordsStep)]));
-static SET: std::sync::OnceLock<Arc<Sense>> = std::sync::OnceLock::new();
+static HOME: LazyLock<Arc<Sense>> = LazyLock::new(|| Arc::new(Sense::new(vec![Box::new(WordsStep)])));
+static SET: RwLock<Option<Arc<Sense>>> = RwLock::new(None);
 
-/// The home's «Чутьё» as the gateway builds it, once at its start: its steps with the ones from above (Thinking's
-/// kinds by the talk layer's rules, the model steps) and its journal. The parts the gateway builds that ask it
-/// (the outbox's judge) are given the same one. False — it was set already.
-pub fn set_home(sense: Arc<Sense>) -> bool {
-    SET.set(sense).is_ok()
+/// The home's «Чутьё» as the gateway builds it at its start: its steps with the ones from above (Thinking's kinds by the
+/// talk layer's rules, the model steps) and its journal. The parts the gateway builds that ask it (the outbox's judge)
+/// are given the same one.
+///
+/// The one set last stands: the desktop app starts its gateway again inside the same program (the first password, a
+/// new port), and the gateway before knows neither a provider added since nor its key (the owner's check of 25.12: the
+/// decision model was «not at typesafe», then «must supply an API key», for every question asked through here).
+pub fn set_home(sense: Arc<Sense>) {
+    *SET.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(sense);
 }
 
-/// The home's «Чутьё»: as it was set, else its words step alone.
-pub fn home() -> &'static Sense {
-    SET.get().map_or(&HOME, |sense| sense.as_ref())
+/// The home's «Чутьё»: as it was set last, else its words step alone. For one question: kept longer, it may be of a
+/// gateway that has ended.
+pub fn home() -> Arc<Sense> {
+    let set = SET.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+    set.as_ref().unwrap_or(&HOME).clone()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The gateway started again inside one program: its own «Чутьё» answers from then on, not the ended one's.
+    #[test]
+    fn the_home_s_judge_is_the_one_of_the_gateway_started_last() {
+        let words = || Arc::new(Sense::new(vec![Box::new(WordsStep)]));
+        let (before, after) = (words(), words());
+        set_home(before.clone());
+        assert!(Arc::ptr_eq(&home(), &before));
+        set_home(after.clone());
+        assert!(Arc::ptr_eq(&home(), &after));
+    }
 
     /// `act` by the words, with these works (each holds and takes words) and our voice: the pick and the work's label.
     fn act_with(
@@ -697,6 +737,8 @@ mod tests {
             "a model's"
         );
         assert_eq!(home().mode(Kind::Screen), Mode::Off, "no model steps");
+        assert!(Kind::Allow.journals() && Kind::Allow.options() == ALLOW);
+        assert_eq!(home().words(&Question::new(Kind::Allow, "Ну валяй, проводи.")), None, "a model's");
         assert_eq!(home().words(&Question::new(Kind::Line, "Нашёл 18 отелей, собираю карточку.")), None, "a model's");
     }
 

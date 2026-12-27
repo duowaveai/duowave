@@ -38,6 +38,8 @@ const uk: PartialTranslation<typeof ru> = {
         later: 'Не зараз',
         putOff: 'Відкладено',
         unfold: (head: string) => `Розгорнути: ${head}`,
+        /** Where the home lets no such yes: over the web, on a phone it was taken from. */
+        onlyHome: 'Дозволити це можна вдома, у вікні DuoWave.',
         tapOnly: 'Лише натисканням',
         working: 'Надсилаю відповідь…',
     },

@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use super::allow::{Refused, Yes};
 use super::asked::{Kind, Pending, ANSWER_FOR};
 use super::executor::{ByVoice, Put, Told};
 use super::layer::TalkLayer;
@@ -30,6 +31,7 @@ use super::work_tools::{in_sentence, Refusal};
 use super::works::{End, Face, Outcome, Question, Work, WorkResult, WorkState};
 use crate::core::events::GatewayEvent;
 use crate::core::requests::{RequestKind, RequestStatus};
+use crate::door::Notice;
 use crate::utils::time::now_ms;
 
 /// A busy station has «Готово» wait this long at most, asked again every so often.
@@ -69,6 +71,12 @@ pub enum Answer {
     HandTo {
         to: String,
     },
+    /// A yes to a dangerous question that named the act («да, оплати»), and who read it so. Made only by talk/allow.rs:
+    /// it comes in from nowhere, neither as a tap's word nor in a record.
+    #[serde(skip)]
+    Allow {
+        by: super::allow::By,
+    },
 }
 
 impl Answer {
@@ -90,7 +98,8 @@ impl Answer {
             | Answer::Choice(_)
             | Answer::Wait
             | Answer::Stop
-            | Answer::Raise => None,
+            | Answer::Raise
+            | Answer::Allow { .. } => None,
         }
     }
 
@@ -106,6 +115,13 @@ impl Answer {
             "hand" => Answer::HandTo { to: to.unwrap_or_default().to_string() },
             _ => return None,
         })
+    }
+}
+
+impl Answer {
+    /// An agreement to «Запуск платный: … Запускать?».
+    fn agrees_to_run(&self) -> bool {
+        matches!(self, Answer::Yes | Answer::Fit | Answer::Edit | Answer::New)
     }
 }
 
@@ -165,6 +181,26 @@ pub fn answer_of(pack: &Pack, normalized: &str) -> Option<Answer> {
     answers.redo.iter().find_map(|pattern| {
         let found = regex::Regex::new(pattern).ok()?.captures(text)?;
         Some(Answer::Redo { text: found.name("text")?.as_str().trim().to_string() })
+    })
+}
+
+/// Whether an open question would take these words for its answer, in any language the home holds: a card's button must
+/// never say them, as a press sends them as the person's own (docs/plans/chat-flow.md, section 2).
+pub fn answers_a_question(text: &str) -> bool {
+    let plain = super::rules::words_of(&crate::memory::text::normalize(text));
+    pack::held().into_iter().any(|pack| {
+        let answer = answer_of(pack, &plain).filter(|answer| !matches!(answer, Answer::Redo { .. }));
+        let words = crate::thinking::words::of(pack.language);
+        // «Оплатить» on a card would be the yes that names the act.
+        let allows = || {
+            super::allow::Act::all().any(|act| {
+                matches!(super::allow::read(pack, act, text), super::allow::Read::Allow | super::allow::Read::Bare)
+            })
+        };
+        answer.is_some()
+            || allows()
+            || words.bare(text).is_some()
+            || words.reply(text) == crate::thinking::words::Reply::Yes
     })
 }
 
@@ -804,14 +840,19 @@ impl TalkLayer {
 
     /// «Готово» on the station where the work was touched last (docs/plans/always-on.md, section 5): through the
     /// outbox when there is one, so rules A keep it off the speaker in quiet hours and under «Не беспокоить», and
-    /// «Журнал» shows it; else said at once. Its card is in the chat already. The computer's panel says its own.
+    /// «Журнал» shows it; else said at once. Its card is in the chat already. The computer's ear and a phone in a call say
+    /// their own (the door's notice, `door_line`); a phone whose call is closed is told by the card alone
+    /// (docs/plans/voiced-results.md, rule 3), and «Журнал» says so.
     pub(super) fn ready_aloud(self: &Arc<Self>, work: &Work) {
-        let device = touched_on(work).to_string();
-        if device == COMPUTER {
+        let device = self.ear_for(touched_on(work));
+        let phone = super::origin::is_phone(&device);
+        if device == COMPUTER || (phone && self.ear_open(&device)) {
             return;
         }
         let Some(outbox) = self.outbox.get().and_then(std::sync::Weak::upgrade) else {
-            self.say_on_station(work.id.clone(), true);
+            if !phone {
+                self.say_on_station(work.id.clone(), true);
+            }
             return;
         };
         use crate::outbox::{sources, NewItem, Why};
@@ -823,18 +864,21 @@ impl TalkLayer {
         let item = NewItem::new(&key, &sources::work(&work.id), why, crate::door::Urgency::Now, &line)
             .device(Some(&device))
             .card(serde_json::json!({ "work": work.id }))
+            .waits(self.waits_until(work, &device))
             .no_chat();
-        if let Err(outcome) = outbox.put(item) {
+        let taken = if phone { outbox.record(item, "chat") } else { outbox.put(item) };
+        if let Err(outcome) = taken {
             tracing::info!(target: "talk", "work {}: «готово» not put in the outbox ({outcome:?})", work.id);
         }
     }
 
-    /// A work's line for a door that says it once its device is free, the computer's (layer 5 of
+    /// A work's line for a door that says it once its device is free, the computer's or a phone's in a call (layer 5 of
     /// docs/plans/continuous-talk-b9-fixes.md): kept on the work as meant (`Work.lines`, as a station's line is), let
     /// through the outbox's rules (`door_says`), and said until `late` after it was first meant — the same age as a
-    /// station's line. Some: until when the door may say it. None: not now — too old (let go as `line.dropped`; the
-    /// chat has its words), or the outbox keeps it quiet.
-    pub fn door_line(&self, work: &Work, device: &str, text: &str, asks: bool) -> Option<u64> {
+    /// station's line. Some: the notice as the door may say it, with its age and whether the person waits for it. None:
+    /// not now — too old (let go as `line.dropped`; the chat has its words), or the outbox keeps it quiet.
+    pub fn door_line(&self, work: &Work, device: &str, notice: Notice) -> Option<Notice> {
+        let text = notice.text.as_str();
         self.line_meant(&work.id, device, text);
         let at = self.works.get(&work.id)?.lines.iter().rev().find(|line| open_line(line, device, text))?.at;
         let until = at + super::windows::LATE;
@@ -842,7 +886,9 @@ impl TalkLayer {
             self.drop_line(&work.id, device, text, super::works::lines::OLD);
             return None;
         }
-        self.door_says(work, text, asks, at).then_some(until)
+        let waits = self.waits_until(work, device);
+        let says = self.door_says(work, device, text, notice.question.is_some(), at, waits);
+        says.then(|| Notice { until: Some(until), waited: waits.is_some(), ..notice })
     }
 
     /// What became of a work's line at a door (layer 5): said, or let go as too old to say. The work's record and the
@@ -855,24 +901,38 @@ impl TalkLayer {
             .rev()
             .find(|line| line.device == device && line.said_at.is_none() && line.dropped.is_none());
         let Some(line) = open else { return };
+        use crate::outbox::{sources, Reason};
+        let outbox = self.outbox.get().and_then(std::sync::Weak::upgrade);
         match told {
             DoorTold::Said => self.line_ended(id, device, &line.text, LineEnd::Said),
+            DoorTold::Unsaid => {
+                if let Some(outbox) = outbox {
+                    outbox.not_heard(&sources::work(id), &door_idem(line.at));
+                }
+            }
             DoorTold::Late => {
                 self.drop_line(id, device, &line.text, super::works::lines::OLD);
-                if let Some(outbox) = self.outbox.get().and_then(std::sync::Weak::upgrade) {
-                    use crate::outbox::{sources, Reason};
+                if let Some(outbox) = outbox {
                     outbox.let_go(&sources::work(id), &door_idem(line.at), Reason::Late);
                 }
             }
         }
     }
 
-    /// A work's line the computer's voice window says itself (the door's notice, docs/plans/always-on.md, section 5):
-    /// rules A decide at once and «Журнал» shows it — one item a line, by when it was first meant (`at`), so that the
-    /// line said once more is the same item and a new end of the work a new one. In quiet hours and under «Не
-    /// беспокоить» it is not said: the work's card is in the chat. An agent's own timer's work is its news, under its
-    /// freedom. True: say it.
-    fn door_says(&self, work: &Work, line: &str, asks: bool, at: u64) -> bool {
+    /// A work's line the ear of `device` says itself (the door's notice, docs/plans/always-on.md, section 5): rules A
+    /// decide at once and «Журнал» shows it — one item a line, by when it was first meant (`at`), so that the line said
+    /// once more is the same item and a new end of the work a new one. In quiet hours and under «Не беспокоить» it is
+    /// not said, unless the person waits for it (`waits`): the work's card is in the chat. An agent's own timer's work
+    /// is its news, under its freedom. True: say it.
+    pub(super) fn door_says(
+        &self,
+        work: &Work,
+        device: &str,
+        line: &str,
+        asks: bool,
+        at: u64,
+        waits: Option<u64>,
+    ) -> bool {
         let asks = asks && asks_for_real(work);
         // «Напоминать вслух» off (docs/plans/projects-board.md, §5): a project's timer's lines come into the chat
         // silently. A question is still said: it waits for a person.
@@ -893,17 +953,23 @@ impl TalkLayer {
         // A question goes to whoever answers it (docs/plans/projects-board.md, §10).
         let answerer = asks.then(|| self.answerer(work));
         let item = NewItem::new(&key, &sources::work(&work.id), why, crate::door::Urgency::Now, line)
-            .device(Some(COMPUTER))
+            .device(Some(device))
             .person(answerer.as_ref().and_then(super::people::Answerer::person))
             .card(serde_json::json!({ "work": work.id }))
+            .waits(waits)
             .idem(&door_idem(at))
             .no_chat();
-        outbox.said_by(item, crate::outbox::Channel::Aloud, "door:computer").is_ok()
+        outbox.said_by(item, crate::outbox::Channel::Aloud, &format!("door:{device}")).is_ok()
     }
 
     /// Whether nothing goes aloud now (the outbox's quiet hours, «Не беспокоить»): a line said again waits.
     pub fn hushed(&self) -> bool {
         self.outbox.get().and_then(std::sync::Weak::upgrade).is_some_and(|outbox| outbox.hushed())
+    }
+
+    /// Whether a work's line is kept back on the device now: nothing goes aloud, and nobody waits for it.
+    pub fn holds_back(&self, work: &Work, device: &str) -> bool {
+        self.hushed() && self.waits_until(work, device).is_none()
     }
 
     /// «Верни как было» may undo this one: the device's voice put a new version of `target` on the desk now.
@@ -1037,63 +1103,79 @@ impl TalkLayer {
         db.course().write(event);
     }
 
-    /// The work's line on its station, once the station is free; `again` — not said in time, it waits on the work for
-    /// the device's next conversation (once). A late one (`again` false) not said is dropped.
+    /// `said_on_station` on its own: nobody waits for what came of it.
     pub fn say_on_station(self: &Arc<Self>, id: String, again: bool) {
+        let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+        let layer = self.clone();
+        handle.spawn(async move { layer.said_on_station(id, again).await });
+    }
+
+    /// The work's line on its station, once the station is free: whether it was heard to its end there, or was said
+    /// before. `again` — not said in time, it waits on the work for the device's next conversation (once). A late one
+    /// (`again` false) not said is dropped.
+    pub async fn said_on_station(self: Arc<Self>, id: String, again: bool) -> bool {
         use super::works::lines;
         let turns = self.turns.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-        let (Some(turns), Ok(handle)) = (turns, tokio::runtime::Handle::try_current()) else { return };
-        let Some(work) = self.works.get(&id) else { return };
-        let layer = self.clone();
-        handle.spawn(async move {
-            // Where it was touched last (Н1): the device its last phrase came from, else where it began.
-            let device = touched_on(&work).to_string();
-            let line = work.result.as_ref().map(|result| result.line.clone()).unwrap_or_default();
-            layer.line_meant(&id, &device, &line);
-            let not_said = |reason: &'static str| match again {
-                true => LineEnd::Missed(reason),
-                false => LineEnd::Dropped(lines::UNSAID_AGAIN),
-            };
-            let began = Instant::now();
-            while turns.busy(&device) {
-                if began.elapsed() > READY_WAITS {
-                    tracing::info!(target: "talk", "work {id}: {device} was busy for 10 minutes — the tile waits");
-                    layer.line_ended(&id, &device, &line, not_said(lines::BUSY));
-                    return;
-                }
-                tokio::time::sleep(BUSY_POLL).await;
+        let (Some(turns), Some(work)) = (turns, self.works.get(&id)) else { return false };
+        if work.said_at.is_some() {
+            return true;
+        }
+        let layer = self;
+        // Where it was touched last (Н1): the device its last phrase came from, else where it began.
+        let device = touched_on(&work).to_string();
+        let line = work.result.as_ref().map(|result| result.line.clone()).unwrap_or_default();
+        layer.line_meant(&id, &device, &line);
+        let not_said = |reason: &'static str| match again {
+            true => LineEnd::Missed(reason),
+            false => LineEnd::Dropped(lines::UNSAID_AGAIN),
+        };
+        let began = Instant::now();
+        while turns.busy(&device) {
+            if began.elapsed() > READY_WAITS {
+                tracing::info!(target: "talk", "work {id}: {device} was busy for 10 minutes — the tile waits");
+                layer.line_ended(&id, &device, &line, not_said(lines::BUSY));
+                return false;
             }
-            // Still the same line when the station calls back: not decided, not said meanwhile.
-            let still = {
-                let (layer, id, line) = (layer.clone(), id.clone(), line.clone());
-                Arc::new(move || {
-                    layer.works.get(&id).is_some_and(|work| {
-                        work.said_at.is_none() && work.result.as_ref().is_some_and(|result| result.line == line)
-                    })
-                }) as Arc<dyn Fn() -> bool + Send + Sync>
-            };
-            let Some(intent) = super::rules::TalkRules::intent_of(&super::rules::Heard::Ready { work: id.clone() }) else {
-                return;
-            };
-            let spoken = turns.ask(&device, intent.intent, format!("«готово» · работа {id}"), still).await;
-            if spoken {
-                layer.line_ended(&id, &device, &line, LineEnd::Said);
-                if let Some(work) = layer.works.update(&id, |work| work.said_at = Some(now_ms())) {
-                    layer.told(&work, "said");
-                }
-            } else {
-                if again {
-                    tracing::info!(target: "talk", "work {id}: «готово» was not said to its end on {device}: once more after its next talk");
-                }
-                layer.line_ended(&id, &device, &line, not_said(lines::UNSAID));
+            tokio::time::sleep(BUSY_POLL).await;
+        }
+        // Still the same line when the station calls back: not decided, not said meanwhile.
+        let still = {
+            let (layer, id, line) = (layer.clone(), id.clone(), line.clone());
+            Arc::new(move || {
+                layer.works.get(&id).is_some_and(|work| {
+                    work.said_at.is_none() && work.result.as_ref().is_some_and(|result| result.line == line)
+                })
+            }) as Arc<dyn Fn() -> bool + Send + Sync>
+        };
+        let Some(intent) = super::rules::TalkRules::intent_of(&super::rules::Heard::Ready { work: id.clone() }) else {
+            return false;
+        };
+        let spoken = turns.ask(&device, intent.intent, format!("«готово» · работа {id}"), still).await;
+        if spoken {
+            layer.line_ended(&id, &device, &line, LineEnd::Said);
+            if let Some(work) = layer.works.update(&id, |work| work.said_at = Some(now_ms())) {
+                layer.told(&work, "said");
             }
-        });
+            if let Some(outbox) = layer.outbox.get().and_then(std::sync::Weak::upgrade).filter(|_| !again) {
+                outbox.said_late(&crate::outbox::sources::work(&id), &format!("speaker:{device}"));
+            }
+        } else {
+            if again {
+                tracing::info!(target: "talk", "work {id}: «готово» was not said to its end on {device}: once more after its next talk");
+            }
+            layer.line_ended(&id, &device, &line, not_said(lines::UNSAID));
+        }
+        spoken
     }
 
     /// The station calls back for a work's line: the line, and its question opens on the device.
     pub(super) fn ready_said(&self, id: &str, device: &str) -> Option<String> {
         let work = self.works.get(id)?;
-        let line = work.result.as_ref().map(|result| result.line.clone()).filter(|line| !line.is_empty())?;
+        // A going work's question that waited long enough (aloud.rs).
+        let line = match work.question.as_ref().filter(|question| work.going() && question.kind.is_some()) {
+            Some(question) => question.voice().to_string(),
+            None => work.result.as_ref().map(|result| result.line.clone()).filter(|line| !line.is_empty())?,
+        };
         self.ask_aloud(&work, device, false);
         Some(line)
     }
@@ -1129,6 +1211,19 @@ impl TalkLayer {
         let device = origin.device.clone();
         let pack = pack::of(self.lang(&device));
         let say = &pack.work.say;
+        // A yes that named the act is a yes from here on, with the proof beside it.
+        let (answer, yes) = match answer {
+            Answer::Allow { by } => (Answer::Yes, Yes { named: Some(by), always: false }),
+            answer => (answer, Yes::default()),
+        };
+        // A yes to a dangerous question that does not count leaves it asked: a no counts from everywhere. Where one more
+        // try may do, the person is told how, and the device listens for it.
+        if let Some(refused) = self.risky_refused(&origin, id, kind, &answer, yes) {
+            if refused.again {
+                self.one_more_try(&device, id);
+            }
+            return refused.said;
+        }
         // The device's question is the one answered when it is about this work — by voice it always is (rules.rs
         // answers the question open); a button on the page «Работы» answers its own work and leaves another be.
         let pending = self.asked.take_of(&device, id).and_then(|question| question.pending);
@@ -1143,6 +1238,11 @@ impl TalkLayer {
         // work's question waiting, and the course says nothing of it.
         if let Some(refused) = self.answer_refused(&origin, id, kind, &answer) {
             return refused;
+        }
+        // The gate `publish` is the hub's own question: no executor holds it, and it ends in its own answer.
+        if kind == Kind::Permission && self.works.get(id).is_some_and(|work| Self::asks_publish(&work)) {
+            let said = self.publish_answer(id, matches!(answer, Answer::Yes | Answer::Fit));
+            return said.unwrap_or_else(|| pack.work.system.gone.to_string());
         }
         // A question asked of the device about the work («Удалить черновик?», «Добавить туда или начать новую?») is
         // never one a work keeps (`asked::Kind::answers`: only a phrase answers it): its answer leaves a question the
@@ -1162,22 +1262,21 @@ impl TalkLayer {
             }
             // «Запуск платный: … Запускать?» — `id` is the run's key.
             (Kind::Run, answer) => {
-                let yes = matches!(answer, Answer::Yes | Answer::Fit | Answer::Edit | Answer::New);
+                let yes = answer.agrees_to_run();
                 return match self.background() {
                     Some(executor) => executor.answer_paid(origin, id, yes),
                     None => say.what.to_string(),
                 };
             }
             // «… спрашивает: …. Разрешить?» — a work system's question of rights: «да» allows, «нет» refuses; only the
-            // home's admin answers, and a dangerous one only by a tap (D3 of docs/plans/work-systems.md). A system's own
-            // question (finding 24 of the hand check of 11.12) goes the same way: its answer is passed on.
+            // home's admin answers, and a dangerous one as `core::danger` says (talk/allow.rs). A system's own question
+            // (finding 24 of the hand check of 11.12) goes the same way: its answer is passed on.
             (Kind::Permission | Kind::Question, answer) => {
                 let words = &pack.work.system;
                 let Some(work) = self.works.get(id) else { return words.gone.to_string() };
-                let Some(executor) = self.executor(&work.executor) else { return words.gone.to_string() };
                 let yes = matches!(answer, Answer::Yes | Answer::Fit);
-                let by_voice = origin.via == super::origin::Via::Voice;
-                return match executor.answer_question(&work, yes, by_voice) {
+                let Some(executor) = self.executor(&work.executor) else { return words.gone.to_string() };
+                return match executor.answer_question(&work, yes) {
                     Ok(()) => {
                         let reply = if yes { super::system::Reply::Yes } else { super::system::Reply::No };
                         if let Some(work) = self.works.update(id, |work| work.answered(Some(&reply))) {
@@ -1264,6 +1363,20 @@ impl TalkLayer {
                 return self.act(&origin, "stop", Some(&label)).await.unwrap_or_else(refused);
             }
             (Kind::Plan, _) => return say.what.to_string(),
+            // «… просит войти. Открыть вход?»: «да» opens it on the computer the work is at; «остановить»; the rest waits.
+            (Kind::Signin, Answer::Yes | Answer::Fit | Answer::Edit) => {
+                return self.folder_open_signin(id).unwrap_or_else(|| say.what.to_string());
+            }
+            (Kind::Signin, Answer::Drop | Answer::Stop) => {
+                let label = format!("{}{id}", pack.work.label);
+                return self.act(&origin, "stop", Some(&label)).await.unwrap_or_else(refused);
+            }
+            (Kind::Signin, _) => {
+                if let Some(work) = self.works.update(id, |work| work.question = None) {
+                    self.told(&work, "answered");
+                }
+                return pack.work.folder.signin_waiting.to_string();
+            }
             // «Папку … я нашла сама. Работать в ней?» (step 2 of docs/plans/works-context.md).
             (Kind::Project, answer) => {
                 let Some(waited) = pending else { return say.what.to_string() };
@@ -1340,6 +1453,20 @@ impl TalkLayer {
                 return self.start(origin, &wish.text, wish.face, wish.title.as_deref(), true).unwrap_or_else(refused);
             }
             (Kind::Remake, Answer::No | Answer::Drop) => return say.not_remade.to_string(),
+            // «Это к «…»?»: a yes takes the words into the work, whoever said them.
+            (Kind::Meant, Answer::Yes | Answer::Fit | Answer::Edit | Answer::Raise) => {
+                let Some(waited) = pending else { return say.what.to_string() };
+                let label = format!("{}{id}", pack.work.label);
+                let origin = Origin { voice: None, ..origin };
+                return self.add(origin, &waited.text, Some(&label), false).await.unwrap_or_else(refused);
+            }
+            (Kind::Meant, _) => return say.not_meant.to_string(),
+            // «Codex выключен. … Сделать без него?» (turned_off.rs).
+            (Kind::Off, answer) => {
+                let Some(waited) = pending else { return say.what.to_string() };
+                let yes = matches!(answer, Answer::Yes | Answer::Fit | Answer::Edit | Answer::New);
+                return self.without_it(origin, waited, yes).await.unwrap_or_else(refused);
+            }
             (Kind::Similar | Kind::Copy | Kind::Which | Kind::Remake, _) => return say.what.to_string(),
             _ => {}
         }
@@ -1410,33 +1537,47 @@ impl TalkLayer {
                 | Answer::Stop
                 | Answer::Raise
                 | Answer::Switch
-                | Answer::HandTo { .. },
+                | Answer::HandTo { .. }
+                | Answer::Allow { .. },
             ) => say.what.to_string(),
         }
     }
 
     /// Whether an answer to the work `id`'s question is refused by who gives it and how (`answer`, before any of it is
-    /// kept): a system's question, of rights or its own, as far as the origin reaches the work (`answer_reach`), a
-    /// dangerous yes only by a tap; an answer that hands the work over as far as a hand-over may (`hand_refused`).
-    /// The words of the refusal; None — it may be taken.
+    /// kept): a system's question, of rights or its own, as far as the origin reaches the work (`may_not_answer`); an
+    /// answer that hands the work over as far as a hand-over may (`hand_refused`). Whether a dangerous yes counts is
+    /// asked before (`risky_refused`). The words of the refusal; None — it may be taken.
     fn answer_refused(&self, origin: &Origin, id: &str, kind: Kind, answer: &Answer) -> Option<String> {
         let work = self.works.get(id)?;
         let hands = |answer: &Answer| matches!(answer, Answer::Yes | Answer::Fit | Answer::Edit | Answer::New);
         match (kind, answer) {
             (Kind::Permission | Kind::Question, answer) => {
-                let words = &pack::of(self.lang(&origin.device)).work.system;
                 // Judged by what it asks: a permission as one, the work's own question as words to the work.
-                if let Some(refused) = self.agent_refused(origin, self.answer_reach(&work, kind), words.admin_only) {
-                    return Some(refused);
-                }
-                let yes = matches!(answer, Answer::Yes | Answer::Fit);
-                let dangerous = work.question.as_ref().is_some_and(|question| question.dangerous);
-                (yes && dangerous && origin.via == super::origin::Via::Voice).then(|| words.tap_only.to_string())
+                self.may_not_answer(origin, &work, kind, matches!(answer, Answer::Yes | Answer::Fit))
             }
             (Kind::Wait | Kind::Budget | Kind::Hand, Answer::HandTo { .. }) => self.hand_refused(origin, &work),
             (Kind::Hand | Kind::Cloud, answer) if hands(answer) => self.hand_refused(origin, &work),
             _ => None,
         }
+    }
+
+    /// A yes to a dangerous question that does not count from where it came, or as it was said (talk/allow.rs), before
+    /// anything is taken: a work's question of this kind, and «Запуск платный: … Запускать?», whose `id` is the run's.
+    fn risky_refused(&self, origin: &Origin, id: &str, kind: Kind, answer: &Answer, yes: Yes) -> Option<Refused> {
+        if kind == Kind::Run {
+            return answer.agrees_to_run().then(|| self.run_refused(origin, id, yes))?;
+        }
+        if !matches!(answer, Answer::Yes | Answer::Fit | Answer::Raise) {
+            return None;
+        }
+        let work = self.works.get(id)?;
+        // The device's own question about the work («Удалить черновик?») is not the one the work keeps.
+        (work.question.as_ref()?.kind == Some(kind)).then_some(())?;
+        // Somebody who may not answer here at all hears that, not how to say it.
+        if self.may_not_answer(origin, &work, kind, true).is_some() {
+            return None;
+        }
+        self.yes_refused(origin, &work, yes)
     }
 
     /// A work's question answered by a button on the page «Работы» (docs/plans/router-and-works.md, decision 17): the
@@ -1446,17 +1587,15 @@ impl TalkLayer {
     pub async fn answer_work(&self, origin: Origin, id: &str, answer: Answer) -> Option<String> {
         let work = self.works.get(id)?;
         // A gate kept on a paused work (by «Не сейчас» or by silence, docs/plans/projects-board.md §4): the answer goes
-        // to it as words, and it goes on. Only the home's admin answers; a dangerous yes only by a tap.
+        // to it as words, and it goes on. Who may answer and from where is asked as for any other.
         if work.state.paused() && work.question.as_ref().is_some_and(super::works::Question::kept) {
-            let words = &pack::of(self.lang(&origin.device)).work.system;
             let kind = work.question.as_ref().and_then(|question| question.kind).unwrap_or(Kind::Permission);
-            if let Some(refused) = self.agent_refused(&origin, self.answer_reach(&work, kind), words.admin_only) {
+            let yes = matches!(answer, Answer::Yes | Answer::Fit);
+            if let Some(refused) = self.may_not_answer(&origin, &work, kind, yes) {
                 return Some(refused);
             }
-            let yes = matches!(answer, Answer::Yes | Answer::Fit);
-            let dangerous = work.question.as_ref().is_some_and(|question| question.dangerous);
-            if yes && dangerous && origin.via == super::origin::Via::Voice {
-                return Some(words.tap_only.to_string());
+            if let Some(refused) = yes.then(|| self.yes_refused(&origin, &work, Yes::default())).flatten() {
+                return Some(refused.said);
             }
             if !matches!(answer, Answer::Yes | Answer::Fit | Answer::No) {
                 return None;
@@ -1467,6 +1606,13 @@ impl TalkLayer {
         }
         // The gate `publish` of an ended folder work (docs/plans/projects-board.md, §5): the hub's own question.
         if Self::asks_publish(&work) {
+            let yes = answer == Answer::Yes;
+            if let Some(refused) = self.may_not_answer(&origin, &work, Kind::Permission, yes) {
+                return Some(refused);
+            }
+            if let Some(refused) = yes.then(|| self.yes_refused(&origin, &work, Yes::default())).flatten() {
+                return Some(refused.said);
+            }
             self.acted_on(&origin.device, id);
             return match answer {
                 Answer::Yes => self.publish_answer(id, true),
@@ -1491,8 +1637,8 @@ impl TalkLayer {
 
     /// A reply to a work system's question that expects a choice or words (docs/plans/onboarding-computer.md, part I),
     /// given by its button or its field: it goes to the work's executor as it is, and its words stand in the task's talk
-    /// as the person's own. Only the home's admin answers; a dangerous «yes» only by a tap. None — the work asks nothing
-    /// of the kind now.
+    /// as the person's own. Who may answer, and whether a dangerous «yes» counts from there, is asked as for any other.
+    /// None — the work asks nothing of the kind now.
     pub async fn reply_work(&self, origin: Origin, id: &str, reply: super::system::Reply) -> Option<String> {
         let words = &pack::of(self.lang(&origin.device)).work.system;
         // Once answered, the question is gone with what its options said.
@@ -1529,20 +1675,23 @@ impl TalkLayer {
         let words = &pack.work.system;
         // Judged by what it asks (the hand check of 11.12, R1): the household's voice answers the work's own question
         // as the admin's «Поручать агенту» lets it reach the work, and a permission only as one.
-        if let Some(refused) = self.agent_refused(&origin, self.answer_reach(&work, kind), words.admin_only) {
+        let agrees = question.agrees(&reply);
+        if let Some(refused) = self.may_not_answer(&origin, &work, kind, agrees) {
             return Some(Replied::Refused(refused));
+        }
+        if agrees {
+            let yes = Yes { named: None, always: question.for_good(&reply) };
+            if let Some(refused) = self.yes_refused(&origin, &work, yes) {
+                return Some(Replied::Refused(refused.said));
+            }
         }
         let Some(executor) = self.executor(&work.executor) else {
             return Some(Replied::Refused(words.gone.to_string()));
         };
-        let by_voice = origin.via == super::origin::Via::Voice;
         if kept {
-            if question.dangerous && by_voice && question.lets(&reply) {
-                return Some(Replied::Not(super::executor::NotAnswered::Dangerous));
-            }
             return self.answer_kept(id, &reply, &who_of(&origin)).map(Replied::Answered);
         }
-        let took = match executor.answer_reply(&work, reply.clone(), by_voice) {
+        let took = match executor.answer_reply(&work, reply.clone()) {
             // Its run ended asking (layer 1's waiting) and nothing of it holds the question now: the answer goes on in
             // the same work, as a new turn of its talk.
             Err(super::executor::NotAnswered::Gone) if !work.going() && executor.goes_on_after(&work) => {
@@ -1587,7 +1736,7 @@ impl TalkLayer {
         match self.reply_to_question(origin.clone(), &work.id, reply)? {
             Replied::Answered(said) => {
                 // The phrase went into the work, as words added do.
-                self.touch(&origin.device, &work.id);
+                self.touch(origin, &work.id);
                 Some(said)
             }
             Replied::Refused(said) => Some(said),
@@ -1618,17 +1767,19 @@ enum Replied {
     Not(super::executor::NotAnswered),
 }
 
-/// What became of a work's line at the computer's door (layer 5 of docs/plans/continuous-talk-b9-fixes.md).
+/// What became of a work's line at a door (layer 5 of docs/plans/continuous-talk-b9-fixes.md).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DoorTold {
     /// Said to its end.
     Said,
+    /// Not heard to its end: shown, cut, or the ear closed first. It may be said once more.
+    Unsaid,
     /// It waited longer than `late` to be said: let go.
     Late,
 }
 
 /// The outbox's key of a door's line: the door, and when the line was first meant.
-fn door_idem(at: u64) -> String {
+pub(super) fn door_idem(at: u64) -> String {
     format!("door:{at}")
 }
 
@@ -1670,12 +1821,7 @@ pub(super) fn stale_line(works: &[Work], work: &Work, line: &super::works::WorkL
 /// The device a work was touched on last (docs/plans/audio-interface-3.md, «Н1»): where its last phrase came from —
 /// its start, a note, «и ещё…» —, so that its «Готово» is said there; where it began, when nothing came after.
 pub fn touched_on(work: &Work) -> &str {
-    work.notes
-        .iter()
-        .map(|note| (note.origin.device.as_str(), note.at))
-        .chain([(work.device(), work.started_at)])
-        .max_by_key(|(_, at)| *at)
-        .map_or(work.device(), |(device, _)| device)
+    super::thinking::last_device(work)
 }
 
 /// The skill an agent's work wrote last, kept off until the person's «да» (stage 3 of
@@ -1858,6 +2004,19 @@ mod tests {
     use crate::core::events::EventBus;
     use crate::talk::origin::Activator;
     use crate::talk::works::{lines, NewWork, WorkLine, FOLDER};
+
+    /// What a card's button may not say: a press sends it as the person's own words.
+    #[test]
+    fn a_button_may_not_say_what_a_question_hears_as_its_answer() {
+        for answer in ["Да", "да!", "Yes", "Давай", "Нет", "Да, отправляй", "Второй", "Продолжай", "Ok"]
+        {
+            assert!(answers_a_question(answer), "{answer}");
+        }
+        for phrase in ["Сеансы", "Сравнить цены", "Ещё фильмы", "Только сегодня", "More films", "Сеансы: Тихий берег"]
+        {
+            assert!(!answers_a_question(phrase), "{phrase}");
+        }
+    }
 
     /// An end asks by the sign its last sentence ends with, in any script, never by its words (layer 1): the
     /// sentence that asks, past quotes and a list's mark; an end with no sign asks nothing a rule can tell.
@@ -2051,6 +2210,28 @@ mod tests {
         }
     }
 
+    /// A work's line as a door's notice; said until when.
+    fn at_door(layer: &TalkLayer, work: &Work, text: &str) -> Option<u64> {
+        layer.door_line(work, COMPUTER, line_notice(work, text))?.until
+    }
+
+    fn line_notice(work: &Work, text: &str) -> Notice {
+        use crate::door::{Expects, NoticeWhy, Urgency};
+        Notice {
+            notice: format!("work:{}", work.id),
+            text: text.into(),
+            speaker: None,
+            why: NoticeWhy::WorkReady,
+            work: Some(work.id.clone()),
+            question: None,
+            urgency: Urgency::Now,
+            to: None,
+            until: None,
+            expects: Expects::Free,
+            waited: false,
+        }
+    }
+
     fn agent_task(layer: &TalkLayer, brief: &str, state: WorkState, line: &str) -> Work {
         let work = layer.works.create(NewWork {
             kind: crate::talk::works::SYSTEM,
@@ -2077,6 +2258,72 @@ mod tests {
             assert!(std::time::Instant::now() < end, "timed out waiting: {what}");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    }
+
+    /// Phones' calls as a test says them.
+    #[derive(Default)]
+    struct Calls(std::sync::Mutex<Option<&'static str>>);
+
+    impl crate::talk::PhoneEars for Calls {
+        fn open(&self, device: &str) -> bool {
+            self.0.lock().unwrap().is_some_and(|open| open == device)
+        }
+
+        fn computer_moved(&self) -> Option<String> {
+            self.0.lock().unwrap().map(str::to_string)
+        }
+    }
+
+    /// docs/plans/voiced-results.md, rules 2–4: a phone in a call says its line itself, so nothing else is put for it;
+    /// with the call over the line is in the chat alone and «Журнал» says so. What the computer's person asked goes to
+    /// the phone they talk on, waited for even at night.
+    #[tokio::test]
+    async fn a_phone_hears_its_result_in_the_call_and_has_it_in_the_chat_after() {
+        const PHONE: &str = "phone:p1";
+        let db = Arc::new(crate::storage::Db::memory());
+        let layer = TalkLayer::new(Some(db.clone()), EventBus::new());
+        let settings = Arc::new(crate::settings::service::SettingsService::new(db.clone(), EventBus::new()));
+        let hours = crate::settings::definitions::QuietHours { from: 0, to: 24 * 60 - 1 };
+        settings.set(&crate::settings::definitions::QUIET_HOURS, &hours, None).unwrap();
+        let outbox = crate::outbox::Outbox::new(db, settings, false, Arc::new(|| chrono_tz::UTC), Arc::new(|| None));
+        layer.set_outbox(&outbox);
+        let calls = Arc::new(Calls::default());
+        layer.set_phones(calls.clone());
+        let made = |device: &str, title: &str| {
+            let work = agent_task(&layer, title, WorkState::Done, "Борщ: полтора часа.");
+            layer.works.update(&work.id, |work| work.origin = Origin::station(device, true)).unwrap()
+        };
+
+        *calls.0.lock().unwrap() = Some(PHONE);
+        let on_phone = made(PHONE, "Рецепт борща");
+        layer.ready_aloud(&on_phone);
+        assert!(outbox.journal(None, 10).is_empty(), "the phone's door says it: no copy");
+        let said = layer
+            .door_line(&on_phone, PHONE, line_notice(&on_phone, "Борщ: полтора часа."))
+            .expect("said into the call");
+        assert!(said.waited, "they are in the call: at night too");
+        assert_eq!(outbox.journal(None, 10)[0].via.as_deref(), Some("door:phone:p1"));
+        assert_eq!(layer.ear_for(COMPUTER), PHONE, "the computer's person talks on the phone");
+
+        *calls.0.lock().unwrap() = None;
+        assert_eq!(layer.ear_for(COMPUTER), COMPUTER);
+        let after = made(PHONE, "Меню на неделю");
+        layer.ready_aloud(&after);
+        let source = crate::outbox::sources::work(&after.id);
+        let kept = outbox.journal(Some(&source), 10);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].via.as_deref(), Some("chat"), "the call is over: the chat has it");
+    }
+
+    /// docs/plans/voiced-results.md, rule 4: a station that did not say the line to its end did not say it.
+    #[tokio::test]
+    async fn a_station_that_was_not_heard_did_not_say_it() {
+        let layer = TalkLayer::new(Some(Arc::new(crate::storage::Db::memory())), EventBus::new());
+        layer.set_turns(Arc::new(Mute(Default::default())));
+        let work = agent_task(&layer, "Рецепт борща", WorkState::Done, "Борщ: полтора часа.");
+        assert!(!layer.clone().said_on_station(work.id.clone(), true).await);
+        layer.works.update(&work.id, |work| work.said_at = Some(now_ms())).unwrap();
+        assert!(layer.clone().said_on_station(work.id, true).await, "said before");
     }
 
     /// Findings 17 and 18 of the hand check of 09.12: a failure the station did not say (no callback) stays on the
@@ -2123,9 +2370,9 @@ mod tests {
         let layer = TalkLayer::new(Some(db.clone()), EventBus::new());
         let made = agent_task(&layer, "Создай заметку покупки", WorkState::Done, "Готово: заметка «Покупки».");
         let text = "Готово: заметка «Покупки».";
-        let until = layer.door_line(&made, COMPUTER, text, false).expect("a fresh line is said");
+        let until = at_door(&layer, &made, text).expect("a fresh line is said");
         assert!(until > now_ms() && until <= now_ms() + crate::talk::windows::LATE);
-        assert_eq!(layer.door_line(&made, COMPUTER, text, false), Some(until), "the same line, the same age");
+        assert_eq!(at_door(&layer, &made, text), Some(until), "the same line, the same age");
         assert_eq!(layer.works.get(&made.id).unwrap().lines.len(), 1);
         layer.door_told(&made.id, COMPUTER, DoorTold::Said);
         assert!(layer.works.get(&made.id).unwrap().lines[0].said_at.is_some());
@@ -2144,11 +2391,11 @@ mod tests {
             };
             work.lines.push(line);
         });
-        assert_eq!(layer.door_line(&late, COMPUTER, text, false), None, "too old to say");
+        assert_eq!(at_door(&layer, &late, text), None, "too old to say");
         assert_eq!(layer.works.get(&late.id).unwrap().lines[0].dropped.as_deref(), Some(lines::OLD));
         // A line the ear let go as it waited: the same record.
         let waited = agent_task(&layer, "Найди рецепт", WorkState::Done, "Готово: рецепт.");
-        assert!(layer.door_line(&waited, COMPUTER, "Готово: рецепт.", false).is_some());
+        assert!(at_door(&layer, &waited, "Готово: рецепт.").is_some());
         layer.door_told(&waited.id, COMPUTER, DoorTold::Late);
         assert_eq!(layer.works.get(&waited.id).unwrap().lines[0].dropped.as_deref(), Some(lines::OLD));
         crate::course::flush(&db);

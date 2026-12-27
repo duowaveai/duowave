@@ -5,8 +5,8 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { api, can, problemOf, type HomeZone, type QuietHours, type SleepView } from '../../api';
-import { tr } from '../../i18n';
+import { api, can, problemOf, type HomeZone, type OutboxSettings, type QuietHours, type SleepView } from '../../api';
+import { locale, tr } from '../../i18n';
 import { DayPicture, type DayMark } from '../../kit/day-picture';
 import { KGlobe } from '../../kit/icons';
 import { Note, Row, Section, SkeletonRows, Toggle } from '../../kit/parts';
@@ -36,6 +36,8 @@ export function TimePage() {
     const clock = useClockSchedule();
     const [quiet, setQuiet] = useState<QuietHours | null>(null);
     const [last, setLast] = useState<QuietHours>(USUAL);
+    /** «Не беспокоить»: until when; null: off; undefined: an older gateway has no switch for it. */
+    const [dnd, setDnd] = useState<number | null | undefined>(undefined);
     const [zone, setZone] = useState<HomeZone | null>(null);
     const [sleep, setSleep] = useState<SleepView | null>(null);
     const [picking, setPicking] = useState(false);
@@ -43,8 +45,9 @@ export function TimePage() {
     const [error, setError] = useState<string | null>(null);
     const [ready, setReady] = useState(false);
 
-    const take = (settings: { quiet: QuietHours; zone?: HomeZone }) => {
+    const take = (settings: Pick<OutboxSettings, 'quiet' | 'zone' | 'dndUntil'>) => {
         setQuiet(settings.quiet);
+        setDnd(settings.dndUntil);
         if (settings.quiet.from !== settings.quiet.to) setLast(settings.quiet);
         setZone(settings.zone ?? null);
     };
@@ -64,7 +67,7 @@ export function TimePage() {
         return () => abort.abort();
     }, [panel.version]);
 
-    const save = (job: () => Promise<{ quiet: QuietHours; zone?: HomeZone }>, undo?: () => void) => {
+    const save = (job: () => Promise<OutboxSettings>, undo?: () => void) => {
         setBusy(true);
         setError(null);
         job()
@@ -111,6 +114,13 @@ export function TimePage() {
                         onDone={setHours}
                     />
                     <Section group label={t.quiet}>
+                        {dnd !== undefined && (
+                            <Row
+                                title={t.dnd}
+                                sub={dnd ? t.dndOn(new Date(dnd).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', timeZone: home })) : t.dndOff}
+                                end={<Toggle checked={!!dnd} label={t.dnd} disabled={busy || !mayEdit} onChange={(next) => save(() => api.setDoNotDisturb(next))} />}
+                            />
+                        )}
                         <Row
                             title={t.quiet}
                             sub={on ? t.quietAbout : t.quietOff}

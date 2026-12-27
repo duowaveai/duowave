@@ -134,8 +134,9 @@ pub struct Computer {
     pub calls: Arc<calls::CallsService>,
     /// The works in folders, the helper's heavy part (works): work folders, agents, work copies, journals of runs.
     pub works: Option<Arc<works::FolderWorks>>,
-    /// Claude Code run by hand as a work system (works/plugs/claude.rs): its sessions, heard by its hooks.
-    pub claude: Option<Arc<works::plugs::claude::ClaudeByHand>>,
+    /// The programs whose sessions a person begins by hand, as work systems (works/plugs/sessions): Claude Code, and
+    /// those of the store's cards, heard by their hooks.
+    pub sessions: Option<Arc<works::plugs::sessions::SessionSystems>>,
     /// What the home asks of this computer (`home::computer::ComputerHome`): its stations, its shop and voice lab,
     /// its link.
     pub home: Arc<home::computer::Computer>,
@@ -184,7 +185,7 @@ pub struct Building {
     models: Option<Arc<models::ModelsService>>,
     calls: Option<Arc<calls::CallsService>>,
     works: Option<Arc<works::FolderWorks>>,
-    claude: Option<Arc<works::plugs::claude::ClaudeByHand>>,
+    sessions: Option<Arc<works::plugs::sessions::SessionSystems>>,
     own_agent: Option<Arc<own_agent::OwnAgent>>,
     dictation: Option<Arc<dictation::DictationService>>,
     meetings: Option<Arc<meetings::MeetingsService>>,
@@ -249,9 +250,9 @@ impl Building {
                     local.gpu,
                 );
                 // It hears the household's language (unless ASR_LANGUAGE says one), read from the setting itself:
-                // the models' shop looks again when it changes (models).
+                // the models' shop looks again when it changes (models). A new home's guessed one fetches nothing.
                 let household = base.settings.clone();
-                options.household = Arc::new(move || crate::locale::household(&household));
+                options.household = Arc::new(move || crate::locale::settled(&household));
                 match LocalAsr::new(options) {
                     Ok(asr) => Some(asr),
                     Err(error) => {
@@ -302,6 +303,9 @@ impl Building {
         let vad = dictation::vad(&config.speech.vad);
         let dictation = dictation::DictationService::new(base.settings.clone(), vad.clone());
         dictation.set_hearings(dictation::hearing::Hearings { local: local_asr.clone(), ..Default::default() });
+        // A dictation's sound stays in DATA_DIR/dictation until its text is delivered.
+        dictation
+            .keep_in(config.data_dir.clone().unwrap_or_else(|| std::path::PathBuf::from("data")).join("dictation"));
         self.dictation = Some(dictation);
         let meetings =
             meetings::MeetingsService::new(base.settings.clone(), base.db.clone(), config.data_dir.clone(), vad);
@@ -494,26 +498,27 @@ impl Building {
         folder_executor.attach(works.clone());
         // Our runner is the system `duowave` too (works/system.rs): what the contract asks of every system.
         systems.add(works::system::DuowaveSystem::new(works.clone()));
-        // Claude Code run by hand (works/plugs/claude.rs): the sessions a person begins in a terminal, quiet until
-        // watched (docs/plans/work-systems.md, stage 3).
-        let program = Arc::downgrade(&works);
-        let claude = Arc::new(works::plugs::claude::ClaudeByHand::new(Arc::new(move || {
-            program.upgrade().and_then(|works| works.claude_program())
-        })));
-        // Its own runs in the works' copies are DuoWave's, not begun outside.
-        claude.ours_under(works.root().to_path_buf());
-        if let Ok(real) = works.root().canonicalize() {
-            claude.ours_under(real);
-        }
-        // Its sessions in the event log, the watch rules before their tool calls, the lessons of their folder
-        // (docs/plans/course-and-lessons.md).
-        claude.attach(works::plugs::claude::Course::new(
-            base.db.clone(),
-            base.settings.clone(),
-            Some(works.watch.clone()),
-        ));
-        systems.add(claude.clone());
-        self.claude = Some(claude);
+        // The sessions a person begins in a terminal (works/plugs/sessions), quiet until watched: Claude Code's, and
+        // those of the store's cards with a block `sessions` (docs/plans/agent-sessions.md).
+        let sessions = {
+            let (program, find) = (Arc::downgrade(&works), Arc::downgrade(&works));
+            let search = config.app.find_systems;
+            // DuoWave's own runs in the works' copies are not begun outside.
+            let mut ours = vec![works.root().to_path_buf()];
+            ours.extend(works.root().canonicalize().ok());
+            works::plugs::sessions::SessionSystems::new(
+                systems,
+                Arc::new(move || program.upgrade().and_then(|works| works.claude_program())),
+                Arc::new(move |id: &str, name: &str| {
+                    find.upgrade().and_then(|works| works.program_of(id, name, search))
+                }),
+                ours,
+                // Their sessions in the event log, the watch rules before their steps, the lessons of their folder
+                // (docs/plans/course-and-lessons.md).
+                works::plugs::sessions::Course::new(base.db.clone(), base.settings.clone()),
+            )
+        };
+        self.sessions = Some(sessions.clone());
         // The systems led by the command plug (works/plugs/cards.rs): bb and T3 Code come with DuoWave, each ready
         // once its program is found; a card from MagicPlace with a block `system` adds one, or takes the place of the
         // bundled one with its id (docs/plans/work-systems.md, stage 4).
@@ -534,15 +539,20 @@ impl Building {
             let host = Arc::downgrade(plugins);
             systems.set_refresh(Arc::new(move || {
                 let Some(host) = host.upgrade() else { return };
-                let blocks = host
-                    .agent_cards()
-                    .into_iter()
-                    .filter_map(|(id, title, _, card)| {
-                        let block = card.system?;
-                        Some(works::plugs::cards::CardBlock { id, title, program: card.program.name, block })
-                    })
-                    .collect();
-                cards.sync(blocks);
+                let mut led = Vec::new();
+                let mut heard = Vec::new();
+                for (id, title, _, card) in host.agent_cards() {
+                    let program = card.program.name;
+                    if let Some(block) = card.sessions {
+                        let (id, title, program) = (id.clone(), title.clone(), program.clone());
+                        heard.push(works::plugs::cards::CardBlock { id, title, program, block });
+                    }
+                    if let Some(block) = card.system {
+                        led.push(works::plugs::cards::CardBlock { id, title, program, block });
+                    }
+                }
+                cards.sync(led);
+                sessions.sync(heard);
             }));
         }
         {
@@ -584,14 +594,30 @@ impl Building {
     }
 
     /// The characters' voices on this computer (characters/voices.rs): the voice lab's, the shop's.
-    pub fn characters(&self, characters: &Arc<crate::characters::CharactersService>, settings: &Arc<SettingsService>) {
+    /// A simple voice stands in for a cloned one that is late or down.
+    pub fn characters(
+        &self,
+        characters: &Arc<crate::characters::CharactersService>,
+        settings: &Arc<SettingsService>,
+        voice: &VoiceService,
+    ) {
         let voice_lab = self.voice_lab.clone().expect(MADE);
-        characters.link_voices(characters::voices::CharacterVoices::new(
+        let models = self.models.clone().expect(MADE);
+        let voices = characters::voices::CharacterVoices::new(
             voice_lab.clone(),
-            self.models.clone().expect(MADE),
+            models.clone(),
             Arc::new(links::voice::LabVoices(voice_lab)),
             settings.clone(),
-        ));
+        );
+        if let Some(own) = voice.own_speech() {
+            own.set_stand_in(Arc::new(links::voice::SimpleVoice {
+                models,
+                voices: voices.clone(),
+                characters: Arc::downgrade(characters),
+                server: self.managed_tts.clone(),
+            }));
+        }
+        characters.link_voices(voices);
     }
 
     /// The emergency words' way back on a computer's gateway (gateway/uniproxy/rescue.rs): over SSH, as «Вернуть к
@@ -717,7 +743,7 @@ impl Building {
             models,
             calls: self.calls.expect(MADE),
             works: self.works,
-            claude: self.claude,
+            sessions: self.sessions,
             home,
             voice: std::sync::OnceLock::new(),
             voice_share: std::sync::OnceLock::new(),
@@ -843,6 +869,8 @@ impl Computer {
         if let Some(tts) = &self.managed_tts {
             tts.shutdown().await;
         }
+        // Its downloads stop too: the next gateway goes on with the voice that waits.
+        self.models.shutdown().await;
         // The agent's machine is asked to stop and given a little time; it ends with the process anyway.
         self.own_agent.shutdown().await;
     }
@@ -1148,7 +1176,7 @@ provides! {
     station_connect: Arc<stations::connect::station_connect::StationConnectService>,
     calls: Arc<calls::CallsService>,
     works: Option<Arc<works::FolderWorks>>,
-    claude: Option<Arc<works::plugs::claude::ClaudeByHand>>,
+    sessions: Option<Arc<works::plugs::sessions::SessionSystems>>,
     station_gateway: Arc<placement::watch::StationGateways>,
     moves: Arc<placement::moves::MovesService>,
     clients: Arc<helpers::clients::Clients>,

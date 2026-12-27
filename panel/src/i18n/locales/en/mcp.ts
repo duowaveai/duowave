@@ -15,6 +15,7 @@ const en: Translation<typeof ru> = {
     toolsSummary: (on: number, total: number) => `Tools turned on: ${on} of ${total}`,
     toolsChanged: (n: number) => `Changed: ${n}`,
     instructionsWait: 'The instructions wait for approval',
+    windowsWait: 'Windows wait for approval',
 
     addTitle: 'Add an MCP server',
     addAbout: 'Ready-made ones are tested already. Your own ones you connect at your own judgement.',
@@ -161,6 +162,10 @@ const en: Translation<typeof ru> = {
     windowNotRead: 'The window’s addresses will be known once it opens.',
     windowAsked: (list: string) => `The window asks for new addresses: ${list}. Until then it works without them.`,
     windowApprove: 'Allow the addresses',
+    windowWaits: 'This tool now has a window. Until you allow it, the tool answers in words.',
+    windowAllow: 'Allow the window',
+    serverWindows: 'This server has windows. It changes its tools together with them, so for now it answers in words. Once windows are shown, turn the changed tools on again.',
+    serverWindowsShow: 'Show windows',
     tryIt: 'Try it',
     argsLabel: (title: string) => `Arguments of ${title}`,
     call: 'Call',

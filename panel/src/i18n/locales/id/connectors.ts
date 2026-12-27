@@ -179,6 +179,11 @@ const id: PartialTranslation<typeof ru> = {
     signedInKey: 'Selesai, dibayar dengan kunci API',
     signedOut: (title: string) => `Belum. Buka “${title}” di terminal dan masuk.`,
     signInThere: (title: string) => `“${title}” memeriksa sendiri status masuknya. Masuk di sana lewat terminal.`,
+    signedOutShort: 'Belum',
+    openSignin: 'Buka halaman masuk',
+    openSigninAgain: 'Masuk lagi',
+    signinOpened: 'Proses masuk terbuka di terminal pada komputer rumah. Masuklah di sana. DuoWave tidak melihat kata sandi maupun kodenya.',
+    signedUntil: (at: string) => `Berlaku sampai ${at}`,
     signInUnknown: 'Tidak bisa diperiksa',
     noKey: 'Kunci belum ada. Masukkan di bawah.',
     factWhy: 'Kenapa belum siap',
@@ -198,18 +203,19 @@ const id: PartialTranslation<typeof ru> = {
     pathPlaceholder: '/usr/local/bin/claude',
     terms: (title: string) => `Ketentuan “${title}”`,
     byHandTitle: 'Di terminal',
-    byHandAbout:
-        'DuoWave melihat sesi Claude Code yang Anda jalankan sendiri dan menjawab “bagaimana kabarnya”. Plugin DuoWave untuk Claude Code menambahkan sisanya: pertanyaan izin lewat suara, akhir giliran dan tambahan tugas. Pasang sendiri dengan dua perintah di terminal. Menghapusnya juga sama caranya.',
+    byHandAbout: (title: string) =>
+        `DuoWave melihat sesi ${title} yang Anda jalankan sendiri dan menjawab “bagaimana kabarnya”. Plugin DuoWave untuk ${title} menambahkan sisanya: pertanyaan izin lewat suara, akhir giliran dan tambahan tugas. Pasang sendiri dengan perintah di terminal. Menghapusnya juga sama caranya.`,
     byHandShow: 'Tampilkan perintah',
     byHandInstall: 'Pasang plugin',
     byHandRemove: 'Hapus plugin',
-    byHandElsewhere: (path: string) => `Claude Code sudah mengenal plugin DuoWave lain, dari folder ${path}. Hapus dulu dengan perintah «Hapus plugin», lalu pasang yang ini.`,
+    byHandElsewhere: (title: string, path: string) => `${title} sudah mengenal plugin DuoWave lain, dari folder ${path}. Hapus dulu dengan perintah «Hapus plugin», lalu pasang yang ini.`,
     byHandOldLine: 'Plugin DuoWave perlu diperbarui',
-    byHandOld: (heard: string, need: string) =>
-        `Plugin DuoWave untuk Claude Code sudah usang: terpasang versi ${heard}, butuh ${need}. Selama belum diperbarui, DuoWave tidak melihat langkah di sesi terminal dan tidak bisa menghentikan langkah berbahaya sebelum dijalankan.`,
+    byHandOld: (title: string, heard: string, need: string) =>
+        `Plugin DuoWave untuk ${title} sudah usang: terpasang versi ${heard}, butuh ${need}. Selama belum diperbarui, DuoWave tidak melihat langkah di sesi terminal dan tidak bisa menghentikan langkah berbahaya sebelum dijalankan.`,
     byHandUpdate: 'Perbarui plugin',
-    byHandUpdated: 'Plugin diperbarui. Berfungsi di sesi Claude Code yang dimulai setelah ini.',
+    byHandUpdated: (title: string) => `Plugin diperbarui. Berfungsi di sesi ${title} yang dimulai setelah ini.`,
     byHandUpdateByHand: 'Tidak bisa diperbarui dari sini. Jalankan perintah ini di terminal.',
+    byHandInside: (title: string) => `Lalu buka “${title}” dan masukkan perintah ini di sana satu per satu. Program akan bertanya apakah Anda memercayai plugin ini.`,
     agentsMoved: 'Agen dan sistem pekerjaan ada di “Koneksi”.',
 };
 

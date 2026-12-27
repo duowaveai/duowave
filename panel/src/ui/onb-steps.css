@@ -1,0 +1,257 @@
+/* The four first screens (docs/plans/onboarding-simple.md; screens/onb/hi.tsx, agent-step.tsx, perms.tsx, first.tsx,
+   dictation-step.tsx, done.tsx) and their windows. The screens stand under .onb and their rules say so; a window is a
+   portal outside of it, so its parts (.os-form, .os-way, .os-steps…) stand alone. Only the panel's colours (--k-*),
+   so both themes are one set of rules; the moving picture has its own file (onb-scene.css). */
+
+/* ─── Words common to the screens ─── */
+.onb .os-hi h1, .onb .os-work h1, .onb .os-perms h1, .onb .os-done h1 { margin: 0; font: 600 34px/42px var(--k-font-head); letter-spacing: -0.02em; text-wrap: balance; color: var(--k-text); }
+.onb .os-lead { margin: 0; font-size: 17px; line-height: 26px; color: var(--k-sub); }
+.onb .os-link { padding: 0; border: 0; background: none; color: var(--k-text); font: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--k-line); cursor: pointer; }
+.onb .os-link:hover { text-decoration-color: currentColor; }
+.onb .os-link:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 3px; border-radius: 4px; }
+.onb .os-card { display: flex; flex-direction: column; gap: 14px; padding: 26px; border-radius: 20px; background: var(--k-surface); box-shadow: var(--k-ring); min-width: 0; color: var(--k-text); }
+.onb .os-card h2 { margin: 0; font: 600 22px/28px var(--k-font-head); letter-spacing: -0.01em; }
+.onb .os-card p { margin: 0; font-size: 14px; line-height: 21px; color: var(--k-sub); }
+.os-line { display: flex; align-items: center; gap: 8px; }
+.os-line > .k-input { flex: 1; min-width: 0; }
+.os-cap { display: block; font-size: 13px; line-height: 18px; font-weight: 500; }
+.os-letters { font-size: 13px; line-height: 16px; font-weight: 600; }
+
+/* The frame's quiet button and the grey «Дальше» that still can be pressed */
+.onb .onb-adv { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.onb .onb-next.is-soft { opacity: 0.72; }
+.onb .onb-next.is-soft:hover { opacity: 1; }
+
+/* ─── «Привет» and «Начнём с диктовки»: the words at the left, one card at the right ─── */
+.onb .os-hi { width: 100%; max-width: 1152px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); gap: 72px; align-items: center; }
+.onb .os-hi.is-one { max-width: 640px; grid-template-columns: minmax(0, 1fr); }
+.onb .os-hello { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; min-width: 0; }
+.onb .os-hi h1 { font-size: 44px; line-height: 50px; }
+.onb .os-hello .os-lead { max-width: 500px; font-size: 18px; line-height: 27px; }
+.onb .os-face { display: block; margin-left: -10px; }
+.onb .os-face .oh1-face { width: 84px; height: 84px; }
+.onb .os-can { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 0; padding: 0; list-style: none; }
+.onb .os-can li { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 13px; border-radius: var(--k-r-pill); background: var(--k-chip); color: var(--k-text); font-size: 14px; line-height: 20px; white-space: nowrap; }
+.onb .os-can svg { color: var(--k-accent-text); }
+
+/* Hearing and voice go under the name where both do not fit in one row. */
+.onb .os-machine { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; width: 100%; max-width: 560px; box-sizing: border-box; margin-top: 8px; padding: 14px 20px 14px 14px; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); }
+.onb .os-machine .oh1-art { width: 104px; height: 62px; }
+.onb .os-machine-text { flex: 999 1 150px; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.onb .os-machine-text b { font-size: 15px; line-height: 21px; font-weight: 600; color: var(--k-text); }
+.onb .os-parts { flex: 1 0 190px; display: flex; flex-direction: column; gap: 10px; }
+.onb .os-part { display: flex; flex-direction: column; gap: 5px; font-size: 13px; line-height: 18px; }
+.onb .os-part-line { display: flex; justify-content: space-between; gap: 10px; color: var(--k-text); }
+.onb .os-part-line > span + span { display: inline-flex; align-items: center; gap: 5px; color: var(--k-sub); font-variant-numeric: tabular-nums; }
+.onb .os-part-line > .is-ready { color: var(--k-accent-text); }
+.onb .os-part-line > .is-failed { color: var(--k-mark-warn); }
+.onb .os-bar { display: block; height: 3px; border-radius: 2px; background: var(--k-chip); overflow: hidden; }
+.onb .os-bar > span { display: block; height: 100%; border-radius: 2px; background: var(--k-accent); transition: width 0.4s; }
+.onb .os-bar.is-busy > span { width: 34%; animation: os-busy 1.4s ease-in-out infinite; }
+@keyframes os-busy { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+
+.onb .os-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.onb .os-side .os-signin { width: 100%; height: 52px; font-size: 16px; font-weight: 600; gap: 10px; }
+.onb .os-signin .duowave-mark { flex: none; }
+.onb .os-sign-note { font-size: 13px; line-height: 18px; color: var(--k-sub); text-align: center; }
+.onb .os-other { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; padding: 11px 14px; border: 0; border-radius: var(--k-r-inner); background: var(--k-chip); color: var(--k-text); font: inherit; text-align: left; cursor: pointer; }
+.onb .os-other:hover { background: var(--k-hover); }
+.onb .os-other:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.onb .os-other > span { flex: 1; min-width: 0; }
+.onb .os-other svg { flex: none; color: var(--k-sub); }
+.onb .os-other b, .onb .os-other small { display: block; }
+.onb .os-other b { font-size: 14px; line-height: 20px; font-weight: 500; }
+.onb .os-other small { font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.onb .os-under { margin: 0; padding: 0 26px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 14px; line-height: 20px; color: var(--k-sub); text-align: center; }
+.onb .os-under > span { font-size: 13px; line-height: 18px; }
+.onb .os-under.is-row { flex-direction: row; justify-content: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+
+.onb .os-dictate { width: 100%; max-width: 560px; box-sizing: border-box; padding: 20px; gap: 12px; }
+.onb .os-hold { display: flex; align-items: center; gap: 12px; }
+.onb .os-card.os-dictate .os-hold { font-size: 15px; line-height: 22px; color: var(--k-text); }
+.onb .os-dictate textarea { width: 100%; box-sizing: border-box; padding: 12px 14px; border: 0; border-radius: var(--k-r-inner); background: var(--k-chip); color: var(--k-text); font: inherit; font-size: 15px; line-height: 22px; resize: none; }
+.onb .os-dictate textarea:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 0; }
+.onb .os-dictate textarea::placeholder { color: var(--k-sub); }
+
+/* ─── «Кто делает работу» ─── */
+.onb .os-work, .onb .os-done { width: 100%; max-width: 1152px; display: flex; flex-direction: column; gap: 16px; }
+.onb .os-work > header, .onb .os-done > header { display: flex; flex-direction: column; gap: 4px; }
+.onb .os-agents { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.onb .os-agent { display: flex; align-items: center; gap: 18px; min-width: 0; padding: 16px; border: 0; border-radius: 16px; background: var(--k-surface); box-shadow: var(--k-ring); color: var(--k-text); font: inherit; font-size: 14px; line-height: 20px; text-align: left; cursor: pointer; transition: box-shadow 0.15s; }
+.onb .os-agent.is-static { cursor: default; }
+.onb .os-agent.is-on { box-shadow: 0 0 0 2px var(--k-accent); }
+.onb .os-agent:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 3px; }
+.onb .os-agent-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.onb .os-agent-text .k-sub { font-size: 13px; line-height: 18px; }
+.onb .os-agent-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 28px; }
+.onb .os-agent-top b { font: 600 18px/24px var(--k-font-head); }
+.onb .os-agent-pick { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px; border-radius: var(--k-r-pill); background: var(--k-chip); font-weight: 500; }
+.onb .os-agent.is-on .os-agent-pick { padding: 0; background: none; color: var(--k-accent-text); }
+.onb .os-cans { display: flex; flex-wrap: wrap; gap: 6px; }
+.onb .os-cans > span { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 7px; border-radius: 8px; background: var(--k-chip); font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.onb .os-cans > .is-yes { background: var(--k-tint-ok); color: var(--k-accent-text); }
+.onb .os-cans > .is-no { background: none; box-shadow: inset 0 0 0 1px var(--k-line); color: var(--k-sub); text-decoration: line-through; }
+
+.onb .os-found { display: flex; align-items: center; gap: 14px; width: 100%; box-sizing: border-box; padding: 11px 16px; border: 0; border-radius: 14px; background: var(--k-surface); box-shadow: var(--k-ring); color: var(--k-text); font: inherit; text-align: left; cursor: pointer; }
+.onb .os-found.is-static { cursor: default; }
+.onb button.os-found:hover { background: var(--k-hover); }
+.onb .os-found:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.onb .os-marks { display: flex; flex: none; gap: 6px; }
+.onb .os-marks i { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 10px; background: var(--k-chip); font-style: normal; }
+.onb .os-found-text { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.onb .os-found-text b { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--k-text); }
+.onb .os-found-go { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 500; }
+
+/* ─── Permissions ─── */
+.onb .os-perms { width: 100%; max-width: 920px; display: flex; flex-direction: column; gap: 18px; }
+.onb .os-perms > header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.onb .os-perms > header h1 { flex: 1 1 auto; }
+.onb .os-perms > header .os-lead { order: 3; flex: 0 0 100%; }
+.onb .os-pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 13px; border-radius: var(--k-r-pill); background: var(--k-tint-warn); color: var(--k-text); font-size: 14px; font-weight: 500; }
+.onb .os-pill.is-all { background: var(--k-tint-ok); color: var(--k-accent-text); }
+.onb .os-perm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.onb .os-perm { display: flex; flex-direction: column; gap: 10px; padding: 18px; border-radius: 20px; background: var(--k-surface); box-shadow: var(--k-ring); min-width: 0; max-width: 460px; }
+.onb .os-perm.is-turn { box-shadow: 0 0 0 2px var(--k-accent); animation: os-nag 1.6s ease-out infinite; }
+@keyframes os-nag { 0% { box-shadow: 0 0 0 2px var(--k-accent), 0 0 0 2px color-mix(in srgb, var(--k-accent) 50%, transparent); } 70%, 100% { box-shadow: 0 0 0 2px var(--k-accent), 0 0 0 16px transparent; } }
+.onb .os-perm h2 { margin: 4px 0 0; font: 600 20px/26px var(--k-font-head); }
+.onb .os-perm p { margin: 0; flex: 1; font-size: 14px; line-height: 21px; color: var(--k-sub); }
+.onb .os-perm .perm-pic { width: 100%; height: 214px; box-sizing: border-box; padding: 12px; border-radius: var(--k-r-inner); background: var(--k-chip); }
+.onb .os-perm .os-perm-btn { width: 100%; height: 52px; font-size: 16px; font-weight: 600; }
+.onb .os-perm-given { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 52px; border-radius: var(--k-r-pill); background: var(--k-tint-ok); color: var(--k-accent-text); font-size: 16px; font-weight: 600; }
+.onb .os-perm-line { margin: 0; font-size: 14px; line-height: 20px; color: var(--k-sub); }
+.onb .os-perm-line.is-warn { color: var(--k-text); }
+
+/* ─── The phrase: the key, its two ways, dictation ─── */
+.onb .os-keys, .onb .os-dict { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px 14px; border-radius: 16px; background: var(--k-surface); box-shadow: var(--k-ring); }
+.onb .os-dict { gap: 8px; font-size: 14px; line-height: 20px; }
+.onb .os-dict .k-sub, .onb .os-keys .k-sub { font-size: 13px; line-height: 18px; }
+.onb .os-dict b { font-weight: 600; }
+.onb .os-keys-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.onb .os-dict .os-keys-head { font-size: 14px; color: var(--k-text); }
+.onb .os-way-row { display: flex; align-items: flex-start; gap: 12px; }
+.onb .os-way-row > span + span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.onb .os-way-row b { display: flex; align-items: center; gap: 8px; font-size: 15px; line-height: 24px; font-weight: 600; }
+.onb .os-way-ico { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--k-chip); color: var(--k-accent-text); }
+.onb .os-change { position: relative; }
+.onb .os-pop { position: absolute; z-index: 5; top: calc(100% + 6px); right: 0; width: 304px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px; background: linear-gradient(var(--k-surface), var(--k-surface)), var(--bg); box-shadow: var(--k-shadow-window); color: var(--k-text); text-align: left; }
+.onb .os-pop.is-up { top: auto; bottom: calc(100% + 6px); }
+.onb .os-pop > b { font-size: 14px; line-height: 20px; font-weight: 600; }
+
+/* ─── «Готово»: what is ready, in a line ─── */
+.onb .os-readies { display: flex; flex-wrap: wrap; gap: 10px 0; padding: 14px 6px; border-radius: 16px; background: var(--k-surface); box-shadow: var(--k-ring); }
+.onb .os-ready { flex: 1 1 200px; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0 14px; }
+.onb .os-ready + .os-ready { border-left: 1px solid var(--k-line-soft); }
+.onb .os-ready i { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--k-chip); color: var(--k-sub); font-style: normal; }
+.onb .os-ready i.is-ok { background: var(--k-tint-ok); color: var(--k-accent-text); }
+.onb .os-ready i.is-warn { background: var(--k-tint-warn); color: var(--k-mark-warn); }
+.onb .os-ready i .k-spinner { width: 14px; height: 14px; }
+.onb .os-ready > span { min-width: 0; }
+.onb .os-ready b, .onb .os-ready small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onb .os-ready b { font-size: 14px; line-height: 20px; font-weight: 600; }
+.onb .os-ready small { font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.onb .os-done .om-pic { min-height: 148px; box-sizing: border-box; align-items: center; }
+.onb .os-done .om-pic .k-set-home-kind-art { max-width: 190px; height: 108px; }
+.onb .os-done .om-card-t { font-size: 17px; line-height: 24px; font-weight: 600; }
+.onb .os-done .om-card-s { font-size: 14px; line-height: 20px; }
+
+/* ─── The windows ─── */
+.os-form { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.os-foot-links { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.os-steps { margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; list-style: none; counter-reset: os; font-size: 15px; line-height: 22px; }
+.os-steps li { display: flex; gap: 12px; counter-increment: os; }
+.os-steps li::before { content: counter(os); flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--k-chip); font-size: 13px; line-height: 22px; font-weight: 600; text-align: center; }
+.os-page { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--k-sub); }
+.os-page-bar { align-self: stretch; display: flex; gap: 5px; padding: 9px 12px; border-radius: 12px 12px 0 0; background: var(--k-chip); box-shadow: inset 0 0 0 1px var(--k-line-soft); }
+.os-page-bar i { width: 8px; height: 8px; border-radius: 50%; background: var(--k-line); }
+.os-page-body { align-self: stretch; margin-top: -6px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px; border-radius: 0 0 12px 12px; background: var(--k-card); box-shadow: inset 0 0 0 1px var(--k-line-soft); color: var(--k-text); }
+.os-page-body b { font-size: 15px; line-height: 20px; font-weight: 600; text-align: center; }
+.os-page-btn { padding: 7px 18px; border-radius: var(--k-r-pill); background: var(--k-accent); color: var(--k-on-accent); font-size: 13px; line-height: 18px; font-weight: 600; }
+.os-ways { display: flex; flex-direction: column; gap: 8px; }
+.os-way { display: flex; align-items: flex-start; gap: 12px; width: 100%; box-sizing: border-box; padding: 13px 14px; border: 0; border-radius: 14px; background: var(--k-surface); box-shadow: var(--k-ring); color: var(--k-text); font: inherit; text-align: left; cursor: pointer; }
+.os-way:hover { background: var(--k-hover); }
+.os-way:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.os-way.is-on { box-shadow: 0 0 0 2px var(--k-accent); }
+.os-radio { flex: none; box-sizing: border-box; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--k-line); }
+.os-way.is-on .os-radio { border: 6px solid var(--k-accent); }
+.os-way-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 13px; line-height: 18px; }
+.os-way-text b { font-size: 15px; line-height: 21px; font-weight: 600; }
+.os-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.os-title-chip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+/* The lists of hearing and voices are a menu beside a line elsewhere; in a window they are its body. */
+.os-list > .onb-pop { position: static; width: auto; max-height: none; padding: 0; box-shadow: none; background: none; }
+.os-count { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; font-size: 14px; line-height: 20px; }
+.os-plugin { display: flex; flex-direction: column; gap: 10px; margin: 0 14px 14px 58px; padding: 12px 14px; border-radius: 12px; background: var(--k-chip); font-size: 13px; line-height: 19px; }
+.os-plugin-line { display: flex; align-items: center; gap: 10px; }
+.os-plugin-line > svg { flex: none; color: var(--k-accent-text); }
+.os-plugin-line > span { flex: 1; min-width: 0; }
+.os-plugin-act { display: flex; flex-wrap: wrap; gap: 8px; }
+.os-commands { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--k-surface); font: 12px/18px var(--k-font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.os-say { margin: 0; font-size: 15px; line-height: 22px; }
+.os-adv { display: flex; flex-direction: column; gap: 10px; }
+.os-adv-key { display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 20px; }
+.os-adv-key b { font-weight: 500; }
+/* The key list (onb/key-picker.tsx) and the microphone's row (onb/mic.tsx) as they look on a screen: their own rules
+   stand under .onb, and a window is outside of it. */
+.os-adv .oc-key { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.os-adv .oc-keys { display: flex; flex-wrap: wrap; gap: 6px; }
+.os-adv .oc-keycap { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; height: 40px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--k-chip); color: var(--k-text); font: inherit; font-size: 14px; line-height: 18px; font-weight: 600; cursor: pointer; }
+.os-adv .oc-keycap:hover { background: var(--k-hover); }
+.os-adv .oc-keycap:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.os-adv .oc-keycap.on { background: var(--k-ink); color: var(--k-on-ink); }
+.os-adv .oc-keycap.is-own:not(.on) { color: var(--k-sub); font-weight: 500; }
+.os-adv .oc-keycap.is-taken { box-shadow: 0 0 0 2px var(--k-mark-warn); }
+.os-adv .oc-keycap.is-waiting { animation: oc-key-wait 1.2s ease-in-out infinite; }
+.os-adv .oc-keycap.is-other { flex-direction: column; background: none; box-shadow: inset 0 0 0 1px var(--k-line); color: var(--k-sub); opacity: 0.6; cursor: not-allowed; }
+.os-adv .oc-keys-note { margin: 0; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.os-adv .oc-keys-note.is-problem { color: var(--k-text); }
+.os-adv .oc-mic-select { flex: 1; min-width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--k-text); font: inherit; font-size: 14px; }
+.os-adv .oc-mic-select:focus-visible { outline: 2px solid var(--k-ink); }
+.os-adv .oa-sound { background: var(--k-surface); }
+
+/* ─── Lower windows (a laptop of 13″): the same things closer ─── */
+@media (max-height: 820px) {
+    .onb .os-hi h1 { font-size: 38px; line-height: 44px; }
+    .onb .os-face .oh1-face { width: 72px; height: 72px; }
+    .onb .os-hello { gap: 12px; }
+    .onb .os-work h1, .onb .os-perms h1, .onb .os-done h1 { font-size: 28px; line-height: 34px; }
+    .onb .os-lead { font-size: 15px; line-height: 22px; }
+    .onb .os-work { gap: 12px; }
+    .onb .os-perm .perm-pic { height: 176px; }
+}
+
+/* ─── Narrow: one column ─── */
+@media (max-width: 980px) {
+    .onb .os-hi { grid-template-columns: minmax(0, 1fr); gap: 28px; max-width: 560px; }
+    .onb .os-agents { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+    .onb .os-hi h1 { font-size: 32px; line-height: 38px; }
+    .onb .os-work h1, .onb .os-perms h1, .onb .os-done h1 { font-size: 28px; line-height: 34px; }
+    .onb .os-lead { font-size: 15px; line-height: 22px; }
+    .onb .os-perms > header { gap: 8px 12px; }
+    .onb .os-hello .os-lead { font-size: 16px; line-height: 24px; }
+    .onb .os-card { padding: 20px; }
+    .onb .os-parts { flex: 1 1 100%; }
+    /* The picture stays: its name and choice beside it, the words under both. */
+    .onb .os-agent { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px 14px; align-items: center; padding: 14px; }
+    .onb .os-agent .ws-pic { zoom: 0.848; }
+    .onb .os-agent-text { display: contents; }
+    .onb .os-agent-text > * { grid-column: 1 / -1; }
+    .onb .os-agent-text > .os-agent-top { grid-column: 2; flex-direction: column; align-items: flex-start; gap: 5px; }
+    .onb .os-agent-pick { margin-left: 0; }
+    .onb .os-found-go { font-size: 0; }
+    .onb .os-ready { flex-basis: 100%; }
+    .onb .os-ready + .os-ready { border-left: 0; }
+    .onb .os-pop { right: -8px; width: min(304px, calc(100vw - 48px)); }
+    .onb .os-done .om-pic { min-height: 0; }
+    .onb .os-done .om-pic .k-set-home-kind-art { height: 64px; }
+    .os-plugin { margin-left: 14px; }
+    .os-plugin-line { flex-wrap: wrap; }
+}
+/* A phone: the frame's quiet button is its mark alone, the words stay for a screen reader. */
+@media (max-width: 540px) {
+    .onb .onb-foot .onb-adv { font-size: 0; gap: 0; padding: 0 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .onb .os-perm.is-turn, .onb .os-bar.is-busy > span { animation: none; }
+}

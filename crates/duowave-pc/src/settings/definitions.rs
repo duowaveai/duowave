@@ -208,10 +208,11 @@ pub enum DictationHearing {
     Cloud,
 }
 
-/// The dictation key when none was chosen: a combination needs no permission to be heard (owner's decision 3).
+/// The dictation key when none was chosen: a combination needs no permission to be heard (owner's decision 3). On a Mac
+/// ⌥Space, beside the talk's right ⌥ (the owner, 28.12).
 pub fn default_dictation_key() -> &'static str {
     if cfg!(target_os = "macos") {
-        "Alt+Shift+Space"
+        "Alt+Space"
     } else {
         "Control+Shift+Space"
     }

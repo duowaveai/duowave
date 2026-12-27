@@ -41,7 +41,41 @@ pub const PLAN: &str = "plan";
 pub const LIMIT: &str = "limit";
 pub const OTHER: &str = "other";
 
-/// The kind of a work system's question from its sheet (§4): a sum is a payment; a command (`code`, the icon
+/// «Free» as an agent writes it in place of a sum, in the home's languages.
+const FREE: &[&str] = &[
+    "бесплатно",
+    "безкоштовно",
+    "free",
+    "free of charge",
+    "kostenlos",
+    "gratis",
+    "gratuit",
+    "gratuito",
+    "grátis",
+    "ücretsiz",
+    "miễn phí",
+    "libre",
+    "मुफ़्त",
+    "मुफ्त",
+    "निःशुल्क",
+    "বিনামূল্যে",
+    "ফ্রি",
+    "مفت",
+];
+
+/// Whether a sheet's sum says that nothing is paid: a zero, or the word itself (finding 26 of the hand checks of 26.12:
+/// «Бесплатно» in the sum made a test notification a payment, and «Разрешаю» by voice was refused). Any other sum
+/// with no number in it stays a payment: the more careful of the two.
+pub fn free(sum: &str) -> bool {
+    let sum = sum.trim().trim_end_matches(['.', '!']).to_lowercase();
+    let mut digits = sum.chars().filter(|sign| sign.is_numeric()).peekable();
+    match digits.peek() {
+        Some(_) => digits.all(|digit| digit == '0'),
+        None => FREE.contains(&sum.as_str()),
+    }
+}
+
+/// The kind of a work system's question from its sheet (§4): a sum is a payment, unless it is none (`free`); a command (`code`, the icon
 /// `command`) is a command; a sheet of any other step sends something out. A question with no sheet that expects a
 /// choice or words is the agent's own; a bare permission is a command.
 pub fn of_sheet(sheet: Option<&Value>, own_words: bool) -> &'static str {
@@ -49,7 +83,10 @@ pub fn of_sheet(sheet: Option<&Value>, own_words: bool) -> &'static str {
         return if own_words { OTHER } else { COMMAND };
     };
     let icon = sheet.get("icon").and_then(Value::as_str);
-    if sheet.get("total").is_some_and(|total| !total.is_null()) || matches!(icon, Some("cart" | "ticket")) {
+    let sum = |total: &Value| total.get("sum").and_then(Value::as_str).is_some_and(free);
+    if sheet.get("total").is_some_and(|total| !total.is_null() && !sum(total))
+        || matches!(icon, Some("cart" | "ticket"))
+    {
         return PAY;
     }
     if sheet.get("code").is_some_and(|code| !code.is_null()) || icon == Some("command") {
@@ -207,7 +244,7 @@ impl TalkLayer {
         let words = &super::pack::of(lang).work;
         let executor = self.executor(&work.executor)?;
         // An executor whose run still stands takes the answer as it is; one whose run was cut has nobody to give it to.
-        let _ = executor.answer_question(&work, yes, false);
+        let _ = executor.answer_question(&work, yes);
         let ask = ask_of(&question);
         {
             let mut let_through = self.let_through.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -287,6 +324,7 @@ mod tests {
             at: 0,
             last: 0,
             taking: false,
+            closed: false,
         }
     }
 
@@ -308,6 +346,15 @@ mod tests {
     #[test]
     fn the_sheet_says_what_kind_of_gate_it_is() {
         assert_eq!(of_sheet(Some(&json!({ "total": { "sum": "412 €" } })), false), PAY);
+        for sum in ["Бесплатно", "free.", "0 ₽", "0,00 $", "Gratis"] {
+            assert_eq!(of_sheet(Some(&json!({ "total": { "sum": sum } })), false), SEND, "{sum}: nothing is paid");
+        }
+        for sum in ["две тысячи", "0,50 $", "10 ₽", "бесплатно, потом 300 ₽", "по тарифу"]
+        {
+            assert_eq!(of_sheet(Some(&json!({ "total": { "sum": sum } })), false), PAY, "{sum}");
+        }
+        let ticket = json!({ "icon": "ticket", "total": { "sum": "Бесплатно" } });
+        assert_eq!(of_sheet(Some(&ticket), false), PAY, "a ticket is bought");
         assert_eq!(of_sheet(Some(&json!({ "icon": "cart" })), false), PAY);
         assert_eq!(of_sheet(Some(&json!({ "code": "rm -rf build" })), false), COMMAND);
         assert_eq!(of_sheet(Some(&json!({ "icon": "letter" })), false), SEND);

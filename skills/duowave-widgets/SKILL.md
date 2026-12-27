@@ -4,6 +4,7 @@ description: A widget for the desk that answers one question
 metadata:
   answer: widget
   when: the person wants something to keep in sight day after day, one number, one list or one picture that stays up to date, built at the Workshop as said above
+  quick: "a widget: to keep in sight"
 ---
 
 # A widget for the desk

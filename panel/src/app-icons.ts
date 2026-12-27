@@ -35,7 +35,6 @@ export const APP_EMOJI: Record<string, AppEmoji> = {
     "p-e28975f15f73": SHAPES["coin"], // Курсы валют
     "p-e59ba6aee1e0": SHAPES["compass"], // Что дальше
     "p-e99d4491bc27": SHAPES["file-folder"], // Папки
-    "p-f6139e89b6b5": SHAPES["open-book"], // Сказки
     "p-d31a99a7e5b1": SHAPES["shopping-cart"], // Список покупок
     "p-8c4a0cef4bae": SHAPES["calendar"], // Календарь
     "p-1d5783476a25": SHAPES["video-game"], // Игры

@@ -17,7 +17,8 @@ computer mic,       speech/        skills/: the route        speech/tts
 speaker, device     VAD, text      dialog/: the model
 ```
 
-In detail: [the voice path](architecture/voice-path.md).
+In detail: [the voice path](architecture/voice-path.md). For the computer's and a phone's ear, with diagrams: [talk by
+voice](architecture/talk-by-voice.md).
 
 ## Hardware as a speaker
 
@@ -38,6 +39,7 @@ the kitchen to the cellar for a jar, not the other way round. The floors are wor
 plan](plans/modular-gateway.md)):
 
 - Base: `crates/duowave-base`
+- Files: `crates/duowave-files`
 - Rights: `crates/duowave-rights`
 - Search: `crates/duowave-search`
 - Voice: `crates/duowave-voice`
@@ -56,9 +58,10 @@ behind the `testing` feature.
 | Floor (bottom up) | What is there | Modules |
 |---|---|---|
 | The computer's screen | what is on the screen of a Windows or Linux computer, for «Управление экраном»: the button under a press, the program in front, a program by its name, the few keys of instant commands, the line around the screens. Only the desktop app takes it, a Mac's app does all this itself (`crates/duowave-screen`, none of our floors under it, plan) | the crate's own files |
-| Hearing core | recognition on the computer itself (the worker, the models' catalog and their download), VAD, the end of speech, the sound's levels; the capture, dictation and call-notes cores beside it (`crates/duowave-hearing`, `duowave-capture`, `duowave-dictation`, `duowave-meetings`, none of our floors under them) | `audio` `endpoint` `heard` `language` `level` `local` `recognizer` `says` `vad` |
+| Hearing core | recognition on the computer itself (the worker, the models' catalog and their download), VAD, the end of speech, whose voice a phrase was said in, the sound's levels; the capture, dictation and call-notes cores beside it (`crates/duowave-hearing`, `duowave-capture`, `duowave-dictation`, `duowave-meetings`, none of our floors under them) | `audio` `endpoint` `heard` `language` `level` `local` `recognizer` `says` `vad` `voices` |
 | Door | the door between the audio interface and Thinking: its messages, the `Thinking` trait, a hand's spec (`crates/duowave-door`, none of our floors under it) | `door` |
 | Base | settings and `.env`, the SQLite database and migrations, secrets, outgoing HTTP, API answers and who asks, languages, shared types and events, home networks and how long data is kept | `config` `storage` `secrets` `utils` `platform` `locale` `core` `settings` `operations` |
+| Files | what files were and what is marked in them: a number for each file, its versions with their bytes, one step for each run or press, working copies, into the person's folder and back; the shape of a mark. It knows no chats and no tasks: whoever uses it gives a label, a key and words (`crates/duowave-files`, plan) | `files` |
 | Sense | one judge of phrases for both sides of the door: is the thought over, is it ours, what a phrase in the window is (`crates/duowave-sense`) | `sense` |
 | Rights | the core of Links: addresses, steps, the rule, the call chain, consent, the journal, the provider contract, saved links; people, roles and API keys | `rights` `access` |
 | Search | one search of the home for the model and, later, for agents: the source's contract, the registry, the FTS5 index in the same database, words of any language split and stemmed (charabia, rust-stemmers); each floor above brings its own sources: Thinking the works and the chat, Ears the journal ([contract](architecture/search.md), plan) | `search` |
@@ -140,6 +143,8 @@ gateway, which is in git under the tag `node-gateway-last` ([gateway/PORTING.md]
 | Section | File |
 |---|---|
 | The voice path: how an ear reaches the hub, layers, speech, the answer | [architecture/voice-path.md](architecture/voice-path.md) |
+| Sessions a person begins in Claude Code or Codex by hand: the common layer, the cards, the plugin, a program's own sign-in | [architecture/program-sessions.md](architecture/program-sessions.md) |
+| Talk by voice, with diagrams: the computer's and a phone's ear, whose voice, speaking over the answer, who decides | [architecture/talk-by-voice.md](architecture/talk-by-voice.md) |
 | The platform: people, rights, settings, connections; how to add a setting, a right, a route, an event, a migration | [architecture/platform.md](architecture/platform.md) |
 | Where the hub runs: a computer, a speaker, helpers | [architecture/placement.md](architecture/placement.md) |
 | The home and devices | [architecture/home.md](architecture/home.md) |
@@ -149,6 +154,7 @@ gateway, which is in git under the tag `node-gateway-last` ([gateway/PORTING.md]
 | The event log and the course: one table for what happened, the writer, the register «Who writes what» | [architecture/course.md](architecture/course.md) |
 | Search in the home: one tool, sources on their floors | [architecture/search.md](architecture/search.md) |
 | Talk without a speaker, the talk layer | [architecture/talk.md](architecture/talk.md) |
+| The passport: what an agent is told of the home with every task, `home_brief`, examples; a session's passport, decided | [architecture/passport.md](architecture/passport.md) |
 | Always-on and the agent's machines: diagrams of the live and background lanes, the outbox, the machine, the boxes | [architecture/always-on.md](architecture/always-on.md) |
 | Thinking behind the door: `OurThinking`, the card, the rounds, the turn's line | [architecture/talk.md](architecture/talk.md#thinking-behind-the-door-cratesduowave-brainsrcthinking-plan) |
 | Debugging comes first | [architecture/debugging.md](architecture/debugging.md) |

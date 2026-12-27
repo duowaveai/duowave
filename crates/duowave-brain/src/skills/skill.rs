@@ -2,7 +2,6 @@
 //! implementations of a capability has.
 
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
 
 use chrono::{DateTime, Utc};
 use futures::future::BoxFuture;
@@ -100,31 +99,12 @@ pub struct Outcome {
     /// the speech here is said (docs/plans/speaker-alone.md, stage 2).
     pub to_yandex: bool,
     /// A card of the kit's parts for the chat, under the request's answer (docs/architecture/cards.md, «The sources
-    /// and their doors»): the weather, a station's timer, the alarms. Whoever carries out the outcome hands it on
-    /// with [`show_card`]; a model's own `show_card` takes its place.
+    /// and their doors»): the weather, a station's timer, the alarms. Whoever carries out the outcome hands it on to
+    /// its gateway's chat (`TalkLayer::skill_card`); a model's own `show_card` takes its place.
     pub card: Option<Value>,
     /// `speech` is only said, kept nowhere (an app's `private`): the talk's history, the journals and the model get
     /// the line it carries. Such an answer has no `data`: the model never puts it into words.
     pub private: Option<Private>,
-}
-
-/// Where a skill's card goes: the chat sets it (talk/chat.rs) and keeps the card for the line under the answer of the
-/// request that runs on the device now.
-pub type CardSink = Arc<dyn Fn(&str, Value) + Send + Sync>;
-
-static CARDS: OnceLock<CardSink> = OnceLock::new();
-
-/// The chat takes skills' cards from now on.
-pub fn set_card_sink(sink: CardSink) {
-    let _ = CARDS.set(sink);
-}
-
-/// A skill's card, for the line under the answer of the request now on this device. Checked by the kit's rules first
-/// (`crate::cards`, by the chat); none, or no chat: nothing.
-pub fn show_card(device: &str, card: Option<Value>) {
-    if let (Some(card), Some(sink)) = (card, CARDS.get()) {
-        sink(device, card);
-    }
 }
 
 impl Outcome {
@@ -139,6 +119,28 @@ impl Outcome {
     /// Speech with the ear's commands.
     pub fn said(text: impl Into<String>, commands: Vec<Command>) -> Outcome {
         Outcome { speech: Some(text.into()), commands, ..Outcome::default() }
+    }
+
+    /// Speech that comes phrase by phrase (a game's), waited for and made the outcome's own: a tool's answer is whole,
+    /// and one taken for silence left the person with nothing (28.12: «Включаю историю…» and no story). A stream that
+    /// gave nothing is an error, never a «done».
+    pub async fn whole(mut self) -> anyhow::Result<Outcome> {
+        use futures::StreamExt;
+        let Some(mut phrases) = self.phrases.take() else { return Ok(self) };
+        let mut said = Vec::new();
+        while let Some(phrase) = phrases.next().await {
+            match phrase {
+                Ok(phrase) => said.push(phrase),
+                Err(error) if said.is_empty() => return Err(error),
+                Err(_) => break,
+            }
+        }
+        let said = said.iter().map(|phrase| phrase.trim()).filter(|phrase| !phrase.is_empty()).collect::<Vec<_>>();
+        if said.is_empty() {
+            anyhow::bail!("the skill had nothing to say");
+        }
+        self.speech = Some(said.join(" "));
+        Ok(self)
     }
 
     /// What a face's tool gives of this outcome (fix 4 of docs/plans/continuous-talk-b9-fixes.md), the one way for every
@@ -203,6 +205,12 @@ impl std::fmt::Debug for Outcome {
 
 /// Our implementation of a capability.
 pub trait OwnSkill: Send + Sync {
+    /// A phrase the quick rules take for this intent is better answered by the talking model here: a tale nobody
+    /// recorded.
+    fn leaves_to_model(&self, _intent: &Intent) -> bool {
+        false
+    }
+
     fn capability(&self) -> CapabilityName;
     /// Whether the commands this intent needs are confirmed on our station. An unconfirmed one (known only from
     /// the wiki) is used only when its route has no Yandex to fall back to.
@@ -268,7 +276,7 @@ mod tests {
     #[test]
     fn private_speech_reaches_no_model_and_no_debug_print() {
         let read = || Outcome {
-            private: Some(Private { instead: "Ответ личный.".into(), home: false }),
+            private: Some(Private { instead: "Ответ личный.".into(), ..Private::default() }),
             done: Some("Read: ключ под ковриком".into()),
             ..Outcome::speech("Анна пишет: ключ под ковриком.")
         };

@@ -712,6 +712,7 @@
   "this_does_not_look": "cái này không giống khóa API ElevenLabs",
   "this_character_s": "Giọng nói của nhân vật này đang phát — trước tiên hãy chọn giọng nói khác.",
   "this_character_s_voice": "Giọng nói của nhân vật này sẽ không phát được ở đây: không mô hình nào của nó chạy trên máy này.",
+  "dictation_sound_is_gone": "Âm thanh này không còn nữa hoặc đang được nhận dạng.",
   "dictation_works_in": "Nhập bằng giọng nói hoạt động trong Ứng dụng DuoWave trên máy tính.",
   "this_key_cannot": "Phím này không thể dùng cho Nhập bằng giọng nói: {problem}",
   "there_is_no_such_language": "Không có ngôn ngữ này.",
@@ -965,6 +966,8 @@
   "first_turn_your": "Trước tiên hãy bật mã cho mình: “Cài đặt” → “Con người và truy cập” → “Đăng nhập bằng mã”. Nếu không có, Bảng điều khiển từ xa sẽ không mở được.",
   "role_member_or": "role: member hoặc guest. Giọng nói không bao giờ có quyền quản trị",
   "agent_no_safe": "agent: no, safe hoặc all",
+  "yes_from_none": "{row}: none, but_most hoặc all",
+  "desk_by_voice_bool": "desk_by_voice: true hoặc false",
   "password_is_too": "Mật khẩu quá dài.",
   "password_at_least": "Mật khẩu — ít nhất {min} ký tự.",
   "administrator_needs_password": "Quản trị viên cần có mật khẩu: họ dùng nó để đăng nhập Bảng điều khiển.",
@@ -1048,5 +1051,9 @@
   "linux_firewall_declined": "Cửa sổ mật khẩu đã bị đóng. Tường lửa không thay đổi.",
   "linux_firewall_failed": "Tường lửa không nhận quy tắc: {said}",
   "linux_firewall_no_pkexec": "Cửa sổ mật khẩu (pkexec) không mở được: {error}",
-  "window_not_again": "Không làm mới được cửa sổ này: công cụ của nó đang tắt, tính phí hoặc thay đổi dữ liệu."
+  "window_not_again": "Không làm mới được cửa sổ này: công cụ của nó đang tắt, tính phí hoặc thay đổi dữ liệu.",
+  "no_decision_models_here": "Nhà cung cấp này không có mô hình ra quyết định.",
+  "too_many_decision_models": "Không quá {max} mô hình ra quyết định được thêm theo tên.",
+  "decision_did_not_read": "Mô hình không trả lời theo cách của mô hình ra quyết định.",
+  "decision_model_writes_no_words": "Đây là mô hình ra quyết định: nó không viết văn bản. Hãy chọn nó ở dòng “Mô hình ra quyết định”."
 }

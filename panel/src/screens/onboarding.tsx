@@ -1,28 +1,28 @@
 // «Первые шаги» (docs/plans/onboarding.md; one onboarding since docs/plans/simpler-hub.md, stage 6): one screen over the
 // whole panel, styled as the canvas «Онбординг» (ui/onboarding-canvas.css). The frame is here: the head with DiVi and
-// the language, the step in the middle, the strip of steps and «Назад» · «Дальше» at the bottom. Five steps and
-// «Готово» on every branch (onb/steps.ts); the branch is picked by itself from `GET /api/v1/machine` and where the panel
-// runs. A step talks to the frame through screens/onb/nav.tsx. Where the person stopped is kept in the panel's memory
+// the language, the step in the middle, the strip of steps and «Назад» · «Дальше» at the bottom. Four steps on every
+// branch, three without a sign-in (onb/steps.ts, docs/plans/onboarding-simple.md); the branch is picked by itself from
+// `GET /api/v1/machine` and where the panel runs. A step talks to the frame through screens/onb/nav.tsx. Where the person stopped is kept in the panel's memory
 // (onb/record.ts): closed half way, the desk; «Вид» → «Пройти первые шаги ещё раз» opens them again.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { ApiError, FoundStation, MachineView, PairCodeAsked, PairCodeLook, StationGatewayView, api, can, problemOf, stationCall } from '../api';
 import { drawingOf } from '../stations';
-import { LANGUAGES, homeLanguage, language, setLanguage, tr, useLanguage } from '../i18n';
+import { LANGUAGES, language, setLanguage, tr, useLanguage } from '../i18n';
+import { KSliders } from '../kit/icons';
 import { usePanel } from '../shell/context';
 import { flushPanelMemory, recalled, remember } from '../shell/memory';
 import { OnbRecord, RECORD, closeRecord, openRecord, patchRecord, readRecord } from './onb/record';
 import { Boundary } from '../shell/slot';
 import { noteVoiceInput } from '../voice-input';
-import { AccessStep } from './onb/access';
 import { AgentStep } from './onb/agent-step';
+import { DictationStep } from './onb/dictation-step';
 import { DoneStep } from './onb/done';
 import { EntryStep } from './onb/entry';
-import { HelloStep } from './onb/hello';
+import { FirstStep } from './onb/first';
+import { adviceOf } from './onb/hearing-voice';
 import { HiStep } from './onb/hi';
-import { MindStep, adviceOf } from './onb/mind';
-import { MoreStep } from './onb/more';
 import { SpeakerHubStep } from './onb/speaker-hub';
 import { type Branch, type StepId, branchOf, resumeAt, stepNamed, stepsOf } from './onb/steps';
 import { Choice, OnboardingContext, StepNav, StepNavContext } from './onb/nav';
@@ -51,7 +51,7 @@ const isBranch = (value: unknown): value is Branch => BRANCHES.includes(value as
  */
 function againDone(panel: ReturnType<typeof usePanel>): StepId[] {
     const thinks = !!panel.health?.brain && panel.health.brain.provider !== 'none' && panel.health.brain.provider !== 'echo';
-    return thinks ? ['mind'] : [];
+    return thinks ? ['hi'] : [];
 }
 
 /**
@@ -131,6 +131,24 @@ export function Divi({ size = 26, mood = 'blink' }: { size?: number; mood?: 'bli
     );
 }
 
+/**
+ * A language was picked in the head of these steps: the home has it already. Kept outside the component: a change of
+ * the language recreates the panel.
+ */
+let homeLanguagePicked = false;
+
+/**
+ * A new home begins in the computer's own language, and fetches no hearing for it until these steps settle it: on
+ * leaving «Привет», or once this computer joined a home. A language settled before stays.
+ */
+async function settleGuess(): Promise<void> {
+    if (!can('settings.edit')) return;
+    await api
+        .language()
+        .then((home) => (home.guessed ? api.settleLanguage() : undefined))
+        .catch(() => undefined);
+}
+
 // ─── Рамка ─────────────────────────────────────────────────────
 
 export function Onboarding({ onClose }: { onClose: () => void }) {
@@ -149,7 +167,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
     const [step, setStepNow] = useState<StepId | null>(null);
     const savedBranch = isBranch(saved?.branch) ? saved.branch : null;
     const [permsSettled, setPermsSettled] = useState(onStation || !!savedBranch);
-    const perms = usePermissions(!onStation && (!permsSettled || step === 'access'));
+    const perms = usePermissions(!onStation && (!permsSettled || step === 'first' || step === 'dictation'));
     useEffect(() => {
         if (perms.view || perms.failed) setPermsSettled(true);
     }, [perms.view, perms.failed]);
@@ -159,7 +177,9 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
         return () => window.clearTimeout(timer);
     }, []);
     const branch: Branch | null = savedBranch ?? (machine !== undefined && permsSettled ? branchOf(machine, onStation, actionable(perms.view)) : null);
-    const steps = branch ? stepsOf(branch) : [];
+    // «Пока без входа»: the steps without the agent and the first phrase (onb/steps.ts).
+    const [later, setLater] = useState(!again && !!saved?.later);
+    const steps = branch ? stepsOf(branch, later) : [];
     const [done, setDone] = useState<StepId[]>([]);
     // The steps are open: the panel remembers it at once, before «Дальше» (see Saved).
     useEffect(() => {
@@ -170,7 +190,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
     // done).
     useEffect(() => {
         if (!branch || step !== null) return;
-        const list = stepsOf(branch);
+        const list = stepsOf(branch, later);
         const first = again ? 'hi' : resumeAt(list, saved);
         const passed = again ? againDone(panel) : [...new Set((saved?.done ?? []).map((id) => stepNamed(id, list)).filter((id): id is StepId => !!id))];
         setStepNow(first);
@@ -186,6 +206,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
     const setTurbo = (next: { key: string; name: string; status?: boolean }) => {
         setTurboNow(next);
         patchRecord({ joined: next });
+        void settleGuess();
     };
     const main = useRef<HTMLElement>(null);
 
@@ -214,9 +235,9 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
     }, [helperKey, step === null]);
 
     const index = Math.max(0, step ? steps.indexOf(step) : 0);
-    const go = (next: StepId) => {
+    const go = (next: StepId, list: StepId[] = steps) => {
         // A step passed by «Дальше» goes into the record: after a restart the strip shows its ✓.
-        const passed = step && steps.indexOf(next) > index && !done.includes(step) ? [...done, step] : done;
+        const passed = step && list.indexOf(next) > index && !done.includes(step) ? [...done, step] : done;
         setStepNow(next);
         setDone(passed);
         setProblem(null);
@@ -253,16 +274,42 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
         onClose();
     };
     /**
-     * This computer's hub listens by itself: the home's language is the panel's, the voice comes from this computer
+     * The language in the head is the panel's and the home's together (owner, 25.12): an English panel over a Russian
+     * home offered Russian voices, and they read the English sample. The home first: refused, neither changes. A
+     * computer that joined a home leaves that home's language alone, and so does a person who may not set it up.
+     */
+    const pickLanguage = async (code: string): Promise<void> => {
+        setProblem(null);
+        try {
+            if (can('settings.edit') && !turbo && panel.role.role !== 'helper') {
+                await api.setLanguage(code);
+                homeLanguagePicked = true;
+            }
+            await setLanguage(code);
+        } catch (error) {
+            setProblem(problemOf(error));
+        }
+    };
+    /**
+     * This computer's hub listens by itself: the home's language is settled, the voice comes from this computer
      * (the old door «Начать»). Said on leaving «Привет» and on × there.
      */
     const settleHere = async () => {
-        if (branch !== 'computer' || !can('station.mode')) return;
-        await api.setLanguage(homeLanguage()).catch(() => undefined);
+        if (branch !== 'computer' || !can('station.mode')) return settleGuess();
+        if (!homeLanguagePicked) await api.settleLanguage().catch(() => undefined);
         await api
             .setTalkInput('computer')
             .then((answer) => noteVoiceInput(answer.input))
             .catch(() => undefined);
+    };
+    /** On from the sign-in, or without one: the steps are other ones, and each list goes on from its second step. */
+    const signed = async (yes: boolean) => {
+        if (!branch) return;
+        if (step === 'hi') await settleHere();
+        setLater(!yes);
+        patchRecord({ later: !yes || undefined });
+        const list = stepsOf(branch, !yes);
+        go(list[1], list);
     };
     // The last step's button says «Открыть стол» (decision 38): the desk, where DiVi waits at the bottom.
     const forward = () => {
@@ -300,7 +347,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
     };
 
     const choice: Choice = branch === 'speaker' ? 'station' : 'computer';
-    const labels = steps.map((id) => tr.onbHub.steps[id]);
+    const labels = steps.map((id) => tr.onbSteps.names[id]);
     const last = index === steps.length - 1;
     return (
         <OnboardingContext.Provider
@@ -313,6 +360,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                     const named = stepNamed(to, steps);
                     if (named) go(named);
                 },
+                signed: (yes) => void signed(yes),
             }}
         >
             <StepNavContext.Provider value={setNav}>
@@ -326,7 +374,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                         <InstallPill place="onb" />
                         {/* The language as one button with its list (owner, 19.12): fourteen names did not fit a row. */}
                         <label class="ob-lang">
-                            <select aria-label={tr.settings.languageLabel} value={current} onChange={(event) => void setLanguage((event.currentTarget as HTMLSelectElement).value)}>
+                            <select aria-label={tr.settings.languageLabel} value={current} onChange={(event) => void pickLanguage((event.currentTarget as HTMLSelectElement).value)}>
                                 {LANGUAGES.map((language) => (
                                     <option key={language.code} value={language.code} lang={language.code}>
                                         {language.name}
@@ -398,22 +446,18 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                                         setByAddress({ address: hub.address, name: hub.address, txt: { role: 'centre' }, gatewayPort: hub.port, computer: true, typed: true })
                                     }
                                 />
-                            ) : step === 'access' ? (
-                                <AccessStep perms={perms} />
                             ) : step === 'speaker' ? (
                                 <SpeakerHubStep />
                             ) : step === 'entry' ? (
                                 <EntryStep />
-                            ) : step === 'mind' ? (
-                                <MindStep branch={branch} machine={machine ?? null} />
                             ) : step === 'agent' ? (
                                 <AgentStep machine={machine ?? null} />
+                            ) : step === 'dictation' ? (
+                                <DictationStep perms={perms} machine={machine ?? null} />
                             ) : step === 'first' ? (
-                                <HelloStep />
-                            ) : step === 'more' ? (
-                                <MoreStep branch={branch} machine={machine ?? null} />
+                                <FirstStep branch={branch} perms={perms} />
                             ) : (
-                                <DoneStep />
+                                <DoneStep branch={branch} machine={machine ?? null} />
                             )}
                         </Boundary>
                     </main>
@@ -447,6 +491,12 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                                         {problem}
                                     </span>
                                 )}
+                                {nav?.advanced && (
+                                    <button type="button" class="btn-ghost onb-adv" onClick={nav.advanced}>
+                                        <KSliders size={16} />
+                                        {tr.onbSteps.advanced}
+                                    </button>
+                                )}
                                 {(index > 0 || nav?.onBack) && !nav?.hideBack && (
                                     <button type="button" class="btn-ghost" onClick={back}>
                                         {tr.onboarding.back}
@@ -457,16 +507,18 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                                         {nav.secondary.label}
                                     </button>
                                 )}
-                                <button
-                                    type="button"
-                                    class="dw-btn dw-btn-lg dw-btn-accent onb-next"
-                                    disabled={busy || !!nav?.disabled || !!nav?.busy}
-                                    aria-busy={nav?.busy || undefined}
-                                    onClick={() => void next()}
-                                >
-                                    {nav?.busy && <span class="mark mark-busy onb-next-spin" aria-hidden="true" />}
-                                    {nav?.label ?? (last ? tr.onbHub.done.open : tr.onboarding.next)}
-                                </button>
+                                {!nav?.hideNext && (
+                                    <button
+                                        type="button"
+                                        class={`dw-btn dw-btn-lg ${nav?.soft ? 'dw-btn-light is-soft' : 'dw-btn-accent'} onb-next`}
+                                        disabled={busy || !!nav?.disabled || !!nav?.busy}
+                                        aria-busy={nav?.busy || undefined}
+                                        onClick={() => void next()}
+                                    >
+                                        {nav?.busy && <span class="mark mark-busy onb-next-spin" aria-hidden="true" />}
+                                        {nav?.label ?? (last ? tr.onbSteps.done.open : tr.onboarding.next)}
+                                    </button>
+                                )}
                             </nav>
                         </footer>
                     )}

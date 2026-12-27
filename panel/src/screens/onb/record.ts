@@ -53,6 +53,8 @@ export interface OnbRecord {
      * restarts the hub, and the steps come back with that window open, not on the bare cards.
      */
     window?: string;
+    /** «Пока без входа»: the steps without the agent and the first phrase (onb/steps.ts). */
+    later?: boolean;
 }
 
 /** One choice of the onboarding, for `POST /api/v1/setup/done`. */

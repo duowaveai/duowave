@@ -299,7 +299,7 @@ fn plan_request(character: &Character, engine: Option<String>, home: &str) -> Va
 }
 
 /// The plan's request and the owner's choice for a character, or for a package of the catalog not installed here yet:
-/// its models from the feed's `needs` of kind `engine`, a reference taken as there.
+/// its models from the feed's `needs` of kind `engine`, a reference taken as there when it names any.
 async fn asked(
     characters: &Arc<crate::characters::CharactersService>,
     settings: &Arc<crate::settings::SettingsService>,
@@ -340,7 +340,8 @@ async fn asked(
         "id": package,
         "package": { "id": package, "version": entry.version.to_string() },
         "voices": voices,
-        "reference": true,
+        // With no model named the package brings no voice of its own: nothing to choose or download for it.
+        "reference": !voices.is_empty(),
         "title": entry.title,
         "engine": chosen,
     });
@@ -366,9 +367,16 @@ async fn plan_of(remote: &RemoteHelper, request: &Value) -> Option<Value> {
     response.json::<Value>().await.ok()
 }
 
-/// `{turbo: {id, name, up} | null, plan: VoicePlan | null, chosen}`.
+/// `{turbo: {id, name, up} | null, plan: VoicePlan | null, chosen}`; a plan without a Турбо is this computer's own.
 async fn answer(parts: &Parts, which: &Which) -> Result<Value, ApiError> {
     let (request, chosen) = asked(&parts.characters, &parts.settings, &parts.catalog, which).await?;
+    // A computer that is the centre speaks by itself: its own models are the ones to choose among (25.12: with one Mac
+    // the choice was never shown).
+    if let Some(computer) = &parts.computer {
+        if let Some(plan) = computer.voice_plan(parts, &request).await {
+            return Ok(json!({ "turbo": null, "plan": plan, "chosen": chosen }));
+        }
+    }
     let remote = voice_turbo(parts).or_else(|| parts.helpers.offering(Ability::Voice).into_iter().next());
     let Some(remote) = remote else {
         return Ok(json!({ "turbo": null, "plan": null, "chosen": chosen }));
@@ -415,10 +423,16 @@ async fn choose(Uses(parts): Uses<Parts>, caller: Caller, Body(choice): Body<Cho
             }
         }
     }
+    if let Some(computer) = parts.computer.as_ref().filter(|_| model) {
+        computer.voice_room(&choice.engine).await?;
+    }
     let mut chosen = parts.settings.get(&HOME_VOICE_ENGINES, None).unwrap_or_default();
     keep_choice(&mut chosen, &key, choice.character.is_some(), &choice.engine);
     chosen.retain(|_, engine| !engine.is_empty());
     parts.settings.set(&HOME_VOICE_ENGINES, &chosen, caller.actor())?;
+    if let (Some(computer), Some(id)) = (parts.computer.as_ref().filter(|_| model), &choice.character) {
+        computer.take_voice_model(&parts, id, &choice.engine, caller.actor()).await?;
+    }
     let told = parts.clone();
     tokio::spawn(async move {
         if let Err(error) = tell(&told).await {

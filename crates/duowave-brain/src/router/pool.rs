@@ -483,9 +483,9 @@ mod tests {
         assert_eq!(pool.book("openrouter-2"), Book { preset: Some("openrouter".into()), plan: false });
         assert_eq!(pool.book("gone"), Book::default());
         // ChatGPT's plan is priced as OpenAI's key.
-        let plan = pool.price("chatgpt", Some("chatgpt"), "gpt-5").unwrap();
+        let plan = pool.price("chatgpt", Some("chatgpt"), "gpt-6-luna").unwrap();
         assert_eq!(plan.from, PriceSource::Snapshot);
-        assert_eq!(plan, pool.price("openai", Some("openai"), "gpt-5").unwrap());
+        assert_eq!(plan, pool.price("openai", Some("openai"), "gpt-6-luna").unwrap());
 
         let env = |kind, url: Option<&str>| env_preset(&EnvModel { kind, base_url: url.map(str::to_string) });
         assert_eq!(env(DialogProvider::Anthropic, None), Some("claude"));

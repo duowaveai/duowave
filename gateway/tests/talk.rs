@@ -224,9 +224,12 @@ async fn the_weather_goes_through_the_gateways_own_skill_and_the_stations_comman
     let said =
         events(gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": "Какая погода?", "heard": "cloud" })))
             .await;
-    assert_eq!(types(&said), ["start", "tool", "phrase", "done"], "{said:?}");
+    assert_eq!(types(&said), ["start", "tool", "doing", "doing", "phrase", "done"], "{said:?}");
     // The tool by its name for people in the talk's language, the pack's word (the hand check of 11.12, finding 20).
-    assert_eq!((said[1]["name"].clone(), said[2]["text"].clone()), (json!("погода"), json!("На улице плюс десять.")));
+    assert_eq!((said[1]["name"].clone(), said[4]["text"].clone()), (json!("погода"), json!("На улице плюс десять.")));
+    // The screen's one line (docs/plans/chat-flow.md, section 1): what is looked at, then it thinks.
+    assert_eq!(said[2], json!({ "type": "doing", "kind": "connection", "name": "погода" }));
+    assert_eq!(said[3], json!({ "type": "doing", "kind": "think" }));
 
     let requests = llm.requests();
     let offered = tools_of(&requests[0]);

@@ -19,6 +19,7 @@ const SOURCE = 'https://models.dev/api.json';
 // A preset of «Мозг» → its provider in models.dev; null — none to take: at home (0 by itself), priced as another
 // preset (ChatGPT's plan as OpenAI's key, src/router/pool.rs), not in models.dev, or an address of one's own.
 const PROVIDERS = {
+    duowave: null,
     claude: 'anthropic',
     openai: 'openai',
     chatgpt: null,
@@ -30,8 +31,24 @@ const PROVIDERS = {
     deepseek: 'deepseek',
     groq: 'groq',
     mistral: 'mistral',
+    typesafe: null,
     'custom-openai': null,
     'custom-anthropic': null,
+    helper: null,
+};
+
+// Prices models.dev does not have, kept here by hand and written into the snapshot beside its own: a preset → its
+// models, each [input, output, cacheRead, cacheWrite, context] in dollars per million tokens.
+const OWN = {
+    // TypeSafe's decision models (docs/plans/sense-decision-models.md), read from its page on 2026-12-24: the tokens
+    // sent cost, the answer is free.
+    typesafe: {
+        'jev-1.13.0': [0.042, 0, null, null, null],
+        'jev-1.14.0': [0.042, 0, null, null, null],
+        'jev-1.16.0': [0.042, 0, null, null, null],
+        'jev-latest': [0.042, 0, null, null, null],
+        'jev-preview': [0.042, 0, null, null, null],
+    },
 };
 
 // Models that write no words for a conversation: embeddings, pictures, speech, moderation.
@@ -40,7 +57,9 @@ const NOT_CHAT = /embed|moderation|whisper|transcribe|tts|dall-e|image|realtime|
 function presetIds() {
     const source = readFileSync(PRESETS, 'utf8');
     const list = source.slice(source.indexOf('pub const PROVIDER_PRESETS'));
-    return [...list.matchAll(/^\s+id: "([^"]+)",$/gm)].map((match) => match[1]);
+    // An id may be written as a constant of the file (`id: TYPESAFE_PRESET`).
+    const constant = (name) => source.match(new RegExp(`const ${name}: &str = "([^"]+)"`))?.[1];
+    return [...list.matchAll(/^\s+id: (?:"([^"]+)"|([A-Z_]+)),$/gm)].map((match) => match[1] ?? constant(match[2]) ?? match[2]);
 }
 
 async function load() {
@@ -91,6 +110,10 @@ const counts = [];
 for (const id of ids) {
     const from = PROVIDERS[id];
     if (from === null) {
+        if (OWN[id]) {
+            providers[id] = Object.fromEntries(Object.keys(OWN[id]).sort().map((name) => [name, OWN[id][name]]));
+            counts.push(`${id} ${Object.keys(OWN[id]).length} (by hand)`);
+        }
         continue;
     }
     const models = all[from]?.models;

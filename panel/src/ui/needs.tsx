@@ -20,6 +20,9 @@ export function sizeText(mb: number): string {
     return tr.ui.sizeGb(formatNumber(gb >= 10 ? Math.round(gb) : Math.round(gb * 10) / 10));
 }
 
+/** The same, held in one line: a number is not left without its unit. */
+export const sizeWhole = (mb: number): string => sizeText(mb).replace(/ /g, '\u00a0');
+
 /** Сколько займёт на диске (а не известно — сколько скачать). */
 export function needsSize(needs?: VoiceNeeds | null): string | null {
     const mb = needs?.diskMb ?? needs?.downloadMb;

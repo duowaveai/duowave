@@ -179,7 +179,7 @@ fn compiled(language: impl pack::Language) -> &'static Compiled {
 
 /// The words as the rules read them: a colon that only separates («сделай виджет: часы») gone, a time («в 10:30») keeps
 /// its own.
-fn words_of(normalized: &str) -> String {
+pub(super) fn words_of(normalized: &str) -> String {
     normalized.replace(": ", " ").trim().trim_end_matches(':').trim().to_string()
 }
 
@@ -303,6 +303,7 @@ impl TalkRules {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(device.to_string(), text.to_string());
+        layer.spoke_on(device);
         // One's own words for an action on works (stage 7 of docs/plans/work-systems.md): taught first, heard before
         // the pack's patterns — the words step of «Чутьё»'s kind `work`.
         if let Some(found) = rules.learn.iter().find_map(|rule| rule.captures(text)) {
@@ -369,6 +370,11 @@ impl TalkRules {
             let heard = layer.store.answer_of(device, pack, &words_of(normalized))?;
             return Some(Heard::Store { heard });
         };
+        // A dangerous question reads its yes and no by rules of its own (talk/allow.rs).
+        if let Some((act, _)) = layer.risky_question(&question) {
+            let answer = super::allow::answer_in(pack, act, normalized)?;
+            return Some(Heard::Answer { work: question.work, question: question.kind, again: question.again, answer });
+        }
         let words = words_of(normalized);
         if question.kind == super::asked::Kind::Extra {
             // «Что-то ещё добавить?»: «и ещё…», «как там», «покажи» stay what they are; «нет, не надо» lets the work go
@@ -390,8 +396,8 @@ impl TalkRules {
         // или остановить?», «стоп» — either: to another question they are not its.
         use super::{asked::Kind, ready::Answer};
         let its = match answer {
-            Answer::Wait => question.kind == Kind::Wait,
-            Answer::Stop => matches!(question.kind, Kind::Wait | Kind::Budget),
+            Answer::Wait => matches!(question.kind, Kind::Wait | Kind::Signin),
+            Answer::Stop => matches!(question.kind, Kind::Wait | Kind::Budget | Kind::Signin),
             Answer::Raise => question.kind == Kind::Budget,
             _ => true,
         };
@@ -676,7 +682,7 @@ mod tests {
     #[test]
     fn a_new_project_or_the_tasks_own() {
         let (layer, _rules) = layer_with("Испанский: слова дня");
-        let at = |task| Spot { device: "kitchen", channel: crate::talk::windows::Channel::Voice, task };
+        let at = |task| Spot { task, ..Spot::at("kitchen", crate::talk::windows::Channel::Voice) };
         let named = || Some("Ремонт".to_string());
         assert_eq!(new_or_of_this(&layer, at(None), named()), Some(Heard::ProjectNew { name: named() }));
         assert_eq!(new_or_of_this(&layer, at(Some("w-1")), named()), Some(Heard::ProjectNew { name: named() }));

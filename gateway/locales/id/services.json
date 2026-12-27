@@ -712,6 +712,7 @@
   "this_does_not_look": "ini tidak seperti kunci ElevenLabs",
   "this_character_s": "Suara karakter ini sedang berbicara — pilih dulu suara lain.",
   "this_character_s_voice": "Suara karakter ini tidak akan terdengar di sini: tidak ada modelnya yang bekerja di mesin ini.",
+  "dictation_sound_is_gone": "Suara ini sudah tidak ada atau sedang dikenali sekarang.",
   "dictation_works_in": "Dikte bekerja di aplikasi DuoWave pada komputer.",
   "this_key_cannot": "Kunci ini tidak bisa menjadi tombol dikte: {problem}",
   "there_is_no_such_language": "Bahasa itu tidak ada.",
@@ -965,6 +966,8 @@
   "first_turn_your": "Nyalakan dulu kode Anda sendiri: \"Pengaturan\" → \"Orang dan akses\" → \"Masuk dengan kode\". Tanpa itu panel jarak jauh tidak bisa dibuka.",
   "role_member_or": "role: member atau guest. Suara tidak pernah mendapat hak admin",
   "agent_no_safe": "agent: no, safe atau all",
+  "yes_from_none": "{row}: none, but_most, atau all",
+  "desk_by_voice_bool": "desk_by_voice: true atau false",
   "password_is_too": "Kata sandi terlalu panjang.",
   "password_at_least": "Kata sandi — setidaknya {min} karakter.",
   "administrator_needs_password": "Administrator butuh kata sandi: ia masuk ke panel.",
@@ -1048,5 +1051,9 @@
   "linux_firewall_declined": "Jendela kata sandi ditutup. Firewall tidak berubah.",
   "linux_firewall_failed": "Firewall tidak menerima aturan: {said}",
   "linux_firewall_no_pkexec": "Jendela kata sandi (pkexec) tidak terbuka: {error}",
-  "window_not_again": "Jendela ini tidak bisa disegarkan: alatnya mati, berbayar, atau mengubah data."
+  "window_not_again": "Jendela ini tidak bisa disegarkan: alatnya mati, berbayar, atau mengubah data.",
+  "no_decision_models_here": "Penyedia ini tidak memiliki model keputusan.",
+  "too_many_decision_models": "Model keputusan yang ditambahkan lewat nama paling banyak {max}.",
+  "decision_did_not_read": "Model ini tidak menjawab seperti model keputusan.",
+  "decision_model_writes_no_words": "Ini model keputusan: tidak menulis teks. Pilih di baris “Model keputusan”."
 }

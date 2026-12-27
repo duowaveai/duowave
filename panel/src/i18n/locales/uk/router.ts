@@ -93,6 +93,7 @@ const words: PartialTranslation<typeof ru> = {
     seatTouch: 'Керування екраном',
     reasonSeat: 'модель місця',
     reasonBackup: 'підхопила «Запасна»',
+    reasonSight: 'бачить зображення, а вибрана ні',
     reasonCommand: 'правило: це команда',
     reasonHard: 'правило: складна фраза',
     reasonShort: 'правило: коротка фраза',
@@ -258,6 +259,7 @@ const words: PartialTranslation<typeof ru> = {
     assignAll: 'Усі роботи',
     assignPlaces: 'Роботи в його проєктах',
     assignNamed: 'Лише коли назву',
+    assignOff: 'Нічого не доручати',
     canStart: 'почати роботу',
     canList: 'показати свої роботи',
     canTell: 'прийняти доповнення до завдання',
@@ -285,6 +287,7 @@ const words: PartialTranslation<typeof ru> = {
     wayReview: 'З перевіркою',
     wayPlan: 'З планом',
     goOn: 'Продовжити',
+    goOnWith: 'Що зробити далі',
     openIn: (system: string) => `Відкрити в «${system}»`,
     // “Hand over…” (docs/plans/course-and-lessons.md, section 3)
     hand: 'Передати…',

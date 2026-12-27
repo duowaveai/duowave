@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
+use serde_json::{Map, Value};
 
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -18,6 +19,7 @@ use crate::core::requests::{Place, RequestHandle, RequestPhase};
 use crate::dialog::connectors::ContributedOffer;
 use crate::dialog::llm::{LlmTool, ToolCall};
 use crate::dialog::{ToolBox, ToolOutcome, LOOKUP_FILLER};
+use crate::door::{Doing, DoingKind};
 use crate::skills::capabilities::{is_capability, CapabilityName};
 use crate::skills::router::{Resolution, RESTRICTED};
 use crate::skills::skill::ExecutionContext;
@@ -90,6 +92,11 @@ pub trait ServerTools: Send + Sync {
     fn safe(&self, name: &str) -> bool;
     /// The server of a tool: its title, and whether it is outside the house.
     fn server_of(&self, name: &str) -> Option<(String, bool)>;
+    /// The tool searches the web or reads its pages.
+    fn reaches_web(&self, name: &str) -> bool {
+        let _ = name;
+        false
+    }
     /// Runs a call; an error when the one who asked cancelled it.
     fn run<'a>(
         &'a self,
@@ -148,6 +155,8 @@ pub(crate) fn toolbox_with(deps: Deps) -> Option<(ToolBox, Sources)> {
     if tools.is_empty() {
         return None;
     }
+    // The files the person sent to this chat: the prompt names them, so they can be shown from the first round.
+    let has_files = !parts.talk.chat_files(&deps.origin.device).is_empty();
     let deps = Arc::new(deps);
     let (run_mcp, run_contributed) = (mcp.clone(), contributed.clone());
     let mut toolbox = ToolBox::new(tools, move |call: ToolCall, cancel: CancellationToken| {
@@ -163,6 +172,8 @@ pub(crate) fn toolbox_with(deps: Deps) -> Option<(ToolBox, Sources)> {
     } else if contributed.is_some() {
         toolbox.rounds = Some(3);
     }
+    toolbox.held_back = contributed.as_ref().map(|offer| offer.held_back.clone()).unwrap_or_default();
+    toolbox.has_to_show = has_files;
     let sources = Sources { mcp: mcp.clone(), contributed: contributed.clone() };
     toolbox.safe_after_taint = Some(Arc::new(move |offered: &[LlmTool]| {
         offered
@@ -199,6 +210,30 @@ pub fn name_for_people(
     crate::thinking::words::of(lang).tool(name).map(str::to_string)
 }
 
+/// What a call does, for the screen's one line (docs/plans/chat-flow.md, section 1). `web`: the tool reaches the web;
+/// `named`: its name for people (`name_for_people`). A tool of the works acts for the person, it asks nobody: no word.
+pub fn doing_of(call: &ToolCall, web: bool, named: Option<&str>) -> Doing {
+    if web {
+        return web_doing(&call.input);
+    }
+    match crate::thinking::catalog::builtin_group_of(&call.name) {
+        Some("works") => Doing::of(DoingKind::Other),
+        _ => Doing::at(named),
+    }
+}
+
+/// What a tool of the web does, by its arguments: an address is a page to read, anything else is looked for.
+pub fn web_doing(arguments: &Map<String, Value>) -> Doing {
+    let address = ["url", "urls", "uri", "link"].iter().find_map(|name| match arguments.get(*name)? {
+        Value::Array(many) => many.first()?.as_str(),
+        one => one.as_str(),
+    });
+    match address.filter(|address| !address.trim().is_empty()) {
+        Some(address) => Doing::page(address),
+        None => Doing::of(DoingKind::Search),
+    }
+}
+
 /// One call of the model's: the trip and the talk's events show which tool works, by its name for people — never its
 /// id or its arguments — and the brain thinks again once it returned.
 async fn run(
@@ -212,9 +247,14 @@ async fn run(
     let working = |by: Place| {
         deps.trip.step(RequestPhase::Tool, Some(by), named.as_deref());
         let _ = deps.events.send(TalkEvent::Tool { name: named.clone() });
+        let web = mcp.as_ref().is_some_and(|mcp| mcp.owns(&call.name) && mcp.reaches_web(&call.name));
+        let _ = deps.events.send(TalkEvent::Doing(doing_of(&call, web, named.as_deref())));
     };
-    let thinking = || deps.trip.step(RequestPhase::Think, Some(deps.brain.by), Some(&deps.brain.what));
-    if let Some(offer) = contributed.filter(|offer| offer.owns(&call.name)) {
+    let thinking = || {
+        deps.trip.step(RequestPhase::Think, Some(deps.brain.by), Some(&deps.brain.what));
+        let _ = deps.events.send(TalkEvent::Doing(Doing::of(DoingKind::Think)));
+    };
+    if let Some(offer) = contributed.as_ref().filter(|offer| offer.owns(&call.name)) {
         working(Place::Own);
         // An app's tool: the journal names the app on the step (docs/plans/start-desk.md, «Поставить на стол?»).
         if let Some(app) = offer.app_of(&call.name) {
@@ -226,7 +266,7 @@ async fn run(
         thinking();
         return Ok(outcome);
     }
-    if let Some(mcp) = mcp.filter(|mcp| mcp.owns(&call.name)) {
+    if let Some(mcp) = mcp.as_ref().filter(|mcp| mcp.owns(&call.name)) {
         let server = mcp.server_of(&call.name);
         let by = if server.as_ref().is_some_and(|(_, cloud)| *cloud) { Place::Cloud } else { Place::Own };
         working(by);
@@ -257,19 +297,18 @@ async fn run(
     working(Place::Own);
     let context = ExecutionContext {
         text: deps.text.clone(),
+        // The home's clock, not the skills' default (26.12: «напомни в 23:30» in the chat was set by Moscow's).
+        timezone: crate::dialog::llm::limits::home_timezone(),
         cancel,
         speaker: Some(deps.principal.clone()),
         language: crate::locale::of_phrase(None, None, &deps.text),
         ..ExecutionContext::new(COMPUTER, chrono::Utc::now())
     };
-    let outcome = skill.execute(&intent, &context).await?;
+    let outcome = skill.execute(&intent, &context).await?.whole().await?;
     thinking();
     // Any skill's card stands under the answer, as on the quick path (docs/plans/landing-chat-tasks.md §4.3): a
     // reminder's, the weather's. A tool kept the words and dropped the card (the hand check of 11.12, finding 2).
-    // Straight to this gateway's chat, not the process's sink.
-    if let (Some(card), Some(chat)) = (outcome.card.clone(), deps.parts.talk.chat()) {
-        chat.note_skill_card(&deps.origin.device, card);
-    }
+    deps.parts.talk.skill_card(&deps.origin.device, deps.origin.thread.as_deref(), outcome.card.clone());
     // The skill's commands for a station (the weather on its display) have nowhere to go here: its words do — a
     // lookup's to the model, an act's said as its own line.
     Ok(outcome.into_tool(intent.capability))
@@ -290,6 +329,27 @@ mod tests {
             hands: groups.iter().map(|group| HandSpec::group(group, group)).collect(),
             busy: false,
         }
+    }
+
+    /// docs/plans/chat-flow.md, section 1: a tool of the web is a search or a page's site, any other what is looked at.
+    #[test]
+    fn a_call_is_told_by_what_it_does_for_the_person() {
+        let call = |name: &str, input: Value| ToolCall {
+            id: "c1".into(),
+            name: name.into(),
+            input: input.as_object().unwrap().clone(),
+            error: None,
+            written: None,
+        };
+        let search = call("exa_search", serde_json::json!({ "query": "синтезаторы" }));
+        assert_eq!(doing_of(&search, true, Some("Exa")), Doing::of(DoingKind::Search));
+        let page = call("exa_fetch", serde_json::json!({ "urls": ["https://www.thomann.example/x?a=1"] }));
+        assert_eq!(doing_of(&page, true, Some("Exa")).site.as_deref(), Some("thomann.example"));
+        let weather = call("weather_now", serde_json::json!({}));
+        assert_eq!(doing_of(&weather, false, Some("Погода")).name.as_deref(), Some("Погода"));
+        assert_eq!(doing_of(&weather, false, None), Doing::of(DoingKind::Other), "never the tool's id");
+        let give = call("work_start", serde_json::json!({ "brief": "x" }));
+        assert_eq!(doing_of(&give, false, Some("Работы")), Doing::of(DoingKind::Other));
     }
 
     /// The hand check of 11.12, finding 20: the one source of a tool's name for people, for the computer's turn and

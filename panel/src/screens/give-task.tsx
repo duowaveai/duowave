@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { api, problemOf, type ListedAgent, type WorkFolderView, type WorkWay } from '../api';
-import { addDropped, addFiles, chipsReady, heldFiles, letGoShown, onDropped, takeChips, useChips } from '../chat/attach';
+import { addDropped, addFiles, chipsReady, heldFiles, letGoShown, onDropped, pickFiles, readyToPick, takeChips, useChips } from '../chat/attach';
 import { noteTalkChange } from '../chat/state';
 import { agentCalled, agentStands, type Doer } from '../chat/who';
 import { tr } from '../i18n';
@@ -72,6 +72,12 @@ export function GiveTask({ project, asked, onBegun }: { project: string | null; 
     }, [open]);
 
     const add = (files: File[]) => setNote(addFiles(PLACE, files));
+    useEffect(readyToPick, []);
+    const pick = () => {
+        pickFiles(PLACE, () => picker.current?.click())
+            .then(setNote)
+            .catch((error) => setNote(problemOf(error)));
+    };
     const drop = useFileDrop(folder ? undefined : add);
     // While it is open, files dropped on the app's window come here.
     useEffect(() => {
@@ -143,7 +149,7 @@ export function GiveTask({ project, asked, onBegun }: { project: string | null; 
             }}
         >
             {unfolded ? (
-                <IconButton label={folder ? t.addNoFiles : tr.chat.attach} icon={KPlus} kind="plain" disabled={!!folder} onMouseDown={(event) => event.preventDefault()} onClick={() => picker.current?.click()} />
+                <IconButton label={folder ? t.addNoFiles : tr.chat.attach} icon={KPlus} kind="plain" disabled={!!folder} onMouseDown={(event) => event.preventDefault()} onClick={pick} />
             ) : (
                 <span class="k-tk-add-sign" onClick={() => field.current?.focus()}>
                     <KPlus size={18} />

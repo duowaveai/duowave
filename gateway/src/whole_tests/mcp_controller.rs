@@ -185,10 +185,18 @@ async fn opens_a_tools_window_for_the_panel_and_keeps_it_to_its_own_server() {
     let app = app(dir.path());
     let router = crate::app::router(app.clone());
     let (status, switch) = answer(windows(Uses::of(&app), member(&app)).await).await;
-    assert_eq!((status, &switch["message"]), (StatusCode::OK, &json!({ "on": false })), "off until the hand check");
-    let on = || body(json!({ "on": true }));
-    assert_eq!(answer(set_windows(Uses::of(&app), member(&app), on()).await).await.0, StatusCode::FORBIDDEN);
-    assert_eq!(answer(set_windows(Uses::of(&app), admin(&app), on()).await).await.1["message"], json!({ "on": true }));
+    // On where nobody set it (docs/plans/chat-flow.md, section 3); only the admin turns it off and on again.
+    assert_eq!((status, &switch["message"]), (StatusCode::OK, &json!({ "on": true })), "on until turned off");
+    for on in [false, true] {
+        let set = || body(json!({ "on": on }));
+        assert_eq!(answer(set_windows(Uses::of(&app), member(&app), set()).await).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(
+            answer(set_windows(Uses::of(&app), admin(&app), set()).await).await.1["message"],
+            json!({ "on": on })
+        );
+        let (_, switch) = answer(windows(Uses::of(&app), member(&app)).await).await;
+        assert_eq!(switch["message"], json!({ "on": on }), "it stays as it was set");
+    }
 
     let base = fixtures::spawn(windows_fixture()).await;
     let given = json!({ "transport": "http", "title": "Charts", "url": format!("{base}/mcp") });

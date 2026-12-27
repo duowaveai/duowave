@@ -14,14 +14,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query};
-use axum::http::HeaderMap;
 use axum::routing::get;
 use axum::Router;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::chat::{draft_of, placed_of, run_ended, DraftCard, Drawer, LineCard, LineView};
-use super::{card_handed, origin_of, Client, ClientCard};
+use super::chat::{draft_of, drop_empty, placed_of, run_ended, DraftCard, Drawer, LineCard, LineView};
+use super::{card_handed, origin_of, Beside, Client, ClientCard};
 use crate::bus::Bus;
 use crate::core::identity::permissions::use_of;
 use crate::platform::http::{ok, ApiError, ApiResult, Caller, Uses};
@@ -78,7 +77,6 @@ async fn messages(
     Uses(skills): Uses<Arc<SkillsService>>,
     Uses(bus): Uses<Arc<Bus>>,
     caller: Caller,
-    headers: HeaderMap,
     Path(task): Path<String>,
     Query(wanted): Query<Wanted>,
 ) -> ApiResult<Talk> {
@@ -93,7 +91,7 @@ async fn messages(
     found.drain(..usize::from(more));
     found.retain(|line| !asks_by_sheet(line));
 
-    let client = Client::of(&headers, &bus);
+    let client = Client::asked(&caller, &bus, &talk);
     let by = Drawer {
         chat: &chat,
         talk: &talk,
@@ -120,6 +118,8 @@ async fn messages(
         }
     }
 
+    drop_empty(&found, &mut lines, &client);
+
     // The steps of the stretch of time this page is of: to its end, or to the first line of the page after it.
     let until = wanted.before.and_then(|before| threads::line(chat.db(), before).ok().flatten()).map(|line| line.at);
     let from = if more { found.first().map_or(0, |line| line.at) } else { 0 };
@@ -127,7 +127,8 @@ async fn messages(
 
     let asking = talk.waiting().iter().any(|work| work.id == current.id);
     let handed = talk.handover_of(&current.id).is_some();
-    let card = card_handed(&current, asking, talk.work_notes(&current), &client, handed);
+    let beside = if sheet.is_some() { Beside::Sheet } else { Beside::Card };
+    let card = card_handed(&current, asking, talk.work_notes(&current), &client, handed, beside);
     let (draft, placed) = (draft_of(&workshop, &current), placed_of(&workshop, &current));
     Ok(ok(Talk { lines, steps, more, kept: chat.words_kept(), card, draft, placed, sheet }))
 }

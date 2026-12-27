@@ -1,195 +1,292 @@
-// One onboarding → «Агент» (owner, 19.12, sketch design-drafts/agent-step-sketch, variant В): its own step right after
-// «Мышление и голос» on this computer, because who does the work matters as much as who answers. On the left the agent
-// DuoWave keeps on this computer: the simple one, built in and always on, and the machines this computer can hold
-// (light, full), each with its RAM and the advice of the window it replaces (onb/agent.tsx). A row is a choice; «Дальше»
-// installs the chosen machine and the steps go on while it downloads, and with the simple one nothing downloads. Under
-// them, plainly seen, an agent that already runs on another computer or a server is connected. On the right the AI tools
-// found here (Claude Code, Codex…), formerly a card of «Ещё можно»: each one's state, and its window to connect it.
+// The second screen, «Кто делает работу» (docs/plans/onboarding-simple.md): a moving picture of how one request is
+// handed out (onb/work-scene.tsx), the agents this computer can hold, and a row with the programs with AI found here. The
+// agent that suits this computer stands chosen and downloads after «Дальше», in the background; what each one may do
+// without asking stands in its card, because it is the difference that matters. A computer that holds no such agent
+// (Linux or Windows before its preparation, a server) has the simple one, which is built in and already works. An agent
+// that runs elsewhere, the simple one and the programs are in «Расширенные настройки».
 
+import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 
-import { type MachineView, api } from '../../api';
+import { type MachineView, type OwnAgentBox, api } from '../../api';
 import { tr } from '../../i18n';
-import { KAgent, KPlug, KSparkle } from '../../kit/icons';
-import { Button, Chip, SkeletonRows } from '../../kit/parts';
-import { sizeText } from '../../ui/needs';
-import { AgentConnectSheet, ownAgentLine, useAgentLinks, useOwnAgent } from '../agent-connect';
-import { boxName, boxSub, boxesOf, chosenBox, useSmartModel } from '../agent-boxes';
+import { KAgent, KCheck, KChevron, KCode, KComputer, KFolder, KGlobe, KPlug, KSearch, KSparkle } from '../../kit/icons';
+import { Button, Chip, Note, Row, RowGroup, Tile } from '../../kit/parts';
+import { sizeWhole } from '../../ui/needs';
+import { Sheet } from '../../ui/sheet';
+import { AgentConnectSheet, useAgentLinks, useOwnAgent } from '../agent-connect';
+import { boxesOf, chosenBox, useSmartModel } from '../agent-boxes';
 import { connectedApart, ownAgentInFirstSteps } from '../own-agent-model';
 import { advisedBox } from './agent';
 import { AgentLoad, agentOnItsWay } from './agent-load';
 import { useStepNav } from './nav';
 import { notePick } from './record';
-import { ToolMark, ToolsWindow, toolConnected, useFoundTools } from './tools';
+import { type FoundTools, ToolMark, ToolsWindow, useFoundTools } from './tools';
+import { TurboWindow } from './turbo';
+import { FullPicture, LightPicture, WorkScene } from './work-scene';
 import '../../ui/onb-agent.css';
+import '../../ui/onb-steps.css';
 
-/** The simple agent's row id: no machine, built into the hub. */
-const SIMPLE = 'simple';
+type Win = 'programs' | 'advanced' | 'turbo';
+
+/** What an agent can do, as chips: a browser is the one thing the light agent lacks. */
+function Cans({ browser }: { browser: boolean }) {
+    const t = tr.onbSteps.agent;
+    return (
+        <span class="os-cans">
+            <span>
+                <KSearch size={13} />
+                {t.canSearch}
+            </span>
+            <span>
+                <KFolder size={13} />
+                {t.canFiles}
+            </span>
+            <span>
+                <KCode size={13} />
+                {t.canCode}
+            </span>
+            <span class={browser ? 'is-yes' : 'is-no'} aria-label={browser ? undefined : t.noBrowser}>
+                <KGlobe size={13} />
+                {t.canBrowser}
+            </span>
+        </span>
+    );
+}
+
+/** How much of this computer's RAM the agent takes while it works, in words; null: little enough to say nothing. */
+export function ramShare(box: OwnAgentBox, ramGb: number | null): 'half' | 'most' | null {
+    if (!ramGb) return null;
+    const share = box.ramMb / 1024 / ramGb;
+    return share >= 0.65 ? 'most' : share >= 0.4 ? 'half' : null;
+}
+
+/** «Нашёл здесь 6 программ с ИИ», with their marks one over another. */
+function FoundRow({ found, onOpen }: { found: FoundTools; onOpen: () => void }) {
+    const t = tr.onbSteps.agent;
+    const { systems } = found;
+    if (systems.length === 0) return null;
+    const names = systems.slice(0, 3).map((system) => system.title).join(', ');
+    return (
+        <button type="button" class="os-found" onClick={onOpen}>
+            <span class="os-marks" aria-hidden="true">
+                {systems.slice(0, 6).map((system) => (
+                    <i key={system.id}>
+                        <ToolMark id={system.id} title={system.title} size={18} />
+                    </i>
+                ))}
+            </span>
+            <span class="os-found-text">
+                <b>{systems.length === 1 ? t.foundOne(systems[0].title) : t.found(systems.length)}</b>
+                <span>{systems.length === 1 ? t.foundSubOne : systems.length > 3 ? t.foundSub(names) : t.foundSubAll(names)}</span>
+            </span>
+            <span class="os-found-go">
+                {t.choose}
+                <KChevron size={16} />
+            </span>
+        </button>
+    );
+}
 
 export function AgentStep({ machine }: { machine: MachineView | null }) {
-    const t = tr.onbHub.agentStep;
-    const m = tr.onbHub.more;
+    const t = tr.onbSteps.agent;
     const own = useOwnAgent();
     const links = useAgentLinks();
     const found = useFoundTools();
     const { status } = own;
     const boxes = ownAgentInFirstSteps(status) ? boxesOf(status).filter((box) => box.available) : [];
-    const tier = machine?.kind === 'computer' ? machine.tier : null;
-    const advised = advisedBox(boxes, tier);
-    const smart = useSmartModel(advised === 'light');
+    const computer = machine?.kind === 'computer' ? machine : null;
+    const advised = advisedBox(boxes, computer?.tier ?? null);
     const current = status?.on ? chosenBox(status) : null;
     const [picked, setPicked] = useState<string | null>(null);
-    const [connecting, setConnecting] = useState(false);
-    const [tools, setTools] = useState(false);
-    // Nothing on yet: the simple agent stands chosen. Nothing downloads unless the person picks a machine; «Ещё
-    // можно» offers the stronger one again (owner 20.12, after trying the advised one chosen).
-    const chosen = picked ?? current ?? SIMPLE;
+    const [win, setWin] = useState<Win | null>(null);
+    const chosen = picked ?? current ?? advised;
+    const light = chosen === 'light';
+    const smart = useSmartModel(light);
+    const weak = computer?.tier === 'weak';
+    // The one advised here stands first.
+    const shown = [...boxes].sort((a, b) => Number(b.id === advised) - Number(a.id === advised));
 
-    // «Дальше» installs the chosen machine, and says so; the simple one, or the one already on, goes on as it is.
-    const installs = chosen !== SIMPLE && chosen !== current;
+    // «Дальше» turns the chosen agent on; it downloads in the background and the simple one stands in meanwhile.
     useStepNav(
         {
-            label: installs ? t.installNext : undefined,
+            advanced: () => setWin('advanced'),
             onNext: async () => {
-                if (chosen === SIMPLE || chosen === current) {
-                    notePick({ what: 'agent', advised: advised ?? undefined, picked: chosen === SIMPLE ? SIMPLE : chosen });
-                    return;
-                }
+                notePick({ what: 'agent', advised: advised ?? undefined, picked: chosen ?? 'simple' });
+                if (!chosen || chosen === current) return;
                 if (status && chosen !== chosenBox(status)) await api.ownAgentChoose(chosen);
                 own.set(await api.ownAgentOn());
-                notePick({ what: 'agent', advised: advised ?? undefined, picked: chosen });
             },
         },
-        [chosen, current, status?.box, advised, installs],
+        [chosen, current, status?.box, advised],
     );
 
-    const advice = advised === 'light' ? (smart ? m.lightAdvice(smart.model) : m.lightAdviceNone) : null;
-    const row = (id: string, title: string, sub: string, extra: preact.ComponentChildren, icon: preact.ComponentChildren, below?: preact.ComponentChildren) => (
-        <button
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={chosen === id}
-            class={`oag-pick${chosen === id ? ' is-on' : ''}`}
-            onClick={() => setPicked(id)}
-        >
-            <span class="oag-art">{icon}</span>
-            <span class="oag-text">
-                <span class="oag-title">
-                    <b>{title}</b>
-                    {extra}
-                </span>
-                <span class="oag-sub">{sub}</span>
-                {below}
-            </span>
-            <span class="oag-radio" aria-hidden="true" />
-        </button>
-    );
-    const connected = connectedApart(links.links ?? [], status);
-    const list = found.tools?.systems ?? null;
-
-    return (
-        <section class="oag">
-            <header>
-                <h1 class="h2">{t.title}</h1>
-                <p class="lead">{t.lead}</p>
-            </header>
-            <div class="oag-cols">
-                <section aria-labelledby="oag-own">
-                    <h2 class="oag-cap" id="oag-own">
-                        {t.ownCap}
-                    </h2>
-                    <div role="radiogroup" aria-labelledby="oag-own" class="oag-list">
-                        {row(SIMPLE, m.simple, t.simpleSub, <Chip tone="ok">{m.agentOn}</Chip>, <KSparkle size={22} />)}
-                        {boxes.map((box) => {
-                            // The machine on its way: its line inside its own row, not under the list (owner 19.12).
-                            const onItsWay = current === box.id && agentOnItsWay(status);
-                            return row(
-                                box.id,
-                                boxName(box.id),
-                                boxSub(box.id),
-                                <>
-                                    {box.id === advised && <Chip tone="ok">{m.advised}</Chip>}
-                                    {current !== box.id ? (
-                                        <span class="oag-ram">{tr.agentConnect.boxes.ram(sizeText(box.ramMb))}</span>
-                                    ) : status?.phase === 'running' ? (
-                                        <Chip tone="ok">{m.agentOn}</Chip>
-                                    ) : (
-                                        !onItsWay && <span class="oag-ram">{ownAgentLine(status!)}</span>
-                                    )}
-                                </>,
-                                <KAgent size={22} />,
-                                onItsWay && <AgentLoad status={status} />,
-                            );
-                        })}
-                    </div>
-                    {chosen !== SIMPLE && chosen !== current && (
-                        <p class="oag-after">
-                            <span class="oag-dot" aria-hidden="true" />
-                            {t.background}
-                        </p>
-                    )}
-                    {advice && chosen === 'light' && <p class="small oag-note">{advice}</p>}
-                    <div class="oag-elsewhere">
-                        <span class="oag-art is-green">
-                            <KPlug size={22} />
-                        </span>
-                        <span class="oag-text">
-                            <b>{t.elsewhereTitle}</b>
-                            <span class="oag-sub">
-                                {connected.length > 0 ? t.elsewhereOn(connected.map((link) => link.title).join(', ')) : t.elsewhereSub}
-                            </span>
-                        </span>
-                        <Button size="sm" kind="dark" onClick={() => setConnecting(true)}>
-                            {t.connect}
-                        </Button>
-                    </div>
-                </section>
-                <section aria-labelledby="oag-found">
-                    <h2 class="oag-cap" id="oag-found">
-                        {t.foundCap}
-                    </h2>
-                    <div class="oag-box">
-                        {!list ? (
-                            <SkeletonRows rows={2} icon label={tr.onbComputer.tools.looking} />
-                        ) : list.length === 0 ? (
-                            <p class="oag-none">{t.noneFound}</p>
+    const card = (box: OwnAgentBox) => {
+        const on = chosen === box.id;
+        const full = box.id !== 'light';
+        const share = ramShare(box, computer?.ramGb ?? null);
+        const get = box.downloaded || !box.downloadMb ? t.loaded : t.toLoad(sizeWhole(box.downloadMb));
+        const facts = (full ? t.fullFacts : t.lightFacts)(sizeWhole(box.ramMb), get);
+        return (
+            <button key={box.id} type="button" role="radio" aria-checked={on} class={`os-agent${on ? ' is-on' : ''}`} onClick={() => setPicked(box.id)}>
+                {full ? <FullPicture /> : <LightPicture />}
+                <span class="os-agent-text">
+                    <span class="os-agent-top">
+                        <b>{full ? t.full : t.light}</b>
+                        {box.id === advised ? (
+                            <Chip tone="ok">{!full ? t.advised : computer?.os === 'mac' ? t.forMac : t.forComputer}</Chip>
                         ) : (
-                            list.map((system) => {
-                                const on = toolConnected(found.tools, system.id);
-                                return (
-                                    <div key={system.id} class="oag-tool">
-                                        <span class="oag-tile">
-                                            <ToolMark system={system} size={22} />
-                                        </span>
-                                        <span class="oag-text">
-                                            <b>{system.title}</b>
-                                            <span class="oag-sub">{on ? tr.onbComputer.tools.connected : tr.onbComputer.tools.found}</span>
-                                        </span>
-                                        <Button size="sm" onClick={() => setTools(true)}>
-                                            {on ? t.toolSettings : t.toolOpen}
-                                        </Button>
-                                    </div>
-                                );
-                            })
+                            share && <Chip tone="warn">{share === 'most' ? t.mostRam : t.halfRam}</Chip>
+                        )}
+                        <span class="os-agent-pick">
+                            {on ? (
+                                <>
+                                    <KCheck size={16} />
+                                    {t.chosen}
+                                </>
+                            ) : (
+                                t.choose
+                            )}
+                        </span>
+                    </span>
+                    <span>{full ? t.fullLead : t.lightLead}</span>
+                    <Cans browser={full} />
+                    <span class="k-sub">{facts}</span>
+                    {current === box.id && agentOnItsWay(status) && <AgentLoad status={status} />}
+                </span>
+            </button>
+        );
+    };
+    const connected = connectedApart(links.links ?? [], status);
+    const lead: ComponentChildren = !status || shown.length > 0 ? `${t.lead} ${light ? t.free : t.asks}` : t.leadHere;
+    return (
+        <section class="os-work">
+            <header>
+                <h1>{t.title}</h1>
+                <p class="os-lead">{lead}</p>
+            </header>
+            <WorkScene programs={(found.tools?.systems ?? []).filter((system) => system.title.length <= 14)} light={light} />
+            {shown.length > 0 ? (
+                <div class="os-agents" role="radiogroup" aria-label={t.title}>
+                    {shown.map(card)}
+                </div>
+            ) : (
+                status && (
+                    <div class="os-agents">
+                        <div class="os-agent is-on is-static">
+                            <LightPicture />
+                            <span class="os-agent-text">
+                                <span class="os-agent-top">
+                                    <b>{t.simple}</b>
+                                    <Chip tone="ok">{t.always}</Chip>
+                                </span>
+                                <span>{t.simpleOnly}</span>
+                            </span>
+                        </div>
+                        {(status.setup?.length ?? 0) > 0 && (
+                            <div class="os-agent is-static">
+                                <FullPicture />
+                                <span class="os-agent-text">
+                                    <span class="os-agent-top">
+                                        <b>{t.strongerAsk}</b>
+                                    </span>
+                                    <span>{t.strongerSub}</span>
+                                </span>
+                            </div>
                         )}
                     </div>
-                    <p class="oag-say">
-                        {t.sayLead}
-                        <q>{t.sayExample}</q>
-                    </p>
-                </section>
-            </div>
-            {connecting && (
+                )
+            )}
+            {light && (!smart || !smart.cloud) && <Note>{t.lightCloud}</Note>}
+            {weak && (
+                <div class="os-found is-static">
+                    <span class="os-marks" aria-hidden="true">
+                        <i>
+                            <KComputer size={18} />
+                        </i>
+                    </span>
+                    <span class="os-found-text">
+                        <b>{t.turboAsk}</b>
+                        <span>{t.turboSub}</span>
+                    </span>
+                    <Button size="sm" onClick={() => setWin('turbo')}>
+                        {t.turboAdd}
+                    </Button>
+                </div>
+            )}
+            {found.tools && <FoundRow found={found.tools} onOpen={() => setWin('programs')} />}
+            {win === 'programs' && <ToolsWindow found={found.tools} onChanged={found.reread} onClose={() => setWin(null)} />}
+            {win === 'turbo' && <TurboWindow onClose={() => setWin(null)} />}
+            {win === 'advanced' && (
+                <AdvancedAgent found={found.tools} connected={connected.map((link) => link.title)} onFound={found.reread} onLinked={links.reread} onClose={() => setWin(null)} />
+            )}
+        </section>
+    );
+}
+
+/** «Расширенные настройки» of the agent: the built-in simple one, one's own agent elsewhere, the programs found here. */
+function AdvancedAgent({
+    found,
+    connected,
+    onFound,
+    onLinked,
+    onClose,
+}: {
+    found: FoundTools | null;
+    connected: string[];
+    onFound: () => void;
+    onLinked: () => void;
+    onClose: () => void;
+}) {
+    const t = tr.onbSteps.advAgent;
+    const a = tr.onbSteps.agent;
+    const [open, setOpen] = useState<'own' | 'programs' | null>(null);
+    const tile = (icon: ComponentChildren) => <Tile>{icon}</Tile>;
+    return (
+        <Sheet
+            title={tr.onbSteps.advanced}
+            about={t.about}
+            icon={<KAgent size={20} />}
+            onClose={onClose}
+            footer={
+                <Button kind="dark" onClick={onClose}>
+                    {tr.onbSteps.ready}
+                </Button>
+            }
+        >
+            <RowGroup>
+                <Row icon={tile(<KSparkle size={18} />)} title={a.simple} sub={a.simpleSub} end={<Chip tone="ok">{a.always}</Chip>} />
+                <Row
+                    icon={tile(<KPlug size={18} />)}
+                    title={t.own}
+                    sub={connected.length > 0 ? t.ownOn(connected.join(', ')) : t.ownSub}
+                    end={
+                        <Button size="sm" onClick={() => setOpen('own')}>
+                            {t.ownOpen}
+                        </Button>
+                    }
+                />
+                <Row
+                    icon={tile(<KCode size={18} />)}
+                    title={tr.onbSteps.programs.title}
+                    sub={t.programsSub}
+                    end={
+                        <Button size="sm" onClick={() => setOpen('programs')}>
+                            {t.programsOpen}
+                        </Button>
+                    }
+                />
+            </RowGroup>
+            {open === 'own' && (
                 <AgentConnectSheet
-                    onClose={() => setConnecting(false)}
+                    onClose={() => setOpen(null)}
                     onConnected={() => {
                         notePick({ what: 'agent', picked: 'connected' });
-                        links.reread();
+                        onLinked();
                     }}
                 />
             )}
-            {tools && <ToolsWindow onChanged={found.reread} onClose={() => setTools(false)} />}
-        </section>
+            {open === 'programs' && <ToolsWindow found={found} onChanged={onFound} onClose={() => setOpen(null)} />}
+        </Sheet>
     );
 }

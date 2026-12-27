@@ -189,7 +189,7 @@ async fn put_danger(
     // Only from home (docs/plans/self-host.md, stage 1), like a dangerous yes itself.
     caller.zone_at_least(crate::platform::http::Zone::Home)?;
     if let Some(mark) = word.mark.as_deref() {
-        if mark != "none" && super::danger::Danger::parse(mark).is_none() {
+        if mark != "none" && super::danger::Danger::of_handle(mark).is_none() {
             return Err(ApiError::bad_request(crate::tr!(plugins::mark_none_money)));
         }
     }

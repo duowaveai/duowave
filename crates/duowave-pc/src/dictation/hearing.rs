@@ -58,6 +58,20 @@ pub struct Chosen {
     pub model: String,
 }
 
+/// Pieces asked of a cloud at a time: a long dictation does not wait for each answer in turn.
+const CLOUD_AT_ONCE: usize = 3;
+
+impl Chosen {
+    /// How many pieces it recognises at a time: this computer's model takes one.
+    pub fn at_once(&self) -> usize {
+        if self.at_home {
+            1
+        } else {
+            CLOUD_AT_ONCE
+        }
+    }
+}
+
 /// «Как в разговоре» as what hears now: this computer when talk hears here, the cloud when talk hears there.
 pub fn resolve(choice: DictationHearing, talk: Side) -> DictationHearing {
     match (choice, talk) {

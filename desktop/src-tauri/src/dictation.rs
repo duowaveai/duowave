@@ -8,6 +8,7 @@
 //!   build; the text then goes to the clipboard.
 //! - A modifier alone (right ⌥, fn) needs a keyboard tap (handy-keys): Accessibility on a Mac.
 
+use std::collections::HashMap;
 use std::sync::mpsc as std_mpsc;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -67,8 +68,9 @@ pub fn microphones() -> Vec<Microphone> {
 pub struct AppDictation {
     app: AppHandle,
     watching: Mutex<Watching>,
-    /// The field remembered at the key's press: the insertion goes there only if the cursor is still in it.
-    target: Mutex<Option<Target>>,
+    /// The fields remembered at the key's presses, by dictation: an insertion goes there only if the cursor is still in
+    /// it. More than one while the next dictation began before the last one's text was in.
+    targets: Mutex<HashMap<u64, Arc<Target>>>,
 }
 
 impl AppDictation {
@@ -76,7 +78,7 @@ impl AppDictation {
         Arc::new(AppDictation {
             app,
             watching: Mutex::new(Watching::Nothing),
-            target: Mutex::new(None),
+            targets: Mutex::new(HashMap::new()),
         })
     }
 
@@ -175,6 +177,10 @@ impl Listening for Open {
     fn fell_back(&self) -> bool {
         self.0.fell_back()
     }
+
+    fn bluetooth(&self) -> bool {
+        self.0.device().bluetooth
+    }
 }
 
 impl DictationPort for AppDictation {
@@ -201,15 +207,19 @@ impl DictationPort for AppDictation {
                     t("такой клавиши приложение не знает", "the app does not know this key").to_string()
                 })?;
                 *lock(&SHORTCUT) = Some((shortcut, presses));
-                let registered =
-                    self.on_main(move |app| app.global_shortcut().register(shortcut).map_err(|e| e.to_string()));
+                let registered = self.on_main(move |app| {
+                    // ⌥Space may stand in for a talk key that waits for Accessibility: a key a person switched on
+                    // goes before it.
+                    crate::hotkey::yield_spare(app, &shortcut);
+                    app.global_shortcut().register(shortcut).map_err(|e| e.to_string())
+                });
                 match registered {
                     Some(Err(why)) => {
                         *lock(&SHORTCUT) = None;
                         self.note(&format!("dictation: the key {key} is not registered: {why}"));
                         return Err(t(
-                            "это сочетание занято другой программой или «Сказать». Выберите другое",
-                            "another program or «Сказать» holds this combination. Choose another",
+                            "это сочетание занято другой программой или клавишей разговора. Выберите другое",
+                            "another program or the talk key holds this combination. Choose another",
                         )
                         .to_string());
                     }
@@ -262,15 +272,29 @@ impl DictationPort for AppDictation {
         microphones()
     }
 
-    fn field(&self) -> Field {
+    fn field(&self, dictation: u64) -> Field {
         let target = Target::now();
         let field = target.field();
-        *lock(&self.target) = Some(target);
+        lock(&self.targets).insert(dictation, Arc::new(target));
         field
     }
 
-    fn insert(&self, text: &str, typing: bool) -> Outcome {
-        match lock(&self.target).take() {
+    fn same_field(&self, one: u64, other: u64) -> Option<bool> {
+        let (one, other) = {
+            let targets = lock(&self.targets);
+            (targets.get(&one)?.clone(), targets.get(&other)?.clone())
+        };
+        one.same(&other)
+    }
+
+    fn forget(&self, dictation: u64) {
+        lock(&self.targets).remove(&dictation);
+    }
+
+    fn insert(&self, dictation: u64, text: &str, typing: bool) -> Outcome {
+        // Not under the lock: the insertion takes a moment, and the next dictation's field is remembered meanwhile.
+        let target = lock(&self.targets).get(&dictation).cloned();
+        match target {
             Some(target) => insertion::insert(text, &target, &Options { typing }),
             // No field was remembered: the text waits in the clipboard.
             None => match insertion::copy(text) {

@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 use crate::course::How;
 use crate::router::Tokens;
 use crate::talk::system::BenchLink;
+use crate::works::signin::Signin;
 
 /// What a tool call does: the Agent Client Protocol's kinds, which Claude Code's tools map onto.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -319,6 +320,9 @@ pub struct Ready {
     pub version: Option<String>,
     /// None — not checked (no way to check it without running the agent).
     pub signed_in: Option<bool>,
+    /// Until when the sign-in holds (ms), when the agent says it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signed_until: Option<u64>,
     /// How it would pay, as the agent says of its sign-in: `plan`, `key`, `agent`.
     pub pays: Option<String>,
     pub not: Option<NotReady>,
@@ -330,7 +334,7 @@ impl Ready {
     }
 
     pub fn not(not: NotReady) -> Ready {
-        Ready { path: None, version: None, signed_in: None, pays: None, not: Some(not) }
+        Ready { path: None, version: None, signed_in: None, signed_until: None, pays: None, not: Some(not) }
     }
 }
 
@@ -497,6 +501,15 @@ pub trait Harness: Send + Sync {
     }
     /// Found, which version, signed in — and why not.
     async fn ready(&self) -> Ready;
+    /// Its own sign-in, which DuoWave opens in a terminal and never sees into (works/signin.rs). None: it has none that
+    /// a command opens, or its program is not here.
+    fn signin(&self) -> Option<Signin> {
+        None
+    }
+    /// Whether its works go by that sign-in: Claude Code «по ключу API» does not.
+    fn signs_in(&self) -> bool {
+        true
+    }
     /// A session in a work copy: a new one, or the given one gone on with.
     async fn open(&self, open: Open) -> Result<Box<dyn Session>, NotOpened>;
     /// The command that opens this session in a terminal, to talk to the agent oneself — if the agent has one.

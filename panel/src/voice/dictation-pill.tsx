@@ -1,26 +1,24 @@
 // The dictation pill (docs/plans/dictation.md, Д7): the DuoWave app's own small window over every window, opened at
 // `#/dictation-pill`. Like the strip (screens/voice-strip.tsx) it is see-through and never takes the focus, so the
 // person keeps typing where they are; unlike it, it only shows a dictation. The page paints nothing but a dark pill,
-// 300 × 48 CSS px, 4 px under the window's top edge and in its middle: any window at least 320 × 64 holds it with its
-// shadow (the app's is 360 × 64, desktop/src-tauri/src/pill.rs).
+// 336 × 48 CSS px, 4 px under the window's top edge and in its middle: a window 360 × 64 holds it with its
+// shadow (the app's, desktop/src-tauri/src/pill.rs).
 //
 // It reads only the stream of the dictation (`GET /api/v1/dictation/events`, voice/dictation.ts) and never inserts
-// anything: «Слушаю…» with the level and the last words, hands-free a timer and the stop button, the timer in amber
-// with the seconds left when the ceiling is near, «Думаю…», then one line of how it ended. The gateway shows and hides
-// the window (2 s after a result, 4 s after a problem); the page goes clear by itself after the same time, so a window
-// shown again for the next dictation never flashes the old line.
+// anything: «Включаю микрофон…» until the microphone's first sound (a Bluetooth headset takes a moment), «+1» for each
+// dictation before this one still being recognised, «Ещё раз» for one that was not, «Слушаю…» with a wave of the voice
+// and the words running by as they are recognised, hands-free a timer and the stop button, the timer in amber with the
+// seconds left when the ceiling is near, «Думаю…» (the words, once there are some), then one line of how it ended. The
+// gateway shows and hides the window (2 s after a result, 4 s after a problem, 10 s with «Ещё раз»); the page goes
+// clear by itself after the same time, so a window shown again for the next dictation never flashes the old line.
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { api } from '../api';
 import { tr } from '../i18n';
 import { endingLine, macHere, useDictationEvents } from './dictation';
-import { PILL_IDLE, type PillState, clockOf, endingKind, levelBars, pillAt, pillNext, tailOf } from './dictation-model';
+import { OPENING_SAID_MS, PILL_IDLE, type PillState, type Wave, clockOf, endingKind, pillAt, pillNext, runMs, runOf, waveBars } from './dictation-model';
 import '../ui/dictation-pill.css';
-
-/** The last words that fit beside the timer and the buttons, and without them. */
-const TAIL_HANDS_FREE = 18;
-const TAIL_HELD = 34;
 
 /** The marks of an ending: a tick (in the field), the clipboard, «!» (nothing went in), a cross (dropped). */
 const MARKS: Record<ReturnType<typeof endingKind>, string> = {
@@ -49,7 +47,73 @@ function Mark({ kind }: { kind: ReturnType<typeof endingKind> }) {
     );
 }
 
+function Bars({ wave, off }: { wave: Wave; off?: boolean }) {
+    return (
+        <span class="dpill-bars" aria-hidden="true">
+            {waveBars(wave).map((height, at) => (
+                <i key={at} class={off ? 'is-off' : undefined} style={{ transform: `scaleY(${height})` }} />
+            ))}
+        </span>
+    );
+}
+
+/** Hebrew, Arabic, Urdu: the line begins at the right and runs the other way. */
+const RIGHT_TO_LEFT = /[\u0590-\u08ff]/;
+
+/**
+ * The recognised words as a running line: what does not fit has gone out at the line's beginning, new words run in
+ * from its end. Every place here is measured from the side where the line begins.
+ */
+function Running({ text }: { text: string }) {
+    const box = useRef<HTMLSpanElement>(null);
+    const line = useRef<HTMLSpanElement>(null);
+    const fresh = useRef<HTMLSpanElement>(null);
+    const run = useRef({ text: '', stood: '', fresh: '' });
+    /** The line as it was laid out last: its words, its width and the room for it. */
+    const laid = useRef({ text: '', width: 0, room: 0 });
+    const running = useRef<Animation | null>(null);
+    if (run.current.text !== text) run.current = { text, ...runOf(run.current.text, text) };
+    const back = RIGHT_TO_LEFT.test(text);
+
+    // After every drawing: the timer or «+1» beside the line takes some of its room.
+    useLayoutEffect(() => {
+        if (!box.current || !line.current || !fresh.current) return;
+        const was = laid.current;
+        const now = { text, width: line.current.offsetWidth, room: box.current.clientWidth };
+        if (was.text === now.text && was.room === now.room) return;
+        laid.current = now;
+        const side = back ? 1 : -1;
+        const over = Math.max(0, now.width - now.room);
+        // How far it has run by this moment, perhaps still on its way.
+        const gone = new DOMMatrix(getComputedStyle(line.current).transform).m41 * side;
+        const stood = back ? now.width - fresh.current.offsetLeft - fresh.current.offsetWidth : fresh.current.offsetLeft;
+        // The words that stood stay where they were, though the line's beginning was cut off.
+        const from = was.text && was.text !== now.text ? gone + stood - was.width : gone;
+        const at = (px: number): string => `translateX(${px * side}px)`;
+        running.current?.cancel();
+        line.current.style.transform = at(over);
+        box.current.classList.toggle('is-over', over > 0);
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        if (Math.abs(over - from) > 1) {
+            running.current = line.current.animate([{ transform: at(from) }, { transform: at(over) }], { duration: runMs(Math.abs(over - from)), easing: 'cubic-bezier(0.3, 0.3, 0.6, 1)' });
+        }
+        if (was.text !== now.text) fresh.current.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250 });
+    });
+
+    return (
+        <span class="dpill-text is-running" dir={back ? 'rtl' : 'ltr'} ref={box}>
+            <span class="dpill-line" ref={line}>
+                <span>{run.current.stood}</span>
+                <span ref={fresh}>{run.current.fresh}</span>
+            </span>
+        </span>
+    );
+}
+
 const stop = (cancel: boolean): void => void api.finishDictation(cancel).catch(() => undefined);
+
+/** The kept sound recognised once more: its text goes to the clipboard, the stream says the rest. */
+const again = (id: string): void => void api.recognizeKeptDictation(id).catch(() => undefined);
 
 export function DictationPillPage() {
     const t = tr.dictation;
@@ -73,7 +137,7 @@ export function DictationPillPage() {
             void api.dictation().then(
                 (view) => {
                     if (view.dictating || seen.current !== asked) return;
-                    setState((was) => (was.phase === 'listening' || was.phase === 'finishing' ? PILL_IDLE : was));
+                    setState((was) => (was.phase === 'opening' || was.phase === 'listening' || was.phase === 'finishing' ? PILL_IDLE : was));
                 },
                 () => undefined,
             );
@@ -94,20 +158,32 @@ export function DictationPillPage() {
     const shown = pillAt(state, now);
     if (shown.phase === 'idle') return <div class="dpill-root" />;
 
+    // The dictations before this one, still being recognised.
+    const queue = shown.queue > 0 && (
+        <span class="dpill-queue" title={t.pillQueue(shown.queue)} aria-label={t.pillQueue(shown.queue)}>
+            +{shown.queue}
+        </span>
+    );
+    const note = shown.note && shown.noteUntil > now ? endingLine(shown.note, mac) : null;
+
     let body: preact.ComponentChildren;
-    if (shown.phase === 'listening') {
+    if (shown.phase === 'opening') {
+        body = (
+            <>
+                <Bars wave={shown.wave} off />
+                <span class="dpill-text is-hint">{now - shown.since >= OPENING_SAID_MS ? t.pillOpening : ''}</span>
+                {queue}
+            </>
+        );
+    } else if (shown.phase === 'listening') {
         const left = shown.soonUntil > now ? Math.ceil((shown.soonUntil - now) / 1000) : 0;
         const timer = shown.handsFree || left > 0;
         const hint = shown.fellBack ? t.pillFellBack : t.listening;
-        const words = shown.text ? tailOf(shown.text, timer ? TAIL_HANDS_FREE : TAIL_HELD) : hint;
         body = (
             <>
-                <span class="dpill-bars" aria-hidden="true">
-                    {levelBars(shown.level).map((height, at) => (
-                        <i key={at} style={{ transform: `scaleY(${height})` }} />
-                    ))}
-                </span>
-                <span class={`dpill-text${shown.text ? '' : ' is-hint'}`}>{words}</span>
+                <Bars wave={shown.wave} />
+                {shown.text && !note ? <Running text={shown.text} /> : <span class="dpill-text is-hint">{note ?? hint}</span>}
+                {queue}
                 {timer && (
                     <span class={`dpill-time${left > 0 ? ' is-soon' : ''}`} aria-label={left > 0 ? t.pillLeft(left) : undefined}>
                         {left > 0 ? clockOf(left * 1000) : clockOf(now - shown.since)}
@@ -144,9 +220,14 @@ export function DictationPillPage() {
                     <i />
                     <i />
                 </span>
-                <span class="dpill-text" role="status">
-                    {t.thinking}
-                </span>
+                {shown.text && !note ? (
+                    <Running text={shown.text} />
+                ) : (
+                    <span class="dpill-text" role="status">
+                        {note ?? t.thinking}
+                    </span>
+                )}
+                {queue}
             </>
         );
     } else if (shown.phase === 'tried') {
@@ -166,6 +247,11 @@ export function DictationPillPage() {
                 <span class="dpill-text" role="status">
                     {endingLine(ending, mac)}
                 </span>
+                {shown.kept && (
+                    <button type="button" class="dpill-again" onClick={() => again(shown.kept ?? '')}>
+                        {t.pillAgain}
+                    </button>
+                )}
             </>
         );
     }

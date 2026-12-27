@@ -28,12 +28,12 @@ use futures::StreamExt;
 
 use super::layer::TalkLayer;
 use super::modes;
-use super::origin::{Origin, Via};
+use super::origin::{Origin, Via, Voice};
 use super::pack::{self, fill, ScreenWords};
 use super::reader::Act as ReadAct;
 use super::works::WorkState;
 use crate::door::{self, Event, Events, Failure, Kind, News, Notices, Outcome, Phrase, What};
-use crate::sense::{self, Act, Choice, Intent, Moment, Now, WorkNow};
+use crate::sense::{self, Act, Choice, Intent, Moment, Now, Sense, WorkNow};
 
 /// How long `act` may take in the screen's session: the words answer at once; a small model that decides waits this
 /// long at most (one in shadow waits for nobody).
@@ -189,6 +189,7 @@ pub struct Acting {
 /// «Чутьё»'s question `act` for a phrase of the screen's session (docs/plans/continuous-talk-b9.md, step 2), kept until
 /// it is known what was done with it.
 struct Steering {
+    sense: Arc<Sense>,
     turn: String,
     answer: sense::Answer,
     /// The screen's work as the moment showed it.
@@ -197,14 +198,21 @@ struct Steering {
 
 impl Steering {
     /// The question asked through the whole cascade: the words, and the small model in shadow or deciding.
-    async fn ask(phrase: &Phrase, text: &str, lang: &str, moment: &Moment, typed: bool) -> (Choice, Steering) {
+    async fn ask(
+        sense: Arc<Sense>,
+        phrase: &Phrase,
+        text: &str,
+        lang: &str,
+        moment: &Moment,
+        typed: bool,
+    ) -> (Choice, Steering) {
         let mut question = sense::act::question(text, Some(lang), moment, typed);
         question.device = Some(phrase.place.device.clone());
         question.about = Some(phrase.turn.clone());
         question.deadline_ms = Some(ACT_MS);
-        let answer = sense::home().ask_async(&question).await;
+        let answer = sense.ask_async(&question).await;
         let label = moment.works.first().map(|work| work.label.clone()).unwrap_or_default();
-        (sense::act::read(&answer, moment), Steering { turn: phrase.turn.clone(), answer, label })
+        (sense::act::read(&answer, moment), Steering { sense, turn: phrase.turn.clone(), answer, label })
     }
 
     /// What was done, on its row in «Чутьё»'s journal, named as the acts are: `pause:р1`, `status:р1`, `add:р1`, `new`,
@@ -212,7 +220,7 @@ impl Steering {
     fn done(&self, act: Act) {
         let acted = if act.on_work() { format!("{}:{}", act.as_str(), self.label) } else { act.as_str().to_string() };
         tracing::info!(target: "talk", "the screen's phrase: {:?} → {acted}", self.answer.pick);
-        if let Some(journal) = sense::home().journal() {
+        if let Some(journal) = self.sense.journal() {
             journal.acted(sense::Kind::Act, &self.turn, &acted);
         }
     }
@@ -263,29 +271,16 @@ fn in_session(phrase: &Phrase) -> bool {
 pub struct TouchThinking {
     socket: Arc<dyn TouchSocket>,
     talk: Weak<TalkLayer>,
-    /// The word said last when a phrase went into the work with no talk layer: the next one is another.
-    agreed: Arc<std::sync::Mutex<Option<&'static str>>>,
 }
 
 impl TouchThinking {
     pub fn new(socket: Arc<dyn TouchSocket>, talk: &Arc<TalkLayer>) -> TouchThinking {
-        TouchThinking { socket, talk: Arc::downgrade(talk), agreed: Default::default() }
+        TouchThinking { socket, talk: Arc::downgrade(talk) }
     }
 
-    /// What is said when a phrase went into the work: the word every work says at once (step 5 of
-    /// docs/plans/continuous-talk-b9.md), one of the pack's `work.ack`, never the one said last (the owner's word of
-    /// 18.12: «Хорошо» every time grates). With no talk layer, the same by the screen's own memory.
-    fn agree(&self, lang: &str) -> &'static str {
-        if let Some(talk) = self.talk.upgrade() {
-            return talk.ack(lang);
-        }
-        use rand::seq::IndexedRandom;
-        let all = pack::of(lang).work.ack;
-        let mut last = self.agreed.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let fresh: Vec<&'static str> = all.iter().copied().filter(|word| Some(*word) != *last).collect();
-        let word = fresh.choose(&mut rand::rng()).or(all.first()).copied().unwrap_or_default();
-        *last = Some(word);
-        word
+    /// The gateway's «Чутьё», as the talk layer has it.
+    fn sense(&self) -> Arc<Sense> {
+        self.talk.upgrade().map_or_else(sense::home, |talk| talk.sense())
     }
 
     /// An act on a screen work through «записи работ» (docs/plans/continuous-talk-b9.md, step 1): checked against
@@ -304,11 +299,13 @@ impl TouchThinking {
         Some(done.unwrap_or_else(|refusal| refusal.for_person(pack::of(talk.lang_of_work(&work)))))
     }
 
-    /// The words into the screen work that acts: the layer's one way in. False: it ended meanwhile.
-    fn words_into(&self, acting: &Acting, origin: &Origin, text: &str) -> bool {
-        let Some(talk) = self.talk.upgrade() else { return false };
-        let work = acting.work.as_deref().and_then(|id| talk.works.get(id));
-        work.is_some_and(|work| talk.words_into(&work, origin, text, text).is_some())
+    /// The words into the screen work that acts: the layer's one way in, and what it says of it (`said_taken`). None:
+    /// it ended meanwhile.
+    fn words_into(&self, acting: &Acting, origin: &Origin, text: &str) -> Option<String> {
+        let talk = self.talk.upgrade()?;
+        let work = talk.works.get(acting.work.as_deref()?)?;
+        let taken = talk.words_into(&work, origin, text, text)?;
+        Some(talk.said_taken(&taken, origin, text, None))
     }
 
     /// The screen's moment (step 2 of Б9): its work as the talk layer shows it — going while it acts, the session's
@@ -420,7 +417,8 @@ impl TouchThinking {
             let fits = talk.meant(at, Some(Act::Correct)).one();
             !other && fits.is_some_and(|work| Some(work.id.as_str()) == id)
         });
-        let (choice, steering) = Steering::ask(phrase, text, lang, &moment, origin.via == Via::Text).await;
+        let typed = origin.via == Via::Text;
+        let (choice, steering) = Steering::ask(self.sense(), phrase, text, lang, &moment, typed).await;
         let by =
             if steering.answer.by == sense::By::Words { super::acts::ActBy::Words } else { super::acts::ActBy::Small };
         // The words and the small model left it open: the act model reads it (М1 of
@@ -446,7 +444,7 @@ impl TouchThinking {
             Some(_) => (Choice::Do(Act::New, None), reader),
             None => (choice, by),
         };
-        let stop = || sense::home().intent(text, Some(lang)) == Some(Intent::Stop);
+        let stop = || self.sense().intent(text, Some(lang)) == Some(Intent::Stop);
         let act = match choice {
             Choice::Do(act @ (Act::Resume | Act::Cancel | Act::Status), _) => act,
             // It holds already: a stop ends it, as «отмени» (fix 8 of the recheck of 21.12).
@@ -542,6 +540,14 @@ impl TouchThinking {
             return dropped();
         }
         let origin = super::thinking::turn_of(phrase).origin;
+        // Another's voice in the session (docs/plans/voices-apart.md) moves nothing on the screen: a TV's words began a
+        // command, and went into the one that acts. Its «стоп» still stops.
+        if origin.voice == Some(Voice::Other)
+            && !matches!(self.sense().intent(text, Some(&lang)), Some(Intent::Stop | Intent::Cancel))
+        {
+            tracing::info!(target: "talk", "a phrase for the screen in another's voice: let go");
+            return dropped();
+        }
         let mut command = text.to_string();
         let mut next = false;
         if let Some(acting) = self.socket.acting() {
@@ -550,7 +556,8 @@ impl TouchThinking {
             let held = self.socket.held();
             let channel = super::windows::Channel::of(&origin);
             let moment = self.moment_of(&phrase.place.device, channel, &acting, true, held.as_ref());
-            let (choice, steering) = Steering::ask(phrase, text, &lang, &moment, origin.via == Via::Text).await;
+            let typed = origin.via == Via::Text;
+            let (choice, steering) = Steering::ask(self.sense(), phrase, text, &lang, &moment, typed).await;
             let by = if steering.answer.by == sense::By::Words {
                 super::acts::ActBy::Words
             } else {
@@ -632,12 +639,14 @@ impl TouchThinking {
                 }
                 // Any other words are for the work, through the one way in for a person's words: the work's note and
                 // `work.answer` in the course, as for every executor (layer 3 of docs/plans/continuous-talk-b9-fixes.md).
-                _ if self.words_into(&acting, &origin, text) => {
-                    steering.done(Act::Add);
-                    return answered(self.agree(&lang).to_string(), Some("added"));
-                }
-                // It ended meanwhile: the words are a command of their own.
-                _ => steering.done(Act::New),
+                _ => match self.words_into(&acting, &origin, text) {
+                    Some(said) => {
+                        steering.done(Act::Add);
+                        return answered(said, Some("added"));
+                    }
+                    // It ended meanwhile: the words are a command of their own.
+                    None => steering.done(Act::New),
+                },
             }
         } else if let Some(held) = self.socket.held() {
             // A screen work is held: the phrase acts on it, and in the session it never begins a new one (rule 3).
@@ -660,7 +669,7 @@ impl TouchThinking {
                 }
                 None => {}
             }
-        } else if sense::home().window(text, Some(&lang)) == sense::Window::Close {
+        } else if self.sense().window(text, Some(&lang)) == sense::Window::Close {
             // «Стоп», «спасибо» with nothing acting: nothing begins.
             if !self.socket.stop(super::acts::ActBy::Words) {
                 return dropped();
@@ -670,8 +679,8 @@ impl TouchThinking {
             // With nothing acting or held, a phrase with no task in it — a yes, a nod, a sound — begins nothing: «Чутьё»'s
             // act question, as everywhere (М1; fixes 7 and 25 of the recheck of 21.12: «Да.» after the key's tap and
             // «Угу.» in the session became screen works). The next phrase begins the work.
-            let (choice, steering) =
-                Steering::ask(phrase, text, &lang, &Moment::default(), origin.via == Via::Text).await;
+            let (typed, nothing) = (origin.via == Via::Text, Moment::default());
+            let (choice, steering) = Steering::ask(self.sense(), phrase, text, &lang, &nothing, typed).await;
             if let Choice::Do(act @ (Act::Empty | Act::Nod | Act::Quiet | Act::NotUs), _) = choice {
                 steering.done(act);
                 return dropped();
@@ -870,7 +879,7 @@ mod tests {
 
     fn with(socket: Socket) -> (TouchThinking, Arc<Socket>) {
         let socket = Arc::new(socket);
-        (TouchThinking { socket: socket.clone(), talk: Weak::new(), agreed: Default::default() }, socket)
+        (TouchThinking { socket: socket.clone(), talk: Weak::new() }, socket)
     }
 
     #[test]
@@ -1112,6 +1121,8 @@ mod tests {
     ) -> (TouchThinking, Arc<Socket>, Arc<TalkLayer>, Arc<super::super::acts::tests::Keeper>, String) {
         let (layer, keeper) = super::super::acts::tests::layer();
         let work = super::super::acts::tests::going(&layer, "Письмо Ане");
+        // A work of the screen, as the hand on the screen makes it: its lines are the short ones (`said_taken`).
+        layer.works.update(&work.id, |work| work.kind = super::super::works::TOUCH.to_string()).unwrap();
         let doing =
             Acting { work: Some(work.id.clone()), line: Some("Открываю письмо…".into()), steps: 2 };
         let socket = Socket { acting: (!held).into(), doing: doing.clone(), ..socket(answer) };
@@ -1120,8 +1131,7 @@ mod tests {
             *socket.held.lock().unwrap() = Some(doing);
         }
         let socket = Arc::new(socket);
-        let thinking =
-            TouchThinking { socket: socket.clone(), talk: Arc::downgrade(&layer), agreed: Default::default() };
+        let thinking = TouchThinking { socket: socket.clone(), talk: Arc::downgrade(&layer) };
         (thinking, socket, layer, keeper, work.id)
     }
 
@@ -1248,6 +1258,27 @@ mod tests {
         assert_eq!(*keeper.added.lock().unwrap(), ["нет, на второе письмо"]);
     }
 
+    /// «Различать голоса» (docs/plans/voices-apart.md): a TV's words in the session neither go into the work on the
+    /// screen nor begin one, whatever they say; a stop in any voice stops.
+    #[test]
+    fn another_s_voice_moves_nothing_on_the_screen_but_stops_it() {
+        let other = |text: &str| {
+            let mut phrase = in_session(text);
+            phrase.who.voice = Some(door::Voice::Other);
+            phrase
+        };
+        let (thinking, _floor, layer, keeper, id) = with_layer(false);
+        let whats = thinking.said(&other("нет, на второе письмо"));
+        assert!(matches!(&whats[0], What::End { outcome: Outcome::Dropped, .. }), "{whats:?}");
+        assert!(keeper.added.lock().unwrap().is_empty());
+        thinking.said(&other("стоп"));
+        assert_eq!(layer.works.get(&id).unwrap().state, WorkState::Paused);
+
+        let (thinking, floor) = with(socket(Ok(("Начато.".into(), "w9".into()))));
+        thinking.said(&other("Открой заметки и напиши список покупок"));
+        assert!(floor.got.lock().unwrap().is_empty(), "no work began");
+    }
+
     /// Fix 9 of the recheck of 21.12: while the screen work asked «Что записать в список покупок?», «Сука.» was taken
     /// for the answer («Ясно»). A reply that does not answer the work's question asks it again, and nothing goes in.
     #[tokio::test]
@@ -1284,8 +1315,7 @@ mod tests {
             let (layer, _keeper) = super::super::acts::tests::layer();
             let socket = Arc::new(socket(Ok(("Начато.".into(), "w9".into()))));
             let model = with_reader(&layer, reading);
-            let thinking =
-                TouchThinking { socket: socket.clone(), talk: Arc::downgrade(&layer), agreed: Default::default() };
+            let thinking = TouchThinking { socket: socket.clone(), talk: Arc::downgrade(&layer) };
             (thinking, socket, layer, model)
         };
         let (thinking, socket, _layer, _model) = empty(json!({ "act": "end" }));
@@ -1347,8 +1377,7 @@ mod tests {
         let socket = Socket { acting: true.into(), doing, ..socket(Ok(("Начато.".into(), "w9".into()))) };
         *socket.held.lock().unwrap() = Some(Acting { work: Some(held.id.clone()), line: None, steps: 1 });
         let socket = Arc::new(socket);
-        let thinking =
-            TouchThinking { socket: socket.clone(), talk: Arc::downgrade(&layer), agreed: Default::default() };
+        let thinking = TouchThinking { socket: socket.clone(), talk: Arc::downgrade(&layer) };
         let whats = thinking.said(&phrase(Kind::Computer, "продолжай"));
         assert!(says(&whats, &busy), "{whats:?}");
         assert!(keeper.added.lock().unwrap().is_empty(), "no words for the one that acts");

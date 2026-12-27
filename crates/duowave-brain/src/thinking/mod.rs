@@ -17,6 +17,7 @@
 
 pub mod agent;
 pub mod aim;
+pub mod allow;
 pub mod card;
 pub mod catalog;
 pub mod fast;
@@ -64,7 +65,7 @@ use crate::talk::{Parts, Why, COMPUTER};
 
 pub use out::{Ended, Out};
 pub use settings::{Settings, THINKING};
-pub use switch::{Calls, OwnParts, Part, Switch};
+pub use switch::{Calls, OwnParts, Part, Planner, Switch};
 
 /// A phrase this soon after a stop of the device's answer (`Told::Stop`: said over it, a new wake word, the key) is
 /// the one that cut it (stage 5 of docs/plans/agent-first-decisions.md).
@@ -142,14 +143,32 @@ struct Inner {
     live: OnceLock<Live>,
     /// «Чутьё» beside the turn (docs/plans/agent-first.md, §3).
     beside: OnceLock<Beside>,
+    /// The picture of the moment and «сам или агенту» as a reading planned at the door takes them (stage Б of
+    /// docs/plans/sense-decision-models.md).
+    at_door: OnceLock<AtDoor>,
 }
 
 /// What a phrase tells the background lane as it comes: its conversation's turn stops at its next step.
 pub type Live = Arc<dyn Fn(&Phrase) + Send + Sync>;
 
 /// «Чутьё» beside Thinking in the live lane (docs/plans/agent-first.md, §3): the phrase and who said it.
-/// `asked`: «Чутьё» looks at the phrase; false: it does not, and what it decided on the phrase before is dropped.
-pub type Beside = Arc<dyn Fn(&Phrase, &crate::core::identity::Principal, bool) + Send + Sync>;
+/// Some: «Чутьё» looks at the phrase, whose answer is given up once the token says so; None: it does not, and what it
+/// decided on the phrase before is dropped.
+pub type Beside = Arc<dyn Fn(&Phrase, &crate::core::identity::Principal, Option<CancellationToken>) + Send + Sync>;
+
+/// A phrase at the door, for a reading planned there (stage Б1, Б2 of docs/plans/sense-decision-models.md): the
+/// picture of the moment it is said in, and its question of «сам или агенту» when its turn will ask one (the first
+/// flag), with whether it cut the answer before it (the second). None: nobody makes them here.
+pub type AtDoor = Arc<
+    dyn Fn(
+            &Phrase,
+            &crate::core::identity::Principal,
+            bool,
+            bool,
+        ) -> Option<(crate::talk::reading::Picture, Option<crate::sense::Question>)>
+        + Send
+        + Sync,
+>;
 
 /// Why «Чутьё» does not look at a phrase beside the turn; None: it does. Not a window's — but in «Разговор», where the
 /// person talks to us and a task said there goes to the agent as one said by the key (fix 2 of the recheck of 21.12)
@@ -157,6 +176,8 @@ pub type Beside = Arc<dyn Fn(&Phrase, &crate::core::identity::Principal, bool) +
 fn not_beside(phrase: &Phrase, in_talk: bool) -> Option<&'static str> {
     match phrase.opened {
         door::Opened::Window if !in_talk => Some("a window's phrase"),
+        // Somebody else in the room, or a TV: first whether it is said to us at all, which the window's reader reads.
+        door::Opened::Window if phrase.who.voice == Some(door::Voice::Other) => Some("another's voice"),
         door::Opened::Tap => Some("a tap"),
         _ if phrase.context.answer_to.is_some() => Some("an answer to our question"),
         _ if phrase.text.trim().is_empty() => Some("no words"),
@@ -196,6 +217,7 @@ impl OurThinking {
                 expected: Mutex::new(None),
                 live: OnceLock::new(),
                 beside: OnceLock::new(),
+                at_door: OnceLock::new(),
             }),
         }
     }
@@ -208,6 +230,66 @@ impl OurThinking {
     /// «Чутьё» beside each turn.
     pub fn set_beside(&self, beside: Beside) {
         let _ = self.inner.beside.set(beside);
+    }
+
+    /// Who makes the picture of the moment and «сам или агенту» for a reading planned at the door.
+    pub fn set_at_door(&self, at_door: AtDoor) {
+        let _ = self.inner.at_door.set(at_door);
+    }
+
+    /// One reading for a phrase at the door (stage Б2 of docs/plans/sense-decision-models.md): the questions its turn
+    /// will ask «Чутьё» — `screen` as the switch asks it, «сам или агенту», the act on the works —, each made now by
+    /// the part that asks it, with the picture of the moment, so that a decision model is asked them in one request.
+    /// Nothing is asked here: the request goes when the first of them reaches the model (dialog/sense_models.rs).
+    /// Nothing is taken either: the phrase's marks are only looked at, and its turn reads them as before.
+    ///
+    /// `ours`: the phrase goes to this Thinking. With no decision model chosen, or for a phrase that goes elsewhere,
+    /// nothing is planned, and every question is asked as before stage Б.
+    pub fn plan(&self, phrase: &Phrase, ours: bool, screen: Option<&crate::sense::Question>) {
+        let inner = &self.inner;
+        let parts = &inner.deps.parts;
+        let device = phrase.place.device.as_str();
+        let turn = turn_of(phrase);
+        let lane = turn.origin.lane();
+        let readings = parts.talk.readings();
+        let decides = crate::dialog::sense_models::SenseModels::of(&inner.deps.settings).decider().is_some();
+        if !ours || !decides || phrase.text.trim().is_empty() {
+            readings.drop_of(lane);
+            return;
+        }
+        let mark = inner.mark_of(phrase, false);
+        let principal = (inner.deps.people)(phrase.who.person.as_deref());
+        let asked = inner.beside.get().is_some() && inner.not_asked(phrase, &mark).is_none();
+        let made = inner.at_door.get().and_then(|at_door| at_door(phrase, &principal, asked, mark.cut));
+        let Some((picture, agent)) = made else {
+            readings.drop_of(lane);
+            return;
+        };
+        let mut questions: Vec<crate::sense::Question> = screen.cloned().into_iter().collect();
+        questions.extend(agent);
+        questions.extend(aim::planned(parts, phrase, &turn, mark.cut));
+        let beside = crate::dialog::sense_decisions::Beside {
+            place: picture.place.clone(),
+            modes: picture.modes.clone(),
+            context: Some(picture.context()),
+            open: picture.open.clone(),
+            // The window is open, or «Разговор» goes: the phrase may be said to somebody else.
+            listening: matches!(phrase.opened, door::Opened::Window) || parts.talk.talks_on(device),
+            groups: catalog::lines(&self.hands_of(device)),
+        };
+        match crate::dialog::sense_decisions::reading(&questions, &beside) {
+            Some(asking) => {
+                readings.plan(crate::talk::reading::Planned {
+                    turn: phrase.turn.clone(),
+                    lane: lane.to_string(),
+                    text: phrase.text.trim().to_string(),
+                    questions,
+                    asking,
+                });
+            }
+            // No question a decision model takes: nothing to read.
+            None => readings.drop_of(lane),
+        }
     }
 
     /// The setting `thinking` as it stands now.
@@ -317,6 +399,7 @@ impl OurThinking {
         };
         let context = crate::dialog::DialogContext {
             spoken: true,
+            phrase: Some(turn.origin.clone()),
             channel,
             language: Some(lang.clone()),
             device: matches!(phrase.place.kind, door::Kind::Station | door::Kind::Box).then(|| device.clone()),
@@ -391,15 +474,10 @@ fn home_speaker(personas: &PersonaService) -> Option<String> {
     personas.chosen().and_then(|persona| persona.preset_id)
 }
 
-/// The last phrase of a work was the computer's own ear's: its line is the channel's to say.
-fn by_the_ear(work: &Work) -> bool {
-    let last = work
-        .notes
-        .iter()
-        .map(|note| (&note.origin, note.at))
-        .chain([(&work.origin, work.started_at)])
-        .max_by_key(|(_, at)| *at);
-    last.is_some_and(|(origin, _)| origin.device == COMPUTER && origin.name.is_some())
+/// The last phrase of a work was the computer's own ear's, and its person is not on their phone now: its line is the
+/// computer's channel's to say.
+fn by_the_ear(talk: &crate::talk::TalkLayer, work: &Work) -> bool {
+    crate::talk::thinking::heard_by(talk, crate::talk::thinking::last_origin(work), COMPUTER)
 }
 
 /// A work's «Готово» as a notice: its line, and the question it asks with what the question expects.
@@ -414,9 +492,10 @@ fn notice_of(work: &Work, speaker: Option<String>) -> Option<Notice> {
         work: Some(work.id.clone()),
         question: asks.then(|| Why::Ready.as_str().to_string()),
         urgency: Urgency::Now,
-        to: Some(Hint { device: Some(work.device().to_string()), ..Hint::default() }),
+        to: Some(Hint { device: Some(COMPUTER.to_string()), ..Hint::default() }),
         until: None,
         expects: expects_of_question(work.question.as_ref()),
+        waited: false,
     })
 }
 
@@ -448,12 +527,18 @@ pub fn expects_of(kind: Option<crate::talk::asked::Kind>) -> Expects {
             | Kind::Permission
             | Kind::Question
             | Kind::Plan
+            // «… просит войти. Открыть вход?» (docs/plans/agent-sessions.md, stage 2).
+            | Kind::Signin
             | Kind::Project
             // «Передать bb?» after a failed end, «Отдать работу в облако?» (docs/plans/course-and-lessons.md).
             | Kind::Hand
             | Kind::Cloud
             // «Могу поручить агенту…» (stage 5 of docs/plans/agent-first-decisions.md).
-            | Kind::Offer,
+            | Kind::Offer
+            // «Это к «…»?» (docs/plans/voices-apart.md).
+            | Kind::Meant
+            // «Codex выключен. … Сделать без него?» (talk/turned_off.rs).
+            | Kind::Off,
         ) => Expects::YesNo,
         Some(Kind::Which | Kind::Talk | Kind::Extra) | None => Expects::Free,
     }
@@ -475,24 +560,71 @@ impl Inner {
     /// What the phrase is to what was said before it, as it comes (`asked::Mark`): whether it cut the answer before it,
     /// whether it is only a yes or a no, and whether anything waited for an answer — before any step takes a question.
     fn mark(&self, phrase: &Phrase) -> crate::talk::asked::Mark {
+        let mark = self.mark_of(phrase, true);
+        self.deps.parts.talk.asked.mark(&phrase.place.device, mark.clone());
+        mark
+    }
+
+    /// The same, read. `take`: the phrase itself came, and what it reads of the stops before it is taken with it;
+    /// false — only looked at, for a reading planned at the door before the phrase comes (`OurThinking::plan`).
+    fn mark_of(&self, phrase: &Phrase, take: bool) -> crate::talk::asked::Mark {
         let device = &phrase.place.device;
-        let cut_before = lock(&self.cut_on).remove(device).is_some_and(|at| at.elapsed() < CUT_FOR);
+        let cut_at = {
+            let mut cut_on = lock(&self.cut_on);
+            if take {
+                cut_on.remove(device)
+            } else {
+                cut_on.get(device).copied()
+            }
+        };
+        let cut_before = cut_at.is_some_and(|at| at.elapsed() < CUT_FOR);
         // Said over a turn stopped before its first word (the ear's join, Б1; a second look): nothing of ours was cut.
-        let silent = phrase.context.over.as_ref().is_some_and(|over| lock(&self.silent).remove(over).is_some());
+        let silent = phrase.context.over.as_ref().is_some_and(|over| {
+            let mut silent = lock(&self.silent);
+            if take {
+                silent.remove(over).is_some()
+            } else {
+                silent.contains_key(over)
+            }
+        });
         let cut = (phrase.context.over.is_some() && !silent) || cut_before;
         let bare = words::of_phrase(phrase.lang.as_deref(), &phrase.text).bare(&phrase.text);
         let parts = &self.deps.parts;
         let waited =
             parts.talk.asked.waits(device) || self.pending.waiting(device) || self.dialogs.of(device).is_some();
-        let mark = crate::talk::asked::Mark {
+        crate::talk::asked::Mark {
             text: phrase.text.trim().to_string(),
             cut,
             yes: bare == Some(words::Reply::Yes),
             no: bare == Some(words::Reply::No),
             waited,
+        }
+    }
+
+    /// Why «Чутьё» is not asked «сам или агенту» beside the phrase's turn; None: it is. `mark`: what the phrase is
+    /// to what was said before it.
+    fn not_asked(&self, phrase: &Phrase, mark: &crate::talk::asked::Mark) -> Option<&'static str> {
+        let parts = &self.deps.parts;
+        let cut_reply =
+            (mark.cut && (mark.yes || mark.no) && !mark.waited).then_some("a bare reply over the cut answer");
+        // The reflexes first (М1): an act the words read on the device's works, «какую?» of several, or a phrase let
+        // go is decided by them alone, and «сам или агенту» is not asked of it (fixes 14 and 15).
+        let reflex =
+            || aim::reflex(parts, phrase, &turn_of(phrase), Some(mark.cut)).map(|_| "a reflex act on the works");
+        // A yes or a no to the face's open offer answers it: the offer's own act runs, or it is let go (fix 3).
+        let offer = || {
+            ((mark.yes || mark.no) && parts.talk.asked.offer_open(&phrase.place.device).is_some())
+                .then_some("the answer to an offer")
         };
-        parts.talk.asked.mark(device, mark.clone());
-        mark
+        // A yes or a no to an app's question is the app's.
+        let asked = || {
+            ((mark.yes || mark.no) && self.dialogs.asked(&phrase.place.device).is_some())
+                .then_some("the answer to an app's question")
+        };
+        // An answer to a dangerous question begins no work.
+        let allows = || allow::takes(parts, &turn_of(phrase)).then_some("the answer to a dangerous question");
+        let in_talk = parts.talk.talks_on(&phrase.place.device);
+        not_beside(phrase, in_talk).or(cut_reply).or_else(offer).or_else(asked).or_else(allows).or_else(reflex)
     }
 
     /// The answer of `turn` was stopped. Its first stop tells whether a person cut it (`by_person`: said over it, a
@@ -544,7 +676,7 @@ impl Inner {
                         if inner.deps.parts.talk.works.get(&work).is_none() {
                             continue;
                         }
-                        if to.device == COMPUTER && to.name.is_some() {
+                        if crate::talk::thinking::heard_by(&inner.deps.parts.talk, &to, COMPUTER) {
                             let notice = notice_of(&device, &work, &text, home_speaker(&inner.deps.personas));
                             inner.send(Outside::new(Unasked::Notice(notice)));
                         }
@@ -567,11 +699,21 @@ impl Inner {
                 };
                 let Some(inner) = me.upgrade() else { return };
                 let GatewayEvent::WorkChanged { work, device, change } = event.as_ref() else { continue };
-                if device != COMPUTER {
+                // Begun on the computer, or last spoken to there.
+                let talk = &inner.deps.parts.talk;
+                let last = || talk.works.get(work).map(|work| crate::talk::thinking::last_device(&work).to_string());
+                if device != COMPUTER && last().as_deref() != Some(COMPUTER) {
                     continue;
                 }
                 if crate::talk::thinking::QUESTION_GONE_ON.contains(&change.as_str()) {
                     inner.send(Outside::new(Unasked::Withdraw { notice: format!("ask:{work}") }));
+                }
+                // A question nobody answered in its program (docs/plans/agent-sessions.md): said now.
+                if change == crate::talk::aloud::ALOUD {
+                    if let Some(notice) = inner.waited_question(work) {
+                        inner.send(Outside::new(Unasked::Notice(notice)));
+                    }
+                    continue;
                 }
                 // A work's question, while a talk stands on the computer (docs/plans/continuous-talk-b.md, Б3).
                 if change == "asks" {
@@ -587,16 +729,14 @@ impl Inner {
                 if !SAID_ON.contains(&change.as_str()) {
                     continue;
                 }
-                let Some(found) = inner.deps.parts.talk.works.get(work) else { continue };
-                if found.said_at.is_some() || !by_the_ear(&found) {
+                let Some(found) = talk.works.get(work) else { continue };
+                if found.said_at.is_some() || !by_the_ear(talk, &found) {
                     continue;
                 }
-                if let Some(mut notice) = notice_of(&found, home_speaker(&inner.deps.personas)) {
+                if let Some(notice) = notice_of(&found, home_speaker(&inner.deps.personas)) {
                     // Through the outbox: its rules decide whether the window says it (always-on.md, section 5); kept on
                     // the work with its age, the station's (layer 5 of docs/plans/continuous-talk-b9-fixes.md).
-                    let talk = &inner.deps.parts.talk;
-                    if let Some(until) = talk.door_line(&found, COMPUTER, &notice.text, notice.question.is_some()) {
-                        notice.until = Some(until);
+                    if let Some(notice) = talk.door_line(&found, COMPUTER, notice) {
                         inner.send(Outside::new(Unasked::Notice(notice)));
                     }
                 }
@@ -604,14 +744,21 @@ impl Inner {
         });
     }
 
+    /// The question of a work that nobody answered in its program in time, as a notice for this computer.
+    fn waited_question(&self, id: &str) -> Option<Notice> {
+        let work = self.deps.parts.talk.works.get(id)?;
+        let expects = expects_of_question(work.question.as_ref());
+        crate::talk::thinking::question_notice(&work, COMPUTER, home_speaker(&self.deps.personas), expects)
+    }
+
     /// A work's question as a notice, when its last phrase was the computer's ear's and a talk stands there (Б3). The
-    /// person talks with it now: the outbox's quiet does not hold it back (at night the channel shows it instead).
+    /// person talks with it now: neither the outbox's quiet nor the night holds it back.
     /// ScreenWave's question is said with no talk too: its work stands still on the screen before the person until it is
     /// answered (finding 35 of docs/plans/continuous-talk-b9-fixes.md).
     fn question_of(&self, id: &str) -> Option<Notice> {
         let talk = &self.deps.parts.talk;
         let work = talk.works.get(id)?;
-        if !by_the_ear(&work) || !(talk.talks_on(COMPUTER) || work.kind == crate::talk::works::TOUCH) {
+        if !by_the_ear(talk, &work) || !(talk.talks_on(COMPUTER) || work.kind == crate::talk::works::TOUCH) {
             return None;
         }
         let expects = expects_of_question(work.question.as_ref());
@@ -623,18 +770,17 @@ impl Inner {
     fn turn_ended(&self, device: &str, said: &str) {
         let pending = lock(&self.unsaid).remove(device);
         let Some(id) = pending else { return };
-        if crate::sense::home().window(said, None) == crate::sense::Window::Close {
+        if self.deps.parts.talk.sense().window(said, None) == crate::sense::Window::Close {
             return;
         }
-        let Some(work) = self.deps.parts.talk.works.get(&id).filter(|work| work.said_at.is_none()) else { return };
-        if self.deps.parts.talk.hushed() {
+        let talk = &self.deps.parts.talk;
+        let Some(work) = talk.works.get(&id).filter(|work| work.said_at.is_none()) else { return };
+        if talk.holds_back(&work, device) {
             return;
         }
-        let Some(mut notice) = notice_of(&work, home_speaker(&self.deps.personas)) else { return };
+        let Some(notice) = notice_of(&work, home_speaker(&self.deps.personas)) else { return };
         // Said once more while it is not too old (layer 5): counted from when it was first meant.
-        let asks = notice.question.is_some();
-        let Some(until) = self.deps.parts.talk.door_line(&work, device, &notice.text, asks) else { return };
-        notice.until = Some(until);
+        let Some(notice) = talk.door_line(&work, device, notice) else { return };
         lock(&self.reminded).insert(id);
         self.send(Outside::new(Unasked::Notice(notice)));
     }
@@ -657,17 +803,20 @@ impl Inner {
         parts.talk.take_talk(&turn.origin.device);
         // The talk's words on this device follow the phrase (its language is in the turn's origin).
         if let Some(language) = &turn.origin.language {
-            parts.talk.heard_in(&turn.origin.device, language);
+            parts.talk.turn_in(&turn.origin, language);
         }
         // A work this phrase hands over keeps it as said (`Work.said`).
-        parts.talk.works().phrase_on(&turn.origin.device, &turn.text);
+        parts.talk.works().phrase_said(&turn.origin, &turn.text);
         // Heard by ear, it is a recognition's result and may hold misheard words: the pictures say so (V2).
         parts.talk.works().heard_by(&turn.origin.device, &turn.text, crate::talk::ear_of(&turn));
         // Stage 5 of docs/plans/agent-first-decisions.md: a bare yes or no answers the face's offer — or comes too late
         // for it —, and a bare one that cut the answer, with nothing waiting, answers nothing: no word, no work.
         let mark = parts.talk.asked.mark_of(&turn.origin.device, &turn.text);
         let origin = turn.origin.clone().of(&principal);
-        if mark.yes || mark.no {
+        // Another's voice (docs/plans/voices-apart.md) answers nothing by a bare «да» or «нет»: what was asked or
+        // offered here waits on for the person, and the words go the window's way, read for whether they are said to us.
+        let another = phrase.who.voice == Some(door::Voice::Other);
+        if !another && (mark.yes || mark.no) {
             parts.talk.offer_replied(&origin, &turn.text, mark.yes);
         }
         if mark.cut && (mark.yes || mark.no) && !mark.waited {
@@ -700,7 +849,11 @@ impl Inner {
         }
         // An app asked here by its tool («Отправить Анне: …?», `ToolOutcome::asks`): a yes or a no is its answer on any
         // device, the computer and a phone too. Any other phrase lets the question go and is a phrase of its own.
-        if let Some(yes) = self.dialogs.asked(&phrase.place.device) {
+        let asked = self.dialogs.asked(&phrase.place.device);
+        if another && asked.is_some() {
+            ctx.skill_dialog = None;
+        }
+        if let Some(yes) = asked.filter(|_| !another) {
             let answer = hands::reply_to_app(&ctx, &yes).and_then(|reply| hands::answer_to_app(&ctx, reply));
             self.dialogs.follow(&phrase.place.device, "", 0);
             if let Some(quick) = answer {
@@ -722,7 +875,13 @@ impl Inner {
         }
         // A yes to the face's open offer runs it (fix 3 of the recheck of 21.12): the offer's act, in code.
         let key = agent::history_key(parts.talk.key_of(&turn, &principal), &agent, &settings);
-        if let Some(ended) = aim::offer(&ctx, &out, &record, &key).await {
+        if !another {
+            if let Some(ended) = aim::offer(&ctx, &out, &record, &key).await {
+                return ended;
+            }
+        }
+        // The answer to a dangerous question (docs/plans/dangerous-yes.md), before anyone else reads the phrase.
+        if let Some(ended) = allow::turn(&ctx, &out, &record, &cancel).await {
             return ended;
         }
         // «Чутьё»'s `aim` (docs/plans/continuous-talk-b.md, Б4): works act here and no boundary took the phrase.
@@ -875,7 +1034,17 @@ impl Inner {
         let since = crate::utils::time::now_ms().saturating_sub(out.elapsed_ms());
         self.deps.parts.talk.notes_said_in(&phrase.place.device, since, &request);
         let cut = lock(&self.cuts).remove(&phrase.turn);
+        // What the reading at the door said beside the questions somebody asked (stage Б5 of
+        // docs/plans/sense-decision-models.md): written with the turn, acted on by nobody yet.
+        let read = self.deps.parts.talk.readings().of_turn(&phrase.turn).and_then(|reading| {
+            let read = reading.done()?;
+            Some((read.model.clone()?, read.extra(), read.ms)).filter(|(_, extra, _)| !extra.is_empty())
+        });
         record.with(|line| {
+            if let Some((model, extra, ms)) = &read {
+                let entry = shadow::reading(model, extra, *ms, line);
+                line.shadow.push(entry);
+            }
             line.first_word_ms = out.first_word_ms();
             line.waits = out
                 .waits()
@@ -964,45 +1133,31 @@ impl door::Thinking for OurThinking {
         }
         // What the phrase is to what was said before it, before anyone reads it (stage 5).
         let mark = inner.mark(&phrase);
+        // And which question its yes would answer: another may stand there once it is read (talk/allow.rs).
+        inner.deps.parts.talk.phrase_came(&turn_of(&phrase).origin, phrase.context.over.is_some());
         {
             let mut turns = lock(&inner.turns);
             turns.retain(|_, (_, began)| began.elapsed() < TURN_KEPT);
             turns.insert(phrase.turn.clone(), (phrase.place.device.clone(), Instant::now()));
         }
+        let cancel = CancellationToken::new();
         // «Чутьё» beside the turn (docs/plans/agent-first.md, §3): the same phrase at the same time; the turn's first
         // word and its tools wait for its answer at the talk layer's gate.
         if let Some(beside) = inner.beside.get() {
             let principal = (inner.deps.people)(phrase.who.person.as_deref());
-            let parts = &inner.deps.parts;
-            let cut_reply =
-                (mark.cut && (mark.yes || mark.no) && !mark.waited).then_some("a bare reply over the cut answer");
-            // The reflexes first (М1): an act the words read on the device's works, «какую?» of several, or a phrase
-            // let go is decided by them alone, and «сам или агенту» is not asked of it (fixes 14 and 15).
-            let reflex = || aim::reflex(parts, &phrase, &turn_of(&phrase)).map(|_| "a reflex act on the works");
-            // A yes or a no to the face's open offer answers it: the offer's own act runs, or it is let go (fix 3).
-            let offer = || {
-                ((mark.yes || mark.no) && parts.talk.asked.offer_open(&phrase.place.device).is_some())
-                    .then_some("the answer to an offer")
-            };
-            // A yes or a no to an app's question is the app's.
-            let asked = || {
-                ((mark.yes || mark.no) && inner.dialogs.asked(&phrase.place.device).is_some())
-                    .then_some("the answer to an app's question")
-            };
-            let in_talk = parts.talk.talks_on(&phrase.place.device);
-            match not_beside(&phrase, in_talk).or(cut_reply).or_else(offer).or_else(asked).or_else(reflex) {
-                None => beside(&phrase, &principal, true),
+            match inner.not_asked(&phrase, &mark) {
+                None => beside(&phrase, &principal, Some(cancel.clone())),
                 Some(why) => {
                     tracing::info!(target: "first", "{}: not decided, {why}", phrase.place.device);
-                    beside(&phrase, &principal, false);
+                    beside(&phrase, &principal, None);
                 }
             }
         }
         let (sender, receiver) = mpsc::unbounded();
-        let cancel = CancellationToken::new();
         let out = Out::new(sender, &phrase.turn, speaker, cancel.clone())
             .before_end(out::talk_asked(&inner.deps.parts, &phrase.place.device));
         let (turn_id, device) = (phrase.turn.clone(), phrase.place.device.clone());
+        let lane = turn_of(&phrase).origin.lane().to_string();
         lock(&inner.going).insert(turn_id.clone(), (cancel.clone(), device.clone(), out.clone()));
         inner.next_came(&phrase, &settings);
         let record = line::Record::new(line_of(&phrase, &settings, out.speaker()));
@@ -1022,7 +1177,7 @@ impl door::Thinking for OurThinking {
             }
             lock(&inner.going).remove(&turn_id);
             // A phrase «Чутьё»'s `aim` passed and no work tool took: the face's own (Б5).
-            inner.deps.parts.talk.aim_done(&device, &turn_id);
+            inner.deps.parts.talk.aim_done(&lane, &turn_id);
             inner.line_ended(&phrase, &out, &ended, &record, watch_ms);
             inner.turn_ended(&device, &phrase.text);
         });
@@ -1048,9 +1203,7 @@ impl door::Thinking for OurThinking {
             }
             // A work's question said in full in a talk (Б3): it waits for its answer there.
             Told::Delivered { notice: Some(notice), outcome, device, .. } if notice.starts_with("ask:") => {
-                if outcome == Delivery::Said {
-                    inner.deps.parts.talk.question_said_on(&notice["ask:".len()..], &device);
-                }
+                inner.deps.parts.talk.question_told(&notice["ask:".len()..], &device, outcome);
             }
             // What became of the works' news there (`talk.news`, layer 4 of docs/plans/continuous-talk-b9-fixes.md).
             Told::Delivered { notice: Some(notice), outcome, device, .. } if notice.starts_with("news:") => {
@@ -1065,10 +1218,12 @@ impl door::Thinking for OurThinking {
                         talk.door_told(id, &device, DoorTold::Said);
                         let _ = talk.said_on(id, &device);
                     }
-                    // Said once more and not heard again: it stays in the chat.
-                    Delivery::Cut | Delivery::Later | Delivery::Shown if lock(&inner.reminded).remove(id) => {}
                     Delivery::Cut | Delivery::Later | Delivery::Shown => {
-                        lock(&inner.unsaid).insert(device, id.to_string());
+                        talk.door_told(id, &device, DoorTold::Unsaid);
+                        // Said once more and not heard again: it stays in the chat.
+                        if !lock(&inner.reminded).remove(id) {
+                            lock(&inner.unsaid).insert(device, id.to_string());
+                        }
                     }
                     // Stopped by hand: the line is over, whatever was heard of it (finding 43).
                     Delivery::Stopped => {

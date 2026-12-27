@@ -262,7 +262,8 @@ async fn one_at_a_time_and_a_plans_limit_asks_from_the_page() {
     bench.mode("slow");
     let (first, _) = bench.start("первая страница").await;
     let (second, said) = bench.start("вторая страница").await;
-    assert!(said.contains("в очереди"), "{said}");
+    let ways = duowave::talk::pack::of("ru").work.say.queued_next.0;
+    assert!(ways.iter().any(|way| said == way.replace("{title}", "Вторая страница")), "{said}");
     let queued = bench.get("/api/v1/works?group=queued").await;
     let item = queued.as_array().unwrap().iter().find(|item| item["id"] == second.as_str()).cloned().unwrap();
     assert_eq!(item["wait"]["why"], "busy");
@@ -312,7 +313,7 @@ async fn a_stopped_work_goes_on_in_its_session() {
     bench.work_until(&id, "stopped", |work| work["state"] == "stopped").await;
     bench.mode("ok");
     let went_on = bench.post(&format!("/api/v1/works/{id}/do"), json!({ "action": "continue" })).await;
-    assert!(went_on["said"].as_str().unwrap().starts_with("Передаю агенту"), "{went_on}");
+    assert!(went_on["said"].as_str().unwrap().starts_with("Продолжаю: "), "{went_on}");
     let works = bench.get("/api/v1/works").await;
     let again =
         works.as_array().unwrap().iter().find(|work| work["again"] == true).cloned().expect("a record of going on");
@@ -356,7 +357,7 @@ async fn a_phrase_to_the_panel_naming_a_folder_goes_to_the_homes_agent_with_the_
     });
     bench.agent_and_folder().await;
     let said = bench.post("/api/v1/talk", json!({ "text": PHRASE, "via": "button" })).await;
-    assert_eq!(said["said"], "Передаю агенту.", "{said}");
+    assert_eq!(said["said"], "Работаю над этим.", "{said}");
     let mut id = String::new();
     for _ in 0..100 {
         let works = bench.get("/api/v1/works").await;

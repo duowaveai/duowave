@@ -29,6 +29,7 @@ use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::dialog::{Called, DialogContext, Seen, Steer, TalkKey};
+use crate::talk::given::{self, Piece};
 use crate::talk::{Origin, Parts};
 
 use super::line::{Record, Shadow};
@@ -52,13 +53,23 @@ timer set, a task started, a message sent, a note saved, things found)? Or that 
 was refused or did not show, and why (a card that «did not open because the panel cannot take a press»)? An offer or \
 a plan («Хотите, поставлю?»), a question, an answer from what the assistant knows, a plain «this cannot be done \
 here», and something done earlier claim nothing. Telling a shown work's state or result as its record has it is \
-something done earlier.\n\
+something done earlier. What the answer sees, reads or cannot make out in a thing that stands before the assistant (a \
+picture, a file, a film's moments, the person's marks on it), and that such a thing came, claims nothing either, also \
+when the thing came earlier in the talk and none is listed below: an address read off a picture, or what a film shows \
+at some minute, is no act. Nor is what the answer itself writes out: a table, a list or a text that stands in it is \
+there, and saying so («таблица в чате») claims nothing. A throw of dice, a coin or a drawn number told as a result is \
+an act, and needs its call. What is worked out of the value a call with ok gave (heads, since the die that was \
+thrown came even) is backed by that call, whether or not the answer says so.\n\
 - backed: is each such claim backed by a receipt? Something done, by a receipt with ok of a call that did that very \
 thing: a claim with no call, or with a call that has err, is not backed; nor is one that goes against a shown work's \
 state (a stopped or failed work said to be started, going or done). Something that failed, by a call with err, or \
-whose result says it was not done, and only with the cause that call's words give: a cause made up is not backed.\n\
+whose result says it was not done, and only with the cause that call's words give: a cause made up is not backed. \
+Something looked for and not found, or a page that came empty, by a call with ok that looked there: its result stands \
+here cut short, so what is missing in it proves nothing against the answer.\n\
+- shows: does the answer say that the person sees something with it: that a picture, a film, a sound or a file is \
+shown, attached, given or is here («вот снимок», «показал на экране»)? Words that only describe a thing show nothing.\n\
 Answer with JSON only, one line: {\"claims\": true or false, \"what\": \"the claim in a few English words, empty \
-when none\", \"backed\": true or false}.";
+when none\", \"backed\": true or false, \"shows\": true or false}.";
 
 /// A call's arguments and result, as the question shows them.
 const SHOWN: usize = 200;
@@ -107,6 +118,8 @@ pub struct Verdict {
     /// The claim, in a few words.
     pub what: String,
     pub backed: bool,
+    /// The answer says that it shows something.
+    pub shows: bool,
 }
 
 impl Verdict {
@@ -128,8 +141,21 @@ pub fn read(text: &str) -> Option<Verdict> {
             None => false,
         };
         let what = value.get("what").and_then(Value::as_str).unwrap_or_default().trim().to_string();
-        Some(Verdict { claims, what, backed })
+        let shows = value.get("shows").and_then(Value::as_bool).unwrap_or(false);
+        Some(Verdict { claims, what, backed, shows })
     })
+}
+
+/// What the turn was given and never showed: the last piece, and whether the hub may show it itself — it is the only
+/// one, or a picture (docs/plans/show-in-chat.md, section 5). None: nothing was given, or something was shown, by the
+/// call's own window too.
+pub fn forgotten(calls: &[Called]) -> Option<(&Piece, bool)> {
+    if calls.iter().any(|call| call.name == given::SHOW && call.failed.is_none()) {
+        return None;
+    }
+    let mut pieces = calls.iter().filter(|call| !call.windowed).flat_map(|call| &call.given);
+    let last = pieces.next_back()?;
+    Some((last, pieces.next_back().is_none() || last.is_picture()))
 }
 
 /// A text cut to `most` characters, on one line.
@@ -161,12 +187,18 @@ pub fn lines(calls: &[Called]) -> String {
 }
 
 /// The question about one answer: the person's words, the answer, the works shown before the turn (`shown`, a line
-/// each; empty — none) and the turn's receipts.
-pub fn prompt(phrase: &str, answer: &str, shown: &str, calls: &[Called]) -> String {
+/// each; empty — none), the things the talk is about (talk/subject.rs: the assistant got them with the words) and the
+/// turn's receipts.
+pub fn prompt(phrase: &str, answer: &str, shown: &str, things: &[String], calls: &[Called]) -> String {
     let shown = if shown.trim().is_empty() { "- none" } else { shown.trim() };
+    let things = match things {
+        [] => "- none".to_string(),
+        things => things.iter().map(|thing| format!("- {thing}")).collect::<Vec<_>>().join("\n"),
+    };
     format!(
         "The person said:\n{phrase}\n\nThe answer:\n{answer}\n\nThe works shown before this turn, as their records \
-         had them:\n{shown}\n\nReceipts of this turn:\n{}",
+         had them:\n{shown}\n\nBefore the assistant, given with the person's words:\n{things}\n\nReceipts of this \
+         turn:\n{}",
         lines(calls)
     )
 }
@@ -290,6 +322,8 @@ pub struct Answered<'a> {
     pub context: &'a DialogContext,
     pub phrase: &'a str,
     pub answer: &'a str,
+    /// The turn's request: what the answer promised to show and forgot stands on its line.
+    pub request: &'a str,
     /// What the face was shown of the works, taken before its turn (`TalkLayer::shown`).
     pub shown: &'a str,
     /// The person's language.
@@ -301,16 +335,27 @@ pub struct Answered<'a> {
     pub cancel: &'a CancellationToken,
 }
 
+/// What came of the check.
+#[derive(Debug, Default)]
+pub struct After {
+    /// The sentence that takes the claim back.
+    pub take_back: Option<String>,
+    /// A piece the answer spoke of and nobody showed stands under it now.
+    pub showed: bool,
+}
+
 /// The check of the face's answer, once its text is whole: its verdict on the line, `receipt.missing` when it fires,
-/// and in live mode the sentence that takes the claim back. None — nothing to say.
-pub async fn after(receipts: &Receipts, answered: Answered<'_>) -> Option<String> {
-    let Answered { parts, key, context, phrase, answer, shown, lang, origin, live, record, cancel } = answered;
+/// and in live mode the sentence that takes the claim back.
+pub async fn after(receipts: &Receipts, answered: Answered<'_>) -> After {
+    let Answered { parts, key, context, phrase, answer, request, shown, lang, origin, live, record, cancel } = answered;
     if !receipts.wrote() || answer.trim().is_empty() {
-        return None;
+        return After::default();
     }
     let calls = receipts.calls();
     let started = Instant::now();
-    let question = prompt(phrase, answer, shown, &calls);
+    let things = parts.talk.about_now(&parts.talk.talk_of(origin));
+    let things: Vec<String> = things.iter().map(|thing| thing.words()).collect();
+    let question = prompt(phrase, answer, shown, &things, &calls);
     let asked = parts.dialog.sense(None, KEY, SYSTEM.to_string(), question, cancel.child_token());
     let verdict = match tokio::time::timeout(Duration::from_millis(CHECK_MS), asked).await {
         Ok(Ok(text)) => {
@@ -337,10 +382,28 @@ pub async fn after(receipts: &Receipts, answered: Answered<'_>) -> Option<String
         Some(_) => "fired",
     };
     let mut said = None;
+    // What was given and not shown: shown by the hub when the answer says it is, a button for it when nobody can tell.
+    let forgotten = forgotten(&calls).filter(|_| live);
+    let chat = parts.talk.chat();
+    let (mut shown_after, mut showed) = (false, false);
+    match (&verdict, forgotten, &chat) {
+        (Some(verdict), Some((piece, by_hub)), Some(chat)) if verdict.shows => {
+            shown_after = true;
+            if by_hub {
+                showed = true;
+                chat.note_forgotten(request, piece);
+            } else {
+                chat.note_unshown(request, piece);
+            }
+        }
+        (None, Some((piece, _)), Some(chat)) => chat.note_unshown(request, piece),
+        _ => {}
+    }
     if let Some(verdict) = verdict.as_ref().filter(|verdict| verdict.fires()) {
         tracing::info!(target: "thinking", "{}: the answer claims «{}» with no receipt ({})", origin.device,
             verdict.what, if live { "live" } else { "shadow" });
-        if live && !cancel.is_cancelled() {
+        // What it says is shown is shown now: nothing to take back.
+        if live && !shown_after && !cancel.is_cancelled() {
             let note = note(verdict, answer, &calls, lang);
             let again = parts.dialog.once_more(key, context, &note, cancel.child_token());
             said = match tokio::time::timeout(Duration::from_millis(CORRECTION_MS), again).await {
@@ -369,7 +432,7 @@ pub async fn after(receipts: &Receipts, answered: Answered<'_>) -> Option<String
             ..Shadow::default()
         })
     });
-    said
+    After { take_back: said, showed }
 }
 
 /// `receipt.missing` in the course: the claim, the receipts, the check's time, live or shadow, and what was said.
@@ -410,13 +473,13 @@ mod tests {
     fn called(name: &str, failed: Option<&'static str>, result: &str) -> Called {
         let mut input = Map::new();
         input.insert("time".into(), json!("07:00"));
-        Called { name: name.into(), input, failed, result: result.into(), told: None, private: None, asks: None }
+        Called { name: name.into(), input, failed, result: result.into(), ..Called::default() }
     }
 
     #[test]
     fn a_verdict_reads_from_the_first_object_with_claims_and_needs_backed_when_it_claims() {
         let fired = read("```json\n{\"claims\": true, \"what\": \"a task started\", \"backed\": false}\n```").unwrap();
-        assert_eq!(fired, Verdict { claims: true, what: "a task started".into(), backed: false });
+        assert_eq!(fired, Verdict { claims: true, what: "a task started".into(), backed: false, shows: false });
         assert!(fired.fires());
         let none = read("{\"claims\": false}").unwrap();
         assert!(!none.claims && !none.fires());
@@ -430,12 +493,34 @@ mod tests {
     }
 
     #[test]
+    fn what_a_calls_own_window_shows_is_not_forgotten() {
+        let piece = Piece {
+            id: "g-0123456789ab".into(),
+            name: "scene.png".into(),
+            size: 1,
+            wide: None,
+            high: None,
+            owner: "p1".into(),
+            thread: None,
+            from: None,
+            at: 0,
+            until: 1,
+        };
+        let gave = |windowed: bool| Called { given: vec![piece.clone()], windowed, ..called("render", None, "ok") };
+        assert_eq!(forgotten(&[gave(false)]), Some((&piece, true)));
+        assert_eq!(forgotten(&[gave(true)]), None);
+        // Another call's thing has no window of its own.
+        assert_eq!(forgotten(&[gave(true), gave(false)]), Some((&piece, true)));
+        assert_eq!(forgotten(&[gave(false), called(given::SHOW, None, "shown")]), None);
+    }
+
+    #[test]
     fn the_question_shows_the_answer_and_each_call_with_ok_or_err() {
         let calls = [
             called("set_alarm", Some("refused"), "Not done: this device cannot do this."),
             called("get_weather", None, "+5, облачно"),
         ];
-        let asked = prompt("поставь будильник на семь утра", "Будильник на семь утра заведён.", "", &calls);
+        let asked = prompt("поставь будильник на семь утра", "Будильник на семь утра заведён.", "", &[], &calls);
         assert!(asked.contains("The answer:\nБудильник на семь утра заведён."), "{asked}");
         assert!(asked.contains("The works shown before this turn, as their records had them:\n- none\n"), "{asked}");
         assert!(
@@ -446,25 +531,37 @@ mod tests {
         // Fix 4: the line the answer said of an act is on its receipt.
         let timer = Called { told: Some("Таймер на 10 минут.".into()), ..called("set_timer", None, "t1") };
         assert!(lines(&[timer]).ends_with(": ok, t1; said: «Таймер на 10 минут.»"));
-        assert!(prompt("привет", "Привет!", "", &[]).ends_with("- none: no tool was called in this turn"));
+        assert!(prompt("привет", "Привет!", "", &[], &[]).ends_with("- none: no tool was called in this turn"));
         // The hand check of 11.12, finding 10: the works the face was shown, with their state and result, are in the
         // question, so a retelling is told from a claim and a claim against a state is seen.
         let shown = "- [р353] «Рецепты»: done; result: «Три рецепта: готово.»\n- [р358] «Фильмы»: stopped";
-        let asked = prompt("как там рецепты?", "Рецепты уже в карточке.", shown, &[]);
-        assert!(asked.contains(&format!("as their records had them:\n{shown}\n\nReceipts of this turn:")), "{asked}");
+        let asked = prompt("как там рецепты?", "Рецепты уже в карточке.", shown, &[], &[]);
+        assert!(asked.contains(&format!("as their records had them:\n{shown}\n\nBefore the assistant")), "{asked}");
         assert!(
             SYSTEM.contains("Telling a shown work's state or result as its record has it is something done earlier")
         );
         assert!(SYSTEM.contains("goes against a shown work's state"));
         assert!(SYSTEM.starts_with("You are «Чутьё»") && SYSTEM.contains("\"claims\""));
         assert!(!SYSTEM.contains("\"pick\": \"self\""), "not «Чутьё»'s question «сам или агенту»");
-        let verdict = Verdict { claims: true, what: "an alarm set".into(), backed: false };
+        let verdict = Verdict { claims: true, what: "an alarm set".into(), backed: false, shows: false };
         let note = note(&verdict, "Будильник заведён.", &calls, "ru");
         assert!(
             note.contains("your answer «Будильник заведён.» says an alarm set") && note.contains("in Russian"),
             "{note}"
         );
         assert!(note.contains("- set_alarm {\"time\":\"07:00\"}: err (refused)"), "{note}");
+    }
+
+    /// The hand check of 25.12: «Вижу, что отметку вы отправили» was taken back, though the mark lay before the
+    /// assistant, and so was «страница IMDb открылась пустой», though the page was read and was empty.
+    #[test]
+    fn what_lies_before_the_assistant_and_an_empty_page_are_no_claims_made_up() {
+        let things = ["the picture «скрин.png» (results:r-1)".to_string()];
+        let asked = prompt("что тут написано?", "Отметку вижу, а текст не разобрать.", "", &things, &[]);
+        let given = "Before the assistant, given with the person's words:\n- the picture «скрин.png» (results:r-1)\n";
+        assert!(asked.contains(given), "{asked}");
+        assert!(SYSTEM.contains("that such a thing came, claims nothing either"));
+        assert!(SYSTEM.contains("a page that came empty, by a call with ok that looked there"));
     }
 
     /// The re-check of 11.12, N47: the face's card was refused (no buttons here) and the face told the person the
@@ -477,12 +574,13 @@ mod tests {
         assert!(SYSTEM.contains("a plain «this cannot be done here»"), "what the device cannot do is no claim");
         let calls = [called("show_card", Some("refused"), "The card was not shown: no «buttons» here. It cannot ask.")];
         let answer = "Карточка с выбором здесь не открылась — пульт не даёт мне обработать нажатие.";
-        let asked = prompt("спроси меня выбором", answer, "", &calls);
+        let asked = prompt("спроси меня выбором", answer, "", &[], &calls);
         assert!(
             asked.contains(": err (refused), The card was not shown: no «buttons» here. It cannot ask."),
             "{asked}"
         );
-        let verdict = Verdict { claims: true, what: "the panel cannot take a press".into(), backed: false };
+        let verdict =
+            Verdict { claims: true, what: "the panel cannot take a press".into(), backed: false, shows: false };
         let note = note(&verdict, answer, &calls, "ru");
         assert!(note.contains("says the panel cannot take a press, but no call of this turn backs it"), "{note}");
         assert!(note.contains("what did not work and why, as the call's words give it"), "{note}");

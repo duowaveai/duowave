@@ -1,4 +1,4 @@
-// The internet's voices in the short list of «Голос» → «Сменить» (onb/mind.tsx): plain logic, checked by panel-check.
+// The internet's voices in the short list of «Голос» → «Сменить» (onb/hearing-voice.tsx): plain logic, checked by panel-check.
 
 /** OpenAI's voices for the short list: the one speaking now first, then the service's own order, four in all. */
 export function cloudVoicesShown(all: string[], current?: string): string[] {

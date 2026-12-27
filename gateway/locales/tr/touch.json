@@ -24,6 +24,7 @@
   "only_app_scrolls": "Kaydırmayı yalnızca DuoWave uygulaması yapabilir.",
   "only_app_permits": "İzinleri yalnızca DuoWave uygulaması verebilir.",
   "only_app_types": "Yazı yazmayı yalnızca DuoWave uygulaması yapabilir.",
+  "last_screenshot": "Son ekran görüntüsü.jpg",
   "this_is_password": "Bu bir parola alanı: parolaları yalnızca siz girin.",
   "no_field_has": "Hiçbir alan odakta değil: önce ilgili alana tıklayın.",
   "focus_moved_to": "Yazarken odak başka bir alana geçti.",

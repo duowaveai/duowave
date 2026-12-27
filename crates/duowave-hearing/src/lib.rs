@@ -9,7 +9,9 @@
 //! - [`sources`], [`signed`]: the catalog and the packs refreshed from the program's server, signed by its keys;
 //! - [`vad`]: voice activity detection, Silero on ONNX Runtime (feature `silero`) or the energy VAD;
 //! - [`endpoint`]: where speech ends;
+//! - [`echo`]: the computer's own voice taken out of its microphone (AEC3, feature `echo`);
 //! - [`turn`]: whether a person finished their turn, read from the sound (Smart Turn, feature `silero`);
+//! - [`voices`]: whose voice a phrase was said in, the same person's or another's (ReDimNet, feature `voices`);
 //! - [`audio`]: the sound the core works with (16 kHz mono);
 //! - [`level`]: how loud a sound is;
 //! - [`heard`]: what a recognizer heard, the text with its language and each word's time;
@@ -25,6 +27,7 @@
 //! rustls without a crypto provider of its own: the program installs one, or hands a preconfigured TLS backend.
 
 pub mod audio;
+pub mod echo;
 pub mod edition;
 pub mod endpoint;
 pub mod heard;
@@ -38,6 +41,7 @@ pub mod signed;
 pub mod sources;
 pub mod turn;
 pub mod vad;
+pub mod voices;
 
 pub use audio::SAMPLE_RATE;
 

@@ -243,12 +243,22 @@ function AgentMark({ agent }: { agent: PillAgent }) {
 
 function Level({ level }: { level: number }) {
     const value = Math.max(0, Math.min(1, level));
-    // Шесть полосок: середина выше, края ниже; уровень тянет все сразу.
+    // Six bars, the tallest in the middle. The voice begins there and runs to the ends, as in the dictation's pill: a
+    // bar shows the loudness of a moment ago, the farther from the middle the longer ago.
+    const now = useRef(value);
+    now.current = value;
+    const [bars, setBars] = useState<number[]>([value, 0, 0, 0]);
+    useEffect(() => {
+        const step = window.setInterval(() => {
+            setBars((was) => (was.every((bar) => bar === now.current) ? was : [now.current, ...was.slice(0, 3)]));
+        }, 110);
+        return () => window.clearInterval(step);
+    }, []);
     const shape = [0.45, 0.75, 1, 0.85, 0.6, 0.35];
     return (
         <span class="vpill-level" role="img" aria-label={tr.voice.listening}>
             {shape.map((part, index) => (
-                <span key={index} style={{ transform: `scaleY(${Math.max(0.18, part * (0.25 + value * 0.95))})` }} />
+                <span key={index} style={{ transform: `scaleY(${Math.max(0.18, part * (0.25 + bars[Math.abs(index - 2)] * 0.95))})` }} />
             ))}
         </span>
     );

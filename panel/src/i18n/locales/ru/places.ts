@@ -81,6 +81,21 @@ export default {
     firstOutcomes: 'Под передачей',
     firstTimes: 'Время ответа, медиана',
     firstMs: (ms: number) => `${ms} мс`,
+    // Счёт по каждой модели (docs/plans/sense-decision-models.md, этап 0)
+    firstModels: 'Модели по вопросам',
+    firstModelOn: (model: string, question: string) => `${model}, ${question}`,
+    firstModelShadow: (model: string, question: string) => `${model}, ${question}, в тени`,
+    firstModelCounts: (asked: number, answered: number, unsure: number) => `Спросили ${asked}, ответила ${answered}, не уверена ${unsure}`,
+    firstModelTrouble: (failed: number, unread: number, late: number) => `Сбоев ${failed}, непонятных ответов ${unread}, опозданий ${late}`,
+    firstModelAgreed: (agreed: number, compared: number) => `Совпало с тем, что сделано: ${agreed} из ${compared}`,
+    firstModelCorrected: (count: number) => `Человек потом отменил: ${count}`,
+    firstQuestions: {
+        agent: 'сам или агенту',
+        act: 'фразы при задачах',
+        screen: 'экран или разговор',
+        line: 'новости задачи',
+        speak: 'сказать или подождать',
+    } as Record<string, string>,
     firstWords: {
         self: 'Сам',
         think: 'Подумать',
@@ -114,6 +129,26 @@ export default {
     firstAimOff: 'Выключено',
     firstAimShadow: 'В тени',
     firstAimOn: 'Вкл',
+    // Модель решений на странице разработчика (docs/plans/sense-decision-models.md, этап А): её проверки по вопросам
+    // и модели, которые спрашивают рядом для сравнения.
+    firstDecider: (model: string) => `Модель решений: ${model}`,
+    firstDeciderAbout:
+        'Модель решений стоит на месте малой модели. Её вопросы включаются сами, когда она проходит проверку на языке дома. Переключателя у неё нет. Каждый вопрос проверяется дважды: отдельным запросом и одним чтением, когда все вопросы о фразе уходят одним запросом.',
+    firstDeciderAlone: 'Отдельно:',
+    firstDeciderReading: 'Одним чтением:',
+    firstModelReading: (model: string) => `${model}, одним чтением`,
+    firstDeciderOn: 'решает',
+    firstDeciderShadow: 'в тени',
+    firstDeciderLine: (state: string, check: string) => `${check}, ${state}`,
+    firstDeciderBar: (bar: string, ms: number, wait: number) => `Порог ${bar}, ответ за ${ms} мс, ждём до ${wait} мс`,
+    firstDeciderChecking: 'Проверяется',
+    firstCandidates: 'Модели для сравнения',
+    firstCandidatesAbout: 'До трёх моделей решений. Их спрашивают о тех же фразах, ответы только записываются и видны ниже по каждой модели.',
+    firstCandidateAdd: 'Добавить модель',
+    firstCandidateNone: 'Выберите модель',
+    firstCandidateRemove: 'Убрать',
+    firstCandidatesEmpty: 'У подключённых аккаунтов нет моделей решений.',
+    firstCandidatesTaken: 'Других моделей решений у подключённых аккаунтов нет.',
     judgeTitle: 'Судья',
     judgeAbout:
         'Решает, говорить ли то, что пропустили правила. В осторожном режиме «промолчать» убирает только звук, сообщение остаётся в чате. В полном убирает сообщение совсем, его видно только в «Журнале». Числа за 30 дней.',

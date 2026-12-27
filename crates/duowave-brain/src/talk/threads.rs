@@ -189,6 +189,9 @@ pub struct Message {
     /// What it points at: `{result, version, place?}`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub about: Option<Value>,
+    /// The marks it carries (talk/marks.rs): `{id, marks[]}`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marks: Option<Value>,
 }
 
 /// A line to keep.
@@ -208,12 +211,13 @@ pub struct NewMessage {
     pub task: Option<String>,
     pub side: bool,
     pub about: Option<Value>,
+    pub marks: Option<Value>,
 }
 
 const THREAD_COLUMNS: &str =
     "id, kind, owner, title, folder, archived, created_at, updated_at, sub, leader, rules, paused_at, work_folder, made_by";
 const MESSAGE_COLUMNS: &str =
-    "id, thread_id, at, who, text, card, channel, device, said_by, request, episode_id, meta, task, side, about";
+    "id, thread_id, at, who, text, card, channel, device, said_by, request, episode_id, meta, task, side, about, marks";
 /// The lines a chat's column shows: those said inside a task are the task's alone.
 const COLUMN: &str = "side = 0";
 
@@ -258,6 +262,7 @@ fn message_of(row: &Row) -> rusqlite::Result<Message> {
         task: row.get(12)?,
         side: row.get(13)?,
         about: row.get::<_, Option<String>>(14)?.and_then(|about| serde_json::from_str(&about).ok()),
+        marks: row.get::<_, Option<String>>(15)?.and_then(|marks| serde_json::from_str(&marks).ok()),
     })
 }
 
@@ -492,11 +497,13 @@ pub fn append(db: &Db, line: NewMessage) -> rusqlite::Result<Option<Message>> {
     let card = line.card.as_ref().map(|card| card.to_string());
     let meta = line.meta.as_ref().filter(|meta| !meta.is_null()).map(|meta| meta.to_string());
     let about = line.about.as_ref().filter(|about| !about.is_null()).map(|about| about.to_string());
+    let marks = line.marks.as_ref().map(|marks| marks.to_string());
     db.transaction(|t| {
         let added = t.execute(
             "INSERT INTO talk_messages
-                 (thread_id, at, who, text, card, channel, device, said_by, request, episode_id, meta, task, side, about)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                 (thread_id, at, who, text, card, channel, device, said_by, request, episode_id, meta, task, side, about,
+                  marks)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
              ON CONFLICT DO NOTHING",
             params![
                 line.thread,
@@ -513,6 +520,7 @@ pub fn append(db: &Db, line: NewMessage) -> rusqlite::Result<Option<Message>> {
                 line.task,
                 line.side,
                 about,
+                marks,
             ],
         )?;
         if added == 0 {
@@ -528,6 +536,12 @@ pub fn append(db: &Db, line: NewMessage) -> rusqlite::Result<Option<Message>> {
     })
 }
 
+/// The lines that stand before the line `?1` in a chat, or all of them with none. Lines stand by their time, and a card
+/// (`Chat::app_card_line`) and a folded day (`fold_day`) are written after newer lines with a time before theirs: by
+/// its number alone such a line would be on no page of the ones before. A line that is gone meanwhile is known by its number only.
+const BEFORE: &str = "(?1 IS NULL OR CASE WHEN EXISTS (SELECT 1 FROM talk_messages WHERE id = ?1)
+                 THEN (at, id) < (SELECT at, id FROM talk_messages WHERE id = ?1) ELSE id < ?1 END)";
+
 /// The lines of these threads together in time order: the newest `limit` before the line `before`.
 pub fn messages(db: &Db, threads: &[String], before: Option<i64>, limit: usize) -> rusqlite::Result<Vec<Message>> {
     if threads.is_empty() {
@@ -537,7 +551,7 @@ pub fn messages(db: &Db, threads: &[String], before: Option<i64>, limit: usize) 
     db.with(|c| {
         let mut statement = c.prepare(&format!(
             "SELECT {MESSAGE_COLUMNS} FROM talk_messages
-             WHERE thread_id IN ({marks}) AND {COLUMN} AND (?1 IS NULL OR id < ?1)
+             WHERE thread_id IN ({marks}) AND {COLUMN} AND {BEFORE}
              ORDER BY at DESC, id DESC LIMIT ?2"
         ))?;
         let mut values: Vec<rusqlite::types::Value> =
@@ -560,6 +574,33 @@ pub fn messages_of_work(
     before: Option<i64>,
     limit: usize,
 ) -> rusqlite::Result<Vec<Message>> {
+    let its = "card IS NOT NULL AND json_valid(card) AND json_extract(card, '$.work') = ?3";
+    messages_with(db, threads, its, work, before, limit)
+}
+
+/// The lines of these threads about one result: the words that point at it or mark it, and their answers.
+pub fn messages_about(
+    db: &Db,
+    threads: &[String],
+    result: &str,
+    before: Option<i64>,
+    limit: usize,
+) -> rusqlite::Result<Vec<Message>> {
+    let its = "(IFNULL(json_extract(about, '$.result') = ?3, 0) OR IFNULL(instr(marks, ?3) > 0, 0))";
+    let or_answers =
+        format!("({its} OR request IN (SELECT request FROM talk_messages WHERE request IS NOT NULL AND {its}))");
+    messages_with(db, threads, &or_answers, result, before, limit)
+}
+
+/// The lines of these threads that `its` picks, `?3` in it being `of`: the newest `limit`, before `before`.
+fn messages_with(
+    db: &Db,
+    threads: &[String],
+    its: &str,
+    of: &str,
+    before: Option<i64>,
+    limit: usize,
+) -> rusqlite::Result<Vec<Message>> {
     if threads.is_empty() {
         return Ok(Vec::new());
     }
@@ -567,14 +608,14 @@ pub fn messages_of_work(
     db.with(|c| {
         let mut statement = c.prepare(&format!(
             "SELECT {MESSAGE_COLUMNS} FROM talk_messages
-             WHERE thread_id IN ({marks}) AND {COLUMN} AND (?1 IS NULL OR id < ?1)
-               AND card IS NOT NULL AND json_valid(card) AND json_extract(card, '$.work') = ?3
+             WHERE thread_id IN ({marks}) AND {COLUMN} AND {BEFORE}
+               AND {its}
              ORDER BY at DESC, id DESC LIMIT ?2"
         ))?;
         let mut values: Vec<rusqlite::types::Value> =
             vec![before.map(rusqlite::types::Value::Integer).unwrap_or(rusqlite::types::Value::Null)];
         values.push(rusqlite::types::Value::Integer(limit as i64));
-        values.push(rusqlite::types::Value::Text(work.to_string()));
+        values.push(rusqlite::types::Value::Text(of.to_string()));
         values.extend(threads.iter().map(|thread| rusqlite::types::Value::Text(thread.clone())));
         let rows = statement.query_map(rusqlite::params_from_iter(values), message_of)?;
         let mut found: Vec<Message> = rows.collect::<rusqlite::Result<_>>()?;
@@ -819,6 +860,11 @@ pub fn set_card(db: &Db, id: i64, card: &Value) -> rusqlite::Result<bool> {
     db.with(|c| Ok(c.execute("UPDATE talk_messages SET card = ?2 WHERE id = ?1", params![id, card.to_string()])? > 0))
 }
 
+/// What a line keeps beside its words is this now. False — no such line.
+pub fn set_meta(db: &Db, id: i64, meta: &Value) -> rusqlite::Result<bool> {
+    db.with(|c| Ok(c.execute("UPDATE talk_messages SET meta = ?2 WHERE id = ?1", params![id, meta.to_string()])? > 0))
+}
+
 /// A line says something else now, at `at`: a work's question asked again in other words takes its unanswered line's
 /// place (the hand check of 11.12, finding 24). False — no such line.
 pub fn set_line(db: &Db, id: i64, text: &str, card: &Value, at: u64) -> rusqlite::Result<bool> {
@@ -957,6 +1003,29 @@ pub fn answer_of(db: &Db, request: &str) -> rusqlite::Result<Option<(Message, bo
             |row| row.get(0),
         )?;
         Ok(Some((answer, carded)))
+    })
+}
+
+/// Whether a person's line of any chat has the file of this address, given to the model with it (`attach::card`).
+pub fn sent_open(db: &Db, address: &str) -> rusqlite::Result<bool> {
+    db.with(|c| {
+        c.query_row(
+            "SELECT EXISTS (SELECT 1 FROM talk_messages, json_each(card, '$.files') AS file
+             WHERE who = 'person' AND card IS NOT NULL AND instr(card, '\"open\":true') > 0
+               AND json_extract(file.value, '$.address') = ?1 AND json_extract(file.value, '$.open'))",
+            [address],
+            |row| row.get(0),
+        )
+    })
+}
+
+/// The cards of the chats' lines whose JSON names `mark`: read once, as the hub starts.
+pub fn pictured_cards(db: &Db, mark: &str) -> rusqlite::Result<Vec<String>> {
+    db.with(|c| {
+        let mut statement =
+            c.prepare("SELECT card FROM talk_messages WHERE card IS NOT NULL AND instr(card, ?1) > 0")?;
+        let rows = statement.query_map([mark], |row| row.get(0))?;
+        rows.collect()
     })
 }
 
@@ -1108,6 +1177,30 @@ mod tests {
         assert!(!delete_project(&db, &mine.id).unwrap(), "a general chat is never deleted");
         assert!(delete_project(&db, &moving.id).unwrap());
         assert_eq!(thread(&db, &moving.id).unwrap(), None);
+    }
+
+    /// docs/plans/chat-flow.md, section 2: a card comes after newer lines and stands by its answer's time. Whatever line
+    /// the page is cut at, the page before has the card with its answer.
+    #[test]
+    fn a_card_that_came_late_is_on_its_answers_page() {
+        let db = Db::memory();
+        let mine = main_of(&db, "u-1", 10).unwrap().id;
+        let here = std::slice::from_ref(&mine);
+        let says = |at: u64, text: &str| append(&db, line(&mine, at, Who::Character, text)).unwrap().unwrap().id;
+        says(100, "старое");
+        says(200, "ответ");
+        let next = says(300, "новый вопрос");
+        let newest = says(400, "новый ответ");
+        let card = says(201, "карточка");
+        assert!(card > newest, "written last");
+        let texts = |before: Option<i64>, limit: usize| -> Vec<String> {
+            messages(&db, here, before, limit).unwrap().into_iter().map(|line| line.text).collect()
+        };
+        assert_eq!(texts(None, 50), ["старое", "ответ", "карточка", "новый вопрос", "новый ответ"]);
+        assert_eq!(texts(None, 2), ["новый вопрос", "новый ответ"]);
+        assert_eq!(texts(Some(next), 2), ["ответ", "карточка"], "the page before the edge");
+        assert_eq!(texts(Some(card), 50), ["старое", "ответ"], "cut at the card itself");
+        assert_eq!(texts(Some(card + 1), 50).len(), 5, "a line that is gone is known by its number");
     }
 
     /// docs/plans/task-threads.md, sections 2 and 3: a task's lines are the chat's and those said inside it; whatever
@@ -1301,9 +1394,11 @@ mod tests {
         let folded =
             NewMessage { card: Some(json!({ "kind": "day", "day": day })), ..line(&mine, 1, Who::System, "Итог") };
         fold_day(&db, &mine, &ids, folded).unwrap();
-        let left = messages(&db, &[mine], None, 50).unwrap();
+        let left = messages(&db, std::slice::from_ref(&mine), None, 50).unwrap();
         let texts: Vec<&str> = left.iter().map(|line| line.text.as_str()).collect();
         assert_eq!(texts, ["Итог", "другой день"]);
+        let older = messages(&db, &[mine], Some(left[1].id), 50).unwrap();
+        assert_eq!(older.first().map(|line| line.text.as_str()), Some("Итог"), "the day is on the page before");
         assert_eq!(
             old_main_days(&db, 1000, |_| "2026-11-17".into()).unwrap().len(),
             1,

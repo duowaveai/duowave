@@ -27,6 +27,7 @@ use std::time::Duration;
 
 use chrono::Local;
 use duowave_dictation::pieces::{Cutter, Cutting};
+use duowave_hearing::echo::{EchoCanceller, NoEcho};
 use duowave_hearing::recognizer::Recognizer;
 use duowave_hearing::vad::vad_engine::VadEngine;
 use duowave_hearing::SAMPLE_RATE;
@@ -37,7 +38,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use self::live::{Live, Recognition};
 use self::sound::{Input, Sound};
 use crate::checkpoints::{self, MeetingInfo, Recorded, Recorder, State};
-use crate::echo::{Aligner, EchoCanceller, EchoRule, NoEcho};
+use crate::echo::{Aligner, EchoRule};
 use crate::transcript::{Segment, Who};
 
 /// Where a call's tracks are cut: longer pieces than dictation's, since a call is read afterwards and a cut

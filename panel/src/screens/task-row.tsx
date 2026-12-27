@@ -6,15 +6,19 @@
 import { useState } from 'preact/hooks';
 
 import { api, problemOf, type TaskRow } from '../api';
+import { LONG_MS } from '../chat/doing';
+import { useLiveRow } from '../chat/live-row';
 import { goingFor, isOver, ringOf, shareOf, taskTab, toneOfTask, wordOf } from '../chat/task';
 import { noteTalkChange } from '../chat/state';
 import { locale, tr } from '../i18n';
 import { KChat, KCheck, KChevron, KPause, KStop } from '../kit/icons';
 import { IconButton } from '../kit/parts';
 import { Small, hasLook } from '../results/small';
+import { usePanel } from '../shell/context';
 import { ProjectTile } from '../shell/project-tile';
-import { ranFor } from '../shell/spans';
+import { ranFor, tookFor } from '../shell/spans';
 import { dayTitle } from '../time';
+import { Swap, doingWords, usePassed } from './live-line';
 
 const TURN = 2 * Math.PI * 8;
 
@@ -49,8 +53,38 @@ export function Ring({ row, size = 20 }: { row: Pick<TaskRow, 'state' | 'fresh' 
     );
 }
 
-/** «Ждёт вас · Какой отель взять?»: the state's word in its colour, then what the row says. `brief`: its group's heading says the word. */
-export function TaskWords({ row, brief = false }: { row: TaskRow; brief?: boolean }) {
+/**
+ * What a task that goes does now, in one line that changes in place (docs/plans/chat-flow.md, section 1): «Читаю
+ * thomann.de · 2 мин · 1 из 3». With no line to the hub it is what the row says: what was done then is not done now.
+ * Marks it was given are counted wherever it stands (docs/plans/file-marks.md, section 4): «Делаю правки · 3 из 24».
+ */
+function GoesWords({ row, time, count }: { row: TaskRow; time: boolean; count: boolean }) {
+    const { connected, skew } = usePanel().feed;
+    const passed = usePassed(row.at - skew);
+    const doing = connected ? row.doing : undefined;
+    const { marks } = row;
+    // What says nothing by itself gives its place to «Делаю правки»; a site or a file it is at stays.
+    const plain = marks && ['think', 'other', 'write'].includes(doing?.kind ?? 'other');
+    const words = plain ? tr.marks.doing : !doing && row.line ? row.line : doingWords(doing, passed);
+    const plan = count && row.plan?.total ? row.plan : undefined;
+    const part = marks ? tr.tasks.planOf(marks.done, marks.of) : plan ? tr.tasks.planOf(plan.done, plan.total) : '';
+    const ends = [time && passed >= LONG_MS ? tookFor(passed) : '', part].filter(Boolean);
+    return (
+        <span class="k-live-row">
+            <Swap class="k-live-w" id={words}>
+                {words}
+            </Swap>
+            {ends.length > 0 && <span class="k-live-t">{ends.map((end) => ` · ${end}`).join('')}</span>}
+        </span>
+    );
+}
+
+/**
+ * «Ждёт вас · Какой отель взять?»: the state's word in its colour, then what the row says. `brief`: its group's heading
+ * says the word. One that goes says what it does now; `time` and `count` are for a place that shows them nowhere else.
+ */
+export function TaskWords({ row, brief = false, time = false, count = false }: { row: TaskRow; brief?: boolean; time?: boolean; count?: boolean }) {
+    if (row.state === 'going') return <GoesWords row={row} time={time} count={count} />;
     if (brief && row.line) return <>{row.line}</>;
     return (
         <>
@@ -168,7 +202,8 @@ export const ageOf = (row: TaskRow, now: number): string => (isOver(row) ? timeO
  * does one with nothing to look at but its mark.
  * `plain`: a project's side, where its things stand on their own. `run`: one run of a schedule, named by its moment.
  */
-export function TaskLine({ row, now, current = false, plain = false, run = false, project = true, onOpen }: { row: TaskRow; now: number; current?: boolean; plain?: boolean; run?: boolean; project?: boolean; onOpen: () => void }) {
+export function TaskLine({ row: read, now, current = false, plain = false, run = false, project = true, onOpen }: { row: TaskRow; now: number; current?: boolean; plain?: boolean; run?: boolean; project?: boolean; onOpen: () => void }) {
+    const row = useLiveRow(read);
     const acts = useTaskActs(row);
     const first = plain ? undefined : row.results[0];
     const large = row.fresh && !!first && hasLook(first);
@@ -188,7 +223,7 @@ export function TaskLine({ row, now, current = false, plain = false, run = false
                             {acts.problem}
                         </b>
                     ) : (
-                        <TaskWords row={row} brief={!plain && row.check === 'waits'} />
+                        <TaskWords row={row} brief={!plain && row.check === 'waits'} count />
                     )}
                 </span>
             </button>
@@ -220,8 +255,9 @@ export function TaskLine({ row, now, current = false, plain = false, run = false
 }
 
 /** A task in the talk it was asked for in: how it is now, and how much was said inside it. */
-export function TaskInChat({ row, current, onOpen }: { row: TaskRow; current: boolean; onOpen: () => void }) {
+export function TaskInChat({ row: read, current, onOpen }: { row: TaskRow; current: boolean; onOpen: () => void }) {
     const t = tr.tasks;
+    const row = useLiveRow(read);
     const acts = useTaskActs(row);
     const halts = row.state === 'going' && (row.can.pause || row.can.stop);
     return (
@@ -235,7 +271,7 @@ export function TaskInChat({ row, current, onOpen }: { row: TaskRow; current: bo
                             {acts.problem}
                         </b>
                     ) : (
-                        <TaskWords row={row} />
+                        <TaskWords row={row} time count />
                     )}
                 </span>
             </button>

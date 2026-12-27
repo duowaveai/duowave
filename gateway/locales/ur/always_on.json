@@ -87,6 +87,7 @@
   "too_often": "بہت زیادہ بار",
   "you_skipped_such": "آپ ایسے پیغامات چھوڑتے رہے",
   "sense_decided": "”Sense” نے فیصلہ کیا",
+  "was_not_heard": "سنائی نہیں دیا، چیٹ میں موجود ہے",
   "delayed_command_can": "ملتوی کمانڈ صرف منسوخ کی جا سکتی ہے۔",
   "no_new_decisions": "لاگ میں کوئی نیا فیصلہ نہیں۔",
   "sense": "Sense",
@@ -120,5 +121,9 @@
   "no_small_model": "”Sense“ کے لیے کوئی چھوٹا ماڈل منتخب نہیں۔",
   "only_this_computer": "اس کمپیوٹر کے بوٹ کے پیغامات صرف اسی کا اپنا گھر پڑھتا ہے۔",
   "not_now_why": "ابھی نہیں: {why}",
-  "computer_is_asleep": "کمپیوٹر سو رہا ہے۔ جاگتے ہی کر دوں گا۔"
+  "computer_is_asleep": "کمپیوٹر سو رہا ہے۔ جاگتے ہی کر دوں گا۔",
+  "not_a_decision_model": "”{model}“ فیصلہ ساز ماڈل نہیں ہے۔",
+  "too_many_candidates": "{max} سے زیادہ ماڈلز کا موازنہ نہیں کیا جا سکتا۔",
+  "no_decision_model": "کوئی فیصلہ ساز ماڈل نہیں چنا گیا۔",
+  "decider_has_no_switch": "فیصلہ ساز ماڈل جانچ پاس کرتے ہی خود آن ہو جاتا ہے۔"
 }

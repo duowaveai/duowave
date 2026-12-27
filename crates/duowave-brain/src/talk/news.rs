@@ -1,7 +1,7 @@
 //! Answers by events (docs/plans/continuous-talk-b9.md, step 5): what is said to the person while a work goes, and
 //! the marks of their words in the chat.
 //!
-//! - **A word at once** when a phrase goes into a work (`ack`): one of the pack's `work.ack`, never the one said last.
+//! - **A word at once** when a phrase goes into a work: `taken.rs`.
 //! - **News only from real events**: a step of the plan done («Сделано: …»: what came of it, never what is about to be
 //!   done), the person's words placed in the plan («Учтено: …», «Убрано из плана: …»). At most one in `GAP` on a
 //!   device, the newest only: an older one not said yet is let go. Only where the person listens: in a talk session
@@ -62,6 +62,7 @@ pub fn notice_of(device: &str, work: &str, text: &str, speaker: Option<String>) 
         to: Some(Hint { device: Some(device.to_string()), ..Hint::default() }),
         until: Some(crate::utils::time::now_ms() + STALE_MS),
         expects: Expects::Free,
+        waited: false,
     }
 }
 
@@ -110,11 +111,10 @@ struct Slot {
     sent: Option<Piece>,
 }
 
-/// The works' news, by device, and the word said last at once.
+/// The works' news, by device.
 pub struct News {
     slots: Mutex<HashMap<String, Slot>>,
     sender: broadcast::Sender<NewsOut>,
-    acked: Mutex<Option<&'static str>>,
     /// The marks of words that came while their work was held, by work.
     marks: Mutex<HashMap<String, Vec<Mark>>>,
 }
@@ -139,12 +139,7 @@ impl News {
 
 impl Default for News {
     fn default() -> News {
-        News {
-            slots: Mutex::new(HashMap::new()),
-            sender: broadcast::channel(64).0,
-            acked: Mutex::new(None),
-            marks: Mutex::new(HashMap::new()),
-        }
+        News { slots: Mutex::new(HashMap::new()), sender: broadcast::channel(64).0, marks: Mutex::new(HashMap::new()) }
     }
 }
 
@@ -208,18 +203,6 @@ pub fn note_for(notes: &[Note], entry: &str) -> Option<usize> {
 }
 
 impl TalkLayer {
-    /// The word said at once when a phrase went into a work: one of the pack's, never the one said last (the owner's
-    /// word of 18.12: «Хорошо» every time grates).
-    pub fn ack(&self, lang: &str) -> &'static str {
-        use rand::seq::IndexedRandom;
-        let words = super::pack::of(lang).work.ack;
-        let mut last = locked(&self.news.acked);
-        let fresh: Vec<&'static str> = words.iter().copied().filter(|word| Some(*word) != *last).collect();
-        let word = fresh.choose(&mut rand::rng()).or(words.first()).copied().unwrap_or_default();
-        *last = Some(word);
-        word
-    }
-
     /// The works acting on a device: going, begun there or last spoken to there. A work outside, only watched here
     /// (a Claude Code session), is not one: «стоп» in «Разговор» was read as a stop of it (the owner's check 70 of
     /// 19.12: «Остановить отсюда не могу»).
@@ -256,7 +239,7 @@ impl TalkLayer {
 
     /// `listens`, with `by_voice`: the words a receipt answers were said on the device by voice.
     fn listens_for(&self, device: &str, tell: Tell, by_voice: bool) -> bool {
-        if self.talks_on(device) {
+        if self.ear_open(&self.ear_for(device)) {
             return true;
         }
         let voice = self.settings().and_then(|settings| settings.get(&crate::settings::definitions::TALK_VOICE, None));
@@ -444,9 +427,9 @@ impl TalkLayer {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
         // The seat's check of `line`, when its model has none: it runs now, and the lines after it are told by it.
         self.seat_check(crate::sense::Kind::Line);
-        let (me, id) = (self.me.clone(), id.to_string());
+        let (me, sense, id) = (self.me.clone(), self.sense(), id.to_string());
         runtime.spawn(async move {
-            let answer = crate::sense::home().ask_async(&question).await;
+            let answer = sense.ask_async(&question).await;
             if let Some(layer) = me.upgrade() {
                 layer.line_read(&id, &answer);
             }
@@ -650,19 +633,6 @@ mod tests {
         assert!(heard.try_recv().is_err(), "the typed words' receipt is not said");
     }
 
-    #[test]
-    fn the_word_at_once_is_never_the_same_twice_in_a_row() {
-        let (layer, _) = layer();
-        let all = super::super::pack::of("ru").work.ack;
-        let mut last = "";
-        for _ in 0..40 {
-            let word = layer.ack("ru");
-            assert!(all.contains(&word), "{word}");
-            assert_ne!(word, last);
-            last = word;
-        }
-    }
-
     /// One piece of news in `GAP` on a device, the newest only; none where the person does not listen; a work that
     /// asks takes back what was sent and lets go what waits.
     #[tokio::test(start_paused = true)]
@@ -783,6 +753,31 @@ mod tests {
         let last = news_written(&db).pop().unwrap();
         let let_go = ("Сделано: показать карточку и рассказать.", "let_go", Some("last"), "plan");
         assert_eq!((last.0.as_str(), last.1.as_str(), last.2.as_deref(), last.3.as_str()), let_go);
+    }
+
+    /// A doer whose calls name the step they are for (a screen run, 24.12: none ever sent its plan again, so its steps
+    /// were never news): the step it goes on from is said as any step done. Its word on the plan at the end is no news.
+    #[tokio::test(start_paused = true)]
+    async fn a_step_the_doer_goes_on_from_is_news_and_its_word_at_the_end_is_not() {
+        let (layer, _db) = layer_with_course();
+        let work = going(&layer, "Сцена в Blender");
+        layer.talk_stands(COMPUTER, true);
+        let mut heard = layer.news_listen();
+        let steps = ["Открыть программу", "Добавить чайник", "Показать камеру"];
+        let steps = steps.map(|text| PlanEntry::new(text, EntryState::Pending));
+        layer.plan_set(&work.id, steps.to_vec(), None, PlanFrom::Tool).unwrap();
+        layer.plan_at(&work.id, 1).unwrap();
+        assert!(heard.try_recv().is_err(), "it only began");
+        layer.plan_at(&work.id, 2).unwrap();
+        assert_eq!(heard.try_recv().unwrap(), said(&work, "Сделано: открыть программу."));
+        tokio::time::sleep(GAP * 2).await;
+        layer.plan_at(&work.id, 2).unwrap();
+        layer.plan_ended(&work.id, &[2]).unwrap();
+        tokio::time::sleep(GAP * 2).await;
+        assert!(heard.try_recv().is_err(), "the work's end tells the rest");
+        let ended = layer.works().update(&work.id, |work| work.state = WorkState::Done).unwrap();
+        let plan = ended.plan.unwrap();
+        assert_eq!((plan.done, plan.total), (2, 3), "the teapot is left: the end ticks nothing by a guess");
     }
 
     /// Layer 6's gate for outside text (check 73 of 20.12: work 596, a Russian work, said «Ich prüfe nun das

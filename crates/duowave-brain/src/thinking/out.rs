@@ -13,7 +13,7 @@ use futures::channel::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::core::private::Private;
-use crate::door::{Event, Expects, Failure, Outcome, WaitWhy, What};
+use crate::door::{Doing, DoingKind, Event, Expects, Failure, Outcome, WaitWhy, What};
 use crate::talk::{Parts, Talk, TalkEvent, Why};
 
 /// How a turn ended, for its line.
@@ -39,6 +39,8 @@ struct Kept {
     ended: bool,
     /// The name for people of the tool told last (`tool`): a late round's `wait` says it again.
     tool: Option<String>,
+    /// What is being done, as told last (`doing`).
+    doing: Option<Doing>,
     /// The words from here on are only said (`private`): `said` has the line kept for them.
     private: bool,
 }
@@ -152,6 +154,12 @@ impl Out {
             }
         }
         self.send(What::say_written(text.to_string(), written));
+        // The words took the place of the screen's one line. A tool still at work («Сейчас посмотрю.») is told again.
+        let works =
+            self.kept().doing.clone().filter(|doing| !matches!(doing.kind, DoingKind::Think | DoingKind::Write));
+        if let Some(doing) = works {
+            self.send(What::Doing(doing));
+        }
     }
 
     /// The turn's words from here on are only said, kept nowhere: `said` gets their line, and whoever hears the door
@@ -163,12 +171,25 @@ impl Out {
             kept.private = true;
         }
         self.send(What::Private { instead: private.instead.clone(), home: private.home, shown });
+        self.given(private, shown);
+    }
+
+    /// The pictures beside private words: to the screen that shows the words (`shown`), and to nobody else.
+    pub fn given(&self, private: &Private, shown: bool) {
+        let Some(until) = private.things.iter().map(|thing| thing.until).min().filter(|_| shown) else { return };
+        let view = |thing| serde_json::to_value(crate::talk::result_view::private(thing)).ok();
+        self.send(What::Given { things: private.things.iter().filter_map(view).collect(), until });
     }
 
     /// A piece of the answer only shown, not said (a screen's details): `text` cleaned for a peer that shows only
     /// that, `written` as the model wrote it. Not among the turn's said words.
     pub fn show_written(&self, text: &str, written: String) {
         self.send(What::Say { text: text.to_string(), aloud: false, written: Some(written) });
+    }
+
+    /// A line shown and not said.
+    pub fn show(&self, text: &str) {
+        self.send(What::show(text.to_string()));
     }
 
     pub fn wait(&self, why: WaitWhy, expect_ms: Option<u64>, name: Option<String>) {
@@ -182,6 +203,13 @@ impl Out {
     pub fn tool(&self, name: Option<String>) {
         self.kept().tool = name.clone();
         self.wait(WaitWhy::Tool, None, name);
+    }
+
+    /// What is being done now, for the screen's one line; the same again is not said twice.
+    pub fn doing(&self, doing: Doing) {
+        if self.kept().doing.replace(doing.clone()).as_ref() != Some(&doing) {
+            self.send(What::Doing(doing));
+        }
     }
 
     /// The tools of a round still work after a while: the `wait` names the tool told last, as the screen says it.
@@ -294,8 +322,14 @@ pub async fn forward(parts: &Parts, device: &str, mut talk: Talk, out: &Out, can
             TalkEvent::Details { written } => {
                 out.show_written(&crate::dialog::phrase_splitter::clean_for_speech(&written), written)
             }
-            TalkEvent::Private { instead, home, shown } => out.private(&Private { instead, home }, shown),
+            TalkEvent::Private { instead, home, shown } => {
+                out.private(&Private { instead, home, ..Private::default() }, shown)
+            }
+            TalkEvent::Given { things, until } => {
+                out.send(What::Given { things, until });
+            }
             TalkEvent::Tool { name } => out.tool(name),
+            TalkEvent::Doing(doing) => out.doing(doing),
             TalkEvent::Action { .. } => {}
             TalkEvent::Done { said, work, asks, remind, dropped, .. } => {
                 if let Some(id) = &work {
@@ -358,12 +392,63 @@ mod tests {
         assert_eq!(names, [Some("погода".into()), Some("погода".into()), None, None]);
     }
 
+    /// The screen's one line gives its place to a phrase: a tool still at work is told again after it, a thought is not.
+    #[tokio::test]
+    async fn a_phrase_said_while_a_tool_works_leaves_what_is_done_in_sight() {
+        let (sender, events) = mpsc::unbounded();
+        let out = Out::new(sender, "t1", None, CancellationToken::new());
+        out.doing(Doing::of(DoingKind::Think));
+        out.say("Смотрю.");
+        out.doing(Doing::of(DoingKind::Search));
+        out.say("Сейчас посмотрю.");
+        out.doing(Doing::of(DoingKind::Think));
+        out.say("Вот.");
+        drop(out);
+        let told: Vec<String> = events
+            .filter_map(|event| async move {
+                match event.what {
+                    What::Say { text, .. } => Some(text),
+                    What::Doing(doing) => Some(format!("{:?}", doing.kind)),
+                    _ => None,
+                }
+            })
+            .collect()
+            .await;
+        assert_eq!(told, ["Think", "Смотрю.", "Search", "Сейчас посмотрю.", "Search", "Think", "Вот."]);
+    }
+
+    fn thing() -> crate::core::private::Thing {
+        crate::core::private::Thing {
+            id: "g-1a2b3c4d5e6f".into(),
+            name: "photo.jpg".into(),
+            size: 9,
+            wide: 4,
+            high: 3,
+            from: None,
+            at: 1,
+            until: 7,
+        }
+    }
+
+    /// The pictures come after the mark, to the screen that shows the words; by voice (the test below) there are none.
+    #[tokio::test]
+    async fn pictures_beside_private_words_go_to_the_screen_that_asked() {
+        let (sender, events) = mpsc::unbounded();
+        let out = Out::new(sender, "t1", None, CancellationToken::new());
+        out.private(&Private { instead: "Ответ личный.".into(), home: false, things: vec![thing()] }, true);
+        drop(out);
+        let events: Vec<What> = events.map(|event| event.what).collect().await;
+        assert!(matches!(&events[0], What::Private { shown: true, .. }));
+        let What::Given { things, until: 7 } = &events[1] else { panic!("{:?}", events[1]) };
+        assert_eq!((&things[0]["id"], &things[0]["private"]), (&"g-1a2b3c4d5e6f".into(), &true.into()));
+    }
+
     /// Private words are said and not kept: the door tells so before them, and what the turn said is their line.
     #[tokio::test]
     async fn private_words_are_said_and_the_turn_keeps_their_line() {
         let (sender, events) = mpsc::unbounded();
         let out = Out::new(sender, "t1", None, CancellationToken::new());
-        out.private(&Private { instead: "Ответ личный.".into(), home: true }, false);
+        out.private(&Private { instead: "Ответ личный.".into(), home: true, things: vec![thing()] }, false);
         out.say("Анна пишет: ключ под ковриком.");
         out.say("Это всё.");
         assert!(out.has_said() && out.first_word_ms().is_some());

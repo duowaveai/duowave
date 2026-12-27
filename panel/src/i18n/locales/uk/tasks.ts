@@ -28,6 +28,21 @@ const words: PartialTranslation<typeof ru> = {
         checked: 'Виконано',
     },
 
+    doing: {
+        think: 'Думаю',
+        search: 'Шукаю в інтернеті',
+        fetch: (site: string) => `Читаю ${site}`,
+        page: 'Читаю сторінку',
+        read: 'Переглядаю файли',
+        edit: 'Готую файл',
+        execute: 'Рахую й перевіряю',
+        connection: (name: string) => `Дивлюся: ${name}`,
+        plan: 'Складаю план',
+        write: 'Пишу відповідь',
+        other: 'Працюю над цим',
+        long: 'Мені потрібен час',
+    },
+
     groups: { waits: 'Чекає на вас', check: 'Готово до перевірки', goes: 'Працює', today: 'Готово сьогодні' },
     canDo: 'Можу зробити',
     list: 'Список завдань',

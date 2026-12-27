@@ -37,6 +37,7 @@ mod place;
 mod player;
 mod screen;
 mod shots;
+mod sounds;
 mod spot;
 // The strip over the windows while a talk goes on («К8»).
 mod strip;
@@ -250,6 +251,18 @@ fn main() {
                     .ok()
                     .flatten();
                     picked.and_then(|path| path.into_path().ok())
+                })
+            }));
+            // The «+» of the chat's line in this window: the system's window to pick files, taken by their paths.
+            let picker = handle.clone();
+            duowave::client::attach::set_files_picker(Arc::new(move |title: String| {
+                let picker = picker.clone();
+                Box::pin(async move {
+                    let picked = tauri::async_runtime::spawn_blocking(move || {
+                        picker.dialog().file().set_title(title).blocking_pick_files()
+                    });
+                    let picked = picked.await.ok().flatten().unwrap_or_default();
+                    picked.into_iter().filter_map(|path| path.into_path().ok()).collect()
                 })
             }));
             // «Открой проекты» on the talk key (docs/plans/own-agent/home-agent.md): the panel goes to the place, and
@@ -781,29 +794,48 @@ fn quit(app: &AppHandle) {
 /// A `kill`, Ctrl+C in a terminal, the end of a Linux session: the gateway is stopped first, as by «Выход».
 #[cfg(unix)]
 mod signals {
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicI32, Ordering};
     use std::sync::OnceLock;
 
     use tauri::AppHandle;
 
     static APP: OnceLock<AppHandle> = OnceLock::new();
 
-    /// Blocks the signals in every thread made after this one — the engine's among them — and takes them on a thread
-    /// of its own. The programs the engine starts get a clean mask: std resets it when it spawns.
+    /// The pipe's writing end, for the handler: the one thing a signal handler may do is write a byte.
+    static WAKE: AtomicI32 = AtomicI32::new(-1);
+
+    extern "C" fn woken(signal: libc::c_int) {
+        let byte = signal as u8;
+        unsafe { libc::write(WAKE.load(Ordering::SeqCst), (&raw const byte).cast(), 1) };
+    }
+
+    /// Takes the signals by a handler that wakes a thread of its own. Not by blocking them: a program started from
+    /// here inherits a blocked signal (std no longer resets the mask), and the voice servers then outlived the app,
+    /// deaf to its SIGTERM (25.12). A handler goes back to the default in a started program.
     pub fn install() {
         unsafe {
-            let mut set: libc::sigset_t = std::mem::zeroed();
-            libc::sigemptyset(&mut set);
-            for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
-                libc::sigaddset(&mut set, signal);
-            }
-            if libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut()) != 0 {
+            let mut ends = [0 as libc::c_int; 2];
+            if libc::pipe(ends.as_mut_ptr()) != 0 {
                 return;
             }
+            for end in ends {
+                libc::fcntl(end, libc::F_SETFD, libc::FD_CLOEXEC);
+            }
+            WAKE.store(ends[1], Ordering::SeqCst);
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = woken as extern "C" fn(libc::c_int) as libc::sighandler_t;
+            action.sa_flags = libc::SA_RESTART;
+            libc::sigemptyset(&mut action.sa_mask);
+            for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+                libc::sigaction(signal, &action, std::ptr::null_mut());
+            }
+            let read_end = ends[0];
             std::thread::spawn(move || loop {
-                let mut signal = 0;
-                if libc::sigwait(&set, &mut signal) != 0 {
-                    continue;
+                let mut signal = 0u8;
+                match libc::read(read_end, (&raw mut signal).cast(), 1) {
+                    1 => {}
+                    0 => return,
+                    _ => continue,
                 }
                 match APP.get() {
                     // A second one while stopping: out at once.

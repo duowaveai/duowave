@@ -4,6 +4,7 @@ description: Rows to count, sort and keep as a table file
 metadata:
   answer: table
   when: the result is many rows of one kind that the person will count, sort, filter or add to, such as expenses, contacts, prices or a stock list
+  quick: "a table file: many rows"
 ---
 
 # Rows as a table file

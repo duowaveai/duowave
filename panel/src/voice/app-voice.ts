@@ -8,7 +8,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { type LiveVoice, type TalkVoiceView, api } from '../api';
 import { tr } from '../i18n';
 import { hideStrip, showStrip, stripNow, updateStrip } from './strip';
-import type { TalkKey } from './talk-key';
+import { followAppKey } from './talk-key';
 
 let view: TalkVoiceView | null = null;
 /** The ear's last message: its level and words are not kept in the view. */
@@ -30,6 +30,11 @@ export function appVoiceHere(): boolean {
     return !!view?.port && !!view.here;
 }
 
+/** The app hears the talk key in every program, in this window too: the window leaves a modifier alone to it. */
+export function appHearsKey(): boolean {
+    return appVoiceHere() && !!view?.keyEverywhere;
+}
+
 /** Что известно об ухе приложения. */
 export function appVoice(): TalkVoiceView | null {
     return view;
@@ -44,12 +49,16 @@ export function appVoiceLast(): LiveVoice | null {
 export async function readAppVoice(): Promise<TalkVoiceView | null> {
     try {
         view = await api.talkVoice();
+        if (view.port && view.here) followAppKey(view.key);
     } catch {
         view = null;
     }
     tell();
     return view;
 }
+
+// Back from another window, maybe from the system's settings: the key may be heard everywhere now.
+if (typeof window !== 'undefined') window.addEventListener('focus', () => void (view?.port && readAppVoice()));
 
 /** То же, для экрана: перерисовка при перемене. */
 export function useAppVoice(): TalkVoiceView | null {
@@ -116,22 +125,4 @@ export function heardAppVoice(message: LiveVoice): void {
             return;
         }
     }
-}
-
-/** Клавиша пульта как её называет шлюз (`Alt+Space`); не каждая годится для всех программ — тогда null. */
-export function keyName(key: TalkKey): string | null {
-    const code = key.code;
-    const name = code === 'Space'
-        ? 'Space'
-        : /^Key[A-Z]$/.test(code)
-          ? code.slice(3)
-          : /^Digit[0-9]$/.test(code)
-            ? code.slice(5)
-            : /^F[0-9]{1,2}$/.test(code)
-              ? code
-              : null;
-    if (!name) return null;
-    const parts = [key.ctrl && 'Control', key.alt && 'Alt', key.shift && 'Shift', key.meta && 'Command'].filter(Boolean) as string[];
-    if (!parts.length) return null;
-    return [...parts, name].join('+');
 }

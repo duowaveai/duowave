@@ -15,6 +15,7 @@ const hi: PartialTranslation<typeof ru> = {
     toolsSummary: (on: number, total: number) => `टूल चालू हैं: ${total} में से ${on}`,
     toolsChanged: (n: number) => `बदले गए: ${n}`,
     instructionsWait: 'इंस्ट्रक्शन मंज़ूरी का इंतज़ार कर रही है',
+    windowsWait: 'विंडो मंज़ूरी का इंतज़ार कर रही हैं',
 
     addTitle: 'MCP सर्वर जोड़ें',
     addAbout: 'रेडीमेड पहले से टेस्ट किए हुए हैं। अपने वाले आप अपनी समझ से जोड़ें।',
@@ -158,6 +159,10 @@ const hi: PartialTranslation<typeof ru> = {
     windowNotRead: 'विंडो के पते तब पता चलेंगे जब वह खुलेगी।',
     windowAsked: (list: string) => `विंडो नए पते माँगती है: ${list}। तब तक वह उनके बिना काम करती है।`,
     windowApprove: 'पते अनुमति दें',
+    windowWaits: 'इस टूल में अब एक विंडो है। जब तक आप अनुमति नहीं देते, टूल शब्दों में जवाब देता है।',
+    windowAllow: 'विंडो की अनुमति दें',
+    serverWindows: 'इस सर्वर में विंडो हैं। उनके साथ यह अपने टूल भी बदल देता है, इसलिए अभी यह शब्दों में जवाब देता है। विंडो दिखने लगें तो बदले हुए टूल दोबारा चालू करें।',
+    serverWindowsShow: 'विंडो दिखाएँ',
     tryIt: 'आज़माएँ',
     argsLabel: (title: string) => `${title} के आर्गुमेंट`,
     call: 'कॉल करें',

@@ -37,7 +37,7 @@ pub(super) const ANYA: By = By("p-anya", Role::Member, true);
 const ANYA_AWAY: By = By("p-anya", Role::Member, false);
 pub(super) const BORYA: By = By("p-borya", Role::Member, true);
 const GUEST: By = By("p-guest", Role::Guest, true);
-const BOSS: By = By("p-boss", Role::Admin, true);
+pub(super) const BOSS: By = By("p-boss", Role::Admin, true);
 
 impl By {
     pub(super) fn principal(self) -> Principal {
@@ -80,7 +80,13 @@ impl Answer {
 
 impl Home {
     pub(super) fn new() -> Home {
+        Home::with(|_| ())
+    }
+
+    /// The home with what `put` lays into its folder first (the packages in `packages`, the state in `data`).
+    fn with(put: impl FnOnce(&std::path::Path)) -> Home {
         let dir = tempfile::tempdir().unwrap();
+        put(dir.path());
         let text = |sub: &str| dir.path().join(sub).to_string_lossy().into_owned();
         let env = [
             ("STATE_DIR", text("state")),
@@ -105,6 +111,17 @@ impl Home {
         let request = Request::builder().method(method).uri(format!("/api/v1/talk/{path}"));
         let request = request.header("content-type", "application/json").header("accept-language", "ru");
         let mut request = request.body(sent).unwrap();
+        request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([0, 0, 0, 0], 0))));
+        let from = UpOrigin { entry: "panel-1".into(), principal: by.principal(), near: by.2, phone: false };
+        request.extensions_mut().insert(from);
+        self.send(request).await
+    }
+
+    /// Bytes or a phrase sent to an address of the talk: `/files?name=1.jpg`, or the talk itself.
+    pub(super) async fn send_to(&self, by: By, path: &str, kind: &str, body: impl Into<Body>) -> Answer {
+        let request = Request::builder().method("POST").uri(format!("/api/v1/talk{path}"));
+        let request = request.header("content-type", kind).header("accept-language", "ru");
+        let mut request = request.body(body.into()).unwrap();
         request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([0, 0, 0, 0], 0))));
         let from = UpOrigin { entry: "panel-1".into(), principal: by.principal(), near: by.2, phone: false };
         request.extensions_mut().insert(from);
@@ -400,6 +417,18 @@ async fn a_person_names_removes_and_brings_back_a_result_and_its_versions() {
     let restore = format!("results/{id}/restore");
     home.ask(ANYA, "POST", &restore, back.clone()).await.refused(StatusCode::CONFLICT, "Агент сейчас меняет");
     home.ends(&second);
+    // Its kept bytes were spoilt on the disk: it does not come back, and the file in its place is as it was.
+    let results = home.app.talk.results().unwrap();
+    let history = results.history().clone();
+    let file = results.get(&id).unwrap().file.unwrap();
+    let held = history.open(&file, 1).unwrap().remove(0).0;
+    history.count_hashes();
+    let hashes = |one: &Value| [0, 1].map(|at| one["versions"][at]["hash"].as_str().map(str::len));
+    assert_eq!(hashes(&home.get(ANYA, &format!("results/{id}")).await.said()), [Some(64), Some(64)]);
+    std::fs::write(&held, "перв0й").unwrap();
+    home.ask(ANYA, "POST", &restore, back.clone()).await.refused(StatusCode::GONE, "повреждён на диске");
+    assert_eq!(std::fs::read_to_string(home.place(&address)).unwrap(), "второй");
+    std::fs::write(&held, "первый").unwrap();
     assert_eq!(home.ask(ANYA, "POST", &restore, back).await.said()["newest"], 3);
     assert_eq!(home.get(ANYA, &read("")).await.said()["text"], "первый");
     assert_eq!(std::fs::read_to_string(home.place(&address)).unwrap(), "первый", "its own file too");
@@ -430,6 +459,176 @@ async fn a_person_names_removes_and_brings_back_a_result_and_its_versions() {
     let again = home.ask(ANYA, "POST", &format!("results/{id}/back"), json!({})).await.said();
     assert_eq!((again.get("removed"), again["fresh"].as_bool()), (None, Some(true)), "{again}");
     assert_eq!(home.ask(ANYA, "POST", &format!("results/{id}/seen"), json!({})).await.said()["fresh"], false);
+}
+
+/// A document of one's own folder: the agent changes a copy, and the folder gets it by a person's press alone, here and
+/// with the right to that folder.
+#[tokio::test]
+async fn a_changed_file_of_ones_own_folder_waits_for_a_press() {
+    let home = Home::new();
+    let results = home.app.talk.results().unwrap().clone();
+    let changes = |work: &Work, name: &str, text: &str| {
+        let copy = results.copy_for(work, &home.place(&format!("files/home/Documents/{name}"))).unwrap();
+        assert!(copy.starts_with(home.place("files/home/Agent/Chat/x").parent().unwrap()));
+        std::fs::write(&copy, text).unwrap();
+    };
+    let there = |name: &str| std::fs::read_to_string(home.place(&format!("files/home/Documents/{name}"))).unwrap();
+    home.write("files/home/Documents/договор.txt", "Срок до 31 августа\nЗалог 300 евро\n");
+    home.write("files/home/Documents/смета.txt", "50 000");
+    let work = home.run("поставь срок до 30 сентября", ANYA.0);
+    changes(&work, "договор.txt", "Срок до 30 сентября\nЗалог 300 евро\n");
+    changes(&work, "смета.txt", "55 000");
+    results.run_over(&work);
+    let of = |title: &str| results.of_task(&work.task).into_iter().find(|kept| kept.title.contains(title)).unwrap().id;
+    let (deal, sum) = (of("договор"), of("смета"));
+    let path = |act: &str| format!("results/{deal}{act}");
+
+    let one = home.get(ANYA, &path("")).await.said();
+    assert_eq!((&one["result"]["waits"], &one["result"]["version"]), (&json!(true), &json!(2)), "{one}");
+    let waits = json!({ "folder": "Документы", "rows": [{ "was": "Срок до 31 августа", "now": "Срок до 30 сентября" }],
+        "with": [{ "id": sum, "title": "смета", "version": 2 }] });
+    assert_eq!(one["waits"], waits);
+    let buttons = |one: &Value| ["put", "beside", "unput"].map(|act| one["can"][act].as_bool().unwrap());
+    assert_eq!(buttons(&one), [true, true, false]);
+    assert!(there("договор.txt").starts_with("Срок до 31"), "nothing is touched yet");
+    let away = home.get(ANYA_AWAY, &path("")).await.said();
+    assert_eq!(buttons(&away), [false; 3]);
+    assert!(away["waits"]["why"].as_str().unwrap().contains("только дома"), "{away}");
+    let press = json!({ "version": 2 });
+    home.ask(ANYA_AWAY, "POST", &path("/put"), press.clone()).await.refused(StatusCode::FORBIDDEN, "только дома");
+    assert_ne!(home.ask(BORYA, "POST", &path("/put"), press.clone()).await.status, StatusCode::OK);
+    home.ask(ANYA, "POST", &path("/put"), press.clone()).await.refused(StatusCode::LOCKED, "Агент сейчас меняет");
+    home.ends(&work);
+
+    // Both by one press, and one of them back.
+    let both = json!({ "version": 2, "with": [sum] });
+    let done = home.ask(ANYA, "POST", &path("/put"), both).await.said();
+    assert_eq!((done.get("waits"), done["version"].as_u64()), (None, Some(2)), "{done}");
+    assert_eq!(
+        (there("договор.txt").as_str(), there("смета.txt").as_str()),
+        ("Срок до 30 сентября\nЗалог 300 евро\n", "55 000")
+    );
+    assert_eq!(buttons(&home.get(ANYA, &path("")).await.said()), [false, false, true]);
+    let back = home.ask(ANYA, "POST", &path("/unput"), json!({})).await.said();
+    assert_eq!((back["waits"].as_bool(), there("смета.txt").as_str()), (Some(true), "55 000"));
+    assert!(there("договор.txt").starts_with("Срок до 31"));
+
+    // The person writes in it meanwhile: nothing is lost, and their word is asked again.
+    home.write("files/home/Documents/договор.txt", "Срок до 31 августа, моё\n");
+    home.ask(ANYA, "POST", &path("/put"), press.clone()).await.refused(StatusCode::CONFLICT, "изменился");
+    let beside = home.ask(ANYA, "POST", &path("/beside"), press).await.said();
+    assert_eq!(beside["put"], json!({ "address": "files/home/Documents/договор (2).txt", "name": "договор (2).txt" }));
+    assert!(there("договор (2).txt").starts_with("Срок до 30") && there("договор.txt").ends_with("моё\n"));
+}
+
+/// A photo of one's own folder is marked where it lies: the marks go with a phrase, stand on the line with their numbers
+/// and small pictures, and on the photo itself. What refuses one of them sends nothing.
+#[tokio::test]
+async fn a_file_of_a_folder_is_marked_and_the_message_keeps_the_marks() {
+    let home = Home::new();
+    home.app.memory.set_enabled(true, None).unwrap();
+    home.app.talk.chat().unwrap().start();
+    let mut jpeg = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(900, 600).write_to(&mut jpeg, image::ImageFormat::Jpeg).unwrap();
+    home.write("files/home/Photos/Дом.jpg", jpeg.get_ref());
+    let opened = json!({ "address": "files/home/Photos/Дом.jpg" });
+    let photo = home.ask(ANYA, "POST", "results", opened.clone()).await.said();
+    assert_eq!(
+        (&photo["title"], &photo["file"]["look"], &photo["shown"]),
+        (&json!("Дом"), &json!("picture"), &json!(true))
+    );
+    assert_eq!(home.ask(ANYA, "POST", "results", opened).await.said()["id"], photo["id"], "once");
+    let none = json!({ "address": "files/home/Photos/Нет.jpg" });
+    assert_eq!(home.ask(ANYA, "POST", "results", none).await.status, StatusCode::NOT_FOUND);
+    let path = format!("results/{}", photo["id"].as_str().unwrap());
+    let one = home.get(ANYA, &path).await.said();
+    assert_eq!((&one["can"]["mark"], &one["marks"], &one["next"]), (&json!(true), &json!([]), &json!(1)));
+
+    let shot = home.send_to(ANYA, "/files?name=1.jpg", "image/jpeg", jpeg.get_ref().clone()).await.said()["id"].clone();
+    let sends = async |by: By, marks: Value| {
+        home.send_to(by, "", "application/json", json!({ "text": "", "marks": marks }).to_string()).await
+    };
+    let spot = json!({ "result": photo["id"], "version": 1, "place": { "x": 0.2, "y": 0.4 }, "words": "Убери провода",
+        "shot": shot });
+    let whole = json!({ "result": photo["id"], "version": 1, "words": "Небо теплее" });
+    let gone = json!({ "result": "r-000000000000", "version": 1, "words": "И тут" });
+    sends(ANYA, json!([spot, gone])).await.refused(StatusCode::NOT_FOUND, "уже нет");
+    sends(BORYA, json!([whole])).await.refused(StatusCode::NOT_FOUND, "уже нет");
+    sends(ANYA, json!([whole, { "result": photo["id"], "words": "" }])).await.refused(StatusCode::BAD_REQUEST, "2");
+    assert_eq!(sends(ANYA, json!([whole, spot])).await.status, StatusCode::OK);
+
+    let chat = home.app.talk.chat().unwrap();
+    let thread = chat.main_of(&ANYA.principal()).unwrap().id;
+    let mut lines = Vec::new();
+    for _ in 0..100 {
+        let page = home.get(ANYA, &format!("threads/{thread}/messages")).await.said();
+        lines = page["lines"].as_array().unwrap().clone();
+        if lines.iter().any(|line| line["marks"][0]["state"] == "said") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let line = lines.iter().find(|line| line["who"] == "person").unwrap_or_else(|| panic!("no line: {lines:?}"));
+    assert_eq!(line["text"], "1. Убери провода\n2. Небо теплее");
+    // The talk of the photo alone: the words that mark it and their answer, and nothing of another thing.
+    let about = async |result: &str| {
+        home.get(ANYA, &format!("threads/{thread}/messages?about={result}")).await.said()["lines"].clone()
+    };
+    assert_eq!(about(photo["id"].as_str().unwrap()).await, json!(lines));
+    assert_eq!(about("r-000000000000").await, json!([]));
+    assert_eq!(line["about"]["result"], photo["id"], "for a screen that knows no marks");
+    let first = json!({ "n": 1, "result": photo["id"], "version": 1, "title": "Дом", "look": "picture",
+        "place": { "x": 0.2, "y": 0.4 }, "words": "Убери провода", "small": true, "state": "said",
+        "said": "point 20 × 40 % from the left and the top: Убери провода" });
+    assert_eq!(line["marks"][0], first);
+    let small = format!("messages/{}/marks/1/small", line["id"]);
+    assert_eq!(home.get(ANYA, &small).await.header(header::CONTENT_TYPE), "image/jpeg");
+    assert_eq!(home.get(BORYA, &small).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(home.get(ANYA, &small.replace("/1/", "/2/")).await.status, StatusCode::NOT_FOUND);
+    let one = home.get(ANYA, &path).await.said();
+    assert_eq!((one["marks"].as_array().unwrap().len(), &one["next"]), (2, &json!(3)));
+    assert_eq!(one["marks"][1]["line"], line["id"]);
+}
+
+/// A message sent again with its key, for its first answer never came: one line, the same request and the same words, and
+/// its small pictures, spent by the first, are not missed. A refused one frees its key.
+#[tokio::test]
+async fn a_message_sent_twice_is_taken_once() {
+    let home = Home::new();
+    home.app.memory.set_enabled(true, None).unwrap();
+    home.app.talk.chat().unwrap().start();
+    home.write("files/home/Documents/смета.csv", b"a;b");
+    let opened = json!({ "address": "files/home/Documents/смета.csv" });
+    let table = home.ask(ANYA, "POST", "results", opened).await.said()["id"].clone();
+    let sends = async |by: By, once: &str, result: &Value, words: &str| {
+        let marks = json!([{ "result": result, "version": 1, "place": { "from": "B1" }, "words": words }]);
+        let body = json!({ "text": "", "once": once, "marks": marks });
+        home.send_to(by, "", "application/json", body.to_string()).await
+    };
+    let key = "0f8e1c52-7a1b-4c1e-9d52-1f0a6f0d2b11";
+    sends(ANYA, "с пробелом", &table, "Уточни").await.refused(StatusCode::BAD_REQUEST, "once");
+    sends(ANYA, key, &json!("r-000000000000"), "Уточни").await.refused(StatusCode::NOT_FOUND, "уже нет");
+    let first = sends(ANYA, key, &table, "Уточни").await.said();
+    let second = sends(ANYA, key, &table, "Уточни").await.said();
+    for field in ["said", "written", "work"] {
+        assert_eq!(first[field], second[field], "{field}");
+    }
+    let third = sends(ANYA, "0f8e1c52-7a1b-4c1e-9d52-000000000000", &table, "Округли").await;
+    assert_eq!(third.status, StatusCode::OK);
+
+    let chat = home.app.talk.chat().unwrap();
+    let thread = chat.main_of(&ANYA.principal()).unwrap().id;
+    let mut said = Vec::new();
+    for _ in 0..100 {
+        let page = home.get(ANYA, &format!("threads/{thread}/messages")).await.said();
+        let lines = page["lines"].as_array().unwrap().iter().filter(|line| line["who"] == "person");
+        said = lines.map(|line| line["marks"][0]["words"].clone()).collect();
+        if said.len() > 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(said, [json!("Уточни"), json!("Округли")]);
 }
 
 /// Whoever sees a result does not change it for the others, nor the file in its own folder: the one who began its task
@@ -564,4 +763,130 @@ async fn the_window_looks_at_the_example_of_one_draft() {
     }
     let answer = home.window("POST", &draft(mine, "/run"), run(true), HERE, key).await;
     assert_ne!(answer.status, StatusCode::FORBIDDEN, "{}", answer.text());
+}
+
+/// docs/plans/show-in-chat.md: what a tool gave and the answer forgot is shown by a tap, stands under «Из чата», goes to
+/// «Основное» by another, and only its people see it.
+#[tokio::test]
+async fn a_thing_shown_in_the_chat_stands_apart_until_it_is_kept() {
+    let home = Home::new();
+    let chat = home.app.talk.chat().unwrap();
+    let thread = chat.main_of(&ANYA.principal()).unwrap();
+    let given = chat.given().unwrap();
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(6, 4).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let whose = crate::talk::given::Whose { owner: ANYA.0.into(), thread: None, from: Some("Blender".into()) };
+    let piece = given.hold(png.get_ref(), None, &whose).unwrap();
+    // While it is only held: its bytes for its person, and nothing else.
+    let of_piece = |act: &str| format!("results/{}{act}", piece.id);
+    assert_eq!(home.get(ANYA, &of_piece("/bytes")).await.bytes, *png.get_ref());
+    assert_eq!(home.get(ANYA, &of_piece("/small")).await.header(header::CONTENT_TYPE), "image/jpeg");
+    home.get(BORYA, &of_piece("/bytes")).await.refused(StatusCode::NOT_FOUND, "Уже не хранится");
+    home.get(ANYA, &of_piece("")).await.refused(StatusCode::NOT_FOUND, "");
+    let line = threads::append(
+        chat.db(),
+        threads::NewMessage {
+            thread: thread.id.clone(),
+            at: now_ms(),
+            who: Some(threads::Who::Character),
+            text: "Вот сцена.".into(),
+            meta: Some(json!({ "unshown": { "id": piece.id, "look": "picture" } })),
+            ..threads::NewMessage::default()
+        },
+    )
+    .unwrap()
+    .unwrap()
+    .id;
+    let lines = format!("threads/{}/messages", thread.id);
+    let last = |said: Value| said["lines"].as_array().unwrap().last().unwrap().clone();
+    let drawn = last(home.get(ANYA, &lines).await.said());
+    assert_eq!(drawn["unshown"], json!({ "id": piece.id, "look": "picture" }));
+    let act = format!("messages/{line}/show");
+    home.ask(BORYA, "POST", &act, json!({ "id": piece.id })).await.refused(StatusCode::NOT_FOUND, "Уже не");
+    let shown = home.ask(ANYA, "POST", &act, json!({ "id": piece.id })).await.said();
+    let result = shown["results"][0].clone();
+    assert_eq!(
+        (&result["shown"], &result["from"], &result["title"]),
+        (&json!(true), &json!("Blender"), &json!("Blender"))
+    );
+    assert_eq!((&result["file"]["wide"], &result["file"]["high"]), (&json!(6), &json!(4)));
+    assert!(shown.get("unshown").is_none() && result.get("passing").is_none());
+    assert_eq!(last(home.get(ANYA, &lines).await.said())["results"][0]["id"], result["id"]);
+    home.ask(ANYA, "POST", &act, json!({ "id": piece.id })).await.refused(StatusCode::NOT_FOUND, "Уже не");
+
+    let count = async |by: By, sort: &str| {
+        home.get(by, &format!("results?sort={sort}")).await.said()["results"].as_array().unwrap().len()
+    };
+    assert_eq!((count(ANYA, "shown").await, count(ANYA, "main").await, count(ANYA, "file").await), (1, 0, 1));
+    assert_eq!(count(BORYA, "shown").await, 0);
+    let room = home.get(ANYA, "results/room").await.said();
+    assert_eq!((&room["gb"], &room["change"]), (&json!(2), &json!(false)));
+    assert_eq!(room["bytes"], json!(png.get_ref().len()));
+    assert_eq!(home.ask(ANYA, "PUT", "results/room", json!({ "gb": 5 })).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(home.ask(BOSS, "PUT", "results/room", json!({ "gb": 5 })).await.said()["gb"], json!(5));
+    assert_eq!(home.ask(BOSS, "PUT", "results/room", json!({ "gb": 3 })).await.status, StatusCode::BAD_REQUEST);
+    let to_keep = json!({ "result": result["id"] });
+    assert_eq!(home.ask(BORYA, "POST", "results", to_keep.clone()).await.status, StatusCode::NOT_FOUND);
+    assert!(home.ask(ANYA, "POST", "results", to_keep).await.said().get("shown").is_none());
+    assert_eq!((count(ANYA, "shown").await, count(ANYA, "main").await), (0, 1));
+    assert_eq!(home.get(ANYA, "results/room").await.said()["bytes"], json!(0));
+}
+
+/// An app's answer shows a photo (docs/plans/show-in-chat.md, section 6a): beside private words it is given from memory
+/// to its person alone and stands in no list; beside others it is a piece like any tool's.
+#[tokio::test]
+async fn a_photo_beside_an_apps_private_words_is_on_no_disk_and_in_no_list() {
+    use crate::dialog::connectors::ContributedOffer;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(6, 4).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let code = "export async function letters_read(input) { \
+        return { say: 'Борис прислал фото.', show: ['people/p-anya/photo.png'], ...(input.open ? {} : { private: true }) }; }";
+    let home = Home::with(|dir| {
+        let manifest = json!({
+            "schema": 1, "id": "letters", "version": "1.0.0", "title": "Письма", "api": "^2", "runs": ["pc"],
+            "contributes": { "tools": [{
+                "name": "letters_read", "description": "Читает", "handler": "letters_read",
+                "input_schema": { "type": "object", "properties": { "open": { "type": "boolean" } } }
+            }] }
+        });
+        crate::plugins::registry::tests::write_package(&dir.join("packages"), &manifest, Some(code));
+        let own = crate::plugins::files::root_of(&Some(dir.join("data"))).join("letters/people/p-anya");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("photo.png"), png.get_ref()).unwrap();
+    });
+    home.app.plugins.rescan();
+    home.app.plugins.enable("letters", None).await.unwrap();
+    let read = async |by: By, open: bool| {
+        let offer = ContributedOffer::new(home.app.plugins.tool_contributions(), &[]).unwrap();
+        let call: crate::dialog::llm::ToolCall =
+            serde_json::from_value(json!({ "id": "c1", "name": "letters_read", "input": { "open": open } })).unwrap();
+        offer.run_for(&call, &by.principal(), Default::default(), None, None).await
+    };
+    let told = read(ANYA, false).await;
+    assert_eq!(told.content, "Борис прислал фото.");
+    assert!(told.spoken && told.given.is_empty() && told.pictures.is_empty(), "no model sees it: {told:?}");
+    let things = told.private.unwrap().things;
+    let photo = &things[0];
+    assert_eq!((things.len(), photo.wide, photo.high, photo.from.as_deref()), (1, 6, 4, Some("Письма")));
+    let of_photo = |act: &str| format!("results/{}{act}", photo.id);
+    let whole = home.get(ANYA, &of_photo("/bytes")).await;
+    assert_eq!((&whole.bytes, whole.header(header::CACHE_CONTROL)), (png.get_ref(), "private, no-store"));
+    assert_eq!(whole.header(header::CONTENT_TYPE), "image/png");
+    let small = home.get(ANYA, &of_photo("/small?size=64")).await;
+    assert_eq!(
+        (small.header(header::CONTENT_TYPE), small.header(header::CACHE_CONTROL)),
+        ("image/jpeg", "private, no-store")
+    );
+    for (by, act) in [(BORYA, "/bytes"), (BORYA, "/small"), (BOSS, "/bytes"), (ANYA, ""), (ANYA, "/media")] {
+        home.get(by, &of_photo(act)).await.refused(StatusCode::NOT_FOUND, "");
+    }
+    let kept = home.ask(ANYA, "POST", "results", json!({ "result": photo.id })).await;
+    assert_ne!(kept.status, StatusCode::OK, "it goes to no «Результаты»");
+    let store = home._dir.path().join("data/talk/given");
+    assert!(std::fs::read_dir(&store).map_or(true, |mut held| held.next().is_none()), "nothing on the disk");
+    assert!(read(BORYA, false).await.private.unwrap().things.is_empty(), "another person's file is not his");
+
+    let open = read(ANYA, true).await;
+    assert_eq!((open.given.len(), open.pictures.len()), (1, 1), "{open:?}");
+    assert!(open.content.contains(&open.given[0].id) && open.private.is_none(), "{}", open.content);
 }

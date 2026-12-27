@@ -1,17 +1,27 @@
 //! The key «Сказать» from any program (docs/plans/audio-interface-3.md, «К4»): the key chosen in «Настройки» →
-//! «Микрофон» (⌥Пробел unless another one was chosen), kept in the gateway (`talk_key`), registered with the system
-//! here and again when it changes. Pressed — the computer listens; let go after holding — the thought ends (a
-//! walkie-talkie); a short press is a press, as the button «Сказать». A key another program holds is told to the
-//! panel («занята»).
+//! «Микрофон», kept in the gateway (`talk_key`), registered with the system here and again when it changes. Pressed
+//! — the computer listens; let go after holding — the thought ends (a walkie-talkie); a short press is the call. A key
+//! another program holds is told to the panel («занята»).
+//!
+//! Unless another one was chosen, the key on a Mac is the right ⌥ alone (the owner, 26.12). The system registers no
+//! modifier alone, so it is watched as dictation's is (duowave-dictation), which needs Accessibility. While a lone key
+//! is not heard yet ⌥Space stands in for it, so nobody is left without a key; once Accessibility is given, or dictation
+//! is switched on with it, ⌥Space is let go (the owner, 28.12: it is dictation's usual key).
 //!
 //! In the mode «Микрофон», and on a Турбо of a station hub, the key goes to the gateway's voice channel: the computer
 //! hears and speaks by itself. In the mode «Колонка» of a computer that is the hub — and wherever the channel is not —
 //! it brings the window forward and calls the panel's own microphone, as the key does in the window (the page hears an
 //! event; the panel needs no IPC for it).
 
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+use duowave::channel::KeyHeard;
+use duowave::settings::definitions::{LONE_TALK_KEYS, SPARE_TALK_KEY};
+use duowave_dictation::gesture::KeyInput;
+use duowave_dictation::keyboard::{trusted, DictationKey, KeyError, KeyWatch};
+use duowave_dictation::talk::{LoneKey, Talk, HOLD};
 
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState};
@@ -25,6 +35,16 @@ static COUNTED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 const DEBOUNCE: Duration = Duration::from_millis(30);
 /// The key registered now, as the gateway names it.
 static REGISTERED: Mutex<Option<String>> = Mutex::new(None);
+/// The key registered now is ⌥Space standing in for a lone key, not one a person chose.
+static STANDS_IN: AtomicBool = AtomicBool::new(false);
+/// The modifier alone watched now, by its name.
+static WATCHED: Mutex<Option<(String, KeyWatch)>> = Mutex::new(None);
+/// Its presses.
+static LONE: Mutex<Option<LoneKey>> = Mutex::new(None);
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// The plugin with its handler: every registered key comes here.
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
@@ -133,9 +153,22 @@ fn pressed(app: &AppHandle) {
         }
         *pressed_at = Some(now);
     }
+    down(app);
+}
+
+/// The key is down: the computer listens.
+fn down(app: &AppHandle) {
     match channel(app) {
         Some(channel) => channel.press_held(),
         None => panel_key(app, "press", 0),
+    }
+}
+
+/// The key came up after `held` ms.
+fn up(app: &AppHandle, held: u64) {
+    match channel(app) {
+        Some(channel) => channel.release(held),
+        None => panel_key(app, "release", held),
     }
 }
 
@@ -145,10 +178,52 @@ fn released(app: &AppHandle) {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .take()
         .map_or(0, |at| at.elapsed().as_millis() as u64);
-    match channel(app) {
-        Some(channel) => channel.release(held),
-        None => panel_key(app, "release", held),
+    up(app, held);
+}
+
+/// A press of the modifier alone. What it means is done while its state is held, so a release never overtakes the
+/// opening it ends.
+fn lone_input(app: &AppHandle, input: KeyInput) {
+    let mut lone = lock(&LONE);
+    let lone = lone.get_or_insert_default();
+    match lone.key(input, Instant::now()) {
+        Some(Talk::Wait(press)) => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(HOLD).await;
+                let mut lone = lock(&LONE);
+                if lone.as_mut().and_then(|lone| lone.waited(press)).is_some() {
+                    down(&app);
+                }
+            });
+        }
+        Some(Talk::Close(held)) => up(app, held.as_millis() as u64),
+        Some(Talk::Tap(held)) => {
+            down(app);
+            up(app, held.as_millis() as u64);
+        }
+        Some(Talk::Drop) => match channel(app) {
+            Some(channel) => channel.drop_held(),
+            None => panel_key(app, "drop", 0),
+        },
+        Some(Talk::Open) | None => {}
     }
+}
+
+/// Watches the modifier alone `key`, or stops watching (none).
+fn watch_lone(app: &AppHandle, key: Option<&str>) -> Result<(), KeyError> {
+    let mut watched = lock(&WATCHED);
+    if let (Some((now, _)), Some(key)) = (watched.as_ref(), key) {
+        if now == key {
+            return Ok(());
+        }
+    }
+    *watched = None;
+    let Some(key) = key else { return Ok(()) };
+    let presses = app.clone();
+    let watch = KeyWatch::start(DictationKey::parse(key)?, move |input| lone_input(&presses, input))?;
+    *watched = Some((key.to_string(), watch));
+    Ok(())
 }
 
 /// Without the computer's own ear: the window comes forward and the panel's key handler hears the key.
@@ -199,6 +274,66 @@ pub fn is_own(keys: &str) -> bool {
         || crate::dictation::is_key(&pressed)
 }
 
+/// Lets ⌥Space go when it only stands in for the talk key and `wanted` is that very combination. Called on the main
+/// thread.
+pub fn yield_spare(app: &AppHandle, wanted: &Shortcut) {
+    let same = shortcut_of(SPARE_TALK_KEY).is_some_and(|spare| spare.id() == wanted.id());
+    if !same || !STANDS_IN.swap(false, Ordering::SeqCst) {
+        return;
+    }
+    unregister(app);
+    if let Some(channel) = app
+        .state::<Arc<Gateway>>()
+        .app()
+        .and_then(|core| core.pc.voice.get().cloned())
+    {
+        channel.set_key_heard(KeyHeard {
+            spare: None,
+            ..channel.key_heard()
+        });
+    }
+}
+
+/// Lets the registered combination go.
+fn unregister(app: &AppHandle) {
+    if let Some(old) = lock(&REGISTERED).take().and_then(|old| shortcut_of(&old)) {
+        let _ = app.global_shortcut().unregister(old);
+    }
+}
+
+/// Listens to the key; the old one goes. Called off the main thread; the answer comes through `told` from it.
+fn listen(app: &AppHandle, key: String, told: impl FnOnce(KeyHeard) + Send + 'static) {
+    let lone = LONE_TALK_KEYS.contains(&key.as_str());
+    let watched = watch_lone(app, lone.then_some(key.as_str()));
+    if let Err(error) = &watched {
+        app.state::<Arc<Gateway>>()
+            .note(&format!("the key «{key}» alone is not heard yet: {error}"));
+    }
+    let app = app.clone();
+    let _ = app.clone().run_on_main_thread(move || {
+        if !lone {
+            STANDS_IN.store(false, Ordering::SeqCst);
+            let ok = register(&app, &key);
+            return told(KeyHeard {
+                taken: !ok,
+                everywhere: ok,
+                ..KeyHeard::default()
+            });
+        }
+        let spare = (watched.is_err() && register(&app, SPARE_TALK_KEY)).then_some(SPARE_TALK_KEY);
+        STANDS_IN.store(spare.is_some(), Ordering::SeqCst);
+        if spare.is_none() {
+            unregister(&app);
+        }
+        told(KeyHeard {
+            taken: false,
+            everywhere: watched.is_ok(),
+            needs_access: matches!(watched, Err(KeyError::NoPermission)),
+            spare,
+        });
+    });
+}
+
 /// Registers the key; the old one goes. False — another program holds it, or it does not read.
 fn register(app: &AppHandle, key: &str) -> bool {
     let shortcuts = app.global_shortcut();
@@ -223,11 +358,13 @@ fn register(app: &AppHandle, key: &str) -> bool {
     }
 }
 
+/// How often a key that waits for Accessibility looks whether it is given.
+const ACCESS_EVERY: Duration = Duration::from_secs(1);
+
 /// Follows the engine: the key it keeps is registered at every start and again when it changes.
 pub fn follow(app: &AppHandle) {
     let app = app.clone();
     let generation = Arc::new(AtomicUsize::new(0));
-    let failures = Arc::new(AtomicU64::new(0));
     std::thread::spawn(move || {
         let mut seen: Option<usize> = None;
         loop {
@@ -243,31 +380,47 @@ pub fn follow(app: &AppHandle) {
             let Some(core) = core else { continue };
             // The key the gateway keeps; without the channel, the one its settings name.
             let Some(channel) = core.pc.voice.get().cloned() else {
-                let key = core
-                    .settings
-                    .get(&duowave::settings::definitions::TALK_KEY, None)
-                    .unwrap_or_else(|| duowave::settings::definitions::DEFAULT_TALK_KEY.to_string());
-                let (app, key) = (app.clone(), key.clone());
-                let _ = app.clone().run_on_main_thread(move || {
-                    register(&app, &key);
-                });
+                // A modifier alone would be heard by the panel's window too, and nobody could tell it so.
+                let key = duowave::settings::definitions::talk_key(&core.settings);
+                let key = if LONE_TALK_KEYS.contains(&key.as_str()) {
+                    SPARE_TALK_KEY.to_string()
+                } else {
+                    key
+                };
+                listen(&app, key, |_| {});
                 continue;
             };
             let mut keys = channel.key();
-            let (app, generation, failures) = (app.clone(), generation.clone(), failures.clone());
+            let (app, generation) = (app.clone(), generation.clone());
             tauri::async_runtime::spawn(async move {
                 loop {
                     let key = keys.borrow_and_update().clone();
-                    let (registering, told) = (app.clone(), channel.clone());
-                    let failures = failures.clone();
-                    let _ = app.run_on_main_thread(move || {
-                        let ok = register(&registering, &key);
-                        if !ok {
-                            failures.fetch_add(1, Ordering::Relaxed);
+                    let (listening, told) = (app.clone(), channel.clone());
+                    let waits = LONE_TALK_KEYS.contains(&key.as_str()) && !trusted();
+                    let _ = tauri::async_runtime::spawn_blocking(move || {
+                        listen(&listening, key, move |heard| told.set_key_heard(heard));
+                    })
+                    .await;
+                    // A new key, or Accessibility given to the one that waits for it.
+                    loop {
+                        tokio::select! {
+                            changed = keys.changed() => {
+                                if changed.is_err() {
+                                    return;
+                                }
+                                break;
+                            }
+                            () = tokio::time::sleep(ACCESS_EVERY), if waits => {
+                                if trusted() {
+                                    break;
+                                }
+                            }
                         }
-                        told.set_key_taken(!ok);
-                    });
-                    if keys.changed().await.is_err() || generation.load(Ordering::SeqCst) != mine {
+                        if generation.load(Ordering::SeqCst) != mine {
+                            return;
+                        }
+                    }
+                    if generation.load(Ordering::SeqCst) != mine {
                         return;
                     }
                 }
@@ -292,6 +445,15 @@ mod tests {
             assert!(shortcut_of(key).is_some(), "{key}");
         }
         assert!(shortcut_of("Space+Alt+").is_none());
+    }
+
+    #[test]
+    fn a_right_modifier_alone_is_read_by_the_watcher_and_not_by_the_plugin() {
+        for key in LONE_TALK_KEYS {
+            assert!(DictationKey::parse(key).is_ok(), "{key}");
+            assert!(shortcut_of(key).is_none(), "{key}");
+        }
+        assert!(shortcut_of(SPARE_TALK_KEY).is_some());
     }
 
     #[test]

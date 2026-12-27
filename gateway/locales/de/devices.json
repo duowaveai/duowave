@@ -26,6 +26,7 @@
   "no_access_to": "Kein Zugriff auf das Mikrofon. Erlauben Sie ihn für DuoWave: „Systemeinstellungen“ → „Datenschutz & Sicherheit“ → „Mikrofon“.",
   "there_is_nobody": "Es gibt niemanden, der zuhört: „Gehör“ ist nicht eingerichtet. Es wird gewählt unter „Einstellungen“ → „Mikrofon“.",
   "waiting": "Warte.",
+  "did_not_catch": "Das war nicht zu verstehen.",
   "computer_is_in": "Der Computer spricht gerade: Schauen Sie etwas später nach.",
   "computer_has_no": "Der Computer hat keine eigene Stimme: Wählen Sie eine unter „Stimme“.",
   "checking_whether_i": "Ich prüfe, ob ich mich selbst höre. Eins, zwei, drei.",

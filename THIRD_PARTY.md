@@ -61,6 +61,12 @@ ISC, Zlib, Unicode-3.0, а корни сертификатов webpki-roots — 
 - `assets/silero_vad.onnx` — Silero VAD, MIT, © Silero Team (`assets/SILERO_VAD_LICENSE`).
 - `assets/smart-turn-v3.2-cpu.onnx` — Smart Turn v3.2, BSD-2-Clause, © 2024–2025 Daily (`assets/SMART_TURN_LICENSE`),
   из [pipecat-ai/smart-turn-v3](https://huggingface.co/pipecat-ai/smart-turn-v3), коммит `f766f81d`.
+- `crates/duowave-hearing/models/redimnet-b2.onnx` — ReDimNet B2 (веса `ptn`, VoxCeleb2), MIT, © 2024 ID R&D, Inc.
+  (`crates/duowave-hearing/models/REDIMNET_LICENSE`), из [IDRnD/redimnet](https://github.com/IDRnD/redimnet), коммит
+  `ce039a62`. Переведена в ONNX, веса в половинной точности. Считает её `rten` 0.28 — MIT или Apache-2.0, © Robert Knight.
+- sonora 0.3.0 и её пакеты `sonora-*` (возможность `echo` в `crates/duowave-hearing`, только приложение для компьютера) —
+  BSD-3-Clause, © 2011 The WebRTC Project Authors, © 2016 Arun Raghavan and contributors, © 2026 dignifiedquire. Это
+  подавитель эха WebRTC (AEC3), переписанный на Rust. В пакете `sonora-aec3` файла лицензии нет, её текст — в `sonora`.
 - Ничего от Яндекса: ни звуков, ни анимаций подсветки, ни прошивки, ни схем protobuf. Анимации каждый шлюз снимает у
   себя, из ответов Яндекса в журнале сессий; протокол колонки описан нами (`crates/duowave-ears/proto/station-protocol.proto`).
 - `crates/duowave-pc/src/touch/dexter_guide.md` — навык Dexter «Plan and execute desktop actions with Dexter-1» из

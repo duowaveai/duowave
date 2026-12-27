@@ -45,13 +45,17 @@ fn zone() -> Tz {
 
 /// An outbox with quiet hours that hold for the next hour, or none.
 fn outbox(quiet: bool) -> (Arc<Outbox>, Arc<Seen>) {
+    outbox_with(quiet, Arc::new(|| None))
+}
+
+fn outbox_with(quiet: bool, dnd: Arc<dyn Fn() -> Option<u64> + Send + Sync>) -> (Arc<Outbox>, Arc<Seen>) {
     let db = Arc::new(Db::memory());
     let settings = Arc::new(SettingsService::new(db.clone(), EventBus::new()));
     let minute = local_minute(now_ms(), zone());
     let hours =
         if quiet { QuietHours { from: minute, to: (minute + 60) % (24 * 60) } } else { QuietHours { from: 0, to: 0 } };
     settings.set(&QUIET_HOURS, &hours, None).unwrap();
-    let outbox = Outbox::new(db, settings, false, Arc::new(zone), Arc::new(|| None));
+    let outbox = Outbox::new(db, settings, false, Arc::new(zone), dnd);
     let seen = Arc::new(Seen::default());
     outbox.set_channels(seen.clone());
     (outbox, seen)
@@ -114,6 +118,27 @@ async fn in_quiet_hours_news_waits_for_the_morning_and_comes_as_one_summary() {
     assert!(said[0].contains("Цена 3100") && said[0].contains("Цена 2950"), "{said:?}");
     let merged = outbox.journal(None, 10).into_iter().filter(|item| item.state == states::MERGED).count();
     assert_eq!(merged, 2);
+}
+
+/// Switched off in the panel (28.12), «Не беспокоить» lets what waited for it go at once, not after its twelve hours.
+#[tokio::test]
+async fn what_waited_for_do_not_disturb_goes_once_it_is_switched_off() {
+    let until = Arc::new(Mutex::new(Some(now_ms() + 12 * 3_600_000)));
+    let (outbox, seen) = outbox_with(
+        false,
+        Arc::new({
+            let until = until.clone();
+            move || *until.lock().unwrap()
+        }),
+    );
+    let held = outbox.send(news("Цена 3100")).await;
+    assert!(matches!(held, Outcome::Held { reason: Reason::Dnd, .. }), "{held:?}");
+    assert!(outbox.summaries(now_ms()).is_empty(), "it is still on");
+    *until.lock().unwrap() = None;
+    let due = outbox.summaries(now_ms());
+    assert_eq!(due.len(), 1);
+    assert!(outbox.process(&due[0]).await.aloud());
+    assert_eq!(*seen.aloud.lock().unwrap(), ["Цена 3100"]);
 }
 
 /// The hand check of 05.12: a work's «Готово» showed over the windows while its line waited for the morning.
@@ -367,6 +392,53 @@ fn a_door_line_let_go_is_written_as_dropped() {
     assert_eq!((journal[0].state.as_str(), journal[0].reason.as_deref()), (states::DROPPED, Some("late")));
     assert!(day.said_by(door("Готово: вторая заметка", "door:2"), Channel::Aloud, "door:computer").is_ok());
     assert_eq!(day.journal(None, 10).len(), 2);
+}
+
+/// docs/plans/voiced-results.md, rule 1: what the person asked for by voice and waits for is said in the quiet hours
+/// too; once they wait no more, it is kept quiet as before.
+#[tokio::test]
+async fn an_answer_the_person_waits_for_is_said_in_quiet_hours() {
+    let asked = |text: &str, waits: Option<u64>| {
+        NewItem::new("work-w1", "work-w1", Why::Asked, Urgency::Now, text)
+            .device(Some("kitchen"))
+            .waits(waits)
+            .no_chat()
+    };
+    let (night, seen) = outbox(true);
+    assert!(night.send(asked("Борщ: полтора часа", Some(now_ms() + 60_000))).await.aloud());
+    assert_eq!(*seen.aloud.lock().unwrap(), ["Борщ: полтора часа"]);
+    assert!(!night.send(asked("Отчёт готов", Some(now_ms() - 1))).await.aloud(), "asked too long ago");
+    assert!(!night.send(asked("Сводка готова", None)).await.aloud(), "nobody waits");
+    assert_eq!(seen.aloud.lock().unwrap().len(), 1);
+}
+
+/// Rules 4 and 6 of docs/plans/voiced-results.md: a line the door took and did not say is not «said» in «Журнал», and
+/// may be said once more; one a speaker said late is written as said there.
+#[test]
+fn a_line_that_did_not_sound_is_not_said_and_goes_once_more() {
+    let door = |text: &str| {
+        NewItem::new("work-w1", "work-w1", Why::Asked, Urgency::Now, text)
+            .device(Some("phone:p1"))
+            .idem("door:1")
+            .no_chat()
+    };
+    let (day, _) = outbox(false);
+    let first = |day: &Outbox| day.journal(None, 10).remove(0);
+    assert!(day.said_by(door("Готово"), Channel::Aloud, "door:phone:p1").is_ok());
+    day.not_heard("work-w1", "door:1");
+    let kept = first(&day);
+    assert_eq!((kept.state.as_str(), kept.reason.as_deref()), (states::QUIET, Some(Reason::Unsaid.as_str())));
+    assert_eq!(kept.via.as_deref(), Some("chat"));
+    assert!(day.said_by(door("Готово"), Channel::Aloud, "door:phone:p1").is_ok(), "once more");
+    let said = first(&day);
+    assert_eq!((said.state.as_str(), said.reason.as_deref()), (states::SENT, None));
+    assert_eq!(day.journal(None, 10).len(), 1, "one result, one item");
+
+    let (late, _) = outbox(false);
+    let item = NewItem::new("work-w2", "work-w2", Why::Asked, Urgency::Now, "Готово").no_chat();
+    late.record(item, "chat").unwrap();
+    late.said_late("work-w2", "speaker:kitchen");
+    assert_eq!(first(&late).via.as_deref(), Some("speaker:kitchen"));
 }
 
 /// A judge that answers by a word in the item's text, and keeps what it read and what it was told after.

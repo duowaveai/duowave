@@ -18,9 +18,20 @@ import { Sheet, WinSection } from '../ui/sheet';
 import { noteVoiceInput, useOnComputer } from '../voice-input';
 import { startRecorder } from '../voice/mic';
 import { AudioDevice, audioDevices, chosenInput, chosenOutput, outputChoosable, setChosenInput, setChosenOutput } from '../voice/devices';
-import { micSounds, micSoundsVolume, playTone, rerouteTones, setMicSounds, setMicSoundsVolume } from '../voice/tones';
-import { DEFAULT_TALK_KEY, TalkKey, keyLabel, keyOf, same, setChoosingTalkKey, setTalkKey, useTalkKeyChoice } from '../voice/talk-key';
-import { keyName, readAppVoice, useAppVoice } from '../voice/app-voice';
+import {
+    callMarks,
+    callMarksVolume,
+    micSounds,
+    micSoundsVolume,
+    playTone,
+    rerouteTones,
+    setCallMarks,
+    setCallMarksVolume,
+    setMicSounds,
+    setMicSoundsVolume,
+} from '../voice/tones';
+import { DEFAULT_TALK_KEY, TalkKey, keyFromName, keyLabel, keyName, recordTalkKey, same, sentence, setTalkKey, useTalkKeyChoice } from '../voice/talk-key';
+import { readAppVoice, useAppVoice } from '../voice/app-voice';
 import { useDictation } from '../voice/dictation';
 import { keysClash } from '../voice/key-clash';
 import { VIA } from '../via';
@@ -263,6 +274,8 @@ export function useMicChoice(onPick?: () => void) {
         problem,
         pickApp,
         pickHere,
+        /** The computer's own voice stays in what this microphone hears: an answer is stopped by the key only. */
+        hearsAnswer: inApp && !voice.cancelsEcho,
         /** The name of the microphone that listens now; empty — as the system says. */
         current: inApp ? (voice?.input ?? '') : (devices.find((device) => device.id === input)?.label ?? ''),
     };
@@ -304,7 +317,7 @@ export function MicPicker({ look = 'panel', onPick }: { look?: 'panel' | 'onb'; 
                   ))}
         </select>
     );
-    const note = mic.inApp ? (mic.appChosen ? t.micChosenPlain : null) : !mic.named && mic.devices.length > 0 ? t.namesAfterCheck : null;
+    const note = mic.inApp ? (mic.appChosen && mic.hearsAnswer ? t.micChosenPlain : null) : !mic.named && mic.devices.length > 0 ? t.namesAfterCheck : null;
     if (look === 'onb')
         return (
             <label class="flex flex-col gap-4">
@@ -464,22 +477,14 @@ export function TalkKeyChoice({ listen = false }: { listen?: boolean } = {}) {
     };
     useEffect(() => {
         if (!waiting) return;
-        setChoosingTalkKey(true);
-        const onKey = (event: KeyboardEvent) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (event.code === 'Escape') return setWaiting(false);
-            const next = keyOf(event);
-            if (!next) return;
-            if ('problem' in next) return setProblem(next.problem);
-            pick(next);
-            setWaiting(false);
-        };
-        window.addEventListener('keydown', onKey, true);
-        return () => {
-            window.removeEventListener('keydown', onKey, true);
-            setChoosingTalkKey(false);
-        };
+        return recordTalkKey({
+            picked: (next) => {
+                pick(next);
+                setWaiting(false);
+            },
+            problem: setProblem,
+            cancel: () => setWaiting(false),
+        });
     }, [waiting]);
     const label = keyLabel(key);
     return (
@@ -488,7 +493,7 @@ export function TalkKeyChoice({ listen = false }: { listen?: boolean } = {}) {
                 <div class="k-row k-set-voice-wrap">
                     <span class="k-row-main">
                         <span class="k-row-t">{waiting ? t.keyPress : t.keyNow}</span>
-                        <span class="k-row-s">{waiting ? t.keyPressSub : everywhere ? t.keyEverywhere(label) : t.keyAbout(label)}</span>
+                        <span class="k-row-s">{waiting ? t.keyPressSub : keyLine(voice, (all) => (all ? t.keyEverywhere(label) : t.keyAbout(label)))}</span>
                     </span>
                     <span class="k-row-end">
                         <kbd class={`k-set-voice-key${waiting ? ' is-waiting' : ''}`}>{label}</kbd>
@@ -506,21 +511,57 @@ export function TalkKeyChoice({ listen = false }: { listen?: boolean } = {}) {
             </WinSection>
             {problem && <Note tone="danger">{problem}</Note>}
             {everywhere && voice?.keyTaken && <Note tone="danger">{t.keyTaken}</Note>}
+            {!waiting && <KeyAccess />}
             {everywhere && voice && <KeyActivationChoice voice={voice} onProblem={setProblem} />}
         </>
+    );
+}
+
+/** What the row under the key says beside it: the second key that works, and what a modifier alone still needs. */
+export function KeyAccess({ small = false }: { small?: boolean } = {}) {
+    const t = tr.voiceInput;
+    const voice = useAppVoice();
+    const key = keyLabel(useTalkKeyChoice());
+    const [problem, setProblem] = useState<string | null>(null);
+    if (!voice?.port || !voice.here) return null;
+    const second = voice.keySpare ? keyFromName(voice.keySpare) : null;
+    const spare = second ? keyLabel(second) : null;
+    if (!voice.keyNeedsAccess) return spare ? <p class={small ? 'small' : 'k-set-voice-note'}>{t.keySpare(spare)}</p> : null;
+    const allow = (): void =>
+        void api
+            .askPermission('accessibility')
+            .then(() => readAppVoice())
+            .catch((error) => setProblem(problemOf(error)));
+    return (
+        <div class="k-set-voice-key-access" role={problem ? 'alert' : undefined}>
+            <span>{problem ?? sentence(t.keyNeedsAccess(key, spare ?? ''))}</span>
+            <Button size="sm" onClick={allow}>
+                {t.keyAllow}
+            </Button>
+        </div>
     );
 }
 
 const ACTIVATIONS: KeyActivation[] = ['hold_or_toggle', 'push_to_talk', 'toggle'];
 
 /** How the key drives a thought: Handy's three modes, taken as they are (the owner, 27.11). */
+const activationAbout = (mode: KeyActivation): string => {
+    const t = tr.voiceInput;
+    return mode === 'push_to_talk' ? t.activationPushToTalkAbout : mode === 'toggle' ? t.activationToggleAbout : t.activationHoldOrToggleAbout;
+};
+
+/** The key's line: where it is heard and that a tap calls; with another way chosen, that way's own words. */
+function keyLine(voice: TalkVoiceView | null, common: (everywhere: boolean) => string): string {
+    const here = !!voice?.port && voice.here;
+    const way = here ? (voice.activation ?? 'hold_or_toggle') : 'hold_or_toggle';
+    return way === 'hold_or_toggle' ? sentence(common(here && !voice.keyNeedsAccess)) : activationAbout(way);
+}
+
 function KeyActivationChoice({ voice, onProblem }: { voice: TalkVoiceView; onProblem: (problem: string) => void }) {
     const t = tr.voiceInput;
     const now = voice.activation ?? 'hold_or_toggle';
     const may = can('station.mode');
     const title = (mode: KeyActivation) => (mode === 'push_to_talk' ? t.activationPushToTalk : mode === 'toggle' ? t.activationToggle : t.activationHoldOrToggle);
-    const about = (mode: KeyActivation) =>
-        mode === 'push_to_talk' ? t.activationPushToTalkAbout : mode === 'toggle' ? t.activationToggleAbout : t.activationHoldOrToggleAbout;
     const change = (patch: TalkVoiceChange) =>
         void api
             .setTalkVoice(patch)
@@ -534,7 +575,7 @@ function KeyActivationChoice({ voice, onProblem }: { voice: TalkVoiceView; onPro
                     value={now}
                     disabled={!may}
                     onPick={(mode) => change({ activation: mode })}
-                    items={ACTIVATIONS.map((mode) => ({ id: mode, title: title(mode), sub: about(mode) }))}
+                    items={ACTIVATIONS.map((mode) => ({ id: mode, title: title(mode), sub: activationAbout(mode) }))}
                 />
             </WinSection>
             {/* A tap is the call in «Держать или нажать», and a held key is ended by its release: only «Два нажатия» asks. */}
@@ -638,6 +679,47 @@ export function AlwaysMicRow() {
     return <ToggleRow title={t.wordTitle} text={<WordText on={voice.word} />} on={voice.word} disabled={!can('station.mode')} onChange={change} />;
 }
 
+/**
+ * «Различать голоса» (docs/plans/voices-apart.md) in «Слух»: whose voice a phrase was said in, so that a talk in the
+ * room and a TV stay out of tasks. Shown on every hub that judges voices: a server has no microphone of its own, but the
+ * phones talk through it.
+ */
+export function VoicesApartRow() {
+    const t = tr.voiceInput;
+    const voice = useAppVoice();
+    if (voice?.voices === undefined) return null;
+    const change = (voices: boolean) =>
+        void api
+            .setTalkVoice({ voices })
+            .then(() => readAppVoice())
+            .catch(() => undefined);
+    return <ToggleRow title={t.voicesTitle} text={t.voicesText} on={voice.voices} disabled={!can('station.mode')} onChange={change} />;
+}
+
+/**
+ * «Не слышать свой голос» (docs/plans/echo-canceller.md) in «Слух»: the app's own echo canceller. Not shown where the
+ * system cancels: on a Mac it is there only while a microphone is chosen by name. On Windows and Linux always, off and
+ * marked as an experiment.
+ */
+export function OwnVoiceRow() {
+    const t = tr.voiceInput;
+    const voice = useAppVoice();
+    const canceller = voice?.canceller;
+    if (!voice?.here || !canceller || (voice.cancelsEcho && !canceller.works)) return null;
+    const change = (on: boolean) =>
+        void api
+            .setTalkVoice({ canceller: on })
+            .then(() => readAppVoice())
+            .catch(() => undefined);
+    const text = (
+        <>
+            {t.selfText}
+            {canceller.trial && <span class="k-row-note">{t.wordExperimental}</span>}
+        </>
+    );
+    return <ToggleRow title={t.selfTitle} text={text} on={canceller.on} disabled={!can('station.mode')} onChange={change} />;
+}
+
 /** The window «Клавиша разговора»: the key and, with the app's ear, how it works. Opened by «Изменить», it listens at once. */
 export function KeyWindow({ onClose }: { onClose: () => void }) {
     return (
@@ -667,8 +749,11 @@ export function AppVoiceCard({ inPage = false }: { inPage?: boolean }) {
             .then(() => readAppVoice())
             .catch(() => undefined);
     const status = voice.access === 'denied' ? t.appNoAccess : voice.busy ? t.appBusy : t.appReady;
-    const echoOk = !!voice.echo?.ok;
-    const echoText = checked ?? (voice.echo ? (voice.echo.ok ? t.echoOk : t.echoHeard) : t.echoText);
+    // A voice cuts the answer from the start, where the system takes the computer's own sound out of the microphone, until
+    // the check or its own answers show that the computer hears itself.
+    const hearsItself = voice.echo ? !voice.echo.ok : !!voice.state.hearsItself;
+    const canBarge = voice.cancelsEcho && !hearsItself;
+    const echoText = checked ?? (hearsItself ? t.echoHeard : voice.echo ? t.echoOk : t.echoText);
     const check = async () => {
         setChecking(true);
         setChecked(null);
@@ -697,9 +782,9 @@ export function AppVoiceCard({ inPage = false }: { inPage?: boolean }) {
             />
             <ToggleRow
                 title={t.bargeTitle}
-                text={echoOk ? t.bargeText : t.bargeNeedsCheck}
-                on={voice.bargeIn && echoOk}
-                disabled={!admin || !echoOk}
+                text={canBarge ? t.bargeText : hearsItself ? t.echoHeard : t.bargeNoEcho}
+                on={voice.bargeIn && canBarge}
+                disabled={!admin || !canBarge}
                 onChange={(bargeIn) => change({ bargeIn })}
             />
             <ToggleRow title={t.aloudTitle} text={t.aloudText} on={voice.aloud ?? true} disabled={!admin} onChange={(aloud) => change({ aloud })} />
@@ -717,12 +802,51 @@ export function AppVoiceCard({ inPage = false }: { inPage?: boolean }) {
                 disabled={!admin || voice.aloud === false}
                 onChange={(stepNews) => change({ stepNews })}
             />
+            {voice.programQuestions !== undefined && (
+                <ToggleRow
+                    title={t.programQuestionsTitle}
+                    text={t.programQuestionsText}
+                    on={voice.programQuestions && voice.aloud !== false}
+                    disabled={!admin || voice.aloud === false}
+                    onChange={(programQuestions) => change({ programQuestions })}
+                />
+            )}
             {!inPage && <ToggleRow title={t.stripTitle} text={t.stripText} on={voice.strip} disabled={!admin} onChange={(on) => change({ strip: on })} />}
             {voice.strip && <ToggleRow title={t.stripSpeakerTitle} text={t.stripSpeakerText} on={speakerOnStrip} onChange={setStripSpeaker} />}
             {(voice.wordApp || voice.word) && (
                 <ToggleRow title={t.wordTitle} text={<WordText on={voice.word} />} on={voice.word} disabled={!admin} onChange={(word) => change({ word })} />
             )}
         </RowGroup>
+    );
+}
+
+/** A volume in percent. While it is dragged, the row shows where it stands; let go, it is kept. */
+function VolumeRow({ label, volume, disabled, onChange }: { label: string; volume: number; disabled: boolean; onChange: (volume: number) => Promise<void> }) {
+    const [moving, setMoving] = useState<number | null>(null);
+    const shown = moving ?? volume;
+    const at = (event: Event) => Number((event.currentTarget as HTMLInputElement).value);
+    return (
+        <div class="k-row k-set-voice-wrap">
+            <span class="k-row-main">
+                <span class="k-row-t">{label}</span>
+                <span class="k-row-s">{tr.voiceInput.soundsVolumeOf(shown)}</span>
+            </span>
+            <span class="k-row-end">
+                <input
+                    type="range"
+                    class="k-set-dict-volume"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={shown}
+                    aria-label={label}
+                    aria-valuetext={tr.voiceInput.soundsVolumeOf(shown)}
+                    disabled={disabled}
+                    onInput={(event) => setMoving(at(event))}
+                    onChange={(event) => void onChange(at(event)).finally(() => setMoving(null))}
+                />
+            </span>
+        </div>
     );
 }
 
@@ -740,33 +864,47 @@ export function MicKeySection() {
     const voice = useAppVoice();
     const [ownSounds, setOwnSounds] = useState(micSounds());
     const [ownVolume, setOwnVolume] = useState(micSoundsVolume());
-    const [moving, setMoving] = useState<number | null>(null);
+    const [ownMarks, setOwnMarks] = useState(callMarks());
+    const [ownMarksVolume, setOwnMarksVolume] = useState(callMarksVolume());
     const everywhere = !!voice?.port && voice.here;
     if (VIA || !recordingSupport().ok) return null;
-    // One switch and one volume for the talk's two sounds (owner 06.12, on and at full volume by default): this
-    // window's own (kept in the browser) and, with the app's ear, the gateway's.
+    // One switch and one volume for the talk's sounds (owner 06.12, on and at full volume by default), one more of each
+    // for a call's marks (owner 26.12): this window's own (kept in the browser) and, with the app's ear, the gateway's.
     const sounds = everywhere ? voice.sounds : ownSounds;
-    const volume = moving ?? (everywhere ? (voice.soundVolume ?? 100) : ownVolume);
+    const volume = everywhere ? (voice.soundVolume ?? 100) : ownVolume;
+    const marks = everywhere ? voice.marks : ownMarks;
+    const marksVolume = everywhere ? (voice.marksVolume ?? 100) : ownMarksVolume;
+    const change = async (next: TalkVoiceChange) => {
+        if (!everywhere) return;
+        await api
+            .setTalkVoice(next)
+            .then(() => readAppVoice())
+            .catch(() => undefined);
+    };
     const changeVolume = (soundVolume: number) => {
         setMicSoundsVolume(soundVolume);
         setOwnVolume(soundVolume);
-        if (!everywhere) return setMoving(null);
-        void api
-            .setTalkVoice({ soundVolume })
-            .then(() => readAppVoice())
-            .catch(() => undefined)
-            .finally(() => setMoving(null));
+        return change({ soundVolume });
     };
     const changeSounds = (on: boolean) => {
         setMicSounds(on);
         setOwnSounds(on);
         if (on) playTone('listen');
-        if (everywhere)
-            void api
-                .setTalkVoice({ sounds: on })
-                .then(() => readAppVoice())
-                .catch(() => undefined);
+        void change({ sounds: on });
     };
+    const changeMarks = (on: boolean) => {
+        setCallMarks(on);
+        setOwnMarks(on);
+        if (on) playTone('markYours');
+        void change({ marks: on });
+    };
+    const changeMarksVolume = (volume: number) => {
+        setCallMarksVolume(volume);
+        setOwnMarksVolume(volume);
+        playTone('markYours');
+        return change({ marksVolume: volume });
+    };
+    const mayChange = !everywhere || can('station.mode');
     return (
         <Section title={t.sectionTitle} group>
             <Row
@@ -786,7 +924,7 @@ export function MicKeySection() {
                 </Tile>
                 <span class="k-row-main">
                     <span class="k-row-t">{t.keyTitle}</span>
-                    <span class="k-row-s">{everywhere ? t.keyRowEverywhere : t.keyRowWindow}</span>
+                    <span class="k-row-s">{keyLine(voice, (all) => (all ? t.keyRowEverywhere : t.keyRowWindow))}</span>
                 </span>
                 <span class="k-row-end">
                     <kbd class="k-set-voice-key">{keyLabel(key)}</kbd>
@@ -798,31 +936,18 @@ export function MicKeySection() {
             <Row
                 title={t.micSoundsTitle}
                 sub={t.micSoundsText}
-                end={<Toggle checked={sounds} label={t.micSoundsTitle} disabled={everywhere && !can('station.mode')} onChange={changeSounds} />}
+                end={<Toggle checked={sounds} label={t.micSoundsTitle} disabled={!mayChange} onChange={changeSounds} />}
             />
-            {sounds && (
-                <div class="k-row k-set-voice-wrap">
-                    <span class="k-row-main">
-                        <span class="k-row-t">{t.soundsVolume}</span>
-                        <span class="k-row-s">{t.soundsVolumeOf(volume)}</span>
-                    </span>
-                    <span class="k-row-end">
-                        <input
-                            type="range"
-                            class="k-set-dict-volume"
-                            min={0}
-                            max={100}
-                            step={5}
-                            value={volume}
-                            aria-label={t.soundsVolume}
-                            aria-valuetext={t.soundsVolumeOf(volume)}
-                            disabled={everywhere && !can('station.mode')}
-                            onInput={(event) => setMoving(Number((event.currentTarget as HTMLInputElement).value))}
-                            onChange={(event) => changeVolume(Number((event.currentTarget as HTMLInputElement).value))}
-                        />
-                    </span>
-                </div>
+            {sounds && <VolumeRow label={t.soundsVolume} volume={volume} disabled={!mayChange} onChange={changeVolume} />}
+            {/* A gateway older than the marks says nothing of them. */}
+            {marks !== undefined && (
+                <Row
+                    title={t.marksTitle}
+                    sub={t.marksText}
+                    end={<Toggle checked={marks} label={t.marksTitle} disabled={!mayChange} onChange={changeMarks} />}
+                />
             )}
+            {marks && <VolumeRow label={t.marksVolume} volume={marksVolume} disabled={!mayChange} onChange={changeMarksVolume} />}
             {/* The island over the windows has its switch right here (owner 05.12: it was not found inside «Голос
                 компьютера»); cutting in by voice, the word and the speaker on the island are in that window. */}
             {everywhere && (

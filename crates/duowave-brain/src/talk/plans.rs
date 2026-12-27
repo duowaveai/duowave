@@ -139,10 +139,19 @@ pub struct Plan {
     /// are theirs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub taking: bool,
+    /// Its doer said at the end which entries are left (`end_with`): the work's end ticks none of them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub closed: bool,
 }
 
 fn is_zero(n: &u32) -> bool {
     *n == 0
+}
+
+/// An entry's number as a doer's tool gave it: a number, or its digits as text («#3»).
+pub fn number_of(value: &serde_json::Value) -> Option<u32> {
+    let text = || value.as_str().and_then(|n| n.trim().trim_start_matches('#').parse().ok());
+    value.as_u64().or_else(text).and_then(|n| u32::try_from(n).ok())
 }
 
 /// Where a doer puts a person's words in its plan (step 4 of Б9): after the entry numbered `after` (0: before the
@@ -159,12 +168,7 @@ pub struct Place {
 impl Place {
     /// A tool's arguments: `request` (or `text`), and a number in `after`, `change` or `remove`.
     pub fn of(value: &serde_json::Value) -> Place {
-        let number = |key: &str| {
-            value.get(key).and_then(|n| {
-                n.as_u64().or_else(|| n.as_str().and_then(|n| n.trim().trim_start_matches('#').parse().ok()))
-            })
-        };
-        let number = |key: &str| number(key).and_then(|n| u32::try_from(n).ok());
+        let number = |key: &str| value.get(key).and_then(number_of);
         let request = value.get("request").or_else(|| value.get("text")).and_then(|text| text.as_str());
         Place {
             request: request.unwrap_or_default().to_string(),
@@ -262,7 +266,7 @@ fn same(a: &str, b: &str) -> bool {
 impl Plan {
     /// A plan with no entries yet: the hub's own entry, or a person's words placed before the agent sent its plan.
     pub fn empty(from: PlanFrom, at: u64) -> Plan {
-        Plan { entries: Vec::new(), sub: None, from, done: 0, total: 0, at, last: 0, taking: false }
+        Plan { entries: Vec::new(), sub: None, from, done: 0, total: 0, at, last: 0, taking: false, closed: false }
     }
 
     /// Every entry with its number: the entries of a plan kept before numbers, which have none, get theirs in order.
@@ -454,7 +458,7 @@ impl Plan {
             .map(|sub| clean(sub, SUB_CHARS))
             .filter(|sub| !sub.is_empty())
             .or_else(|| before.and_then(|before| before.sub.clone()));
-        let mut plan = Plan { entries: kept, sub, from, done, total, at, last, taking };
+        let mut plan = Plan { entries: kept, sub, from, done, total, at, last, taking, closed: false };
         // The whole stays small: the last entries go first (the hub's own last of all).
         while serde_json::to_string(&plan).map(|text| text.len()).unwrap_or(0) > BYTES && plan.entries.len() > 1 {
             let last = plan.entries.iter().rposition(|entry| !entry.hub).unwrap_or(plan.entries.len() - 1);
@@ -471,6 +475,7 @@ impl Plan {
         let mut plan = self.clone();
         plan.from = PlanFrom::Carried;
         plan.at = at;
+        plan.closed = false;
         plan.entries.retain(|entry| !entry.hub);
         plan.total = self.total.saturating_sub(hubs);
         plan.done = self.done.saturating_sub(hubs_done);
@@ -528,11 +533,56 @@ impl Plan {
     /// entries after it are really left and stay as they are; the hub's own entry stays as the hub has it. Whether an
     /// entry changed.
     pub fn close_done(&mut self) -> bool {
+        // Its doer said itself what is left.
+        if self.closed {
+            return false;
+        }
         let at = |state: EntryState| self.entries.iter().position(|entry| !entry.hub && entry.state == state);
         let Some(entry) = at(EntryState::Working).or_else(|| at(EntryState::Pending)) else { return false };
         self.entries[entry].state = EntryState::Done;
         self.done = (self.done + 1).min(self.total);
         true
+    }
+
+    /// Its doer is at the entry `n` now, as its own call says: the one it worked at is done. An entry done or skipped
+    /// stays so: the doer looked back at it. Whether an entry changed.
+    pub fn go_to(&mut self, n: u32) -> bool {
+        self.number();
+        let next = |entry: &PlanEntry| !entry.hub && entry.n == Some(n) && entry.state == EntryState::Pending;
+        let Some(at) = self.entries.iter().position(next) else { return false };
+        for entry in self.entries.iter_mut().filter(|entry| !entry.hub && entry.state == EntryState::Working) {
+            entry.state = EntryState::Done;
+            self.done += 1;
+        }
+        self.entries[at].state = EntryState::Working;
+        true
+    }
+
+    /// Its doer ended and said which entries are not done (`left`, their numbers): every other one is, but those it
+    /// skipped. After it the work's end ticks nothing by a guess (`close_done`).
+    pub fn end_with(&mut self, left: &[u32]) {
+        self.number();
+        for entry in self.entries.iter_mut().filter(|entry| !entry.hub && entry.state != EntryState::Skipped) {
+            let is_left = entry.n.is_some_and(|n| left.contains(&n));
+            match (entry.state == EntryState::Done, is_left) {
+                (true, true) => self.done = self.done.saturating_sub(1),
+                (false, false) => self.done += 1,
+                _ => {}
+            }
+            entry.state = if is_left { EntryState::Pending } else { EntryState::Done };
+        }
+        self.closed = true;
+    }
+
+    /// The words of the doer's last entry done now and not in the plan `before`: what the change has to tell.
+    fn done_since(&self, before: Option<&Plan>) -> Option<String> {
+        let was_done = |n: Option<u32>| {
+            before.is_some_and(|before| {
+                before.entries.iter().any(|old| old.n.is_some() && old.n == n && old.state == EntryState::Done)
+            })
+        };
+        let done = |entry: &&PlanEntry| !entry.hub && entry.state == EntryState::Done && !was_done(entry.n);
+        self.entries.iter().rfind(done).map(|entry| entry.text.clone())
     }
 
     /// Every entry is done or skipped.
@@ -693,16 +743,7 @@ impl super::layer::TalkLayer {
             .map(|entry| (entry.n.unwrap_or_default(), entry.text.clone()))
             .collect();
         // The steps done by this plan (step 5 of Б9): the last of them is the work's news, what came of it.
-        let was_done = |n: Option<u32>| {
-            before.as_ref().is_some_and(|before| {
-                before.entries.iter().any(|old| old.n.is_some() && old.n == n && old.state == EntryState::Done)
-            })
-        };
-        let done_now = plan
-            .entries
-            .iter()
-            .rfind(|entry| !entry.hub && entry.state == EntryState::Done && !was_done(entry.n))
-            .map(|entry| entry.text.clone());
+        let done_now = plan.done_since(before.as_ref());
         // Every entry closed: the step done now is the last, and the work's end tells what came of it — the step is the
         // telling itself, no news (fix 19 of docs/plans/continuous-talk-b9-fixes.md, recheck 100: «Сделано: показать
         // карточку и рассказать» was said just before the result).
@@ -754,7 +795,7 @@ impl super::layer::TalkLayer {
             if note.read_at.is_none() || note.n.is_some() {
                 continue;
             }
-            if crate::sense::home().reflex_only(&note.text, Some(self.lang_of_origin(&note.origin))) {
+            if self.sense().reflex_only(&note.text, Some(self.lang_of_origin(&note.origin))) {
                 continue;
             }
             let Ok(placed) = plan.placed(&Place { request: note.text.clone(), ..Place::default() }, now) else {
@@ -859,6 +900,41 @@ impl super::layer::TalkLayer {
             event = event.system(system.clone());
         }
         db.course().write(event);
+    }
+
+    /// A work's doer is at the entry `n` of its plan now, by its own call (`Plan::go_to`): told as a plan given is, and
+    /// the entry it left is done, news as any step done (step 5 of Б9).
+    pub fn plan_at(&self, work: &str, n: u32) -> Option<super::works::Work> {
+        let mut before = self.works.get(work)?.plan?;
+        before.number();
+        let work = self.plan_changed(work, |plan| plan.go_to(n))?;
+        if let Some(text) = work.plan.as_ref().and_then(|plan| plan.done_since(Some(&before))) {
+            let say = &super::pack::of(self.lang_of_work(&work)).work.say;
+            self.tell_entry(&work, say.step_done, &text, Tell::News, super::retold::Outside::Step, None);
+        }
+        Some(work)
+    }
+
+    /// A work's doer ended and said which entries of its plan are not done (`Plan::end_with`), right before the end
+    /// itself: no news, the end tells what came of it.
+    pub fn plan_ended(&self, work: &str, left: &[u32]) -> Option<super::works::Work> {
+        self.plan_changed(work, |plan| {
+            plan.end_with(left);
+            true
+        })
+    }
+
+    /// A work's plan changed in place by `change`, when it says it did.
+    fn plan_changed(&self, work: &str, change: impl FnOnce(&mut Plan) -> bool) -> Option<super::works::Work> {
+        let known = self.works.get(work)?;
+        let mut plan = known.plan.clone().filter(|plan| !plan.entries.is_empty())?;
+        if !change(&mut plan) {
+            return Some(known);
+        }
+        plan.at = crate::utils::time::now_ms();
+        let work = self.works.update(work, |work| work.plan = Some(plan))?;
+        self.told(&work, "plan");
+        Some(work)
     }
 
     /// The hub's own last entry of a work (a branch that waits to be sent), added or put in its state.
@@ -1155,6 +1231,50 @@ mod tests {
         assert_eq!(numbers(&next), [(1, "Отель", false), (2, "Такси", false), (3, "Ужин", true), (4, "Счёт", false)]);
         assert!(next.for_agent().contains("3. [pending] Ужин (the person's)"));
         assert_eq!(next.event_data()["entries"][2]["yours"], true);
+    }
+
+    fn states(plan: &Plan) -> Vec<EntryState> {
+        plan.entries.iter().map(|entry| entry.state).collect()
+    }
+
+    /// A screen run said «Готово» with one step of three ticked (24.12): its planner sent the plan once and never
+    /// again. Now each of its calls names the step it is at, and the one it left is done.
+    #[test]
+    fn a_doer_that_goes_to_another_entry_has_done_the_one_it_was_at() {
+        use EntryState::{Done, Pending, Working};
+        let mut plan = plan_of(&[("Открыть Blender", Pending), ("Выбрать режим", Pending), ("Показать", Pending)]);
+        assert!(plan.go_to(1));
+        assert_eq!((states(&plan), plan.done), (vec![Working, Pending, Pending], 0));
+        assert!(!plan.go_to(1), "it is there already");
+        assert!(plan.go_to(2));
+        assert_eq!((states(&plan), plan.done), (vec![Done, Working, Pending], 1));
+        assert!(!plan.go_to(1), "it looked back: done stays done");
+        assert!(!plan.go_to(0) && !plan.go_to(9), "no such entry");
+        assert_eq!((states(&plan), plan.done), (vec![Done, Working, Pending], 1));
+        // The one jumped over is not done by it.
+        let mut jumped = plan_of(&[("Открыть", Working), ("Выбрать", Pending), ("Показать", Pending)]);
+        assert!(jumped.go_to(3));
+        assert_eq!((states(&jumped), jumped.done), (vec![Done, Pending, Working], 1));
+    }
+
+    #[test]
+    fn a_doer_s_word_at_the_end_closes_the_plan_and_what_is_left_stays_left() {
+        use EntryState::{Done, Pending, Skipped, Working};
+        let of = || plan_of(&[("Открыть", Done), ("Чайник", Working), ("Куб", Skipped), ("Показать", Pending)]);
+        let mut all = of();
+        all.end_with(&[]);
+        assert_eq!((states(&all), all.done), (vec![Done, Done, Skipped, Done], 3));
+        assert!(all.finished());
+        let mut left = of();
+        left.end_with(&[1, 2]);
+        assert_eq!((states(&left), left.done), (vec![Pending, Pending, Skipped, Done], 1));
+        assert!(!left.close_done(), "the work's end ticks nothing by a guess after it");
+        assert_eq!(left.done, 1);
+        assert!(!left.carried(false, 2).closed, "a run that goes on with the plan closes it anew");
+        // The hub's own entry is the hub's to close.
+        let mut hubs = of().with_hub("Отправить ветку", Pending, 2);
+        hubs.end_with(&[]);
+        assert_eq!((states(&hubs), hubs.done), (vec![Done, Done, Skipped, Done, Pending], 3));
     }
 
     #[test]

@@ -38,6 +38,8 @@ const tr: PartialTranslation<typeof ru> = {
         later: 'Şimdi değil',
         putOff: 'Ertelendi',
         unfold: (head: string) => `Aç: ${head}`,
+        /** Where the home lets no such yes: over the web, on a phone it was taken from. */
+        onlyHome: 'Buna evde, DuoWave penceresinde izin verebilirsiniz.',
         tapOnly: 'Yalnızca dokunarak',
         working: 'Yanıt gönderiliyor…',
     },

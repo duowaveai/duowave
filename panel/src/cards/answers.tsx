@@ -13,6 +13,7 @@ import { sendLine } from '../chat/send';
 import { noteTalkChange, useTalkVersion } from '../chat/state';
 import { tr } from '../i18n';
 import { Button, Input, type ButtonKind } from '../kit/parts';
+import { openTaskInApp } from '../phone-app';
 import { answersOf, cardOfWork, type CardButton } from './answers-model';
 import '../kit/areas/face.css';
 
@@ -77,6 +78,8 @@ export function Answers({
     const label = typeof item.card.cap === 'string' ? item.card.cap : item.title;
     const press = (key: string, button: CardButton) => {
         if (onAnswer?.(button)) return;
+        // A yes this page cannot give: the phone asks for the face on the app's own screen.
+        if (button.app && openTaskInApp(item.task)) return;
         tap(key, button.tap, button.with ?? {});
     };
     const { buttons, choice } = answers;

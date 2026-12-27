@@ -712,6 +712,7 @@
   "this_does_not_look": "this does not look like an ElevenLabs key",
   "this_character_s": "This character's voice is speaking now — choose another voice first.",
   "this_character_s_voice": "This character's voice will not sound here: none of its models work on this machine.",
+  "dictation_sound_is_gone": "This sound is gone already, or it is being recognised now.",
   "dictation_works_in": "Dictation works in the DuoWave app on a computer.",
   "this_key_cannot": "This key cannot be the dictation key: {problem}",
   "there_is_no_such_language": "There is no such language.",
@@ -965,6 +966,8 @@
   "first_turn_your": "First turn your own codes on: «Settings» → «People and access» → «Sign-in with codes». Without them the remote panel does not open.",
   "role_member_or": "role: member or guest. Voice never gets admin rights",
   "agent_no_safe": "agent: no, safe or all",
+  "yes_from_none": "{row}: none, but_most or all",
+  "desk_by_voice_bool": "desk_by_voice: true or false",
   "password_is_too": "The password is too long.",
   "password_at_least": "The password — at least {min} characters.",
   "administrator_needs_password": "The administrator needs a password: they sign in to the panel.",
@@ -1048,5 +1051,9 @@
   "linux_firewall_declined": "The password window was closed. The firewall is unchanged.",
   "linux_firewall_failed": "The firewall did not take the rule: {said}",
   "linux_firewall_no_pkexec": "The password window (pkexec) did not open: {error}",
-  "window_not_again": "This window can't be refreshed: its tool is off, costs money or changes data."
+  "window_not_again": "This window can't be refreshed: its tool is off, costs money or changes data.",
+  "no_decision_models_here": "This provider has no decision models.",
+  "too_many_decision_models": "No more than {max} decision models by name.",
+  "decision_did_not_read": "The model did not answer the way decision models do.",
+  "decision_model_writes_no_words": "This is a decision model: it writes no text. Choose it in the «Decision model» row."
 }

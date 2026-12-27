@@ -12,6 +12,7 @@ mod characters;
 pub(crate) mod characters_contributes;
 mod connectors_controller;
 mod course_stop;
+mod dangerous_yes;
 #[cfg(feature = "yandex-station")]
 mod debug_controller;
 mod ear_mode;

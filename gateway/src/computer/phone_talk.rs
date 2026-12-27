@@ -7,13 +7,13 @@
 use std::sync::{Arc, Weak};
 
 use crate::app::App;
-use crate::channel::phone::PhoneAt;
+use crate::channel::phone::{PhoneAt, PhoneTalks};
 use crate::channel::{Deps, HomeHearing, HomeVoice};
-use crate::core::origin::{Origin, COMPUTER};
 use crate::core::requests::{RequestHandle, RequestKind, RequestStart};
 use crate::door::{Kind, Place};
 use crate::platform::http::Provides;
 use crate::talk::thinking::TalkThinking;
+use crate::talk::PhoneEars;
 
 /// The hub takes phone talks from now on (`welcome.takes`: `talk`).
 pub fn attach(app: &Arc<App>) {
@@ -27,23 +27,28 @@ pub fn attach(app: &Arc<App>) {
         let app = weak.upgrade().ok_or_else(|| crate::tr!(services::live_talk_is_off))?;
         Ok(deps(&app, at))
     }));
+    app.talk.set_phones(Arc::new(Calls(Arc::downgrade(&app.pc.phone_talks))));
+}
+
+/// The phones' calls as the talk layer asks of them: where a work's «Готово» is said (docs/plans/voiced-results.md).
+struct Calls(Weak<PhoneTalks>);
+
+impl PhoneEars for Calls {
+    fn open(&self, device: &str) -> bool {
+        self.0.upgrade().is_some_and(|talks| talks.on(device))
+    }
+
+    fn computer_moved(&self) -> Option<String> {
+        self.0.upgrade()?.computer_notices_to()
+    }
 }
 
 /// A phone's channel's needs.
 fn deps(app: &Arc<App>, at: PhoneAt) -> Deps {
     let parts: crate::talk::Parts = Provides::provide(app.as_ref());
     // The «Готово» this phone says: of the works it began, and of the computer's own while the computer's person talks
-    // on this phone (decision 1: «Готово» goes where the person talks).
-    let ears = {
-        let (device, talks) = (at.device.clone(), Arc::downgrade(&app.pc.phone_talks));
-        Arc::new(move |origin: &Origin| {
-            origin.device == device
-                || (origin.device == COMPUTER
-                    && talks.upgrade().and_then(|talks| talks.computer_notices_to()).as_deref()
-                        == Some(device.as_str()))
-        })
-    };
-    let talk = TalkThinking::for_ears(parts, app.personas.clone(), super::voice::people_of(app), ears);
+    // on this phone (decision 1: «Готово» goes where the person talks; `TalkLayer::ear_for`).
+    let talk = TalkThinking::on(parts, app.personas.clone(), super::voice::people_of(app), &at.device);
     // The switch of Thinking with the computer's own parts: «На компьютере …» said into the phone reaches the screen,
     // and the screen decides whether a phone may command it (its switch «Телефоны»).
     let thinking = crate::links::thinking::door(app, Arc::new(talk));
@@ -56,6 +61,7 @@ fn deps(app: &Arc<App>, at: PhoneAt) -> Deps {
         events: app.events.clone(),
         // A station's word is the room's: a phone is not in the room with it.
         others: Arc::new(Vec::new),
+        names: super::voice::names(app),
         trips: Arc::new(PhoneTrips { app: Arc::downgrade(app), device: at.device.clone() }),
         course: {
             let db = app.db.clone();
@@ -67,6 +73,7 @@ fn deps(app: &Arc<App>, at: PhoneAt) -> Deps {
         // The talk moved here when it opened (`PhoneTalks::open`).
         took: Arc::new(|_| {}),
         turn_model: super::voice::turn_model(app),
+        voice_model: super::voice::voice_model(),
     }
 }
 

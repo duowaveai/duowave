@@ -16,6 +16,11 @@
 //! means that task's work, and «какую?» is never asked. The task is a part of the place a phrase is said in (`Spot`), so
 //! no picker asks for it. Typed there, the phrase means nothing else. Said aloud with the task open, an act that task
 //! has nothing for goes by the device's context, as with no task open: «стоп» still stops the work that goes.
+//!
+//! **Inside a project** the same holds for its works (26.12: «сделай фото светлее» with two photos sent to one project
+//! went as words to the task of another, and «стоп» there asked which of the two): a phrase said in a project's chat
+//! that names no work means one of that project's. Typed, it means nothing else; said aloud, a project with no work
+//! that fits leaves the device's context. The general chat sees them all.
 
 use std::collections::HashMap;
 
@@ -27,24 +32,32 @@ use super::origin::Origin;
 use super::windows::{self, Channel};
 use super::works::Work;
 
-/// Where a phrase that may name no work is said: its device, its channel, and the task whose talk it is said in.
+/// Where a phrase that may name no work is said: its device, its channel, the chat, and the task whose talk it is said
+/// in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Spot<'a> {
     pub device: &'a str,
     pub channel: Channel,
+    /// The chat's thread: a project's narrows the context to its works, the general one does not.
+    pub thread: Option<&'a str>,
     pub task: Option<&'a str>,
 }
 
 impl<'a> Spot<'a> {
-    /// On a device, in no task's talk.
+    /// On a device, in no project's chat and no task's talk.
     pub fn at(device: &'a str, channel: Channel) -> Spot<'a> {
-        Spot { device, channel, task: None }
+        Spot { device, channel, thread: None, task: None }
     }
 }
 
 impl<'a> From<&'a Origin> for Spot<'a> {
     fn from(origin: &'a Origin) -> Spot<'a> {
-        Spot { device: &origin.device, channel: Channel::of(origin), task: origin.task.as_deref() }
+        Spot {
+            device: &origin.device,
+            channel: Channel::of(origin),
+            thread: origin.thread.as_deref(),
+            task: origin.task.as_deref(),
+        }
     }
 }
 
@@ -105,6 +118,18 @@ impl TalkLayer {
             .collect()
     }
 
+    /// The works of `context_of` a phrase said at a spot may mean: in a project's chat, that project's — for words said
+    /// aloud only while it has one `fits` keeps, else the device's.
+    pub(super) fn context_at(&self, at: Spot<'_>, now: u64, fits: impl Fn(&Work) -> bool) -> Vec<(Work, Option<u64>)> {
+        let mut context = self.context_of(at.device, now);
+        let Some(project) = at.thread.and_then(|thread| self.project(thread)) else { return context };
+        let here = |work: &Work| work.origin.thread.as_deref() == Some(project.id.as_str());
+        if at.channel == Channel::Typed || context.iter().any(|(work, _)| here(work) && fits(work)) {
+            context.retain(|(work, _)| here(work));
+        }
+        context
+    }
+
     /// The works of a device's context it talked about, and when (ms since the epoch): the pictures name them so.
     pub fn talked_on(&self, device: &str) -> Vec<(String, u64)> {
         let now = now_ms();
@@ -123,8 +148,9 @@ impl TalkLayer {
 
     /// `meant` at a moment (ms since the epoch).
     pub(super) fn meant_at<'a>(&self, at: impl Into<Spot<'a>>, act: Option<Act>, now: u64) -> Pick<Work> {
-        let Spot { device, channel, task } = at.into();
-        if let Some(task) = task {
+        let at = at.into();
+        let Spot { device, channel, .. } = at;
+        if let Some(task) = at.task {
             if let Some(work) = self.meant_in(task, device, act) {
                 return Pick::Near(work);
             }
@@ -132,20 +158,15 @@ impl TalkLayer {
                 return Pick::None;
             }
         }
-        let context = self.context_of(device, now);
-        let fit: Vec<(Work, Option<u64>)> = match act {
-            Some(act) => {
-                let live: Vec<_> = context
-                    .iter()
-                    .filter(|(work, _)| !work.ended())
-                    .map(|(work, ago)| self.work_now_at(device, work, near_of(*ago, channel), *ago))
-                    .collect();
-                let moment = Moment { works: live, ..Moment::default() };
-                let ids: Vec<&str> = moment.fit(act).into_iter().map(|work| work.id.as_str()).collect();
-                context.into_iter().filter(|(work, _)| ids.contains(&work.id.as_str())).collect()
-            }
-            None => context,
+        let fits = |work: &Work, ago: Option<u64>| {
+            act.is_none_or(|act| {
+                let live = (!work.ended()).then(|| self.work_now_at(device, work, near_of(ago, channel), ago));
+                let moment = Moment { works: live.into_iter().collect(), ..Moment::default() };
+                !moment.fit(act).is_empty()
+            })
         };
+        let mut fit = self.context_at(at, now, |work| fits(work, None));
+        fit.retain(|(work, ago)| fits(work, *ago));
         sense::pick(fit, |(_, ago)| near_of(*ago, channel), |(work, _)| work.going(), |(_, ago)| *ago)
             .map(|(work, _)| work)
     }

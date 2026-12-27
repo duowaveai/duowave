@@ -239,6 +239,11 @@ pub struct Move {
 pub struct Lessons {
     pub examples: Vec<Example>,
     pub moves: Vec<Move>,
+    /// The thresholds whose value with no move is not the code's, by their keys (`SenseModels::bases`): a decision
+    /// model's bar comes from its own check (docs/plans/sense-decision-models.md, stage А4). Read with the lessons,
+    /// never kept with them.
+    #[serde(skip)]
+    pub bases: BTreeMap<String, f32>,
 }
 
 /// A threshold's key for a step and a language: `small:ru`, `seat:ru`. The words have none.
@@ -276,18 +281,28 @@ fn hundredths<S: serde::Serializer>(value: &f32, serializer: S) -> Result<S::Ok,
 }
 
 impl Lessons {
-    /// A threshold as the applied moves make it: the code's value with each applied step, in order, kept in the
-    /// bounds. None: no move of it is applied.
-    pub fn tuned(&self, key: &str) -> Option<f32> {
-        let (code, bounds) = code_of(key)?;
-        let mut applied = self.moves.iter().filter(|one| one.key == key && one.state == State::Applied).peekable();
-        applied.peek()?;
-        Some(applied.fold(code, |value, one| within(value + one.step, bounds)))
+    /// A key's value with no move and its bounds: the code's, or for a threshold with a base of its own that base,
+    /// which no move takes it under.
+    pub fn base(&self, key: &str) -> Option<(f32, (f32, f32))> {
+        let (code, (low, high)) = code_of(key)?;
+        Some(match self.bases.get(key) {
+            Some(base) => (*base, (low.max(*base), high.max(*base))),
+            None => (code, (low, high)),
+        })
     }
 
-    /// A threshold in use if the part is on: tuned, else the code's.
+    /// A threshold as the applied moves make it: its base value with each applied step, in order, kept in the
+    /// bounds. None: no move of it is applied.
+    pub fn tuned(&self, key: &str) -> Option<f32> {
+        let (base, bounds) = self.base(key)?;
+        let mut applied = self.moves.iter().filter(|one| one.key == key && one.state == State::Applied).peekable();
+        applied.peek()?;
+        Some(applied.fold(base, |value, one| within(value + one.step, bounds)))
+    }
+
+    /// A threshold in use if the part is on: tuned, else its base.
     pub fn value(&self, key: &str) -> f32 {
-        self.tuned(key).or_else(|| code_of(key).map(|(code, _)| code)).unwrap_or(1.0)
+        self.tuned(key).or_else(|| self.base(key).map(|(base, _)| base)).unwrap_or(1.0)
     }
 
     /// A move of the key waits for a person.
@@ -323,7 +338,9 @@ fn on(settings: &SettingsService) -> bool {
 }
 
 fn found(settings: &SettingsService) -> Lessons {
-    settings.get(&SENSE_FOUND, None).unwrap_or_default()
+    let mut lessons: Lessons = settings.get(&SENSE_FOUND, None).unwrap_or_default();
+    lessons.bases = crate::dialog::sense_models::SenseModels::of(settings).bases();
+    lessons
 }
 
 /// What is in use: what the nights found, while the part is on.
@@ -337,10 +354,40 @@ pub fn agent_sure(settings: &SettingsService) -> f32 {
     in_use(settings).and_then(|lessons| lessons.tuned(AGENT)).unwrap_or(crate::first::AGENT_SURE)
 }
 
-/// A model step's threshold for a language: the tuned one while the part is on and a move of it is applied, else the
-/// code's. Read at each question.
+/// A model step's threshold for a language: the tuned one while the part is on and a move of it is applied, else its
+/// base — the code's, or the one a decision model's check set (`Lessons::base`). Read at each question.
 pub fn bar(settings: &SettingsService, by: By, lang: &str) -> f32 {
-    step_key(by, lang).and_then(|key| in_use(settings)?.tuned(&key)).unwrap_or_else(|| models::threshold(by, lang))
+    let Some(key) = step_key(by, lang) else { return models::threshold(by, lang) };
+    let lessons = found(settings);
+    let tuned = on(settings).then(|| lessons.tuned(&key)).flatten();
+    tuned.or_else(|| lessons.base(&key).map(|(base, _)| base)).unwrap_or_else(|| models::threshold(by, lang))
+}
+
+/// The small step's model changed (docs/plans/sense-decision-models.md, stage А4): what the nights learned of the model
+/// before is not this one's. Its moves — applied and waiting — and its counts go; the examples and the other steps'
+/// thresholds stay. How many moves went.
+pub fn forget_small(settings: &SettingsService) -> usize {
+    let _writing = WRITING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let small = |key: &str| key.starts_with("small:");
+    let mut lessons = found(settings);
+    let before = lessons.moves.len();
+    lessons.moves.retain(|one| !small(&one.key));
+    let gone = before - lessons.moves.len();
+    let mut mark: Mark = settings.get(&SENSE_LESSONS_MARK, None).unwrap_or_default();
+    let counted = mark.counts.keys().chain(mark.counts_before.keys()).any(|key| small(key));
+    mark.counts.retain(|key, _| !small(key));
+    mark.counts_before.retain(|key, _| !small(key));
+    let mut kept = Ok(());
+    if gone > 0 {
+        kept = settings.set(&SENSE_FOUND, &lessons, None);
+    }
+    if counted {
+        kept = kept.and_then(|_| settings.set(&SENSE_LESSONS_MARK, &mark, None));
+    }
+    if let Err(error) = kept {
+        tracing::warn!(target: "sleep", "the small step's thresholds were not put back: {}", error.message);
+    }
+    gone
 }
 
 /// The applied examples of a part while the part is on, the newest first.
@@ -780,7 +827,7 @@ pub fn moves(counts: &mut BTreeMap<String, Count>, lessons: &Lessons, night: &st
         if count.decisions < EVIDENCE || lessons.waits(key) {
             continue;
         }
-        let Some((_, bounds)) = code_of(key) else { continue };
+        let Some((_, bounds)) = lessons.base(key) else { continue };
         let lead = count.wrong.abs_diff(count.missed);
         if lead < LEAD {
             continue;
@@ -1043,7 +1090,7 @@ impl SenseLessons {
         let thresholds = keys
             .into_iter()
             .filter_map(|key| {
-                let (code, (min, max)) = code_of(&key)?;
+                let (code, (min, max)) = lessons.base(&key)?;
                 Some(Threshold {
                     tuned: lessons.tuned(&key).map(two),
                     key,
@@ -1059,7 +1106,7 @@ impl SenseLessons {
             .map(|one| {
                 let now = lessons.value(&one.key);
                 let then = match one.state {
-                    State::Proposed => code_of(&one.key).map_or(now, |(_, bounds)| within(now + one.step, bounds)),
+                    State::Proposed => lessons.base(&one.key).map_or(now, |(_, bounds)| within(now + one.step, bounds)),
                     State::Applied => {
                         let mut without = lessons.clone();
                         without.moves.retain(|other| other.id != one.id);

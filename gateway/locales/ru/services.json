@@ -712,6 +712,7 @@
   "this_does_not_look": "это не похоже на ключ ElevenLabs",
   "this_character_s": "Голос этого персонажа говорит сейчас — сначала выберите другой голос.",
   "this_character_s_voice": "Голос этого персонажа здесь не зазвучит: ни одна его модель тут не работает.",
+  "dictation_sound_is_gone": "Этого звука уже нет или он сейчас распознаётся.",
   "dictation_works_in": "Диктовка работает в приложении DuoWave на компьютере.",
   "this_key_cannot": "Эта клавиша не подходит для диктовки: {problem}",
   "there_is_no_such_language": "Такого языка нет.",
@@ -965,6 +966,8 @@
   "first_turn_your": "Сначала включите себе коды: «Настройки» → «Люди и доступ» → «Вход с кодами». Без них внешний пульт не открыть.",
   "role_member_or": "role: member или guest. Голосом не дают прав администратора",
   "agent_no_safe": "agent: no, safe или all",
+  "yes_from_none": "{row}: none, but_most или all",
+  "desk_by_voice_bool": "desk_by_voice: да или нет (true, false)",
   "password_is_too": "Пароль слишком длинный.",
   "password_at_least": "Пароль — хотя бы {min} символов.",
   "administrator_needs_password": "Администратору нужен пароль: он входит в пульт.",
@@ -1048,5 +1051,9 @@
   "linux_firewall_declined": "Окно пароля закрыли. Брандмауэр не изменён.",
   "linux_firewall_failed": "Брандмауэр не принял правило: {said}",
   "linux_firewall_no_pkexec": "Не открылось окно пароля (pkexec): {error}",
-  "window_not_again": "Обновить это окно нельзя: его инструмент выключен, платный или меняет данные."
+  "window_not_again": "Обновить это окно нельзя: его инструмент выключен, платный или меняет данные.",
+  "no_decision_models_here": "У этого провайдера нет моделей решений.",
+  "too_many_decision_models": "Моделей решений по имени не больше {max}.",
+  "decision_did_not_read": "Модель ответила не так, как отвечают модели решений.",
+  "decision_model_writes_no_words": "Это модель решений: текст она не пишет. Её выбирают в строке «Модель решений»."
 }

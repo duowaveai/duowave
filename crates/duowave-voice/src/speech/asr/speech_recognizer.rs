@@ -7,6 +7,10 @@ use tokio_util::sync::CancellationToken;
 use super::openai_transcriber::OpenAiTranscriber;
 use crate::config::AsrConfig;
 
+/// The language of `recognize_heard` for a recording: no one is told, and the engine hears which it is. The household's
+/// language is right for what the household says, and wrong for a film in another one.
+pub const HEARS_WHICH: &str = "";
+
 pub trait SpeechRecognizer: Send + Sync {
     /// Provider, the model that serves and the address, for logs and health.
     fn description(&self) -> String;
@@ -32,7 +36,8 @@ pub trait SpeechRecognizer: Send + Sync {
         })
     }
     /// Recognizes with each word's time and the language, where the engine can tell them (the hearing for apps,
-    /// `system/hearing` → `recognize`); one that cannot answers the text alone, without words.
+    /// `system/hearing` → `recognize`); one that cannot answers the text alone, without words. `language`: the one
+    /// spoken, `HEARS_WHICH` for the engine to hear it, none for the household's.
     fn recognize_heard<'a>(
         &'a self,
         pcm: &'a [i16],
@@ -42,6 +47,7 @@ pub trait SpeechRecognizer: Send + Sync {
     ) -> BoxFuture<'a, Result<super::Heard>> {
         Box::pin(async move {
             let text = self.recognize(pcm, sample_rate, cancel).await?;
+            let language = language.filter(|language| *language != HEARS_WHICH);
             Ok(super::Heard {
                 text,
                 language: language.map(str::to_string),
@@ -64,6 +70,11 @@ pub trait SpeechRecognizer: Send + Sync {
     }
     /// Whether it recognises at home now (true) or in a cloud (false); None — read it from the configured address.
     fn at_home(&self) -> Option<bool> {
+        None
+    }
+    /// Who of a chain hears at home now, with no way on to a cloud: a recording of a folder closed to clouds is heard
+    /// by it alone. None: nobody at home hears, or this is no chain.
+    fn home_ear(&self) -> Option<Arc<dyn SpeechRecognizer>> {
         None
     }
 }

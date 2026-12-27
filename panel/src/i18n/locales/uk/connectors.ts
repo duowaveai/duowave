@@ -179,6 +179,11 @@ const uk: PartialTranslation<typeof ru> = {
     signedInKey: 'Виконано, платить ключем API',
     signedOut: (title: string) => `Не виконано. Відкрийте «${title}» у терміналі й увійдіть.`,
     signInThere: (title: string) => `Вхід перевіряє сам «${title}». Увійдіть у ньому в терміналі.`,
+    signedOutShort: 'Не виконано',
+    openSignin: 'Відкрити вхід',
+    openSigninAgain: 'Увійти знову',
+    signinOpened: 'Вхід відкрито в терміналі на комп’ютері дому. Увійдіть там. DuoWave не бачить ні пароля, ні коду.',
+    signedUntil: (at: string) => `Діє до ${at}`,
     signInUnknown: 'Не перевірити',
     noKey: 'Ключа немає. Впишіть його нижче.',
     factWhy: 'Чому не готовий',
@@ -198,18 +203,19 @@ const uk: PartialTranslation<typeof ru> = {
     pathPlaceholder: 'Наприклад, /usr/local/bin/claude',
     terms: (title: string) => `Умови «${title}»`,
     byHandTitle: 'У терміналі',
-    byHandAbout:
-        'DuoWave бачить сесії Claude Code, які ви запускаєте самі, й відповідає на «як там». Плагін DuoWave для Claude Code додає решту: питання про дозвіл голосом, кінець ходу й доповнення до завдання. Установіть його самі двома командами в терміналі. Прибрати його можна так само.',
+    byHandAbout: (title: string) =>
+        `DuoWave бачить сесії ${title}, які ви запускаєте самі, й відповідає на «як там». Плагін DuoWave для ${title} додає решту: питання про дозвіл голосом, кінець ходу й доповнення до завдання. Установіть його самі командами в терміналі. Прибрати його можна так само.`,
     byHandShow: 'Показати команди',
     byHandInstall: 'Установити плагін',
     byHandRemove: 'Прибрати плагін',
-    byHandElsewhere: (path: string) => `Claude Code уже знає інший плагін DuoWave із папки ${path}. Спочатку приберіть його командами «Прибрати плагін», потім установіть цей.`,
+    byHandElsewhere: (title: string, path: string) => `${title} уже знає інший плагін DuoWave із папки ${path}. Спочатку приберіть його командами «Прибрати плагін», потім установіть цей.`,
     byHandOldLine: 'Плагін DuoWave треба оновити',
-    byHandOld: (heard: string, need: string) =>
-        `Плагін DuoWave для Claude Code застарів: стоїть версія ${heard}, потрібна ${need}. Поки він старий, DuoWave не бачить кроків у сесіях із термінала й не може зупинити небезпечний крок до того, як він виконається.`,
+    byHandOld: (title: string, heard: string, need: string) =>
+        `Плагін DuoWave для ${title} застарів: стоїть версія ${heard}, потрібна ${need}. Поки він старий, DuoWave не бачить кроків у сесіях із термінала й не може зупинити небезпечний крок до того, як він виконається.`,
     byHandUpdate: 'Оновити плагін',
-    byHandUpdated: 'Плагін оновлено. Він запрацює в сесіях Claude Code, початих після цього.',
+    byHandUpdated: (title: string) => `Плагін оновлено. Він запрацює в сесіях ${title}, початих після цього.`,
     byHandUpdateByHand: 'Звідси оновити не вдалося. Виконайте ці команди в терміналі.',
+    byHandInside: (title: string) => `Потім відкрийте «${title}» і введіть там ці команди по черзі. Програма запитає, чи довіряєте ви плагіну.`,
     agentsMoved: 'Агенти й системи робіт є в «Підключеннях».',
 };
 

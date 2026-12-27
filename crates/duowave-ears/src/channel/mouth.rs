@@ -19,7 +19,7 @@ use crate::ear::port::AudioPort;
 
 /// How many phrases are synthesized ahead of the one playing.
 const AHEAD: usize = 1;
-/// A phrase the voice has not made in this time is not said.
+/// A phrase the voice has not made in this time is asked for once more, then not said.
 const SYNTHESIS_LIMIT: Duration = Duration::from_secs(30);
 
 /// What the channel asks of the mouth.
@@ -35,6 +35,9 @@ pub enum Ask {
         text: String,
         voice: Arc<dyn Speak>,
     },
+    /// A sound over what is said, or after a `Stop` asked before it: played straight into the port, it would be
+    /// stopped by that one.
+    Sound(tones::Sound),
     /// Silence now: what plays stops, what waits is dropped.
     Stop,
     Pause,
@@ -73,6 +76,17 @@ impl Mouth {
 
 type Synthesis = (u64, Option<(Vec<i16>, u32)>);
 
+/// A phrase in the voice; None — it made none in its time.
+async fn make(voice: &Arc<dyn Speak>, text: &str, cancel: &CancellationToken) -> Option<(Vec<i16>, u32)> {
+    match tokio::time::timeout(SYNTHESIS_LIMIT, voice.synthesize(text, cancel)).await {
+        Ok(made) => made,
+        Err(_) => {
+            tracing::warn!(target: "talk", "the computer's voice made no sound in {SYNTHESIS_LIMIT:?}");
+            None
+        }
+    }
+}
+
 async fn run(
     port: Arc<dyn AudioPort>,
     voice: Arc<dyn Speak>,
@@ -99,18 +113,17 @@ async fn run(
             let (id, text, voice, made_by, cancel) =
                 (*id, text.clone(), voice.clone(), made_by.clone(), cancel.clone());
             tokio::spawn(async move {
-                let made = match tokio::time::timeout(SYNTHESIS_LIMIT, voice.synthesize(&text, &cancel)).await {
-                    Ok(made) => made,
-                    Err(_) => {
-                        tracing::warn!(target: "talk", "the computer's voice made no sound in {SYNTHESIS_LIMIT:?}");
-                        None
-                    }
-                };
+                let mut made = make(&voice, &text, &cancel).await;
+                // Once more (docs/plans/voiced-results.md, rule 6): the phrase not made is a hole in the answer.
+                if made.is_none() && !cancel.is_cancelled() && voice.ready() {
+                    tracing::warn!(target: "talk", "a phrase was not voiced: once more");
+                    made = make(&voice, &text, &cancel).await;
+                }
                 let _ = made_by.send((id, made));
             });
         }
-        // The next phrase plays once it is made, in order.
-        if playing.is_none() {
+        // The next phrase plays once it is made, in order; not while it is paused, between two phrases too.
+        if playing.is_none() && paused.is_none() {
             if let Some((id, _, _)) = waiting.front() {
                 if let Some(sound) = ready.remove(id) {
                     let id = *id;
@@ -124,7 +137,6 @@ async fn run(
                             // buffer, and the channel said «Отвечаю» for good). The port says how long: a phone
                             // fetches the sound first, over a mobile network too (the phone session's note of 18.12).
                             deadline = Instant::now() + length + port.play_grace();
-                            paused = None;
                             playing = Some((id, port.play(samples, rate)));
                         }
                         None => {
@@ -151,6 +163,7 @@ async fn run(
                     idle = false;
                     waiting.push_back((id, text, voice));
                 }
+                Some(Ask::Sound(tone)) => sound(&port, tone),
                 Some(Ask::Stop) => {
                     paused = None;
                     cancel.cancel();
@@ -203,11 +216,13 @@ async fn run(
     }
 }
 
-/// The talk's two sounds (the panel's voice/tones.ts plays the same files): Handy's marimba as made, the owner's pick of
-/// 06.12 after a chime they did not like — «слушаю» its start (B4), «услышала» its stop (B3). The dictation has the same
-/// marimba a fourth higher and shorter, so the two are told apart (duowave-dictation, `sounds`).
+/// The talk's sounds (the panel's voice/tones.ts plays the same files). The walkie-talkie's are Handy's marimba as made,
+/// the owner's pick of 06.12 after a chime they did not like — «слушаю» its start (B4), «услышала» its stop (B3). The
+/// dictation has the same marimba a fourth higher and shorter, so the two are told apart (duowave-dictation, `sounds`).
+/// A call («Разговор») has its own (docs/plans/call-sounds.md; owner, 26.12): a start, an end, and two soft marks — the
+/// person has finished, the person may speak.
 pub mod tones {
-    use duowave_dictation::sounds::{marimba, Tone};
+    use duowave_dictation::sounds::{call, marimba, CallTone, Tone};
 
     /// How long after «слушаю» the ear takes no sound for speech: the marimba's strike and the loud part of its ring.
     /// Its quiet tail (under −20 dB by then) is the room's noise to the ear. Not the whole 0.58 s: the ear learns the
@@ -244,6 +259,31 @@ pub mod tones {
     /// «Услышала»: the thought went on its way.
     pub fn heard(volume: u8) -> Sound {
         at(Tone::Stop, volume)
+    }
+
+    fn of_call(tone: CallTone, volume: u8) -> Sound {
+        let clip = call(tone).at(f32::from(volume.min(100)) / 100.0);
+        Sound { samples: clip.pcm(), rate: clip.rate }
+    }
+
+    /// A call began.
+    pub fn call_start(volume: u8) -> Sound {
+        of_call(CallTone::Start, volume)
+    }
+
+    /// A call ended.
+    pub fn call_end(volume: u8) -> Sound {
+        of_call(CallTone::End, volume)
+    }
+
+    /// A call's mark: the person has finished, the phrase goes to be answered.
+    pub fn mark_heard(volume: u8) -> Sound {
+        of_call(CallTone::Heard, volume)
+    }
+
+    /// A call's mark: the person may speak.
+    pub fn mark_yours(volume: u8) -> Sound {
+        of_call(CallTone::Yours, volume)
     }
 
     /// A line shown and not said (docs/plans/continuous-talk.md, А5): «услышала», half as loud.
@@ -314,6 +354,13 @@ mod tests {
             rate: 44_100,
         };
         assert!(peak(&after) * 10 < peak(&listen), "the tail {} against {}", peak(&after), peak(&listen));
+        // So is a call's start: its last drop is over.
+        let start = tones::call_start(100);
+        let after = tones::Sound {
+            samples: start.samples[(u64::from(start.rate) * tones::QUIET_MS / 1000) as usize..].to_vec(),
+            rate: start.rate,
+        };
+        assert!(peak(&after) * 10 < peak(&start), "the tail {} against {}", peak(&after), peak(&start));
     }
 
     /// Half a second of sound at 16 kHz for every phrase, made at once.
@@ -355,6 +402,42 @@ mod tests {
         mouth.ask(Ask::Say { id: 2, text: "Ещё что-нибудь?".into() });
         assert_eq!(next(&mut told).await, Told::Started { id: 2 });
         assert_eq!(next(&mut told).await, Told::Ended { id: 2, full: true });
+    }
+
+    /// A voice that makes nothing the first `.0` times it is asked.
+    struct Stumbles(usize, std::sync::atomic::AtomicUsize);
+
+    impl Speak for Stumbles {
+        fn ready(&self) -> bool {
+            true
+        }
+
+        fn synthesize(&self, _text: &str, _cancel: &CancellationToken) -> BoxFuture<'static, Option<(Vec<i16>, u32)>> {
+            use std::sync::atomic::Ordering;
+            let asked = self.1.fetch_add(1, Ordering::SeqCst);
+            let made = asked >= self.0;
+            async move { made.then(|| (vec![100; 8000], 16_000)) }.boxed()
+        }
+    }
+
+    /// docs/plans/voiced-results.md, rule 6: a phrase not made is asked for once more; not made again, it is told as
+    /// not said, and the next one goes on.
+    #[tokio::test(start_paused = true)]
+    async fn a_phrase_not_made_is_asked_for_once_more() {
+        let say = |stumbles: usize| {
+            let (told_by, told) = mpsc::unbounded_channel();
+            let port = Arc::new(crate::ear::port::fake::FakePort::default());
+            let mouth = Mouth::start(port, Arc::new(Stumbles(stumbles, Default::default())), told_by);
+            mouth.ask(Ask::Say { id: 1, text: "Борщ варят полтора часа.".into() });
+            (mouth, told)
+        };
+        let (_mouth, mut told) = say(1);
+        assert_eq!(next(&mut told).await, Told::Started { id: 1 });
+        assert_eq!(next(&mut told).await, Told::Ended { id: 1, full: true });
+        let (mouth, mut told) = say(2);
+        assert_eq!(next(&mut told).await, Told::Ended { id: 1, full: false }, "not made twice: not said");
+        mouth.ask(Ask::Say { id: 2, text: "Что ещё?".into() });
+        while next(&mut told).await != (Told::Ended { id: 2, full: true }) {}
     }
 
     /// Speaking over the computer pauses the phrase: the pause does not count against its time.

@@ -220,7 +220,12 @@ impl Executor for BackgroundThinking {
                     let why = call.input.get("why").and_then(Value::as_str).unwrap_or_default().trim().to_string();
                     let failed = call.input.get("failed").and_then(Value::as_bool).unwrap_or(false);
                     quiet = Some((why, failed));
-                    results.push(ToolResult { id: call.id.clone(), content: "ok".into(), is_error: false });
+                    results.push(ToolResult {
+                        id: call.id.clone(),
+                        content: "ok".into(),
+                        is_error: false,
+                        ..ToolResult::default()
+                    });
                     continue;
                 }
                 let (content, is_error) = match (offered.get(&call.name), &call.error) {
@@ -240,7 +245,7 @@ impl Executor for BackgroundThinking {
                         }
                     }
                 };
-                results.push(ToolResult { id: call.id.clone(), content, is_error });
+                results.push(ToolResult { id: call.id.clone(), content, is_error, ..ToolResult::default() });
             }
             messages.push(LlmMessage::Tool(results));
             if quiet.is_some() {

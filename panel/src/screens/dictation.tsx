@@ -37,6 +37,7 @@ import {
 import {
     DICTATION_LANGUAGES,
     type TryState,
+    clockOf,
     defaultKey,
     keyFromPress,
     keyParts,
@@ -146,7 +147,11 @@ export function DictationSetPage() {
     useDictationEvents(
         (event) => {
             tryHears.current?.(event);
-            if (event.type === 'done') readLast();
+            // An earlier dictation ended while a later one goes on comes as the queue's word.
+            if (event.type === 'done' || (event.type === 'queue' && event.ending)) {
+                readLast();
+                void readDictation();
+            }
         },
         app,
         readLast,
@@ -209,6 +214,25 @@ export function DictationSetPage() {
         try {
             await api.copyLastDictation();
             setCopied(true);
+        } catch (error) {
+            setProblem(problemOf(error));
+        }
+    };
+    const kept = view.kept ?? [];
+    const recognizeKept = async (id: string): Promise<void> => {
+        setProblem(null);
+        try {
+            const answer = await api.recognizeKeptDictation(id);
+            if (!answer.waiting) setProblem(endingLine(answer.ending ?? 'not_ready', os === 'mac'));
+        } catch (error) {
+            setProblem(problemOf(error));
+        }
+        void readDictation();
+    };
+    const deleteKept = async (id: string): Promise<void> => {
+        setProblem(null);
+        try {
+            setDictationView(await api.deleteKeptDictation(id));
         } catch (error) {
             setProblem(problemOf(error));
         }
@@ -485,6 +509,30 @@ export function DictationSetPage() {
                 />
             </Section>
 
+            {kept.length > 0 && (
+                <Section title={t.keptSection}>
+                    <RowGroup>
+                        {kept.map((sound) => (
+                            <div key={sound.id} class="k-row k-set-voice-wrap">
+                                <span class="k-row-main">
+                                    <span class="k-row-t">{t.keptLength(clockOf(sound.seconds * 1000))}</span>
+                                    <span class="k-row-s">{timeAgo(sound.at)}</span>
+                                </span>
+                                <span class="k-row-end">
+                                    <Button size="sm" kind="dark" busy={sound.busy} onClick={() => void recognizeKept(sound.id)}>
+                                        {sound.busy ? t.keptBusy : t.keptAgain}
+                                    </Button>
+                                    <Button size="sm" disabled={sound.busy} onClick={() => void deleteKept(sound.id)}>
+                                        {t.keptDelete}
+                                    </Button>
+                                </span>
+                            </div>
+                        ))}
+                    </RowGroup>
+                    <p class="k-set-voice-note">{t.keptNote}</p>
+                </Section>
+            )}
+
             <Section title={t.lastSection}>
                 {last ? (
                     <RowGroup>
@@ -504,6 +552,7 @@ export function DictationSetPage() {
                     last === null && <p class="k-set-voice-note">{t.lastNone}</p>
                 )}
                 <p class="k-set-voice-note">{t.lastKept}</p>
+                <p class="k-set-voice-note">{t.soundNote}</p>
             </Section>
 
             {problem && <Note tone="danger">{problem}</Note>}

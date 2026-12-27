@@ -2,12 +2,20 @@
  * «Сам или агенту» (docs/plans/agent-first.md, stage 4) in the hidden developer options: the numbers of
  * «Чутьё»'s answers for 30 days and the small model's check (decision 14) with «Проверить». Then the small model on
  * phrases said while works act (`aim`, docs/plans/continuous-talk-b.md, Б5): off, in shadow, on after its own check;
- * the words say what it costs and where the phrases go.
+ * the words say what it costs and where the phrases go. Last, each model's own numbers by question
+ * (docs/plans/sense-decision-models.md, stage 0): a model that is down is told from one that is unsure.
+ *
+ * A decision model in the small model's place (stage А of the same plan) has no switch: its three kinds of question
+ * go on by their own checks, shown here with the bar and the wait each check gave. Beside it, up to three more
+ * decision models are asked the same questions and only written down, to be compared in the table by model.
+ *
+ * Each kind is asked two ways (stage Б): alone, and in one reading with the phrase's other questions. Each way has a
+ * check of its own, and the table by model keeps a reading's numbers apart from the same model's asked alone.
  */
 
 import { useEffect, useState } from 'preact/hooks';
-import { api, can, problemOf, type AgentFirstCheck, type AgentFirstView, type ProviderView, type SenseAimMode } from '../api';
-import { tr } from '../i18n';
+import { api, can, problemOf, type AgentFirstCheck, type AgentFirstView, type BrainPick, type DeciderKind, type DeciderWay, type ProviderView, type SenseAimMode } from '../api';
+import { formatNumber, tr } from '../i18n';
 import { Button, Note, Row, Section, Select } from '../kit/parts';
 
 export function AgentFirstOptions() {
@@ -63,7 +71,8 @@ export function AgentFirstOptions() {
         .sort((a, b) => Number(b.local) - Number(a.local))
         .flatMap((provider) => provider.models.map((model) => ({ value: `${provider.id}\n${model}`, title: `${provider.title}: ${model}` })));
     const picked = small ? `${small.provider}\n${small.model}` : '';
-    if (small && !choices.some((choice) => choice.value === picked)) choices.unshift({ value: picked, title: `${small.provider}: ${small.model}` });
+    const providerTitle = (id: string) => providers.find((provider) => provider.id === id)?.title ?? id;
+    if (small && !choices.some((choice) => choice.value === picked)) choices.unshift({ value: picked, title: `${providerTitle(small.provider)}: ${small.model}` });
     const pick = (value: string) => {
         const [provider, model] = value.split('\n');
         change(() => api.setAgentFirstSmall(provider && model ? { provider, model } : null));
@@ -74,6 +83,47 @@ export function AgentFirstOptions() {
         setAimTries((tries) => tries + 1);
         change(() => api.setAgentFirstAim(mode));
     };
+    // A decision model: its kinds as the gateway reads them now, and the models asked beside it.
+    const decider = small?.decides ? view?.decider : undefined;
+    const wayLine = (way: DeciderWay) => {
+        const state = way.mode === 'on' ? t.firstDeciderOn : t.firstDeciderShadow;
+        if (!way.check) return decider?.checking ? t.firstDeciderChecking : t.firstDeciderLine(state, t.firstUnchecked);
+        const numbers = t.firstDeciderLine(state, checked(way.check));
+        const { bar, msMedian } = way.check;
+        if (bar === undefined || msMedian === undefined || way.waitMs === null) return numbers;
+        return (
+            <>
+                {numbers}
+                <br />
+                {t.firstDeciderBar(formatNumber(bar, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), msMedian, way.waitMs)}
+            </>
+        );
+    };
+    // Asked alone and in one reading, each with its own check. A gateway before the readings tells of one way only.
+    const kindLine = (kind: DeciderKind) => {
+        if (!kind.alone || !kind.reading) return wayLine(kind);
+        return (
+            <>
+                {t.firstDeciderAlone} {wayLine(kind.alone)}
+                <br />
+                {t.firstDeciderReading} {wayLine(kind.reading)}
+            </>
+        );
+    };
+    // A model's name in the table: one asked in a reading is the same model, counted apart.
+    const modelName = (name: string) => (name.endsWith('+reading') ? t.firstModelReading(name.slice(0, -'+reading'.length)) : name);
+    const candidates = view?.candidates ?? [];
+    const same = (a: BrainPick, b: BrainPick) => a.provider === b.provider && a.model === b.model;
+    // What can still be added: the decision models of the connected accounts, without the one in use and the ones
+    // already asked beside it.
+    const addable = providers.flatMap((provider) =>
+        (provider.decisionModels ?? [])
+            .map((model) => ({ provider: provider.id, model }))
+            .filter((pick) => !candidates.some((one) => same(one, pick)) && !(small && same(small, pick))),
+    );
+    // Nothing to add: the accounts have no decision models, or every one of them is already in use here.
+    const nothingToAdd = providers.some((provider) => (provider.decisionModels ?? []).length > 0) ? t.firstCandidatesTaken : t.firstCandidatesEmpty;
+    const setCandidates = (models: BrainPick[]) => change(() => api.setSenseCandidates(models));
     const check = small?.check;
     const checkLine = !check
         ? t.firstUnchecked
@@ -119,7 +169,17 @@ export function AgentFirstOptions() {
                             }
                         />
                     </div>
-                    {small && (
+                    {small && decider && (
+                        <>
+                            <p class="k-sub">{t.firstDeciderAbout}</p>
+                            <div class="k-group">
+                                {decider.kinds.map((kind) => (
+                                    <Row key={kind.kind} title={tr.brain.deciderKinds[kind.kind] ?? kind.kind} sub={kindLine(kind)} />
+                                ))}
+                            </div>
+                        </>
+                    )}
+                    {small && !small.decides && (
                         <>
                             <p class="k-sub">{t.firstAimAbout}</p>
                             <div class="k-group">
@@ -145,6 +205,55 @@ export function AgentFirstOptions() {
                             </div>
                         </>
                     )}
+                    {(candidates.length > 0 || (editable && view.candidates !== undefined)) && (
+                        <>
+                            <p class="k-sub">{t.firstCandidates}</p>
+                            <p class="k-small">{t.firstCandidatesAbout}</p>
+                            <div class="k-group">
+                                {candidates.map((pick) => (
+                                    <Row
+                                        key={`${pick.provider}:${pick.model}`}
+                                        title={pick.model}
+                                        sub={providerTitle(pick.provider)}
+                                        end={
+                                            editable ? (
+                                                <Button size="sm" disabled={busy} onClick={() => setCandidates(candidates.filter((one) => !same(one, pick)))}>
+                                                    {t.firstCandidateRemove}
+                                                </Button>
+                                            ) : undefined
+                                        }
+                                    />
+                                ))}
+                                {editable && candidates.length < 3 && (
+                                    <Row
+                                        title={t.firstCandidateAdd}
+                                        sub={addable.length === 0 ? nothingToAdd : undefined}
+                                        end={
+                                            addable.length > 0 ? (
+                                                <Select
+                                                    key={`candidate-${candidates.length}`}
+                                                    value=""
+                                                    disabled={busy}
+                                                    aria-label={t.firstCandidateAdd}
+                                                    onChange={(e) => {
+                                                        const [provider, model] = (e.target as HTMLSelectElement).value.split('\n');
+                                                        if (provider && model) setCandidates([...candidates, { provider, model }]);
+                                                    }}
+                                                >
+                                                    <option value="">{t.firstCandidateNone}</option>
+                                                    {addable.map((pick) => (
+                                                        <option key={`${pick.provider}:${pick.model}`} value={`${pick.provider}\n${pick.model}`}>
+                                                            {`${providerTitle(pick.provider)}: ${pick.model}`}
+                                                        </option>
+                                                    ))}
+                                                </Select>
+                                            ) : undefined
+                                        }
+                                    />
+                                )}
+                            </div>
+                        </>
+                    )}
                     {counts(t.firstPicks, view.numbers.picks)}
                     {counts(t.firstActed, view.numbers.acted)}
                     {counts(t.firstOutcomes, view.numbers.outcomes)}
@@ -155,6 +264,42 @@ export function AgentFirstOptions() {
                                 {Object.entries(view.numbers.ms).map(([by, ms]) => (
                                     <Row key={by} title={word(by)} value={t.firstMs(ms)} />
                                 ))}
+                            </div>
+                        </>
+                    )}
+                    {view.models && view.models.length > 0 && (
+                        <>
+                            <p class="k-sub">{t.firstModels}</p>
+                            <div class="k-group">
+                                {view.models.map((model) => {
+                                    const question = t.firstQuestions[model.question] ?? model.question;
+                                    return (
+                                        <Row
+                                            key={`${model.question}:${model.shadow}:${model.by}:${model.model}`}
+                                            title={(model.shadow ? t.firstModelShadow : t.firstModelOn)(modelName(model.model), question)}
+                                            sub={
+                                                <>
+                                                    {t.firstModelCounts(model.asked, model.answered, model.unsure)}
+                                                    <br />
+                                                    {t.firstModelTrouble(model.failed, model.unread, model.late)}
+                                                    {(model.compared ?? 0) > 0 && (
+                                                        <>
+                                                            <br />
+                                                            {t.firstModelAgreed(model.agreed ?? 0, model.compared ?? 0)}
+                                                        </>
+                                                    )}
+                                                    {(model.corrected ?? 0) > 0 && (
+                                                        <>
+                                                            <br />
+                                                            {t.firstModelCorrected(model.corrected ?? 0)}
+                                                        </>
+                                                    )}
+                                                </>
+                                            }
+                                            value={model.medianMs === null ? undefined : t.firstMs(model.medianMs)}
+                                        />
+                                    );
+                                })}
                             </div>
                         </>
                     )}

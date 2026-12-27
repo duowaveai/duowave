@@ -4,8 +4,13 @@
 //! next (`outcome`), by what the question was about (`ref`). The words-only kinds keep the log line: `finished` is asked
 //! on every piece of speech.
 //!
-//! - A row of a step in shadow (`shadow` 1) changed nothing. Its `acted` says what would have been of it: `late` past
-//!   the deadline, `unsure` short of its threshold, `passed` with no answer; none when it would have stood.
+//! - A row of a step in shadow (`shadow` 1) changed nothing. Its `acted` says what would have been of it: `failed`
+//!   when its model gave nothing, `unread` for an answer that does not read, `late` past the deadline, `unsure` short
+//!   of its threshold; none when it would have stood. Rows before migration 0042 say `passed` for any missing answer.
+//! - A row of a step that is on and passed the question on (`shadow` 2) is that asking's own: its model, its own time,
+//!   and in `acted` why it passed: `unsure`, `late`, `failed`, `unread`. The question's row (`shadow` 0) names the
+//!   model that answered, or the last one asked when no pick stood. Each row names its model (`model`,
+//!   `<provider>/<model>`; none for the words): stage 0 of docs/plans/sense-decision-models.md.
 //! - The numbers are per language (`lang`): thresholds fitted on one do not hold for another.
 //! - The `sense` course event carries the answer's `detail` (cut to 1 KB): what else a model step said.
 //! - Old rows of the removed kinds (`route`, `shape`, `command`, …) stay until the cap lets them go: nothing reads
@@ -23,7 +28,7 @@ use serde_json::{json, Value};
 use duowave_base::storage::db::Db;
 use duowave_base::utils::time::now_ms;
 
-use super::{Answer, Kind, Question};
+use super::{Answer, Kind, NoPick, Question};
 
 /// The rows kept on a computer.
 pub const COMPUTER_ROWS: u64 = 5000;
@@ -46,6 +51,11 @@ fn detail_cut(detail: Option<&Value>) -> Value {
         end -= 1;
     }
     Value::String(text[..end].to_string())
+}
+
+/// A question's text as the journal keeps it.
+fn cut(text: &str) -> String {
+    text.chars().take(TEXT_CHARS).collect()
 }
 
 /// The pick as the journal keeps it: a pick of `act` (and of `aim` before it) with the work it names (`to`), `pause:р3`.
@@ -71,11 +81,27 @@ pub struct Row {
     pub p: Option<f64>,
     pub by: Option<String>,
     pub ms: Option<u64>,
+    /// Beside the question's answer: a step in shadow, or one that is on and passed the question on (`passed_on`).
     pub shadow: bool,
+    /// A step that is on wrote it, having passed the question on: `acted` says why.
+    pub passed_on: bool,
+    /// The model that was asked, `<provider>/<model>`. None: the words, or a row before migration 0042.
+    pub model: Option<String>,
     pub acted: Option<String>,
     pub outcome: Option<String>,
     #[serde(rename = "ref")]
     pub about: Option<String>,
+}
+
+/// Whose a row is, as the column `shadow` keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    /// The question's answer.
+    Answer = 0,
+    /// A step in shadow.
+    Shadow = 1,
+    /// A step that is on and passed the question on.
+    PassedOn = 2,
 }
 
 pub struct Journal {
@@ -89,7 +115,8 @@ impl Journal {
         Journal { db, cap: cap.max(1) }
     }
 
-    /// Writes an answer, and lets the oldest rows go past the cap. The row's id; None — the database refused it.
+    /// Writes an answer, and lets the oldest rows go past the cap: the question's own, or a step's in shadow. The
+    /// row's id; None — the database refused it.
     pub fn write(
         &self,
         question: &Question,
@@ -98,13 +125,33 @@ impl Journal {
         shadow: bool,
         acted: Option<&str>,
     ) -> Option<i64> {
-        let text: String = question.text.chars().take(TEXT_CHARS).collect();
-        let asked = json!({"text": text, "options": question.choices()});
+        let whose = if shadow { Whose::Shadow } else { Whose::Answer };
+        let id = self.row(question, lang, answer, whose, acted)?;
+        if !shadow {
+            self.course_event(id, question, lang, answer, acted, &[]);
+        }
+        Some(id)
+    }
+
+    /// Writes the question's answer after the model steps that were on and passed it on (`passed`, each with its
+    /// model, its own time and `why`): each of them gets a row of its own, and the answer's event names them.
+    pub fn write_after(&self, question: &Question, lang: &str, answer: &Answer, passed: &[Answer]) -> Option<i64> {
+        for step in passed {
+            self.row(question, lang, step, Whose::PassedOn, step.why.map(NoPick::as_str));
+        }
+        let id = self.row(question, lang, answer, Whose::Answer, None)?;
+        self.course_event(id, question, lang, answer, None, passed);
+        Some(id)
+    }
+
+    /// One row, and the oldest go past the cap.
+    fn row(&self, question: &Question, lang: &str, answer: &Answer, whose: Whose, acted: Option<&str>) -> Option<i64> {
+        let asked = json!({"text": cut(&question.text), "options": question.choices()});
         let pick = written_pick(question, answer);
         let written = self.db.with(|conn| {
             conn.execute(
-                "INSERT INTO sense_journal (at, kind, lang, question, pick, p, by, ms, shadow, acted, ref) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                "INSERT INTO sense_journal (at, kind, lang, question, pick, p, by, ms, shadow, acted, ref, model) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
                     now_ms() as i64,
                     question.kind.as_str(),
@@ -114,9 +161,10 @@ impl Journal {
                     answer.sureness().map(f64::from),
                     answer.by.as_str(),
                     answer.ms as i64,
-                    shadow,
+                    whose as i64,
                     acted,
                     question.about,
+                    answer.model,
                 ],
             )?;
             let id = conn.last_insert_rowid();
@@ -124,12 +172,7 @@ impl Journal {
             Ok(id)
         });
         match written {
-            Ok(id) => {
-                if !shadow {
-                    self.course_event(id, question, lang, &text, answer, acted);
-                }
-                Some(id)
-            }
+            Ok(id) => Some(id),
             Err(error) => {
                 tracing::warn!(target: "sense", "the journal: {error}");
                 None
@@ -161,11 +204,12 @@ impl Journal {
         self.db
             .with(|conn| {
                 let mut statement = conn.prepare(
-                    "SELECT id, at, kind, lang, question, pick, p, by, ms, shadow, acted, outcome, ref \
+                    "SELECT id, at, kind, lang, question, pick, p, by, ms, shadow, acted, outcome, ref, model \
                      FROM sense_journal WHERE kind = ?1 ORDER BY id DESC LIMIT ?2",
                 )?;
                 let rows = statement.query_map(params![kind.as_str(), limit as i64], |row| {
                     let question: String = row.get(4)?;
+                    let whose: i64 = row.get(9)?;
                     Ok(Row {
                         id: row.get(0)?,
                         at: row.get::<_, i64>(1)?.max(0) as u64,
@@ -176,7 +220,9 @@ impl Journal {
                         p: row.get(6)?,
                         by: row.get(7)?,
                         ms: row.get::<_, Option<i64>>(8)?.map(|ms| ms.max(0) as u64),
-                        shadow: row.get(9)?,
+                        shadow: whose != Whose::Answer as i64,
+                        passed_on: whose == Whose::PassedOn as i64,
+                        model: row.get(13)?,
                         acted: row.get(10)?,
                         outcome: row.get(11)?,
                         about: row.get(12)?,
@@ -203,9 +249,23 @@ impl Journal {
     /// A verdict as a `sense` event (docs/plans/course-and-lessons.md, «Who writes what»): guessed, in the course of
     /// what it judged: this task's, or the inbox batch's or the outbox item's it was about. A phrase's carries its
     /// device, its language and the option the numbers favoured when no pick stood (`top`): the night of «Чутьё
-    /// учится» ties it to what the person did next (stage 7 of docs/plans/agent-first-decisions.md).
-    fn course_event(&self, id: i64, question: &Question, lang: &str, text: &str, answer: &Answer, acted: Option<&str>) {
+    /// учится» ties it to what the person did next (stage 7 of docs/plans/agent-first-decisions.md). It names the model
+    /// that answered (`model`), why no pick stood (`why`), and the model steps that were on and passed the question on
+    /// (`passed`: each step, its model, why and its own time): stage 0 of docs/plans/sense-decision-models.md.
+    fn course_event(
+        &self,
+        id: i64,
+        question: &Question,
+        lang: &str,
+        answer: &Answer,
+        acted: Option<&str>,
+        passed: &[Answer],
+    ) {
         use duowave_base::course::{self, kinds, Event, How, Owner};
+        let passed: Vec<Value> = passed
+            .iter()
+            .map(|step| json!({ "by": step.by.as_str(), "model": step.model, "why": step.why, "ms": step.ms }))
+            .collect();
         let about = question.about.as_deref();
         let course = course::current()
             .or_else(|| {
@@ -222,7 +282,7 @@ impl Journal {
             .unwrap_or_else(|| course::NONE.into());
         self.db.course().write(
             Event::new(course, kinds::SENSE, course::DUOWAVE, How::Guessed)
-                .text(text)
+                .text(cut(&question.text))
                 .data(json!({
                     "question": question.kind.as_str(),
                     "pick": answer.pick,
@@ -235,6 +295,9 @@ impl Journal {
                     "lang": lang,
                     "device": question.device,
                     "top": answer.pick.is_none().then(|| answer.lean()).flatten(),
+                    "model": answer.model,
+                    "why": answer.why,
+                    "passed": (!passed.is_empty()).then_some(passed),
                 }))
                 .reference(format!("sense:{id}")),
         );
@@ -247,7 +310,7 @@ mod tests {
     use crate::sense::By;
 
     fn answer(pick: &str) -> Answer {
-        Answer { pick: Some(pick.into()), p: vec![(pick.into(), 0.75)], by: By::Model, ms: 12, detail: None }
+        Answer { pick: Some(pick.into()), p: vec![(pick.into(), 0.75)], by: By::Model, ms: 12, ..Answer::default() }
     }
 
     #[test]
@@ -298,7 +361,7 @@ mod tests {
             p: vec![("self".into(), 0.2), ("agent".into(), 0.7)],
             by: By::Model,
             ms: 5,
-            detail: None,
+            ..Answer::default()
         };
         journal.write(&question, "ru", &unsure, false, None);
         journal.write(&Question::new(Kind::Agent, "привет"), "ru", &answer("self"), false, None);
@@ -314,6 +377,57 @@ mod tests {
         );
         let data = events[1].event.data.clone().expect("its data");
         assert_eq!((data["device"].clone(), data["top"].clone()), (Value::Null, Value::Null), "a pick stood: no top");
+    }
+
+    /// Stage 0 of docs/plans/sense-decision-models.md: a row names its model, and the event of a question tells who
+    /// answered, why no pick stood, and which steps passed it on.
+    #[test]
+    fn a_row_names_its_model_and_the_event_says_why_no_pick_stood() {
+        let db = Arc::new(Db::memory());
+        let journal = Journal::new(db.clone(), 20);
+        let named = |pick: Option<&str>, by: By, model: &str, why: Option<NoPick>| Answer {
+            pick: pick.map(str::to_string),
+            by,
+            ms: 40,
+            model: Some(model.into()),
+            why,
+            ..Answer::default()
+        };
+        let question = Question { about: Some("t-1".into()), ..Question::new(Kind::Agent, "найди билеты") };
+        // The small model failed, the seat answered.
+        let passed = [named(None, By::Small, "typesafe/jev-1.16.0", Some(NoPick::Failed))];
+        journal.write_after(&question, "ru", &named(Some("agent"), By::Model, "glm/glm-5", None), &passed);
+        // Nobody answered: the seat was late.
+        let late = named(None, By::Model, "glm/glm-5", Some(NoPick::Late));
+        journal.write_after(&question, "ru", &late, std::slice::from_ref(&late));
+        // The words: no model.
+        journal.write(&question, "ru", &Answer { pick: Some("self".into()), ..Answer::default() }, false, None);
+        let rows = journal.rows(Kind::Agent, 10);
+        let told: Vec<_> = rows.iter().map(|row| (row.model.as_deref(), row.passed_on, row.acted.as_deref())).collect();
+        assert_eq!(
+            told,
+            [
+                (None, false, None),
+                (Some("glm/glm-5"), false, None),
+                (Some("glm/glm-5"), true, Some("late")),
+                (Some("glm/glm-5"), false, None),
+                (Some("typesafe/jev-1.16.0"), true, Some("failed")),
+            ]
+        );
+        let filter = duowave_base::course::Filter {
+            kinds: vec![duowave_base::course::kinds::SENSE.to_string()],
+            ..Default::default()
+        };
+        let events = duowave_base::course::read(&db, &filter).unwrap();
+        assert_eq!(events.len(), 3, "one event a question, none for a step that passed it on");
+        let data: Vec<Value> = events.iter().map(|event| event.event.data.clone().expect("its data")).collect();
+        assert_eq!((data[0]["model"].as_str(), data[0]["why"].clone()), (Some("glm/glm-5"), Value::Null));
+        assert_eq!(
+            data[0]["passed"],
+            json!([{ "by": "small", "model": "typesafe/jev-1.16.0", "why": "failed", "ms": 40 }])
+        );
+        assert_eq!((data[1]["pick"].clone(), data[1]["why"].as_str()), (Value::Null, Some("late")));
+        assert_eq!((data[2]["model"].clone(), data[2]["passed"].clone()), (Value::Null, Value::Null));
     }
 
     #[test]

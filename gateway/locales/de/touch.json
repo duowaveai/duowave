@@ -24,6 +24,7 @@
   "only_app_scrolls": "Nur die DuoWave-App kann scrollen.",
   "only_app_permits": "Nur die DuoWave-App erteilt die Berechtigungen.",
   "only_app_types": "Nur die DuoWave-App kann tippen.",
+  "last_screenshot": "Letztes Bildschirmfoto.jpg",
   "this_is_password": "Dies ist ein Passwortfeld: Passwörter tippen nur Sie.",
   "no_field_has": "Kein Feld ist fokussiert: tippen Sie zuerst in das Feld.",
   "focus_moved_to": "Der Fokus ist während der Eingabe in ein anderes Feld gewechselt.",

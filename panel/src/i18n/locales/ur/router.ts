@@ -93,6 +93,7 @@ const ur: PartialTranslation<typeof ru> = {
     seatTouch: 'اسکرین کنٹرول',
     reasonSeat: 'سیٹ کا ماڈل',
     reasonBackup: 'بیک اپ نے سنبھال لیا',
+    reasonSight: 'تصویریں دیکھتا ہے، منتخب کردہ نہیں',
     reasonCommand: 'اصول: ایک کمانڈ',
     reasonHard: 'اصول: مشکل جملہ',
     reasonShort: 'اصول: چھوٹا جملہ',
@@ -258,6 +259,7 @@ const ur: PartialTranslation<typeof ru> = {
     assignAll: 'تمام کام',
     assignPlaces: 'اس کے پروجیکٹوں کے کام',
     assignNamed: 'صرف جب میں نام لوں',
+    assignOff: 'کچھ نہ دیں',
     canStart: 'کام شروع کرے',
     canList: 'اپنے کام دکھائے',
     canTell: 'ٹاسک میں اضافہ لے',
@@ -285,6 +287,7 @@ const ur: PartialTranslation<typeof ru> = {
     wayReview: 'جائزے کے ساتھ',
     wayPlan: 'منصوبے کے ساتھ',
     goOn: 'جاری رکھیں',
+    goOnWith: 'آگے کیا کرنا ہے',
     openIn: (system: string) => `“${system}” میں کھولیں`,
     // “Hand over…” (docs/plans/course-and-lessons.md, section 3)
     hand: 'سپرد کریں…',

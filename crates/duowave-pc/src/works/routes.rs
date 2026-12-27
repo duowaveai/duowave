@@ -13,6 +13,8 @@
 //!   commands). `PUT /api/v1/harnesses/claude-code {path?, auth?, key?, keyFrom?}` — where its program is, how it pays
 //!   (`terminal`, `key`), the gateway's key for «по ключу API» (or a provider's of «Мозг», `keyFrom`);
 //!   `PUT /api/v1/harnesses/{id} {path}` — where a card's agent's program is (empty — by its name).
+//!   `POST /api/v1/harnesses/{id}/signin` → `{opened}`: the agent's own sign-in in a terminal of this computer;
+//!   `GET` → `{signedIn, signedUntil?, needed}`: what the program says of it.
 //! - `GET /api/v1/works/{id}/runs` → `{work, runs}`: a work in a folder as the helper leads it — folder, agent, branch,
 //!   copy, session and the command that opens it in a terminal — and its runs. `GET …/runs/{n}/log?after=&limit=&
 //!   trouble=1&find=` → `{steps, next, going}`: the run's common steps from the place `after`, read on while it goes;
@@ -36,6 +38,10 @@ use serde::{Deserialize, Serialize};
 use super::folders::{self, Asked, Guarded};
 use super::harness::claude_code::{Auth, CLAUDE_CODE, KEY_SECRET};
 use super::harness::Ready;
+use super::plugs::sessions::plugin::{
+    dir_of, key_secret, PluginTo, PluginView, BENCH_ID_SECRET, BENCH_SECRET, VERSION_HEADER,
+};
+use super::plugs::sessions::{SessionSystem, SessionSystems, CLAUDE_BY_HAND};
 use super::runs;
 use super::{FolderWorks, Record};
 use crate::access::{AccessService, ApiKeysService};
@@ -57,12 +63,14 @@ pub fn routes<S: crate::works::RouteNeeds>() -> Router<S> {
         .route("/api/v1/harnesses", get(harnesses))
         .route("/api/v1/harnesses/claude-code", put(set_claude_code))
         .route("/api/v1/harnesses/{id}", put(set_agent_path))
+        .route("/api/v1/harnesses/{id}/signin", get(signin_now).post(open_signin))
         .route("/api/v1/works/{id}/runs", get(runs_of))
         .route("/api/v1/works/{id}/runs/{n}/log", get(log))
         .route("/api/v1/works/{id}/runs/{n}/raw", get(raw))
-        .route(super::plugs::plugin::HOOKS_PATH, post(hooks))
-        .route("/api/v1/work-systems/claude-code/plugin", get(plugin))
-        .route("/api/v1/work-systems/claude-code/plugin/{action}", post(plugin_run))
+        .route("/api/v1/work-systems/{id}/hooks", post(hooks))
+        .route("/api/v1/work-systems/{id}/wait", post(waits))
+        .route("/api/v1/work-systems/{id}/plugin", get(plugin))
+        .route("/api/v1/work-systems/{id}/plugin/{action}", post(plugin_run))
         .route("/api/v1/works/watch-rules", get(watch_rules))
         .route("/api/v1/works/watch-rules/{id}", put(switch_rule))
         .route("/api/v1/works/{id}/watch", post(watch_work))
@@ -75,34 +83,58 @@ fn same(given: &str, expected: &str) -> bool {
         && given.bytes().zip(expected.bytes()).fold(0u8, |differ, (a, b)| differ | (a ^ b)) == 0
 }
 
-/// Claude Code's hooks post here (works/plugs/plugin.rs, docs/plans/work-systems.md, stage 3): a session's event,
-/// and the answer is the hook's decision. The system's key stands for a sign-in; a wrong one is refused.
-async fn hooks(
-    Uses(claude): Uses<Option<Arc<super::plugs::claude::ClaudeByHand>>>,
-    Uses(secrets): Uses<Arc<SecretsService>>,
-    headers: axum::http::HeaderMap,
-    Body(input): Body<serde_json::Value>,
-) -> Response {
-    let Some(claude) = claude else { return axum::http::StatusCode::NOT_FOUND.into_response() };
+/// Whether a program's hook showed this system's key: it stands for a sign-in.
+fn shows_key(secrets: &SecretsService, system: &str, headers: &axum::http::HeaderMap) -> bool {
     let given = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
         .unwrap_or_default();
-    let expected = secrets.get(super::plugs::plugin::KEY_SECRET).unwrap_or_default();
-    if expected.is_empty() || !same(given, &expected) {
+    let expected = secrets.get(&key_secret(system)).unwrap_or_default();
+    !expected.is_empty() && same(given, &expected)
+}
+
+/// A program's hooks post here (works/plugs/sessions/plugin.rs, docs/plans/agent-sessions.md): a session's event, and
+/// the answer is the hook's decision. A wrong key is refused.
+async fn hooks(
+    Uses(sessions): Uses<Option<Arc<SessionSystems>>>,
+    Uses(secrets): Uses<Arc<SecretsService>>,
+    Path(id): Path<String>,
+    headers: axum::http::HeaderMap,
+    Body(input): Body<serde_json::Value>,
+) -> Response {
+    let system = sessions.and_then(|sessions| sessions.get(&id));
+    let Some(system) = system else { return axum::http::StatusCode::NOT_FOUND.into_response() };
+    if !shows_key(&secrets, &id, &headers) {
         return axum::http::StatusCode::UNAUTHORIZED.into_response();
     }
-    // Which plugin posted: its hooks name its version (plugs/plugin.rs); an old one is offered an update.
-    let version = headers.get(super::plugs::plugin::VERSION_HEADER).and_then(|value| value.to_str().ok());
-    claude.heard_plugin(version);
-    axum::Json(claude.hook(&input, super::plugs::claude::ASK_WAIT).await).into_response()
+    // Which plugin posted: its hooks name its version; an old one is offered an update.
+    let version = headers.get(VERSION_HEADER).and_then(|value| value.to_str().ok());
+    system.heard_plugin(version);
+    axum::Json(system.hook(&input, version).await).into_response()
+}
+
+/// The hook that waits inside a session for the person's words asks here: the words as plain text, `again` when it is
+/// time to ask anew, nothing when it need not wait any more.
+async fn waits(
+    Uses(sessions): Uses<Option<Arc<SessionSystems>>>,
+    Uses(secrets): Uses<Arc<SecretsService>>,
+    Path(id): Path<String>,
+    headers: axum::http::HeaderMap,
+    Body(input): Body<serde_json::Value>,
+) -> Response {
+    let system = sessions.and_then(|sessions| sessions.get(&id));
+    let Some(system) = system else { return axum::http::StatusCode::NOT_FOUND.into_response() };
+    if !shows_key(&secrets, &id, &headers) {
+        return axum::http::StatusCode::UNAUTHORIZED.into_response();
+    }
+    let version = headers.get(VERSION_HEADER).and_then(|value| value.to_str().ok());
+    system.waits(&input, version).await.into_response()
 }
 
 /// The plugin's key to the Workshop's bench (`agent.build`, docs/plans/widgets-apps.md, §10): the one made before
 /// while it is still a key of the home, else a new one.
 fn bench_key(secrets: &SecretsService, keys: &ApiKeysService) -> Result<String, ApiError> {
-    use super::plugs::plugin::{BENCH_ID_SECRET, BENCH_SECRET};
     let kept = secrets.get(BENCH_SECRET).filter(|key| !key.is_empty());
     let id = secrets.get(BENCH_ID_SECRET);
     let alive = |id: &str| keys.list().is_ok_and(|all| all.iter().any(|key| key.id == id && !key.revoked));
@@ -124,7 +156,6 @@ fn bench_key(secrets: &SecretsService, keys: &ApiKeysService) -> Result<String, 
 
 /// The plugin's bench key revoked with the plugin, and forgotten.
 fn drop_bench_key(secrets: &SecretsService, keys: &ApiKeysService) {
-    use super::plugs::plugin::{BENCH_ID_SECRET, BENCH_SECRET};
     if let Some(id) = secrets.get(BENCH_ID_SECRET) {
         if let Err(error) = keys.revoke(&id, None) {
             tracing::info!(target: "works", "the plugin's bench key was not revoked: {}", error.message);
@@ -135,48 +166,70 @@ fn drop_bench_key(secrets: &SecretsService, keys: &ApiKeysService) {
 }
 
 /// The plugin's files written now with this system's key and this gateway's port: where it lies and its commands.
-/// `bench`: with the Workshop's bench and its key (not for the plugin's removal).
-fn plugin_files(
+/// `whole`: with the Workshop's bench and its key, and by the program's own version (not for the plugin's removal).
+async fn plugin_files(
     works: &FolderWorks,
+    system: &SessionSystem,
     secrets: &SecretsService,
     keys: &ApiKeysService,
     port: u16,
-    bench: bool,
-) -> Result<super::plugs::plugin::PluginView, ApiError> {
-    let key = match secrets.get(super::plugs::plugin::KEY_SECRET).filter(|key| !key.is_empty()) {
+    whole: bool,
+) -> Result<PluginView, ApiError> {
+    let id = crate::talk::system::WorkSystem::id(system);
+    let secret = key_secret(&id);
+    let key = match secrets.get(&secret).filter(|key| !key.is_empty()) {
         Some(key) => key,
         None => {
             use base64::Engine;
             let key = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(crate::utils::ids::random_bytes(32));
-            secrets.set(super::plugs::plugin::KEY_SECRET, Some(&key))?;
+            secrets.set(&secret, Some(&key))?;
             key
         }
     };
-    let bench = match bench {
+    let bench = match whole && id == CLAUDE_BY_HAND {
         true => {
             Some(BenchLink { url: format!("http://127.0.0.1:{port}/mcp/workshop"), bearer: bench_key(secrets, keys)? })
         }
         false => None,
     };
-    let dir = super::plugs::plugin::dir_of(&works.dir);
-    let mut view = super::plugs::plugin::write(&dir, port, &key, bench.as_ref()).map_err(ApiError::internal)?;
-    view.elsewhere = super::home().and_then(|home| super::plugs::plugin::other_marketplace(&home, &dir));
+    let version = if whole { system.program_version().await } else { None };
+    let dir = dir_of(&works.dir, &id);
+    let to = PluginTo {
+        dir: &dir,
+        port,
+        system: &id,
+        key: &key,
+        bench: bench.as_ref(),
+        version: version.as_deref(),
+        since: &system.card().since,
+    };
+    let mut view = system.tongue().write(&to).map_err(ApiError::internal)?;
+    view.elsewhere = system.tongue().elsewhere(&dir);
     Ok(view)
 }
 
-/// DuoWave's plugin for Claude Code, written now with this system's key and this gateway's port, and the commands
-/// that install and remove it. The person runs them, or asks DuoWave to (`plugin_run`); DuoWave edits nothing of
-/// Claude Code's settings itself.
+/// The system of a program whose sessions a person begins by hand.
+fn session_system(sessions: &Option<Arc<SessionSystems>>, id: &str) -> Result<Arc<SessionSystem>, ApiError> {
+    let found = sessions.as_ref().and_then(|sessions| sessions.get(id));
+    found.ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))
+}
+
+/// DuoWave's plugin for a program, written now with this system's key and this gateway's port, and the commands that
+/// install and remove it. The person runs them, or asks DuoWave to (`plugin_run`); DuoWave edits nothing of the
+/// program's settings itself.
 async fn plugin(
     Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
+    Uses(sessions): Uses<Option<Arc<SessionSystems>>>,
     Uses(secrets): Uses<Arc<SecretsService>>,
     Uses(config): Uses<Arc<crate::config::Config>>,
     Uses(access): Uses<Arc<AccessService>>,
     caller: Caller,
-) -> ApiResult<super::plugs::plugin::PluginView> {
+    Path(id): Path<String>,
+) -> ApiResult<PluginView> {
     caller.permitted(SETTINGS_EDIT)?;
     let works = helper(&works_service)?;
-    Ok(ok(plugin_files(&works, &secrets, &access.keys, config.app.port, true)?))
+    let system = session_system(&sessions, &id)?;
+    Ok(ok(plugin_files(&works, &system, &secrets, &access.keys, config.app.port, true).await?))
 }
 
 /// How long one of Claude Code's commands may take.
@@ -189,41 +242,27 @@ fn done_before(text: &str) -> bool {
 }
 
 /// «Поставить плагин» / «Убрать плагин» (docs/plans/onboarding-computer.md, part H, owner decision 12): the two commands
-/// the panel showed, run by the gateway with `claude` as the panel set it, one after the other. One that fails answers
+/// the panel showed, run by the gateway with the program as the panel set it, one after the other. One that fails answers
 /// `done: false` with its last line, and the panel leaves the commands to be run by hand.
 async fn plugin_run(
     Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
-    Uses(by_hand): Uses<Option<Arc<super::plugs::claude::ClaudeByHand>>>,
+    Uses(sessions): Uses<Option<Arc<SessionSystems>>>,
     Uses(secrets): Uses<Arc<SecretsService>>,
     Uses(config): Uses<Arc<crate::config::Config>>,
     Uses(access): Uses<Arc<AccessService>>,
     caller: Caller,
-    Path(action): Path<String>,
+    Path((id, action)): Path<(String, String)>,
 ) -> ApiResult<serde_json::Value> {
     caller.permitted(SETTINGS_EDIT)?;
     let works = helper(&works_service)?;
-    let view = plugin_files(&works, &secrets, &access.keys, config.app.port, action != "remove")?;
-    let Some(program) = works.claude.program() else {
-        return Err(ApiError::conflict(crate::tr!(works::claude_code_is)));
-    };
-    let plugin = format!("{}@{}", super::plugs::plugin::PLUGIN, super::plugs::plugin::MARKETPLACE);
-    let marketplace = super::plugs::plugin::MARKETPLACE.to_string();
-    let commands: Vec<Vec<String>> = match action.as_str() {
-        "install" => vec![
-            vec!["plugin".into(), "marketplace".into(), "add".into(), view.dir.clone()],
-            vec!["plugin".into(), "install".into(), plugin],
-        ],
-        "remove" => vec![
-            vec!["plugin".into(), "uninstall".into(), plugin],
-            vec!["plugin".into(), "marketplace".into(), "remove".into(), marketplace],
-        ],
-        // The plugin's files were written again just now (`plugin_files`): the marketplace reads them, the plugin
-        // takes the new version; sessions begun after it have the new hooks.
-        "update" => vec![
-            vec!["plugin".into(), "marketplace".into(), "update".into(), marketplace],
-            vec!["plugin".into(), "update".into(), plugin],
-        ],
-        _ => return Err(ApiError::bad_request(crate::tr!(works::install_update_or))),
+    let system = session_system(&sessions, &id)?;
+    let view = plugin_files(&works, &system, &secrets, &access.keys, config.app.port, action != "remove").await?;
+    let program = system.program_now().map_err(|refusal| ApiError::conflict(refusal.why))?;
+    if !matches!(action.as_str(), "install" | "update" | "remove") {
+        return Err(ApiError::bad_request(crate::tr!(works::install_update_or)));
+    }
+    let Some(commands) = system.tongue().commands(&action, &view.dir) else {
+        return Err(ApiError::conflict(crate::tr!(works::session_plugin_by_hand, title = system.title())));
     };
     for args in commands {
         let mut command = crate::utils::process::quiet(&program);
@@ -236,25 +275,27 @@ async fn plugin_run(
             Err(_) => {
                 return Ok(ok(serde_json::json!({
                     "done": false,
-                    "output": crate::tr!(works::claude_code_did, seconds = PLUGIN_COMMAND_FOR.as_secs())
+                    "output": crate::tr!(
+                        works::session_did_not_answer,
+                        title = system.title(),
+                        seconds = PLUGIN_COMMAND_FOR.as_secs()
+                    )
                 })));
             }
         };
         let text = format!("{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
         if !output.status.success() && !done_before(&text) {
             let last = text.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or_default();
-            tracing::warn!(target: "works", "claude {}: {last}", args.join(" "));
+            tracing::warn!(target: "works", "{} {}: {last}", system.program_name(), args.join(" "));
             return Ok(ok(serde_json::json!({ "done": false, "output": last.chars().take(300).collect::<String>() })));
         }
-        tracing::info!(target: "works", "claude {}: done", args.join(" "));
+        tracing::info!(target: "works", "{} {}: done", system.program_name(), args.join(" "));
     }
     if action == "update" {
-        if let Some(by_hand) = &by_hand {
-            by_hand.plugin_updated();
-        }
+        system.plugin_updated();
     }
     // The plugin is gone: its key to the bench goes with it.
-    if action == "remove" {
+    if action == "remove" && id == CLAUDE_BY_HAND {
         drop_bench_key(&secrets, &access.keys);
     }
     Ok(ok(serde_json::json!({ "done": true })))
@@ -303,6 +344,7 @@ async fn add_folder(
     Body(asked): Body<Asked>,
 ) -> ApiResult<FolderView> {
     caller.permitted(SETTINGS_EDIT)?;
+    caller.at_home_window()?;
     let works = helper(&works_service)?;
     let guarded = Guarded { data: works.guarded.clone(), home: super::home() };
     check_agent(&works, asked.agent.as_deref())?;
@@ -318,6 +360,8 @@ async fn update_folder(
     Body(asked): Body<Asked>,
 ) -> ApiResult<FolderView> {
     caller.permitted(SETTINGS_EDIT)?;
+    // What an agent may do in it, and what of it goes to the cloud (docs/plans/dangerous-yes.md).
+    caller.at_home_window()?;
     let works = helper(&works_service)?;
     check_agent(&works, asked.agent.as_deref())?;
     let folder = folders::update(&settings, &id, asked, caller.actor())?;
@@ -416,6 +460,8 @@ struct HarnessView {
     title: String,
     builtin: bool,
     ready: Ready,
+    /// It has a sign-in of its own that DuoWave can open here.
+    own_signin: bool,
     /// Claude Code: how it pays as chosen (none — not chosen yet), whether the gateway has a key, the program set.
     #[serde(skip_serializing_if = "Option::is_none")]
     auth: Option<&'static str>,
@@ -430,7 +476,7 @@ struct HarnessView {
     description: Option<String>,
     /// Claude Code: DuoWave's plugin in its sessions is older than the one written now (plugs/plugin.rs).
     #[serde(skip_serializing_if = "Option::is_none")]
-    plugin_old: Option<super::plugs::claude::PluginOld>,
+    plugin_old: Option<super::plugs::sessions::PluginOld>,
 }
 
 #[derive(Debug, Serialize)]
@@ -442,7 +488,7 @@ async fn claude_view(
     secrets: &Arc<SecretsService>,
     settings: &Arc<SettingsService>,
     works: &FolderWorks,
-    by_hand: Option<&super::plugs::claude::ClaudeByHand>,
+    sessions: Option<&SessionSystems>,
 ) -> HarnessView {
     use super::harness::Harness;
     HarnessView {
@@ -450,48 +496,56 @@ async fn claude_view(
         title: works.claude.title(),
         builtin: true,
         ready: works.claude.ready().await,
+        own_signin: works.claude.signin().is_some(),
         auth: works.claude.auth_chosen().map(Auth::as_str),
         key_set: Some(secrets.has(KEY_SECRET)),
         path_set: settings.get(&HARNESS_CLAUDE_PATH, None).filter(|path| !path.is_empty()),
         card: None,
         description: None,
-        plugin_old: by_hand.and_then(super::plugs::claude::ClaudeByHand::plugin_old),
+        plugin_old: sessions.and_then(|sessions| sessions.claude().plugin_old()),
     }
 }
 
-async fn agent_view(settings: &Arc<SettingsService>, works: &FolderWorks, card: super::agents::Card) -> HarnessView {
+async fn agent_view(
+    settings: &Arc<SettingsService>,
+    works: &FolderWorks,
+    sessions: Option<&SessionSystems>,
+    card: super::agents::Card,
+) -> HarnessView {
     use super::harness::Harness;
     let paths = settings.get(&HARNESS_PATHS, None).unwrap_or_default();
-    let ready = match works.agents.get(&card.id) {
-        Some(agent) => agent.ready().await,
-        None => Ready::not(super::harness::NotReady::Gone),
+    let (ready, own_signin) = match works.agents.get(&card.id) {
+        Some(agent) => (agent.ready().await, agent.signin().is_some()),
+        None => (Ready::not(super::harness::NotReady::Gone), false),
     };
+    let session_system = sessions.and_then(|sessions| sessions.get(&card.id));
     HarnessView {
         path_set: paths.get(&card.id).cloned(),
         id: card.id,
         title: card.title,
         builtin: false,
         ready,
+        own_signin,
         auth: None,
         key_set: None,
         card: Some(card.card),
         description: card.description,
-        plugin_old: None,
+        plugin_old: session_system.and_then(|system| system.plugin_old()),
     }
 }
 
 async fn harnesses(
     Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
-    Uses(by_hand): Uses<Option<Arc<super::plugs::claude::ClaudeByHand>>>,
+    Uses(sessions): Uses<Option<Arc<SessionSystems>>>,
     Uses(secrets): Uses<Arc<SecretsService>>,
     Uses(settings): Uses<Arc<SettingsService>>,
     caller: Caller,
 ) -> ApiResult<Harnesses> {
     caller.permitted(SETTINGS_EDIT)?;
     let works = helper(&works_service)?;
-    let mut views = vec![claude_view(&secrets, &settings, &works, by_hand.as_deref()).await];
+    let mut views = vec![claude_view(&secrets, &settings, &works, sessions.as_deref()).await];
     for card in works.agents.cards() {
-        views.push(agent_view(&settings, &works, card).await);
+        views.push(agent_view(&settings, &works, sessions.as_deref(), card).await);
     }
     Ok(ok(Harnesses { harnesses: views }))
 }
@@ -505,6 +559,7 @@ struct PathAsked {
 /// Where a card's agent's program is: a path the panel sets, or by its name on the search path.
 async fn set_agent_path(
     Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
+    Uses(sessions): Uses<Option<Arc<SessionSystems>>>,
     Uses(settings): Uses<Arc<SettingsService>>,
     caller: Caller,
     Path(id): Path<String>,
@@ -532,7 +587,33 @@ async fn set_agent_path(
     }
     settings.set(&HARNESS_PATHS, &paths, caller.actor())?;
     works.agents.forget(&id);
-    Ok(ok(agent_view(&settings, &works, card).await))
+    Ok(ok(agent_view(&settings, &works, sessions.as_deref(), card).await))
+}
+
+/// How an agent's own sign-in is now; 404 when it has none that DuoWave can open.
+async fn signin_now(
+    Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
+    Uses(sessions): Uses<Option<Arc<SessionSystems>>>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<super::signin::SigninNow> {
+    caller.permitted(SETTINGS_EDIT)?;
+    let works = helper(&works_service)?;
+    let refused = sessions.and_then(|sessions| sessions.get(&id)).is_some_and(|system| system.refused());
+    let now = works.signin_now(&id, refused).await;
+    Ok(ok(now.ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?))
+}
+
+/// «Открыть вход»: the agent's own sign-in in a terminal of this computer (works/signin.rs). The person signs in there.
+async fn open_signin(
+    Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<serde_json::Value> {
+    caller.permitted(SETTINGS_EDIT)?;
+    let works = helper(&works_service)?;
+    works.open_signin_of(&id).await.map_err(ApiError::conflict)?;
+    Ok(ok(serde_json::json!({ "opened": true })))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -551,7 +632,7 @@ struct ClaudeAsked {
 
 async fn set_claude_code(
     Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
-    Uses(by_hand): Uses<Option<Arc<super::plugs::claude::ClaudeByHand>>>,
+    Uses(sessions): Uses<Option<Arc<SessionSystems>>>,
     Uses(settings): Uses<Arc<SettingsService>>,
     Uses(secrets): Uses<Arc<SecretsService>>,
     caller: Caller,
@@ -583,7 +664,7 @@ async fn set_claude_code(
         let key = key.trim();
         secrets.set(KEY_SECRET, (!key.is_empty()).then_some(key))?;
     }
-    Ok(ok(claude_view(&secrets, &settings, &works, by_hand.as_deref()).await))
+    Ok(ok(claude_view(&secrets, &settings, &works, sessions.as_deref()).await))
 }
 
 /// A work in a folder for the panel: the record, the agent's name and the command that opens its session.

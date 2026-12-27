@@ -1,5 +1,6 @@
 // Vietnamese: a draft by scripts/i18n/draft-panel.mjs from en/results.ts (a person who checked it writes «// checked» here).
 
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/results';
 
@@ -35,14 +36,27 @@ const words: PartialTranslation<typeof ru> = {
     open: (title: string) => `Mở “${title}”`,
     fresh: 'Chưa mở',
 
-    sorts: { all: 'Tất cả', page: 'Trang', file: 'Tệp', plug: 'Kết nối', chat: 'Tin nhắn', apps: 'Tiện ích' },
+    sorts: { main: 'Chính', page: 'Trang', file: 'Tệp', plug: 'Kết nối', chat: 'Tin nhắn', apps: 'Tiện ích', shown: 'Từ cuộc trò chuyện' },
     sortsLabel: 'Hiện những gì',
     none: 'Chưa có gì ở đây. Mọi thứ các nhiệm vụ tạo ra và những gì bạn giữ lại từ đoạn chat đều nằm ở đây.',
     noneOfSort: 'Chưa có gì thuộc loại này.',
+    noneShown: 'Mọi thứ đã hiện trong cuộc trò chuyện sẽ ở đây: ảnh chụp màn hình, ảnh, video và tệp.',
+    room: (used: string, most: string) => `Đã dùng ${used} trên ${most}`,
+    roomTitle: 'Dung lượng cho những gì đã hiện',
+    roomAbout: 'Khi hết chỗ, thứ cũ nhất đã hiện trong cuộc trò chuyện sẽ mất trước. Những gì bạn chuyển sang “Chính” vẫn còn và không tính ở đây.',
+    roomGoes: (size: string) => `${size} nội dung cũ sẽ mất`,
+    roomLess: (size: string) => `Giảm và xóa ${size}`,
     earlier: 'Hiện mục cũ hơn',
     task: 'Từ nhiệm vụ',
 
     keep: 'Giữ trong Kết quả',
+    keepWords: 'Chỉ lời của câu trả lời',
+    keepShownSub: 'Chuyển sang “Chính” để không mất theo thời gian',
+    showPicture: 'Hiện ảnh',
+    showFile: 'Hiện tệp',
+    playFilm: (title: string) => `Phát “${title}”`,
+    notHeld: 'Không còn được lưu',
+    heldDay: 'Được lưu một ngày và không vào kết quả',
     keepSub: 'Vẫn còn ngay cả khi đoạn chat thu gọn ngày này',
     kept: 'Trong Kết quả',
     keptSub: 'Mở',
@@ -105,10 +119,20 @@ const words: PartialTranslation<typeof ru> = {
     sideWidth: 'Độ rộng cuộc trò chuyện',
     changeLabel: (title: string) => `Cần thay đổi gì trong “${title}”`,
     changeEmpty: 'Hãy nói cần thay đổi gì. Bản chỉnh sửa sẽ hiện ở đây thành phiên bản mới.',
-    pick: 'Chỉ chỗ',
-    picking: 'Chạm vào chỗ',
-    unpick: 'Bỏ chỗ đã chọn',
-    spot: 'chỗ này',
+    own: {
+        waits: (folder: string, count: number) => (count > 1 ? `Trong “${folder}” vẫn là các tệp trước đó` : `Trong “${folder}” vẫn là tệp trước đó`),
+        changed: 'Đã thay đổi',
+        more: (count: number) => `Và ${count} ${plural(count, { other: 'thay đổi nữa' })}`,
+        put: 'Thay trong thư mục',
+        putAll: (count: number) => `Thay cả ${count}`,
+        beside: 'Đặt bên cạnh',
+        besideAll: 'Đặt vào thư mục mới',
+        anyway: 'Vẫn thay',
+        didPut: (count: number) => (count > 1 ? `Đã thay trong thư mục: ${count}` : 'Đã thay trong thư mục'),
+        didBeside: (name: string) => `“${name}” nằm bên cạnh`,
+        back: (count: number) => (count > 1 ? 'Đặt lại các tệp trước' : 'Đặt lại tệp trước'),
+        didBack: (count: number) => (count > 1 ? 'Thư mục lại có các tệp trước đó' : 'Thư mục lại có tệp trước đó'),
+    },
     gone: 'Kết quả này không còn nữa.',
 };
 

@@ -73,6 +73,7 @@
   "panel_away_from": "O painel fora de casa está desligado (PANEL_REMOTE).",
   "only_from_this": "Só deste computador.",
   "only_from_home": "Só da rede da casa.",
+  "only_in_window": "Isso só é alterado em casa, na janela do DuoWave.",
   "sign_in_is": "É preciso entrar.",
   "no_right_right": "Sem permissão: {right}.",
   "update_key_can": "Não dá para ler a chave de atualização ({error})",

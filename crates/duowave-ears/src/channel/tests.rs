@@ -13,6 +13,7 @@ use crate::core::requests::{RequestKind, RequestStart, RequestView};
 use crate::door::script::{Script, Step as Does};
 use crate::door::{Expects, NoticeWhy, Outside, Urgency};
 use crate::ear::port::fake::FakePort;
+use crate::ear::port::{Canceller, Echo};
 use crate::speech::test_audio;
 use crate::storage::db::Db;
 
@@ -20,11 +21,21 @@ use crate::storage::db::Db;
 mod phone;
 
 /// «Слух» that hears these texts, one a piece, each with the language it reports (none: it tells none).
-struct FakeHear(Mutex<VecDeque<(String, Option<String>)>>);
+/// `FAILS` for a text: it does not answer.
+struct FakeHear(Mutex<VecDeque<(String, Option<String>)>>, Mutex<Option<Arc<dyn VadEngine>>>);
+
+const FAILS: &str = "<no answer>";
+/// It takes a second to hear the text after this.
+const SLOWLY: &str = "<slowly>";
 
 impl FakeHear {
     fn of(texts: &[&str]) -> Arc<FakeHear> {
-        Arc::new(FakeHear(Mutex::new(texts.iter().map(|text| (text.to_string(), None)).collect())))
+        Arc::new(FakeHear(Mutex::new(texts.iter().map(|text| (text.to_string(), None)).collect()), Mutex::new(None)))
+    }
+
+    /// It tells a voice from any other sound by this model.
+    fn tells_voices_by(&self, model: impl VadEngine + 'static) {
+        *self.1.lock().unwrap() = Some(Arc::new(model));
     }
 
     fn more(&self, text: &str) {
@@ -46,9 +57,25 @@ impl Hear for FakeHear {
         true
     }
 
+    fn voice_check(&self) -> Option<Arc<dyn VadEngine>> {
+        self.1.lock().unwrap().clone()
+    }
+
     fn recognize(&self, _pcm: Vec<i16>) -> BoxFuture<'static, Result<Recognized, String>> {
         let (text, language) = self.0.lock().unwrap().pop_front().unwrap_or_default();
-        Box::pin(async move { Ok(Recognized { text, language, model: None }) })
+        Box::pin(async move {
+            if text == FAILS {
+                return Err("no answer".to_string());
+            }
+            let text = match text.strip_prefix(SLOWLY) {
+                Some(text) => {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    text.to_string()
+                }
+                None => text,
+            };
+            Ok(Recognized { text, language, model: None })
+        })
     }
 }
 
@@ -206,6 +233,10 @@ fn rig(script: Script, heard: &[&str]) -> Rig {
 
 /// A rig whose ear has a turn model (Smart Turn in shadow).
 fn rig_with(script: Script, heard: &[&str], turn_model: Option<TurnModel>) -> Rig {
+    rig_of(script, heard, turn_model, None)
+}
+
+fn rig_of(script: Script, heard: &[&str], turn_model: Option<TurnModel>, voice_model: Option<VoiceModel>) -> Rig {
     let port = Arc::new(FakePort::default());
     let script = Arc::new(script);
     let hear = FakeHear::of(heard);
@@ -231,6 +262,7 @@ fn rig_with(script: Script, heard: &[&str], turn_model: Option<TurnModel>) -> Ri
         settings: settings.clone(),
         events: EventBus::new(),
         others: Arc::new(|| vec!["Алиса".to_string()]),
+        names: Arc::new(|| vec!["ДиВи".to_string(), "Deevi".to_string()]),
         trips: trips.clone(),
         course: {
             let course = course.clone();
@@ -241,6 +273,7 @@ fn rig_with(script: Script, heard: &[&str], turn_model: Option<TurnModel>) -> Ri
         own: None,
         took: Arc::new(|_| {}),
         turn_model,
+        voice_model,
     });
     Rig { port, script, hear, speak, settings, channel, trips, course }
 }
@@ -426,6 +459,7 @@ async fn a_hanging_thought_waits_and_the_next_press_goes_on_with_it() {
         agent: None,
         before: Vec::new(),
         at_ms: None,
+        check: None,
     });
     until("the microphone opens", || rig.port.capturing().is_some()).await;
     rig.port.hear(&[silence(400), voice(900), silence(4_200)].concat());
@@ -449,6 +483,156 @@ async fn the_key_let_go_after_holding_ends_the_thought_at_once() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     rig.channel.release(2_000);
     until("the phrase reaches Thinking without the silence", || rig.script.phrases().len() == 1).await;
+}
+
+const NOT_CAUGHT: &str = "Не получилось расслышать.";
+
+#[tokio::test(start_paused = true)]
+async fn a_piece_that_failed_is_asked_again_and_the_phrase_goes() {
+    let rig = rig(Script::saying("Хорошо."), &[FAILS, "поставь таймер"]);
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until("the phrase reaches Thinking", || rig.script.phrases().len() == 1).await;
+    assert_eq!(rig.script.phrases()[0].text, "поставь таймер");
+    until("the answer is said", || spoken(&rig) == ["Хорошо."]).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_phrase_not_recognized_twice_is_told_and_a_part_of_it_does_not_go() {
+    let rig = rig(Script::saying("Хорошо."), &["не включай", FAILS, FAILS]);
+    rig.channel.press_held();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&[silence(400), voice(900), silence(600), voice(900), silence(500)].concat());
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    rig.channel.release(3_000);
+    until_in(&rig, "the person is told", || spoken(&rig) == [NOT_CAUGHT]).await;
+    until("quiet after it", || rig.channel.view().state == State::Quiet).await;
+    assert!(rig.script.phrases().is_empty(), "«не включай» without its rest goes nowhere");
+}
+
+/// In a call the failure is told too, and the call listens on: it neither ends nor falls silent.
+#[tokio::test(start_paused = true)]
+async fn a_call_tells_of_a_phrase_it_lost_and_listens_on() {
+    let rig = rig(Script::saying("Сейчас пять."), &[FAILS, FAILS, "который час"]);
+    rig.channel.session("talk");
+    until("the call listens", || rig.channel.view().state == State::Listening).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "the person is told", || spoken(&rig) == [NOT_CAUGHT]).await;
+    until_in(&rig, "the call listens again", || rig.channel.view().state == State::Window).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "the phrase said again goes", || rig.script.phrases().len() == 1).await;
+    assert_eq!(rig.channel.view().session.as_deref(), Some("talk"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_last_syllable_after_the_key_is_let_go_is_heard() {
+    let rig = rig(Script::saying("Хорошо."), &["включи свет на кухне"]);
+    rig.channel.press_held();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&[silence(400), voice(1_000)].concat());
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let let_go = Instant::now();
+    rig.channel.release(1_400);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(rig.channel.view().state, State::Listening, "a word may be going on");
+    until("the phrase goes", || rig.script.phrases().len() == 1).await;
+    assert!(let_go.elapsed() < Duration::from_millis(400), "{:?}", let_go.elapsed());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_key_let_go_in_a_silence_waits_for_nothing() {
+    let rig = rig(Script::saying("Хорошо."), &["включи свет"]);
+    rig.channel.press_held();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&[silence(400), voice(1_000), silence(300)].concat());
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.channel.release(1_700);
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_ne!(rig.channel.view().state, State::Listening);
+}
+
+/// The key pressed again at once: before, the press did nothing and the second phrase was lost.
+#[tokio::test(start_paused = true)]
+async fn a_second_phrase_said_while_the_first_is_recognized_goes_with_it() {
+    let rig = rig(Script::saying("Хорошо."), &["<slowly>поставь таймер на десять минут", "и включи свет"]);
+    rig.channel.press_held();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&[silence(400), voice(1_000), silence(300)].concat());
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.channel.release(1_700);
+    until("the first is being recognized", || rig.channel.view().state == State::Recognizing).await;
+    rig.channel.press_held();
+    until("it listens at once", || rig.channel.view().state == State::Listening).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(rig.script.phrases().is_empty(), "the first waits while the key is down");
+    rig.port.hear(&[voice(900), silence(300)].concat());
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.channel.release(3_000);
+    until_in(&rig, "both go", || rig.script.phrases().len() == 1).await;
+    assert_eq!(rig.script.phrases()[0].text, "поставь таймер на десять минут и включи свет");
+}
+
+/// ScreenWave's key does the same with its own command; the talk's key does not add to a command for the screen.
+#[tokio::test(start_paused = true)]
+async fn a_second_command_for_the_screen_goes_with_the_first_and_not_with_a_phrase_to_the_talk() {
+    let rig = rig(Script::saying("Готово."), &["<slowly>открой почту", "и напиши письмо", "<slowly>открой карты"]);
+    let first = [silence(400), voice(1_000), silence(300)].concat();
+    rig.channel.press_held_for("touch");
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&first);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.channel.release(1_700);
+    until("the first is being recognized", || rig.channel.view().state == State::Recognizing).await;
+    rig.channel.press_held_for("touch");
+    until("it listens at once", || rig.channel.view().state == State::Listening).await;
+    rig.port.hear(&[voice(900), silence(300)].concat());
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.channel.release(1_200);
+    until_in(&rig, "both go", || rig.script.phrases().len() == 1).await;
+    let phrase = rig.script.phrases().remove(0);
+    assert_eq!((phrase.text.as_str(), phrase.to.part.as_deref()), ("открой почту и напиши письмо", Some("touch")));
+    until("quiet after the answer", || rig.channel.view().state == State::Quiet).await;
+
+    rig.channel.press_held_for("touch");
+    until("the microphone opens again", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&first);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.channel.release(1_700);
+    until("it is being recognized", || rig.channel.view().state == State::Recognizing).await;
+    rig.channel.press_held();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(rig.channel.view().state, State::Recognizing, "a phrase to the talk is not a part of the command");
+}
+
+/// A tap while the phrase before it is recognized begins no call and loses nothing, as before.
+#[tokio::test(start_paused = true)]
+async fn a_tap_while_a_phrase_is_recognized_lets_it_go() {
+    let rig = rig(Script::saying("Хорошо."), &["<slowly>поставь таймер"]);
+    rig.channel.press_held();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&[silence(400), voice(1_000), silence(300)].concat());
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.channel.release(1_700);
+    until("it is being recognized", || rig.channel.view().state == State::Recognizing).await;
+    rig.channel.press_held();
+    rig.channel.release(100);
+    until_in(&rig, "the phrase goes", || rig.script.phrases().len() == 1).await;
+    assert_eq!(rig.script.phrases()[0].text, "поставь таймер");
+    until("quiet after the answer", || rig.channel.view().state == State::Quiet).await;
+    assert!(rig.sessions().is_empty(), "no call began");
+}
+
+/// A call's phrase goes as soon after its pause as before: the tail is the held key's alone.
+#[tokio::test(start_paused = true)]
+async fn a_calls_phrase_goes_at_its_pause_with_nothing_added() {
+    let rig = rig(Script::saying("Сейчас пять."), &["который час"]);
+    rig.channel.session("talk");
+    until("the call listens", || rig.channel.view().state == State::Listening).await;
+    rig.port.hear(&said(900));
+    let heard = Instant::now();
+    until_in(&rig, "the phrase goes", || rig.script.phrases().len() == 1).await;
+    assert!(heard.elapsed() <= Duration::from_millis(20), "{:?}", heard.elapsed());
 }
 
 /// 27.11, the trial of main: with the key down, a pause of two seconds sent half the thought.
@@ -552,6 +736,111 @@ async fn a_hold_of_the_key_is_one_phrase_and_leaves_a_talk_as_it_was() {
     until("the phrase goes in the talk", || rig.script.phrases().len() == 2).await;
     until_in(&rig, "the talk listens on", || rig.channel.view().state == State::Window).await;
     assert_eq!(rig.channel.view().session.as_deref(), Some("talk"));
+}
+
+/// The right ⌥ types letters too: held with another key, it opens nothing for good, and a talk that stood goes on.
+#[tokio::test(start_paused = true)]
+async fn a_held_key_that_typed_a_letter_sends_nothing() {
+    let rig = rig(Script::saying("Сейчас пять."), &["который час"]);
+    rig.channel.press_held();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    rig.channel.drop_held();
+    until("the microphone closes", || rig.channel.view().state == State::Quiet).await;
+    rig.channel.release(900);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(rig.script.phrases().is_empty(), "nothing was said to anyone");
+    assert!(rig.sessions().is_empty(), "and no talk began");
+
+    rig.channel.session("talk");
+    until("the talk listens", || rig.channel.view().state == State::Listening).await;
+    rig.channel.press_held();
+    rig.channel.drop_held();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(rig.channel.view().session.as_deref(), Some("talk"), "the talk stands");
+    rig.port.hear(&said(900));
+    until("a phrase goes by its pause as before", || rig.script.phrases().len() == 1).await;
+}
+
+/// How many times `tone` was played.
+fn sounded(rig: &Rig, tone: &tones::Sound) -> usize {
+    rig.port.played().iter().filter(|(samples, rate)| *samples == tone.samples && *rate == tone.rate).count()
+}
+
+/// docs/plans/call-sounds.md (the owner, 26.12): a call has a start, an end and two marks of its own, and no marimba.
+#[tokio::test(start_paused = true)]
+async fn a_call_has_its_own_sounds() {
+    let rig = rig(Script::saying("Сейчас пять."), &["который час"]);
+    rig.channel.press_held();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert!(rig.port.played().is_empty(), "a tap or a hold is not known yet");
+    rig.channel.release(120);
+    until("the call's start sounds", || sounded(&rig, &tones::call_start(100)) == 1).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "it listens again by itself", || rig.channel.view().state == State::Window).await;
+    assert_eq!(sounded(&rig, &tones::mark_heard(100)), 1, "the person has finished");
+    assert_eq!(sounded(&rig, &tones::mark_yours(100)), 1, "the person may speak");
+    rig.channel.press_held();
+    rig.channel.release(80);
+    until("the call's end sounds", || sounded(&rig, &tones::call_end(100)) == 1).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(sounded(&rig, &tones::call_start(100)), 1);
+    assert_eq!(sounded(&rig, &tones::mark_yours(100)), 1, "the tap that ends the call makes no mark");
+    assert_eq!(sounded(&rig, &tones::listen(100)) + sounded(&rig, &tones::heard(100)), 0, "no marimba in a call");
+}
+
+/// The key held keeps the marimba: «слушаю» once it is a hold, «услышала» when it is let go, and no call's sounds.
+#[tokio::test(start_paused = true)]
+async fn the_walkie_talkie_keeps_the_marimba() {
+    let rig = rig(Script::saying("Сейчас пять."), &["который час"]);
+    rig.channel.press_held();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&silence(300));
+    tokio::time::sleep(Duration::from_millis(HOLD_MS - 50)).await;
+    assert_eq!(sounded(&rig, &tones::listen(100)), 0, "not yet a hold");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(sounded(&rig, &tones::listen(100)), 1, "a hold");
+    rig.port.hear(&said(1_200));
+    tokio::time::sleep(Duration::from_millis(1_500)).await;
+    rig.channel.release(2_000);
+    until("the phrase goes", || rig.script.phrases().len() == 1).await;
+    until("quiet after the answer", || rig.channel.view().state == State::Quiet).await;
+    assert_eq!(sounded(&rig, &tones::heard(100)), 1);
+    let call = [tones::call_start(100), tones::call_end(100), tones::mark_heard(100), tones::mark_yours(100)];
+    assert!(call.iter().all(|tone| sounded(&rig, tone) == 0), "a phrase by itself is no call");
+}
+
+/// Who speaks at once with the key down is not spoken over by «слушаю», and every word of theirs goes.
+#[tokio::test(start_paused = true)]
+async fn a_person_who_speaks_at_once_gets_no_listening_sound() {
+    let rig = rig(Script::saying("Сейчас пять."), &["который час"]);
+    rig.channel.press_held();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&[silence(200), voice(900)].concat());
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    assert_eq!(sounded(&rig, &tones::listen(100)), 0);
+    rig.channel.release(1_100);
+    until("the phrase goes", || rig.script.phrases().len() == 1).await;
+}
+
+/// «Метки в звонке» off: the call's start and end stay, its turns are silent. The talk's sounds off: the marks stay.
+#[tokio::test(start_paused = true)]
+async fn the_marks_have_a_switch_of_their_own() {
+    for (sounds, marks) in [(true, false), (false, true)] {
+        let rig = rig(Script::saying("Сейчас пять."), &["который час"]);
+        rig.settings.set(&TALK_VOICE, &TalkVoice { sounds, marks, ..TalkVoice::default() }, None).unwrap();
+        rig.channel.session("talk");
+        until("the microphone opens", || rig.port.capturing().is_some()).await;
+        rig.port.hear(&said(1_200));
+        until_in(&rig, "it listens again by itself", || rig.channel.view().state == State::Window).await;
+        rig.channel.stop();
+        until("the call is over", || rig.channel.view().session.is_none()).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let ends = [tones::call_start(100), tones::call_end(100)].map(|tone| sounded(&rig, &tone));
+        let turns = [tones::mark_heard(100), tones::mark_yours(100)].map(|tone| sounded(&rig, &tone));
+        assert_eq!((ends, turns), ([usize::from(sounds); 2], [usize::from(marks); 2]), "{sounds} {marks}");
+    }
 }
 
 /// A setting changed while the key is down is not its release.
@@ -679,6 +968,7 @@ fn ready_notice() -> Outside {
         to: None,
         until: None,
         expects: Expects::Free,
+        waited: false,
     }))
 }
 
@@ -716,6 +1006,62 @@ async fn in_a_call_the_ready_is_a_notification_and_thinking_hears_it_was_shown()
         .any(|news| matches!(&news.what, Told::Delivered { outcome: Delivery::Shown, .. })));
 }
 
+/// docs/plans/voiced-results.md, rule 1: at night a result is a notification, but what the person asked for by voice and
+/// waits for is said, and so is anything in a talk that stands: they are with it.
+#[tokio::test(start_paused = true)]
+async fn at_night_what_the_person_waits_for_is_said() {
+    let night = |waited: bool, text: &str| {
+        let mut notice = a_notice("work:w-1", NoticeWhy::WorkReady, text);
+        if let Unasked::Notice(notice) = &mut notice.what {
+            notice.waited = waited;
+        }
+        notice
+    };
+    let rig = rig(Script::saying("—"), &[]);
+    let minute = crate::outbox::local_minute(now_ms(), crate::talk::chat::home_zone());
+    let hours = QuietHours { from: minute, to: (minute + 120) % (24 * 60) };
+    rig.settings.set(&QUIET_HOURS, &hours, None).unwrap();
+    until("the channel listens to notices", || rig.channel.view().state == State::Quiet).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.script.notice(night(false, "Отчёт готов."));
+    until("a notification", || rig.port.notified().len() == 1).await;
+    assert!(spoken(&rig).is_empty(), "nobody waits: silent at night");
+    rig.script.notice(night(true, "Борщ варят полтора часа."));
+    until("said at night", || spoken(&rig) == ["Борщ варят полтора часа."]).await;
+    rig.channel.session(TALK);
+    until("the talk stands", || rig.channel.view().session.is_some()).await;
+    rig.script.notice(night(false, "Сводка готова."));
+    until("said in the talk", || spoken(&rig).len() == 2).await;
+    assert_eq!(rig.port.notified().len(), 1);
+}
+
+/// A phone that hangs up ends its talk for Thinking too, and a line not said to its end is told as not said, so that it
+/// is not kept as said (docs/plans/voiced-results.md, rule 4).
+#[tokio::test(start_paused = true)]
+async fn a_channel_that_goes_ends_its_talk_and_tells_what_was_not_said() {
+    let rig = rig(Script::saying("—"), &[]);
+    rig.channel.session(TALK);
+    until("the talk stands", || rig.channel.view().session.is_some()).await;
+    // The line sounds for 10 s: the call ends inside it.
+    *rig.port.speed.lock().unwrap() = 100.0;
+    rig.script.notice(a_notice("work:w-1", NoticeWhy::WorkReady, "Борщ варят полтора часа."));
+    until("the line begins", || rig.channel.view().state == State::Speaking).await;
+    rig.script.notice(a_notice("work:w-2", NoticeWhy::WorkReady, "Отчёт готов."));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.channel.shutdown();
+    until("the talk is over for Thinking", || {
+        rig.script.news().iter().any(|news| matches!(&news.what, Told::Talk { on: false, .. }))
+    })
+    .await;
+    let not_said = |id: &str| {
+        rig.script.news().iter().any(|news| {
+            matches!(&news.what, Told::Delivered { notice: Some(notice), outcome, .. }
+                if notice == id && matches!(outcome, Delivery::Later | Delivery::Cut))
+        })
+    };
+    until("both are told as not said", || not_said("work:w-1") && not_said("work:w-2")).await;
+}
+
 /// A work's news is for the ear only (docs/plans/continuous-talk-b9.md, step 5): in a call it is let go, never a
 /// notification; said when the computer is free.
 #[tokio::test(start_paused = true)]
@@ -732,6 +1078,7 @@ async fn a_work_s_news_in_a_call_is_let_go_not_a_notification() {
             to: None,
             until: None,
             expects: Expects::Free,
+            waited: false,
         }))
     };
     let rig = rig(Script::saying("—"), &[]);
@@ -752,7 +1099,7 @@ async fn a_work_s_news_in_a_call_is_let_go_not_a_notification() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn speaking_over_the_answer_cuts_it_once_the_echo_check_passed() {
+async fn speaking_over_the_answer_cuts_it() {
     let script = Script::answering(|phrase| {
         if phrase.context.over.is_some() {
             vec![Does::end(Outcome::Dropped)]
@@ -803,6 +1150,7 @@ async fn a_line_waits_for_the_one_said_and_each_end_is_written() {
             to: None,
             until: None,
             expects: Expects::Free,
+            waited: false,
         }))
     };
     let rig = rig(Script::saying("—"), &[]);
@@ -885,6 +1233,129 @@ async fn its_own_echo_does_not_cut_the_answer() {
     rig.hear.more("");
 }
 
+/// A voice, by this model, is any sound louder than a quarter: what an echo leaves is quieter.
+struct LoudIsVoice;
+
+impl VadEngine for LoudIsVoice {
+    fn name(&self) -> &'static str {
+        "loud"
+    }
+
+    fn window_samples(&self) -> usize {
+        512
+    }
+
+    fn create_stream(&self) -> Box<dyn VadStream> {
+        struct Stream;
+        impl VadStream for Stream {
+            fn probability(&mut self, window: &[f32]) -> anyhow::Result<f64> {
+                Ok(if window.iter().any(|sample| sample.abs() > 0.25) { 0.9 } else { 0.1 })
+            }
+        }
+        Box::new(Stream)
+    }
+}
+
+/// Where the app cancels the echo itself (docs/plans/echo-canceller.md): what is left of our own speech is loud enough
+/// for a pause by loudness, and the answer goes on until a voice is there. A computer with no model to tell one pauses
+/// for nothing: the words stop it. Where the system cancels, loudness decides as before.
+#[tokio::test(start_paused = true)]
+async fn after_the_app_s_canceller_only_a_voice_pauses_the_answer() {
+    let (software, system) = (Echo::Software, Echo::System);
+    for (echo, model, level, pauses) in [
+        (software, true, -26.0, false),
+        (software, true, -6.0, true),
+        (software, false, -6.0, false),
+        (system, true, -26.0, true),
+    ] {
+        // What is said over it is heard slowly: the pause is still there when it is looked at.
+        let rig = rig(Script::saying("Солнце — звезда."), &["что такое солнце", "<slowly>а луна"]);
+        rig.port.set_echo(echo);
+        if model {
+            rig.hear.tells_voices_by(LoudIsVoice);
+        }
+        *rig.port.speed.lock().unwrap() = 100.0;
+        rig.channel.press();
+        until("the microphone opens", || rig.port.capturing().is_some()).await;
+        rig.port.hear(&said(900));
+        until_in(&rig, "it speaks", || {
+            rig.channel.view().state == State::Speaking && rig.port.capturing() == Some(true)
+        })
+        .await;
+        rig.say_in_time([silence(1_200), test_audio::voice(900.0, level)].concat()).await;
+        assert_eq!(rig.port.paused(), pauses, "{echo:?}, a model {model}, {level} dB");
+    }
+}
+
+/// An answer sounding and listened over where the app cancels the echo; `heard` is what is recognized after the
+/// question. Nobody's voice is told from another's here, only a voice from no voice (`model`).
+async fn over_the_app_s_canceller(heard: &[&str], model: bool) -> Rig {
+    let heard: Vec<&str> = ["что такое солнце"].iter().chain(heard).copied().collect();
+    let rig = rig(Script::saying("Солнце — звезда."), &heard);
+    rig.port.set_echo(Echo::Software);
+    if model {
+        rig.hear.tells_voices_by(LoudIsVoice);
+    }
+    *rig.port.speed.lock().unwrap() = 100.0;
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "it speaks", || rig.channel.view().state == State::Speaking && rig.port.capturing() == Some(true))
+        .await;
+    rig
+}
+
+/// What the app's canceller leaves of our own speech is heard as a word now and then: with no voice in it that stops
+/// nothing and is written nowhere. A stop does stop, as one said quietly under a loud answer has as little left of it.
+/// With no model to tell a voice the words decide alone.
+#[tokio::test(start_paused = true)]
+async fn after_the_app_s_canceller_a_scrap_with_no_voice_stops_the_answer_only_as_a_stop() {
+    let (scrap, loud) = (-26.0, -6.0);
+    for (model, level, heard, stops) in [
+        (true, scrap, "привет", false),
+        (true, scrap, "а луна", false),
+        (true, scrap, "хватит", true),
+        (true, loud, "а луна", true),
+        (false, scrap, "а луна", true),
+    ] {
+        let rig = over_the_app_s_canceller(&[heard], model).await;
+        rig.say_in_time([silence(1_200), test_audio::voice(600.0, level), silence(900)].concat()).await;
+        let stopped = rig.script.news().iter().any(|news| matches!(news.what, Told::Stop { .. }));
+        assert_eq!(stopped, stops, "«{heard}», a model {model}, {level} dB");
+        assert_eq!(overs(&rig).is_empty(), !stops, "«{heard}», a model {model}, {level} dB");
+    }
+}
+
+/// While a scrap is still looked at, the person speaks: their phrase is whole, and the answer does not stay paused.
+#[tokio::test(start_paused = true)]
+async fn a_scrap_loses_nothing_of_what_the_person_says_after_it() {
+    let rig = over_the_app_s_canceller(&["<slowly>привет", "а сколько", "там планет"], true).await;
+    let (scrap, person) = (test_audio::voice(300.0, -26.0), |ms| test_audio::voice(ms, -6.0));
+    rig.say_in_time(
+        [silence(1_200), scrap, silence(500), person(800.0), silence(200), person(700.0), silence(2_500)].concat(),
+    )
+    .await;
+    until("the phrase over the answer reaches Thinking", || rig.script.phrases().len() == 2).await;
+    assert_eq!(rig.script.phrases().remove(1).text, "а сколько там планет");
+}
+
+/// The app's canceller is told what the person chose, else what this system has it do; the words over the answer are
+/// written with who took the echo out.
+#[tokio::test(start_paused = true)]
+async fn the_app_s_canceller_follows_the_switch_and_is_written_with_the_words_over_the_answer() {
+    assert!(Canceller::Working.on(None) && !Canceller::Working.on(Some(false)));
+    assert!(!Canceller::Trial.on(None) && Canceller::Trial.on(Some(true)));
+
+    let rig = answering_at_length(&["хватит"]).await;
+    rig.port.set_echo(Echo::Software);
+    rig.say_in_time([silence(1_200), voice(800), silence(600)].concat()).await;
+    until("the words are written", || !overs(&rig).is_empty()).await;
+    let course = rig.course.lock().unwrap();
+    let over = course.iter().find(|event| event.kind == crate::course::kinds::TALK_OVER).unwrap();
+    let data = over.data.as_ref().unwrap();
+    assert_eq!((&data["canceller"], &data["taken"]), (&json!("software"), &json!(20)));
+}
+
 /// A listener's nod over the answer — «ага, понятно» — lets it go on, said to its end (the owner's check 69 of 19.12).
 #[tokio::test(start_paused = true)]
 async fn a_listener_s_nod_over_the_answer_lets_it_go_on() {
@@ -956,6 +1427,7 @@ fn the_word_is_cut_off_the_thought_it_woke() {
         agent: None,
         before: Vec::new(),
         at_ms: None,
+        check: None,
     };
     assert_eq!(strip_word("Компьютер, который час", Some(&woken)), "который час");
     assert_eq!(strip_word("компутер включи свет", Some(&woken)), "включи свет");
@@ -1834,6 +2306,279 @@ async fn without_the_model_no_shadow_is_written() {
     assert!(rig.endpoints().is_empty());
 }
 
+/// A stand-in for the voices' model: it tells the person (as loud as `voice`) from a louder TV (`tv`).
+fn by_loudness() -> VoiceModel {
+    Arc::new(|speech: &[f32], secs: f32| {
+        let loud = (speech.iter().map(|sample| sample * sample).sum::<f32>() / speech.len() as f32).sqrt();
+        let of = if loud > 0.15 { vec![0.0, 1.0] } else { vec![1.0, 0.0] };
+        Print::new(of, secs).ok_or_else(|| anyhow::anyhow!("no voice"))
+    })
+}
+
+/// A TV in the room.
+fn tv(ms: u64) -> Vec<i16> {
+    test_audio::voice(ms as f64, -8.0)
+}
+
+/// The `talk.voice` events so far: what each thought's voice was told to be.
+fn voices_of(rig: &Rig) -> Vec<String> {
+    let course = rig.course.lock().unwrap();
+    let voices = course.iter().filter(|event| event.kind == crate::course::kinds::TALK_VOICE);
+    voices.map(|event| event.field("as").unwrap_or_default().to_string()).collect()
+}
+
+/// «Различать голоса» (docs/plans/voices-apart.md): the phrase that begins the talk is the person's own, and each one
+/// after it goes with whose voice it is; the numbers alone are written.
+#[tokio::test(start_paused = true)]
+async fn each_phrase_of_a_talk_goes_with_whose_voice_it_is() {
+    let heard = ["найди отели", "и ты ушёл", "с бассейном", "да"];
+    let rig = rig_of(Script::saying("Хорошо."), &heard, None, Some(by_loudness()));
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    for (i, sound) in [voice(1_500), tv(1_500), voice(1_500), voice(500)].into_iter().enumerate() {
+        rig.port.hear(&[silence(400), sound, silence(1_600)].concat());
+        until_in(&rig, "the phrase reaches Thinking", || rig.script.phrases().len() == i + 1).await;
+        until_in(&rig, "it listens on", || {
+            rig.channel.view().state == State::Window || rig.channel.view().state == State::Listening
+        })
+        .await;
+    }
+    let of: Vec<_> = rig.script.phrases().iter().map(|phrase| phrase.who.voice).collect();
+    let (same, other, unsure) = (door::Voice::Same, door::Voice::Other, door::Voice::Unsure);
+    assert_eq!(of, [None, Some(other), Some(same), Some(unsure)], "too short a word is nobody's for sure");
+    assert_eq!(voices_of(&rig), ["own", "other", "same", "unsure"]);
+    let course = rig.course.lock().unwrap();
+    let event = course.iter().find(|event| event.kind == crate::course::kinds::TALK_VOICE).unwrap();
+    assert_eq!(event.text, None, "no words");
+}
+
+/// A TV heard while the hub thinks stops the turn, as any words do; what goes again is the person's phrase alone.
+#[tokio::test(start_paused = true)]
+async fn a_tv_while_it_thinks_adds_nothing_to_the_person_s_phrase() {
+    let heard = ["найди билеты в бангкок", "и ты ушёл"];
+    let rig = rig_of(thinking_long("Нашла в Бангкок."), &heard, None, Some(by_loudness()));
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(1_500));
+    until_in(&rig, "it thinks and hears on", || {
+        rig.channel.view().state == State::Thinking && rig.port.capturing() == Some(true)
+    })
+    .await;
+    rig.say_in_time([silence(1_200), tv(2_200), silence(2_500)].concat()).await;
+    until_in(&rig, "the phrase goes again", || rig.script.phrases().len() == 2).await;
+    let again = &rig.script.phrases()[1];
+    assert_eq!((again.text.as_str(), again.who.voice), ("найди билеты в бангкок", None));
+    assert_eq!(rig.joined(), ["another"]);
+}
+
+/// Only the person keeps a talk standing: a TV heard all along lets it end by its quiet.
+#[tokio::test(start_paused = true)]
+async fn a_tv_does_not_keep_a_talk_standing() {
+    let script = Script::answering(|phrase| match phrase.who.voice {
+        Some(door::Voice::Other) => vec![Does::end(Outcome::Dropped)],
+        _ => vec![Does::say("Хорошо."), Does::end(Outcome::Answered)],
+    });
+    let heard = ["найди отели"].into_iter().chain(std::iter::repeat_n("и ты ушёл", 40)).collect::<Vec<_>>();
+    let rig = rig_of(script, &heard, None, Some(by_loudness()));
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(1_500));
+    until_in(&rig, "the answer", || spoken(&rig) == ["Хорошо."]).await;
+    for _ in 0..30 {
+        rig.say_in_time([tv(1_500), silence(2_000)].concat()).await;
+    }
+    assert_eq!(rig.sessions().last().unwrap(), &("ended".to_string(), "quiet".to_string()), "{:?}", voices_of(&rig));
+}
+
+/// The `talk.over` events so far: whether the words cut the speech, and why.
+fn overs(rig: &Rig) -> Vec<(String, String)> {
+    let course = rig.course.lock().unwrap();
+    let overs = course.iter().filter(|event| event.kind == crate::course::kinds::TALK_OVER);
+    let field = |event: &crate::course::Event, name: &str| event.field(name).unwrap_or_default().to_string();
+    overs.map(|event| (field(event, "as"), field(event, "why"))).collect()
+}
+
+/// A talk begun in the person's voice, its long answer sounding and listened over; `heard` — what is recognized after.
+async fn answering_at_length(heard: &[&str]) -> Rig {
+    answering_with("Солнце — звезда.", heard).await
+}
+
+/// The same with a line of its own, said twelve times.
+async fn answering_with(line: &'static str, heard: &[&str]) -> Rig {
+    let script = Script::answering(move |phrase| {
+        if phrase.context.over.is_some() {
+            vec![Does::end(Outcome::Dropped)]
+        } else {
+            let mut lines: Vec<Does> = (0..12).map(|_| Does::say(line)).collect();
+            lines.push(Does::end(Outcome::Answered));
+            lines
+        }
+    });
+    let heard: Vec<&str> = ["расскажи про планеты"].iter().chain(heard).copied().collect();
+    let rig = rig_of(script, &heard, None, Some(by_loudness()));
+    // Twelve lines of 2.5 s each. No echo check was made.
+    *rig.port.speed.lock().unwrap() = 25.0;
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(1_500));
+    until_in(&rig, "it speaks and listens over itself", || {
+        rig.channel.view().state == State::Speaking && rig.port.capturing() == Some(true)
+    })
+    .await;
+    rig
+}
+
+fn pair(what: &str, why: &str) -> (String, String) {
+    (what.to_string(), why.to_string())
+}
+
+/// A TV over the answer (docs/plans/voices-apart.md, «Over the answer»): the answer waits, goes on, and is not paused
+/// by it again; the person's own voice cuts it then.
+#[tokio::test(start_paused = true)]
+async fn a_tv_does_not_cut_the_answer_and_the_person_does() {
+    let rig = answering_at_length(&["и ты ушёл"]).await;
+    rig.say_in_time([silence(1_200), tv(1_000)].concat()).await;
+    assert!(rig.port.paused(), "it waits to know the voice");
+    rig.say_in_time([tv(1_500), silence(900)].concat()).await;
+    assert_eq!(overs(&rig), [pair("on", "other")]);
+    assert!(!rig.port.paused(), "the answer goes on");
+    rig.hear.more("опять к другой");
+    rig.say_in_time(tv(1_400)).await;
+    assert!(!rig.port.paused(), "the same TV pauses it no more");
+    rig.say_in_time(silence(1_200)).await;
+    assert!(!rig.script.news().iter().any(|news| matches!(news.what, Told::Stop { .. })), "nothing stopped it");
+    assert_eq!(rig.script.phrases().len(), 1, "a TV asked nothing");
+    assert_eq!(overs(&rig), [pair("on", "other"), pair("on", "other")]);
+    rig.hear.more("а сколько лет земле");
+    rig.say_in_time([voice(1_500), silence(2_500)].concat()).await;
+    until("the person's phrase reaches Thinking", || rig.script.phrases().len() == 2).await;
+    assert_eq!(overs(&rig).last(), Some(&pair("cut", "same")));
+}
+
+/// «Хватит» stops it in any voice, at the first words and beside a TV that was set aside.
+#[tokio::test(start_paused = true)]
+async fn a_stop_in_any_voice_cuts_the_answer() {
+    let rig = answering_at_length(&["хватит"]).await;
+    rig.say_in_time([silence(1_200), tv(800), silence(900)].concat()).await;
+    assert_eq!(overs(&rig), [pair("cut", "stop")]);
+
+    let rig = answering_at_length(&["и ты ушёл"]).await;
+    rig.say_in_time([silence(1_200), tv(2_500), silence(900)].concat()).await;
+    assert_eq!(overs(&rig), [pair("on", "other")]);
+    rig.hear.more("хватит");
+    rig.say_in_time([tv(700), silence(900)].concat()).await;
+    assert_eq!(overs(&rig).last(), Some(&pair("cut", "stop")));
+}
+
+/// A stop is looked for before our own echo: one the answer has in it cuts it too (Spanish «para» is «for»).
+#[tokio::test(start_paused = true)]
+async fn a_stop_that_the_answer_has_in_it_cuts_it_too() {
+    let rig = answering_with("Молока хватит на два дня.", &["хватит"]).await;
+    rig.say_in_time([silence(1_200), tv(800), silence(900)].concat()).await;
+    assert_eq!(overs(&rig), [pair("cut", "stop")]);
+
+    let rig = answering_with("Молока хватит на два дня.", &["молока хватит на два"]).await;
+    rig.say_in_time([silence(1_200), tv(800), silence(900)].concat()).await;
+    assert_eq!(overs(&rig), [pair("on", "echo")], "more of the answer than the stop is its echo");
+}
+
+/// The assistant's name and a thanks beside a stop: it cuts, and Thinking gets the stop alone.
+#[tokio::test(start_paused = true)]
+async fn a_stop_with_the_name_and_a_thanks_is_a_stop() {
+    let rig = answering_at_length(&["Ди Ви, хватит, спасибо"]).await;
+    rig.say_in_time([silence(1_200), voice(1_000), silence(2_500)].concat()).await;
+    assert_eq!(overs(&rig), [pair("cut", "stop")]);
+    until("the stop reaches Thinking", || rig.script.phrases().len() == 2).await;
+    assert_eq!(rig.script.phrases()[1].text, "хватит");
+}
+
+/// «Подожди» over the answer: the voice stops, nothing goes to Thinking, and the ear waits for more, as after any
+/// «подожди». What is said next is the phrase. «Всё» is no stop: it goes by the voice.
+#[tokio::test(start_paused = true)]
+async fn wait_over_the_answer_only_quiets_it() {
+    let quiet = |rig: &Rig| rig.script.news().iter().any(|news| matches!(news.what, Told::Stop { .. }));
+    let rig = answering_at_length(&["ДиВи, подожди"]).await;
+    rig.say_in_time([silence(1_200), tv(900), silence(4_000)].concat()).await;
+    assert_eq!(overs(&rig), [pair("cut", "wait")]);
+    assert!(quiet(&rig), "the turn is stopped");
+    assert_eq!(rig.channel.view().state, State::Listening, "it waits for more");
+    rig.say_in_time(silence(20_000)).await;
+    until_in(&rig, "it is quiet", || rig.channel.view().state == State::Quiet).await;
+    assert_eq!(rig.script.phrases().len(), 1, "nothing goes");
+
+    let rig = answering_at_length(&["подожди", "а сколько лет луне"]).await;
+    rig.say_in_time([silence(1_200), voice(700), silence(600), voice(1_500), silence(2_500)].concat()).await;
+    until_in(&rig, "the phrase goes whole", || rig.script.phrases().len() == 2).await;
+    assert_eq!(rig.script.phrases()[1].text, "а сколько лет луне");
+
+    let rig = answering_at_length(&["всё"]).await;
+    rig.say_in_time([silence(1_200), tv(2_500), silence(900)].concat()).await;
+    assert_eq!(overs(&rig), [pair("on", "other")]);
+}
+
+/// The talk's own voice cuts it as soon as it is known, with the whole of the phrase; words too short to tell by cut
+/// it once they are over.
+#[tokio::test(start_paused = true)]
+async fn the_person_s_voice_cuts_the_answer_and_so_do_words_too_short_to_tell() {
+    let rig = answering_at_length(&["а сколько", "лет земле"]).await;
+    rig.say_in_time([silence(1_200), voice(1_400)].concat()).await;
+    assert_eq!(overs(&rig), [pair("cut", "same")], "the phrase is not over yet");
+    rig.say_in_time(silence(2_500)).await;
+    until("the phrase reaches Thinking", || rig.script.phrases().len() == 2).await;
+    assert_eq!(rig.script.phrases()[1].text, "а сколько лет земле");
+
+    let rig = answering_at_length(&["а луна"]).await;
+    rig.say_in_time([silence(1_200), voice(700), silence(2_500)].concat()).await;
+    until("the phrase reaches Thinking", || rig.script.phrases().len() == 2).await;
+    assert_eq!((rig.script.phrases()[1].text.as_str(), overs(&rig)), ("а луна", vec![pair("cut", "short")]));
+}
+
+/// Voices not told apart, words cut the answer as they did.
+#[tokio::test(start_paused = true)]
+async fn with_voices_not_told_apart_any_words_cut_the_answer() {
+    let rig = answering_at_length(&["и ты ушёл"]).await;
+    rig.settings.set(&TALK_VOICE, &TalkVoice { voices: false, ..TalkVoice::default() }, None).unwrap();
+    rig.say_in_time([silence(1_200), tv(2_000), silence(900)].concat()).await;
+    assert_eq!(overs(&rig), [pair("cut", "unknown")]);
+}
+
+/// Listened over from the first answer, with no echo check made. A computer that hears its own words back twice stops
+/// listening over itself, and says so in its view; a check that failed keeps it from the start.
+#[tokio::test(start_paused = true)]
+async fn a_computer_that_hears_itself_stops_listening_over_its_speech() {
+    let rig = answering_at_length(&["солнце звезда солнце", "солнце звезда солнце"]).await;
+    rig.say_in_time([silence(1_200), voice(800), silence(600)].concat()).await;
+    assert_eq!((overs(&rig), rig.channel.view().hears_itself), (vec![pair("on", "echo")], false));
+    assert_eq!(rig.port.capturing(), Some(true));
+    rig.say_in_time([silence(1_200), voice(800), silence(600)].concat()).await;
+    assert!(rig.channel.view().hears_itself, "{:?}", overs(&rig));
+    assert!(!rig.port.paused() && rig.port.capturing().is_none(), "the answer goes on, unheard");
+    assert_eq!(rig.channel.view().state, State::Speaking);
+
+    let rig = self::rig(Script::saying("Солнце — звезда."), &["что такое солнце"]);
+    let failed = TalkVoice { echo: Some(EchoCheck { ok: false, at: 1 }), ..TalkVoice::default() };
+    rig.settings.set(&TALK_VOICE, &failed, None).unwrap();
+    *rig.port.speed.lock().unwrap() = 100.0;
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "it speaks", || rig.channel.view().state == State::Speaking).await;
+    assert_eq!(rig.port.capturing(), None);
+}
+
+/// With the switch off no voice is read, and phrases go as before.
+#[tokio::test(start_paused = true)]
+async fn with_the_switch_off_no_voice_is_told_apart() {
+    let rig = rig_of(Script::saying("Хорошо."), &["найди отели"], None, Some(by_loudness()));
+    rig.settings.set(&TALK_VOICE, &TalkVoice { voices: false, ..TalkVoice::default() }, None).unwrap();
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing() == Some(true)).await;
+    rig.port.hear(&said(1_500));
+    until_in(&rig, "the phrase reaches Thinking", || rig.script.phrases().len() == 1).await;
+    assert_eq!(rig.script.phrases()[0].who.voice, None);
+    assert!(voices_of(&rig).is_empty());
+}
+
 /// A command by the key is one turn, as before: without a session nothing is heard while it thinks.
 #[tokio::test(start_paused = true)]
 async fn without_a_session_nothing_is_heard_while_it_thinks() {
@@ -1870,6 +2615,26 @@ async fn speaking_over_a_notice_cuts_it_and_the_phrase_is_heard() {
     assert!(rig.script.news().iter().any(|news| matches!(
         &news.what,
         Told::Delivered { notice: Some(notice), outcome: Delivery::Cut, .. } if notice == "work:w-1"
+    )));
+}
+
+/// Finding 23 of the hand checks of 26.12: with «Слушать слово» on, the work's question and its «Готово» were cut at
+/// 254 ms — the plain capture went over to voice processing at the line's first syllable, and the engine's stop took
+/// the line with it. The microphone goes over before the line, and the line is said whole.
+#[tokio::test(start_paused = true)]
+async fn a_line_begun_by_itself_is_said_whole_while_the_word_is_listened_for() {
+    let rig = rig(Script::saying("Хорошо."), &[]);
+    let echo = Some(EchoCheck { ok: true, at: 1 });
+    rig.settings.set(&TALK_VOICE, &TalkVoice { word: true, echo, ..TalkVoice::default() }, None).unwrap();
+    until("the word is listened for", || rig.port.capturing() == Some(false)).await;
+    rig.script.notice(ready_notice());
+    until_in(&rig, "the notice is told", || {
+        rig.script.news().iter().any(|news| matches!(&news.what, Told::Delivered { notice: Some(_), .. }))
+    })
+    .await;
+    assert!(rig.script.news().iter().any(|news| matches!(
+        &news.what,
+        Told::Delivered { notice: Some(notice), outcome: Delivery::Said, .. } if notice == "work:w-1"
     )));
 }
 
@@ -2030,6 +2795,7 @@ fn a_notice(id: &str, why: NoticeWhy, text: &str) -> Outside {
         to: None,
         until: None,
         expects: Expects::Free,
+        waited: false,
     }))
 }
 
@@ -2107,4 +2873,280 @@ async fn a_work_s_question_the_turn_asked_itself_is_not_said_again() {
         Told::Delivered { notice: Some(notice), outcome: Delivery::Dropped, .. } if notice == "ask:w"
     )));
     assert_eq!(spoken(&rig), ["Нашла три отеля. Брать с завтраком?"]);
+}
+
+// ── the second check of an app's word (channel/word.rs) ──────────────────────────────────────────────────────────
+
+/// «Эй ДиВи» heard by its app, whose package asks for the second check.
+fn divi(rig: &Rig) {
+    rig.channel.woken(Woken {
+        word: "Эй ДиВи".into(),
+        heard: vec!["эй диви".into(), "диви".into()],
+        agent: None,
+        before: Vec::new(),
+        at_ms: None,
+        check: Some(voice(2_000)),
+    });
+}
+
+/// The `talk.word` events written so far: (as, closed).
+fn words(rig: &Rig) -> Vec<(String, bool)> {
+    let course = rig.course.lock().unwrap();
+    let words = course.iter().filter(|event| event.kind == crate::course::kinds::TALK_WORD);
+    words
+        .filter_map(|event| event.data.clone())
+        .map(|data| (data["as"].as_str().unwrap_or_default().to_string(), data["closed"] == true))
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_word_that_was_none_closes_the_listening_and_nothing_goes() {
+    let rig = rig(Script::saying("Хорошо."), &["Левин пошёл.", "Левин.", "какие изменения"]);
+    divi(&rig);
+    until("the microphone opens at once", || rig.channel.view().state == State::Listening).await;
+    rig.say_in_time(voice(400)).await;
+    until_in(&rig, "it closes", || rig.channel.view().state == State::Quiet).await;
+    assert_eq!(words(&rig), [("other".to_string(), true)]);
+    rig.say_in_time([voice(900), silence(1_500)].concat()).await;
+    assert!(rig.script.phrases().is_empty(), "the room's talk goes nowhere");
+    assert!(spoken(&rig).is_empty(), "and nothing is said of it");
+    assert_eq!(rig.trips.all()[0].status, RequestStatus::Silent);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_word_known_by_either_look_goes_on() {
+    for heard in [&["Эй, Диви, который", "Эй, ди.", "Эй, Диви, который час"], &["ADV, который", "", ""]]
+    {
+        let rig = rig(Script::saying("Пять."), heard);
+        divi(&rig);
+        until("the microphone opens", || rig.channel.view().state == State::Listening).await;
+        rig.say_in_time(voice(400)).await;
+        until_in(&rig, "the word is judged", || !words(&rig).is_empty()).await;
+        assert_eq!(words(&rig), [("word".to_string(), false)]);
+        assert_eq!(rig.channel.view().state, State::Listening);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_check_that_cannot_tell_leaves_the_word_as_it_was_heard() {
+    let rig = rig(Script::saying("Пять."), &[FAILS, "который час"]);
+    divi(&rig);
+    until("the microphone opens", || rig.channel.view().state == State::Listening).await;
+    rig.say_in_time([silence(400), voice(900), silence(1_500)].concat()).await;
+    until_in(&rig, "the phrase goes", || rig.script.phrases().len() == 1).await;
+    assert_eq!(rig.script.phrases()[0].text, "который час");
+    assert_eq!(words(&rig), [("unsure".to_string(), false)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_key_pressed_over_a_word_makes_the_listening_the_person_s_own() {
+    let rig = rig(Script::saying("Пять."), &["который час"]);
+    divi(&rig);
+    until("the microphone opens", || rig.channel.view().state == State::Listening).await;
+    rig.channel.press();
+    rig.say_in_time([silence(400), voice(900), silence(1_500)].concat()).await;
+    until_in(&rig, "the phrase goes", || rig.script.phrases().len() == 1).await;
+    assert!(words(&rig).is_empty(), "no check is made any more");
+}
+
+// ── an app's word over an answer ─────────────────────────────────────────────────────────────────────────────────
+
+fn stops(rig: &Rig) -> Vec<StopWhy> {
+    let stops = rig.script.news().into_iter();
+    stops
+        .filter_map(|news| match news.what {
+            Told::Stop { why, .. } => Some(why),
+            _ => None,
+        })
+        .collect()
+}
+
+fn other() -> Vec<(String, bool)> {
+    vec![("other".to_string(), true)]
+}
+
+/// The owner's weak spot of 28.12: a word heard falsely in the middle of a long story cut it for good.
+#[tokio::test(start_paused = true)]
+async fn a_word_that_was_none_only_pauses_the_answer() {
+    let rig = answering_at_length(&["Левин пошёл.", "Левин."]).await;
+    divi(&rig);
+    until("the answer waits", || rig.port.paused()).await;
+    assert_eq!(rig.channel.view().state, State::Speaking, "nothing opened yet");
+    rig.say_in_time(silence(400)).await;
+    until_in(&rig, "the word is judged", || !words(&rig).is_empty()).await;
+    assert_eq!(words(&rig), other());
+    assert!(!rig.port.paused(), "the answer goes on");
+    until_in(&rig, "it is said to its end", || rig.channel.view().state == State::Quiet).await;
+    assert_eq!(spoken(&rig).len(), 12);
+    assert!(stops(&rig).is_empty(), "Thinking heard of no stop");
+    assert!(rig.lines().iter().all(|(_, end, _)| end == "said"), "{:?}", rig.lines());
+    assert!(rig.script.news().iter().any(|news| matches!(news.what, Told::Said { .. })));
+    assert_eq!(rig.script.phrases().len(), 1, "and nothing went to it");
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_word_itself_stops_the_answer_and_the_command_goes() {
+    let rig = answering_at_length(&["Эй, Диви, который", "который час"]).await;
+    divi(&rig);
+    rig.say_in_time([silence(200), voice(200)].concat()).await;
+    until_in(&rig, "it listens", || rig.channel.view().state == State::Listening).await;
+    assert!(!rig.port.paused(), "the listening is not held by the pause");
+    assert_eq!(stops(&rig), [StopWhy::New]);
+    assert_eq!(words(&rig), [("word".to_string(), false)]);
+    rig.say_in_time([voice(700), silence(1_500)].concat()).await;
+    until_in(&rig, "the command goes", || rig.script.phrases().len() == 2).await;
+    assert_eq!(rig.script.phrases()[1].text, "который час");
+    assert_eq!(rig.script.phrases()[1].opened, Opened::Word);
+}
+
+/// The whole command is said before a slow check is back: none of it is lost, whoever kept the sound — the channel
+/// itself («Микрофон всегда включён») or the word that waits.
+#[tokio::test(start_paused = true)]
+async fn a_command_said_while_the_word_is_checked_is_not_lost() {
+    for always in [true, false] {
+        // Heard over the answer meanwhile it falls with it, so the same text stands twice.
+        let rig = answering_at_length(&["<slowly>Эй, Диви", "который час", "который час"]).await;
+        let settings = TalkVoice { word: always, ..rig.settings.get(&TALK_VOICE, None).unwrap_or_default() };
+        rig.settings.set(&TALK_VOICE, &settings, None).unwrap();
+        rig.channel.settings_changed();
+        rig.say_in_time(silence(200)).await;
+        rig.channel.woken(Woken {
+            word: "Эй ДиВи".into(),
+            heard: vec!["диви".into()],
+            agent: None,
+            before: Vec::new(),
+            at_ms: Some(now_ms() as i64),
+            check: Some(voice(2_000)),
+        });
+        rig.say_in_time([silence(100), voice(900), silence(200)].concat()).await;
+        assert_eq!(rig.script.phrases().len(), 1, "{always}: it is not over yet");
+        rig.say_in_time(silence(1_500)).await;
+        until_in(&rig, "the command goes", || rig.script.phrases().len() == 2).await;
+        assert_eq!(rig.script.phrases()[1].text, "который час", "{always}");
+        assert_eq!(stops(&rig), [StopWhy::New], "{always}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_check_that_takes_too_long_leaves_the_word_as_it_was_heard() {
+    let rig = answering_at_length(&["<slowly>Левин.", "<slowly>Левин."]).await;
+    divi(&rig);
+    rig.say_in_time(silence(1_000)).await;
+    assert!(rig.port.paused() && stops(&rig).is_empty(), "it still waits");
+    rig.say_in_time(silence(700)).await;
+    until_in(&rig, "it listens", || rig.channel.view().state == State::Listening).await;
+    assert_eq!(words(&rig), [("unsure".to_string(), false)]);
+    assert_eq!(stops(&rig), [StopWhy::New]);
+}
+
+/// No sound comes for the check (a microphone taken away): the answer does not stand paused for good.
+#[tokio::test(start_paused = true)]
+async fn an_answer_does_not_wait_for_a_check_that_gets_no_sound() {
+    let rig = answering_at_length(&[]).await;
+    divi(&rig);
+    until("the answer waits", || rig.port.paused()).await;
+    until_in(&rig, "it is over", || !rig.port.paused()).await;
+    assert_eq!(words(&rig), [("unsure".to_string(), false)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_key_or_a_stop_ends_the_waiting_word() {
+    for key in [true, false] {
+        let rig = answering_at_length(&["Левин.", "Левин."]).await;
+        divi(&rig);
+        until("the answer waits", || rig.port.paused()).await;
+        if key {
+            rig.channel.press();
+        } else {
+            rig.channel.hush();
+        }
+        let ends = if key { State::Listening } else { State::Quiet };
+        until_in(&rig, "it ends", || rig.channel.view().state == ends).await;
+        rig.say_in_time(silence(2_000)).await;
+        assert!(words(&rig).is_empty(), "{key}: no verdict comes after it");
+        assert!(!rig.port.paused(), "{key}");
+        assert_eq!(rig.channel.view().state, ends, "{key}: and it opens nothing");
+        assert_eq!(stops(&rig), [StopWhy::Word], "{key}");
+    }
+}
+
+/// A TV holds the answer already when the word is heard falsely in it: each lifts its own pause only.
+#[tokio::test(start_paused = true)]
+async fn a_false_word_does_not_lift_the_pause_of_a_voice_over_the_answer() {
+    let rig = answering_at_length(&["и ты ушёл", "Левин.", "Левин."]).await;
+    rig.say_in_time([silence(1_200), tv(1_000)].concat()).await;
+    assert!(rig.port.paused(), "it waits to know the voice");
+    divi(&rig);
+    rig.say_in_time(tv(400)).await;
+    until_in(&rig, "the word is judged", || !words(&rig).is_empty()).await;
+    assert_eq!(words(&rig), other());
+    assert!(rig.port.paused(), "the voice is not known yet");
+    rig.say_in_time([tv(1_100), silence(900)].concat()).await;
+    assert_eq!(overs(&rig), [pair("on", "other")]);
+    assert!(!rig.port.paused(), "the answer goes on");
+    assert!(stops(&rig).is_empty());
+}
+
+/// A false word while the answer is still thought: the turn goes on, and its answer is said once the word is judged.
+#[tokio::test(start_paused = true)]
+async fn a_false_word_while_it_thinks_does_not_drop_the_answer() {
+    let rig = rig(thinking_long("Сейчас пять."), &["который час", "<slowly>Левин.", "Левин."]);
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "it thinks and hears on", || {
+        rig.channel.view().state == State::Thinking && rig.port.capturing() == Some(true)
+    })
+    .await;
+    // The answer comes at the eighth second, while the check is not back.
+    rig.say_in_time(silence(7_200)).await;
+    divi(&rig);
+    rig.say_in_time(silence(1_200)).await;
+    assert!(rig.lines().is_empty() && rig.port.paused(), "the answer does not begin over the check");
+    until_in(&rig, "the answer is said to its end", || rig.lines().iter().any(|(_, end, _)| end == "said")).await;
+    assert_eq!(spoken(&rig), ["Сейчас пять."]);
+    assert_eq!(words(&rig), other());
+    assert!(stops(&rig).is_empty(), "the turn went on");
+    assert!(!rig.port.paused());
+}
+
+/// The last phrase ends as the word comes: the mouth is not left paused for the listening after it.
+#[tokio::test(start_paused = true)]
+async fn an_answer_that_ends_while_the_word_is_checked_leaves_nothing_paused() {
+    for (heard, ends) in [("<slowly>Левин.", State::Quiet), ("<slowly>Эй, Диви", State::Listening)] {
+        let rig = answering_at_length(&[heard, "Левин."]).await;
+        until("the last line sounds", || spoken(&rig).len() == 12 && rig.lines().len() == 11).await;
+        // A sound of the port played already goes to its end whatever the pause.
+        tokio::time::sleep(Duration::from_millis(2_000)).await;
+        divi(&rig);
+        rig.say_in_time(silence(400)).await;
+        until_in(&rig, "the word is judged", || !words(&rig).is_empty()).await;
+        until_in(&rig, "it is over", || rig.channel.view().state == ends).await;
+        assert!(!rig.port.paused(), "{heard}");
+    }
+}
+
+/// The talk's microphone turned off while a word is checked: no sound comes to check it by, and it opens nothing.
+#[tokio::test(start_paused = true)]
+async fn a_microphone_turned_off_lets_the_waiting_word_go() {
+    let rig = answering_at_length(&["Левин."]).await;
+    rig.channel.session(TALK);
+    until("the talk stands", || rig.channel.view().session.is_some()).await;
+    until_in(&rig, "it listens", || rig.channel.view().state == State::Listening).await;
+    rig.hear.0.lock().unwrap().clear();
+    rig.hear.more("расскажи ещё");
+    rig.port.hear(&said(900));
+    until_in(&rig, "it speaks and listens over itself", || {
+        rig.channel.view().state == State::Speaking && rig.port.capturing() == Some(true)
+    })
+    .await;
+    let before = stops(&rig).len();
+    divi(&rig);
+    until("the answer waits", || rig.port.paused()).await;
+    rig.channel.mute_session(true);
+    until("the answer goes on", || !rig.port.paused()).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(words(&rig).is_empty(), "no verdict without sound");
+    assert_eq!(rig.channel.view().state, State::Speaking);
+    assert_eq!(stops(&rig).len(), before, "and nothing stopped the answer");
 }

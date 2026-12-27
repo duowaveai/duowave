@@ -191,8 +191,9 @@ const runOf = (line: ChatLineView) => (line.card?.kind === 'run' || line.card?.k
 
 /** The words that point at one result, and their answers. */
 function saidAbout(lines: ChatLineView[], result: string): ChatLineView[] {
-    const asked = new Set(lines.flatMap((line) => (line.about?.result === result && line.request ? [line.request] : [])));
-    return lines.filter((line) => line.about?.result === result || (!!line.request && asked.has(line.request)));
+    const points = (line: ChatLineView) => line.about?.result === result || !!line.marks?.some((mark) => mark.result === result);
+    const asked = new Set(lines.flatMap((line) => (points(line) && line.request ? [line.request] : [])));
+    return lines.filter((line) => points(line) || (!!line.request && asked.has(line.request)));
 }
 
 /** The runs begun by words about one result: its talk shows all they made, and only the result itself of any other run. */

@@ -15,7 +15,6 @@
 .onb .of-talk .h2,
 .onb .of-talk .lead { margin: 0; }
 .onb .of-say { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.onb .of-or { color: var(--k-sub); font-size: 13px; line-height: 18px; }
 /* While it listens, a ring goes out from the button. */
 .onb .of-live { animation: of-ring 1.4s ease-out infinite; }
 @keyframes of-ring {
@@ -51,9 +50,6 @@
 .onb .of-note { margin: 0; color: var(--k-sub); font-size: 14px; line-height: 20px; }
 .onb .of-note { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--k-line-soft); }
 .onb .of-problem { max-width: none; margin: 10px 0 0; }
-
-/* The voice of the answers: one quiet line */
-.onb .of-voice { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--k-sub); font-size: 13px; line-height: 18px; }
 
 /* Narrower: the talk over the examples */
 @media (max-width: 980px) {

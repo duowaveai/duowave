@@ -27,6 +27,21 @@ const words: PartialTranslation<typeof ru> = {
         checked: 'Sudah beres',
     },
 
+    doing: {
+        think: 'Sedang berpikir',
+        search: 'Mencari di internet',
+        fetch: (site: string) => `Membaca ${site}`,
+        page: 'Membaca halaman',
+        read: 'Melihat file',
+        edit: 'Menyiapkan file',
+        execute: 'Menghitung dan memeriksa',
+        connection: (name: string) => `Melihat: ${name}`,
+        plan: 'Menyusun rencana',
+        write: 'Menulis jawaban',
+        other: 'Sedang dikerjakan',
+        long: 'Butuh waktu sebentar',
+    },
+
     groups: { waits: 'Menunggu Anda', check: 'Siap diperiksa', goes: 'Bekerja', today: 'Selesai hari ini' },
     canDo: 'Saya bisa kerjakan',
     list: 'Daftar tugas',

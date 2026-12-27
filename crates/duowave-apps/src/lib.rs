@@ -13,6 +13,7 @@ pub use duowave_brain::{
 #[cfg(feature = "yandex-station")]
 pub use duowave_ears::activator;
 pub use duowave_ears::{gateway, live, requests, stations};
+pub use duowave_files::files;
 pub use duowave_rights::{access, rights};
 pub use duowave_voice::{ear, models, speech, voice_lab};
 

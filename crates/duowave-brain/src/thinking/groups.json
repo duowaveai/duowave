@@ -1,11 +1,11 @@
 {
   "ask": "Tools come in groups. When the group you need is not offered, call open with its ids, and its tools come in your next step. The groups:",
-  "always": ["recall"],
+  "always": ["recall", "use_skill"],
   "groups": [
     {"id": "weather", "line": "the weather now and the forecast", "tools": ["get_weather", "weather_now"]},
     {"id": "news", "line": "today's headlines", "tools": ["get_news", "news_headlines"]},
     {"id": "smart_home", "line": "lights, plugs and other devices of the home", "tools": ["smart_home"]},
-    {"id": "reminders", "line": "a reminder at a time", "tools": ["set_reminder"]},
+    {"id": "reminders", "line": "set a reminder at a time, list or cancel reminders", "tools": ["set_reminder", "manage_reminders"]},
     {"id": "wake", "line": "come back to a task later, do a task regularly, watch something on a schedule, list, change or cancel such timers", "tools": ["follow_up", "watch", "every", "timers", "change_timer", "cancel_timer"]},
     {"id": "games", "line": "Alice's games", "tools": ["start_game"]},
     {"id": "yandex", "line": "Yandex skills and the person's Yandex account", "tools": ["yandex_skill", "yandex_account"]},
@@ -21,7 +21,6 @@
     {"id": "do_not_disturb", "line": "do not disturb", "tools": ["do_not_disturb"], "hands": true},
     {"id": "radio", "line": "play a radio station", "tools": ["play_radio"], "hands": true},
     {"id": "music", "line": "play music by name, artist or mood", "tools": ["play_music"], "hands": true},
-    {"id": "tales", "line": "fairy tales and audiobooks", "tools": ["tell_tale"], "hands": true},
     {"id": "calls", "line": "calls and voice messages", "tools": ["phone_call", "send_voice_message"], "hands": true},
     {"id": "music_recognition", "line": "recognise the song that plays", "tools": ["recognize_music"], "hands": true},
     {"id": "morning_show", "line": "Alice's morning show", "tools": ["morning_show"], "hands": true}

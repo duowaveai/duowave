@@ -73,6 +73,7 @@
   "panel_away_from": "Bảng điều khiển ngoài Ngôi nhà đang tắt (PANEL_REMOTE).",
   "only_from_this": "Chỉ từ máy tính này.",
   "only_from_home": "Chỉ từ mạng của Ngôi nhà.",
+  "only_in_window": "Mục này chỉ đổi được ở nhà, trong cửa sổ DuoWave.",
   "sign_in_is": "Cần Đăng nhập.",
   "no_right_right": "Không có quyền: {right}.",
   "update_key_can": "Không đọc được khóa cập nhật ({error})",

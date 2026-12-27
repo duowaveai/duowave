@@ -10,6 +10,10 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from 'pdf
 
 import { fetchResultBytes } from '../api';
 import { tr } from '../i18n';
+import { isMarked, isNow, type Layer } from '../marks/kinds/layer';
+import { shotFrom } from '../marks/kinds/shot';
+import { Spots } from '../marks/kinds/spots';
+import { isSpot, type MarkPlace } from '../marks/model';
 import { noView } from './kinds';
 
 type Library = typeof import('pdfjs-dist');
@@ -64,13 +68,14 @@ function drawn(page: PDFPageProxy, canvas: HTMLCanvasElement, wide: number): { d
     return { done: task.promise, stop: () => task.cancel() };
 }
 
-function PdfPage({ file, at, wide }: { file: PDFDocumentProxy; at: number; wide: number }) {
+function PdfPage({ file, at, wide, layer }: { file: PDFDocumentProxy; at: number; wide: number; layer?: Layer }) {
     const box = useRef<HTMLDivElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
     const [near, setNear] = useState(false);
     // Until a page is read it has the shape of A4, so the ones under it do not jump far.
     const [shape, setShape] = useState(1 / Math.SQRT2);
     const [words, setWords] = useState('');
+    const [there, setThere] = useState(false);
     useEffect(() => {
         if (!box.current) return;
         const look = new IntersectionObserver((seen) => setNear(seen[seen.length - 1].isIntersecting), { rootMargin: '80% 0px' });
@@ -89,6 +94,7 @@ function PdfPage({ file, at, wide }: { file: PDFDocumentProxy; at: number; wide:
                 const drawing = drawn(page, canvas.current, wide);
                 stop = drawing.stop;
                 await drawing.done;
+                if (alive) setThere(true);
                 const { items } = await page.getTextContent();
                 if (alive) setWords(items.map((item) => ('str' in item ? item.str + (item.hasEOL ? '\n' : '') : '')).join(''));
             })
@@ -97,20 +103,31 @@ function PdfPage({ file, at, wide }: { file: PDFDocumentProxy; at: number; wide:
         return () => {
             alive = false;
             stop();
+            setThere(false);
             // Nothing of a page out of sight is kept.
             if (canvas.current) canvas.current.width = canvas.current.height = 0;
         };
     }, [file, at, near, wide]);
+    const looked = layer?.shown.some((mark) => isNow(layer, mark.key) && isSpot(mark.place) && mark.place.page === at);
+    useEffect(() => {
+        if (looked) box.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, [looked, layer?.looked]);
+    // Those kept from before the window closed get their small pictures anew, once their page is drawn.
+    const bare = layer && there ? layer.bare((place: MarkPlace) => isSpot(place) && place.page === at) : [];
+    useEffect(() => {
+        for (const draft of bare) if (canvas.current && isSpot(draft.place)) void shotFrom(canvas.current, draft.place).then((shot) => shot && layer?.give(draft.key, shot));
+    }, [bare.map((draft) => draft.key).join()]);
     return (
         <div class="k-rs-pdf-page" ref={box} style={{ aspectRatio: String(shape) }} role="group" aria-label={tr.results.page(at, file.numPages)}>
             <canvas ref={canvas} aria-hidden="true" />
             {words && <p class="k-hide">{words}</p>}
+            {isMarked(layer) && <Spots layer={layer} page={at} pick={(spot) => layer.pick(spot, canvas.current && there ? shotFrom(canvas.current, spot) : undefined)} />}
         </div>
     );
 }
 
 /** All its pages, one under another, as wide as the room for them. */
-export function PdfPages({ id, version, opens }: { id: string; version: number; opens: boolean }) {
+export function PdfPages({ id, version, opens, layer }: { id: string; version: number; opens: boolean; layer?: Layer }) {
     const { file, failed } = useDocument(id, version);
     const box = useRef<HTMLDivElement>(null);
     const [wide, setWide] = useState(0);
@@ -138,7 +155,7 @@ export function PdfPages({ id, version, opens }: { id: string; version: number; 
                 </p>
             )}
             {!failed && !file && <p class="k-rs-cut">{tr.results.opening}</p>}
-            {file && Array.from({ length: file.numPages }, (_, at) => <PdfPage key={at} file={file} at={at + 1} wide={wide} />)}
+            {file && Array.from({ length: file.numPages }, (_, at) => <PdfPage key={at} file={file} at={at + 1} wide={wide} layer={layer} />)}
         </div>
     );
 }

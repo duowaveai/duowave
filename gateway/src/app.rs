@@ -465,7 +465,7 @@ impl App {
         }
         let prompt = self.personas.system_prompt_for(None, crate::dialog::Channel::Station).text;
         let pack = crate::talk::pack::of(crate::memory::text::lang_of(&prompt));
-        let texts: Vec<String> = pack.work.say.kept_ahead.iter().map(|text| text.to_string()).collect();
+        let texts: Vec<String> = pack.ahead().into_iter().map(str::to_string).collect();
         tokio::spawn(async move { own.warm(&texts, &tokio_util::sync::CancellationToken::new()).await });
     }
 
@@ -1270,16 +1270,31 @@ impl App {
         if let Some(files) = bus.files() {
             chat.set_folders(Arc::new(crate::client::chat::HomeProjects(files.places().projects())));
         }
-        // Our skills' cards (the weather, a station's timer, the alarms) stand under their answers.
-        chat.take_skill_cards();
         // What tasks made and a person kept (docs/plans/task-threads.md, section 5), its copies beside the base; a
         // station keeps the list alone.
         let on_station = placement.role() == crate::placement::service::Role::Station;
         let results = {
             let data = config.data_dir.clone().unwrap_or_else(|| std::path::PathBuf::from("data"));
-            crate::talk::results::Results::new(db.clone(), events.clone(), (!on_station).then(|| data.join("results")))
+            let history = duowave_files::files::History::new(db.clone(), (!on_station).then_some(data));
+            crate::talk::results::Results::new(db.clone(), events.clone(), history)
         };
         results.set_windows(mcp.windows());
+        // What the tools give beside their words, until the chat shows it, and how much of what was shown is kept
+        // (docs/plans/show-in-chat.md).
+        {
+            use crate::settings::definitions::{SHOWN_GB_USUAL, SHOWN_KEEP_GB};
+            use crate::talk::given::{Given, Limits};
+            let data = config.data_dir.clone().unwrap_or_else(|| std::path::PathBuf::from("data"));
+            let limits = if on_station { Limits::STATION } else { Limits::COMPUTER };
+            chat.set_given(Arc::new(Given::new(data.join("talk").join("given"), limits)));
+            // The marks sent on things, with the small pictures of their places (docs/plans/file-marks.md).
+            let pictures = (!on_station).then(|| data.join("talk"));
+            talk.set_marks(crate::talk::marks::Marks::new(db.clone(), pictures));
+            let settings = settings.clone();
+            results.set_shown_limit(Arc::new(move || {
+                u64::from(settings.get(&SHOWN_KEEP_GB, None).unwrap_or(SHOWN_GB_USUAL)) << 30
+            }));
+        }
         talk.set_results(results.clone());
         // Files attached at the chat's line (docs/plans/chat-attach.md): a station's own gateway takes none.
         if !on_station {
@@ -1309,6 +1324,8 @@ impl App {
             chat.set_panels(Arc::new(move || live.size() > 0));
         }
         {
+            // The files an app's answer shows (src/plugins/show.rs).
+            plugins.set_show(crate::plugins::files::root_of(&config.data_dir), &chat);
             // An app's answer that asks for its page: the open panels and DuoWave's window (src/plugins/page.rs).
             let chat = Arc::downgrade(&chat);
             plugins.set_screens(Arc::new(move |device: &str, place: &str| {
@@ -1350,6 +1367,7 @@ impl App {
         // A work in a work folder (docs/plans/router-and-works.md, 10): the executor in both builds, its helper — the
         // works' module — only on a computer.
         let folder_executor = crate::talk::folder::FolderExecutor::new(&talk);
+        talk.follow_folders();
         // The work systems: the works of every system but ours go through their executor, by the contract.
         let systems = crate::talk::systems::Systems::new();
         let system_executor = crate::talk::systems::SystemExecutor::new(&talk, &systems, config.app.poll_systems);
@@ -1397,6 +1415,18 @@ impl App {
                     crate::dialog::Channel::Station
                 };
                 crate::memory::text::lang_of(&personas.system_prompt_for(None, channel).text)
+            }));
+        }
+        {
+            let skills = skills.clone();
+            talk.set_countdowns(Arc::new(move |device: &str| {
+                let running = skills.timer_views(device, crate::utils::time::now_ms());
+                let countdown = |timer: crate::skills::own::timers_skill::TimerView| crate::talk::Countdown {
+                    name: timer.name,
+                    seconds: timer.seconds,
+                    left: timer.left,
+                };
+                running.into_iter().map(countdown).collect()
             }));
         }
         {
@@ -1472,11 +1502,11 @@ impl App {
             }));
             // Beside it, the picture of the device: the face's and the window reader's, with the hot result.
             let layer = Arc::downgrade(&talk);
-            dialog.attach_recent(Arc::new(move |key: &crate::dialog::TalkKey| {
+            dialog.attach_recent(Arc::new(move |key: &crate::dialog::TalkKey, said: Option<&crate::talk::Origin>| {
                 let (Some(layer), Some(device)) = (layer.upgrade(), key.device.as_deref()) else {
                     return String::new();
                 };
-                layer.recent_in(&key.of, device, crate::talk::recent::Reader::Face)
+                layer.recent_to(&key.of, device, said, crate::talk::recent::Reader::Face)
             }));
             // What was said or shown in a talk after an answer (a work's result) goes into its history after that
             // answer: the history reads in the order the person saw (the re-check of 11.12, N48).
@@ -1489,6 +1519,19 @@ impl App {
             dialog.attach_past(Arc::new(move |key: &crate::dialog::TalkKey| {
                 lines.upgrade().map(|chat| chat.past_of(key)).unwrap_or_default()
             }));
+            // The thing a talk is about — a picture sent, a film shown, a result open — goes with its next phrases,
+            // typed or said (src/talk/subject.rs). Its pictures are drawn off the async workers.
+            let layer = Arc::downgrade(&talk);
+            dialog.attach_subject(Arc::new(
+                move |key: &crate::dialog::TalkKey, said: Option<&crate::talk::Origin>, sees: bool| {
+                    let (layer, key, said) = (layer.upgrade(), key.clone(), said.cloned());
+                    Box::pin(async move {
+                        let layer = layer?;
+                        let drawn = tokio::task::spawn_blocking(move || layer.before(&key, said.as_ref(), sees));
+                        tokio::time::timeout(crate::talk::subject::WAIT, drawn).await.ok()?.ok()?
+                    })
+                },
+            ));
             // A phrase about the works is read by the brain's model before the talk (src/talk/reader.rs).
             talk.set_reader(crate::talk::reader::Reader::new(&talk, &dialog));
             // A talk is remembered while the work asked for in it goes on, and half an hour after.
@@ -1739,7 +1782,7 @@ impl App {
                 catalog.upgrade()?.catchphrases(package, character)
             }));
         }
-        pc.characters(&characters, &settings);
+        pc.characters(&characters, &settings, &voice);
 
         // The connectors (connectors.module.ts): every built-in in the Node order, the model's over the dialog, our
         // voice's over the voice, the MCP servers last, the plugins as one more. The station link gives the Yandex
@@ -1832,10 +1875,32 @@ impl App {
         if let Err(error) = connectors.register(Arc::new(crate::egress::tools::VpnConnector::new(&egress))) {
             tracing::error!("{error}");
         }
-        // Thinking's one-time look in the chat: `show_card` (docs/plans/widgets-apps.md, stage 3).
-        if let Err(error) = connectors.register(Arc::new(crate::mcp::thinking_card::ThinkingCardConnector::new(&talk)))
+        // What takes the pictures and files the cards show: the agents' and the quick model's.
+        let card_media = bus.files().map(|files| {
+            crate::mcp::agent_media::AgentMedia::new(files.places().clone(), crate::computer::own_addresses)
+        });
+        // The quick model's card in the chat: `show_card` (docs/plans/chat-flow.md, section 2), and the card the hub
+        // asks for once when an answer came without one.
         {
-            tracing::error!("{error}");
+            use crate::mcp::thinking_card::{QuickCards, ThinkingCardConnector};
+            let cards = QuickCards::new(card_media.clone());
+            talk.set_cards(crate::talk::card_check::Cards::new(dialog.clone(), cards.clone()));
+            if let Err(error) = connectors.register(Arc::new(ThinkingCardConnector::new(&talk, cards))) {
+                tracing::error!("{error}");
+            }
+        }
+
+        // What an answer shows in the chat: `show_in_chat` (docs/plans/show-in-chat.md).
+        {
+            let show = crate::mcp::show_in_chat::ShowInChatConnector::new(&talk, &bus, card_media.clone());
+            if let Err(error) = connectors.register(Arc::new(show)) {
+                tracing::error!("{error}");
+            }
+            // And what the model itself sees or reads again: `look_at` (docs/plans/chat-attach.md, section 9).
+            let look = crate::mcp::look_at::LookAtConnector::new(&talk, &bus, card_media.clone()).hearing(&speech, &db);
+            if let Err(error) = connectors.register(Arc::new(look)) {
+                tracing::error!("{error}");
+            }
         }
 
         // The home's «Чутьё» with Thinking's words steps first (docs/plans/thinking.md, §13): the computer's channel
@@ -1846,8 +1911,20 @@ impl App {
             use duowave_brain::sense::journal::{Journal, COMPUTER_ROWS, STATION_ROWS};
             // A hub on a speaker asks a computer's local model by its address too (docs/plans/agent-first.md, decision
             // 13): a sleeping computer only makes the step pass.
-            let models: Vec<Arc<dyn duowave_brain::sense::ModelStep>> =
-                vec![Arc::new(SenseStep::seat(&dialog, &settings)), Arc::new(SenseStep::small(&dialog, &settings))];
+            // One reading at the door (docs/plans/sense-decision-models.md, stage Б2) stands before the small step:
+            // a decision model asked a phrase's questions in one request answers the kinds whose check in a reading
+            // passed, and the small step does not ask it the same question again.
+            let readings = talk.readings();
+            let mut models: Vec<Arc<dyn duowave_brain::sense::ModelStep>> = vec![
+                Arc::new(SenseStep::seat(&dialog, &settings)),
+                Arc::new(SenseStep::reading(&dialog, &settings, readings)),
+                Arc::new(SenseStep::small(&dialog, &settings).with_readings(readings)),
+            ];
+            // The decision models tried beside the one in use (docs/plans/sense-decision-models.md, stage А5): a step
+            // for each place in `sense.models.candidates`, off while its place is empty.
+            for slot in 0..duowave_brain::dialog::sense_models::CANDIDATES {
+                models.push(Arc::new(SenseStep::candidate(&dialog, &settings, slot)));
+            }
             crate::first::check_when_new(&dialog, &settings, Some(db.clone()));
             // The seat's checks of `line` and `screen` run as their kinds are first asked, not here.
             talk.set_seat_checks(crate::first::seat_checks(&dialog, &settings, Some(db.clone())));
@@ -1858,6 +1935,8 @@ impl App {
                     .with_journal(Arc::new(Journal::new(db.clone(), rows))),
             )
         };
+        // The talk and Thinking ask this gateway's own; the ears, which know no gateway, the one set last.
+        talk.set_sense(sense.clone());
         duowave_brain::sense::set_home(sense.clone());
         // The home's devices as Thinking asks them: the stations on the line with their rooms, this computer.
         let home_devices = crate::links::thinking::HomeDevices::new(
@@ -1926,7 +2005,8 @@ impl App {
                 over_ssh
             };
             // The station's own chain stands behind the switch too, for the phrases Thinking does not take.
-            let station_door = Arc::new(crate::talk::thinking::DialogThinking::new(dialog.clone(), personas.clone()));
+            let station_door = crate::talk::thinking::DialogThinking::new(dialog.clone(), personas.clone());
+            let station_door = Arc::new(station_door.with_talk(&talk));
             SessionRegistry::new(SessionDeps {
                 codec: Arc::new(AapiCodec::new()),
                 config: Arc::new(config.gateway.clone()),
@@ -1954,7 +2034,9 @@ impl App {
                             settings.clone(),
                             own_parts.clone(),
                         )
-                        .placing(crate::links::thinking::places(&chat, &access)),
+                        .placing(crate::links::thinking::places(&chat, &access))
+                        .planning(crate::links::thinking::planner(&thinking))
+                        .asking(sense.clone()),
                     ),
                     takes: {
                         let settings = settings.clone();
@@ -2232,27 +2314,46 @@ impl App {
         {
             let (first_beside, chats) = (Arc::downgrade(&first), Arc::downgrade(&chat));
             thinking.set_beside(Arc::new(move |phrase: &crate::door::Phrase, principal, asked| {
-                if !asked {
+                let Some(given_up) = asked else {
                     if let Some(first) = first_beside.upgrade() {
-                        first.skip(&phrase.place.device);
+                        first.skip(&crate::talk::thinking::turn_of(phrase).origin);
                     }
                     return;
-                }
+                };
                 let thread = phrase
                     .context
                     .thread
                     .clone()
                     .or_else(|| chats.upgrade()?.main_of(principal).ok().map(|thread| thread.id));
                 if let Some(first) = first_beside.upgrade() {
-                    first.beside(crate::first::Task::of_phrase(phrase, principal), thread);
+                    first.beside(crate::first::Task::of_phrase(phrase, principal, given_up), thread);
                 }
             }));
+            // The same phrase at the door, for its reading (docs/plans/sense-decision-models.md, stage Б1, Б2): the
+            // picture of the moment, and the question its turn will ask beside.
+            let (first_door, chats) = (Arc::downgrade(&first), Arc::downgrade(&chat));
+            thinking.set_at_door(Arc::new(move |phrase: &crate::door::Phrase, principal, asked, cut| {
+                let thread = phrase
+                    .context
+                    .thread
+                    .clone()
+                    .or_else(|| chats.upgrade()?.main_of(principal).ok().map(|thread| thread.id));
+                // Only looked at here, and nothing is begun: its turn brings the word that gives it up.
+                let task = crate::first::Task::of_phrase(phrase, principal, Default::default());
+                first_door.upgrade()?.at_door(&task, thread.as_deref(), asked, cut)
+            }));
+            // The words a task begins with, when a decision model gave it away: it only picks (stage А).
+            let words_by = Arc::downgrade(&dialog);
+            first.set_words(Arc::new(move |question| {
+                let dialog = words_by.upgrade();
+                Box::pin(async move { crate::dialog::sense_models::words(&*dialog?, &question).await })
+            }));
             let first_gate = Arc::downgrade(&first);
-            talk.set_beside(Arc::new(move |device: &str| {
-                let (first, device) = (first_gate.upgrade(), device.to_string());
+            talk.set_beside(Arc::new(move |lane: &str| {
+                let (first, lane) = (first_gate.upgrade(), lane.to_string());
                 Box::pin(async move {
                     match first {
-                        Some(first) => first.gate(&device).await,
+                        Some(first) => first.gate(&lane).await,
                         None => crate::talk::Beside::Free,
                     }
                 })
@@ -2265,18 +2366,29 @@ impl App {
         // Their pictures and files: copies in the work's folder (`files/work/<id>`), taken from https addresses outside
         // the home network or from the built-in agent's shared folders. The folders of the works the table dropped as
         // it opened go now, before any new work.
-        if let Some(files) = bus.files() {
-            let media =
-                crate::mcp::agent_media::AgentMedia::new(files.places().clone(), crate::computer::own_addresses);
-            let kept = talk.works().ids();
+        if let Some(media) = card_media {
+            // The works still kept, and the quick model's cards a chat or a result still shows.
+            let kept = talk.chat().map_or_else(|| Some(Default::default()), |chat| chat.card_folders()).map(|cards| {
+                let mut kept = talk.works().ids();
+                kept.extend(cards);
+                kept
+            });
             // A project's work keeps its cards' files in the project's `output` (docs/plans/projects-board.md,
             // decision 10); the sweep never touches it.
             let layer = Arc::downgrade(&talk);
             media.set_outputs(Box::new(move |work| layer.upgrade()?.output_of(work)));
+            if let Some(given) = talk.chat().and_then(|chat| chat.given().cloned()) {
+                let layer = Arc::downgrade(&talk);
+                let owner_of = move |work: &str| {
+                    let layer = layer.upgrade()?;
+                    Some(layer.chat()?.owner_of_work(&layer.works.get(work)?))
+                };
+                media.set_given(given, Box::new(owner_of));
+            }
             // A device that stepped down as the hub keeps no works: its sweep would take what is left of the home for
             // leftovers of a database that no longer knows it (the hand check of 15.12 lost the works' files so).
             let stepped_down = settings.get(&crate::home::hub_install::HUB_MOVED, None).is_some();
-            let swept = if stepped_down { 0 } else { media.sweep(&kept) };
+            let swept = kept.filter(|_| !stepped_down).map_or(0, |kept| media.sweep(&kept));
             if swept > 0 {
                 tracing::info!(target: "mcp", "{swept} folder(s) of works gone removed with their cards' files");
             }
@@ -2286,6 +2398,11 @@ impl App {
         // (docs/plans/own-agent/result-cards.md, stage 7).
         home_line.set_servers(mcp.clone());
         home_line.set_connectors(&connectors);
+        if let Some(files) = bus.files().filter(|_| !cfg!(feature = "station")) {
+            home_line.set_files(files);
+            // What is said in a film or a recording, for the agents (docs/plans/chat-attach.md, section 10).
+            home_line.set_speech(&speech);
+        }
         // A sheet before an app's tool and «Без вопроса» speak the app's own words, not its ids.
         home_line.set_app_words(&plugins);
         // The home's skills (docs/plans/agent-first.md, §8): `skills/` in the state folder, the build's and «Рецепты».
@@ -2298,6 +2415,12 @@ impl App {
             // The catalog's skill packages (kind `skill`).
             let host = Arc::downgrade(&plugins);
             store.set_catalog(move || host.upgrade().map(|host| host.skill_folders()).unwrap_or_default());
+            let answers = Arc::downgrade(&store);
+            // The talking model's own: the skills made for the talk.
+            if let Err(error) = connectors.register(Arc::new(crate::mcp::talk_skill::TalkSkillConnector::new(&store))) {
+                tracing::error!("{error}");
+            }
+            talk.set_quick_answers(Arc::new(move || answers.upgrade().map(|store| store.quick()).unwrap_or_default()));
             let (log, store_of) = (db.clone(), Arc::downgrade(&store));
             store.on_change(move |name, change, who| {
                 use crate::course::{self, kinds, Event, How};

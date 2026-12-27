@@ -429,8 +429,12 @@ impl Channels for HomeChannels {
         // A work's «Готово»: its station says it and opens its question, as it always did (talk/ready.rs).
         if let Some(work) = item.card.as_ref().and_then(|card| card.get("work")).and_then(|work| work.as_str()) {
             let talk = self.talk.upgrade()?;
-            talk.say_on_station(work.to_string(), true);
-            return Some(format!("speaker:{device}"));
+            // A question of a work that waited long enough (talk/aloud.rs).
+            if let Some(ask) = item.card.as_ref().and_then(|card| card.get("ask")).and_then(|ask| ask.as_str()) {
+                return talk.ask_on_speaker(work, ask, &device).await.then(|| format!("speaker:{device}"));
+            }
+            // Said when it was heard, not when it was asked for (docs/plans/voiced-results.md, rule 4): else the chat has it.
+            return talk.said_on_station(work.to_string(), true).await.then(|| format!("speaker:{device}"));
         }
         let speaker = skills.speaker()?;
         speaker.say(device.clone(), item.text.clone(), None).await.then(|| format!("speaker:{device}"))
@@ -640,7 +644,7 @@ mod tests {
     #[tokio::test]
     async fn a_works_news_on_saturday_waits_for_monday_morning_by_the_wish() {
         use chrono::TimeZone;
-        use duowave_brain::sense::{Answer, By, Journal, Mode, ModelStep, Question};
+        use duowave_brain::sense::{Answer, By, Journal, Missed, Mode, ModelStep, Question};
 
         struct Script;
 
@@ -658,21 +662,21 @@ mod tests {
                 }
             }
 
-            async fn ask(&self, question: &Question) -> Option<Answer> {
+            async fn ask(&self, question: &Question) -> Result<Answer, Missed> {
                 let data = &question.state.data;
-                let wishes = data["wishes"].as_array()?;
+                let wishes = data["wishes"].as_array().ok_or_else(Missed::not_asked)?;
                 let weekend = wishes
                     .iter()
                     .filter_map(|wish| wish.as_str())
                     .any(|wish| wish.to_lowercase().contains("по выходным"));
-                let saturday = data["now"].as_str()?.starts_with("Saturday 2026-12-05");
-                let work = data["from"].as_str()?.starts_with("work-");
+                let saturday = data["now"].as_str().ok_or_else(Missed::not_asked)?.starts_with("Saturday 2026-12-05");
+                let work = data["from"].as_str().ok_or_else(Missed::not_asked)?.starts_with("work-");
                 let (pick, detail) = if weekend && saturday && work {
                     ("later", json!({"until": "2026-12-07 09:00", "why": "по выходным не про работу"}))
                 } else {
                     ("say", json!({}))
                 };
-                Some(Answer {
+                Ok(Answer {
                     pick: Some(pick.into()),
                     p: vec![(pick.into(), 0.9)],
                     detail: Some(detail),

@@ -83,7 +83,7 @@ pub trait CardMaker: Send + Sync {
 /// work this turn (the hand check of 11.12, finding 14; `work_start` refuses it too).
 pub fn whole_of(input: &Input<'_>) -> Option<(ToolBox, Sources)> {
     let made = toolbox_of(input);
-    if !input.parts.talk.quick_on(input.device) {
+    if !input.parts.talk.quick_on(input.origin.lane()) {
         return made;
     }
     let works = super::catalog::builtin("works");

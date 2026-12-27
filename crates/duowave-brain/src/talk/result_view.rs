@@ -11,13 +11,15 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::chat::AppTitle;
+use super::given::Piece;
 use super::layer::TalkLayer;
 use super::origin::{About, Origin, Shown};
-use super::results::{is_file, name_in, Kept, Results, Version, MESSAGE, WINDOW};
+use super::results::{is_file, name_in, Kept, Results, Version, MESSAGE, PAGE, WINDOW};
 use super::search_sources::RESULTS;
 use super::threads::{self, ThreadKind};
 use super::works::made;
 use crate::core::identity::Principal;
+use crate::core::private::Thing;
 use crate::utils::preview;
 
 /// A thing by its id and its name.
@@ -91,6 +93,11 @@ pub struct FileView {
     pub address: Option<String>,
     /// Its bytes can be had: from our copy, or from its place.
     pub there: bool,
+    /// A picture's size in pixels, turned as it is to be seen: its place is held before it comes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wide: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub high: Option<u32>,
 }
 
 /// A card's parts, drawn by the kit.
@@ -149,6 +156,13 @@ pub struct ResultView {
     /// look of its own (result_shots.rs).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub small: bool,
+    /// The person's folder has the file as it was: this version waits for «Заменить в папке» or «Положить рядом»
+    /// (own_files.rs). An opened result tells what changed.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub waits: bool,
+    /// It takes marks (talk/marks.rs): «Отметить» may stand under it wherever it is shown.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mark: bool,
     /// «Убрать» was tapped: it can still be brought back.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub removed: bool,
@@ -164,6 +178,77 @@ pub struct ResultView {
     /// The draft of the Workshop, or the skill's file: where the thing itself lives.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub draft: Option<String>,
+    /// Shown in the chat, and not moved to «Основное» (docs/plans/show-in-chat.md): «Из чата».
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub shown: bool,
+    /// Not kept: shown from where what a tool gave is held, until `until`, ms since the epoch. Only its bytes and its
+    /// words can be asked for, by its `g-…` id.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub passing: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until: Option<u64>,
+    /// Of an answer an app marked private: for this screen alone, written down nowhere.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
+}
+
+/// A picture beside private words, for the screen that asked (docs/plans/show-in-chat.md, section 6a).
+pub fn private(thing: &Thing) -> ResultView {
+    let piece = Piece {
+        id: thing.id.clone(),
+        name: thing.name.clone(),
+        size: thing.size,
+        wide: Some(thing.wide),
+        high: Some(thing.high),
+        owner: String::new(),
+        thread: None,
+        from: thing.from.clone(),
+        at: thing.at,
+        until: thing.until,
+    };
+    ResultView { private: true, ..passing(&piece) }
+}
+
+/// A thing a tool gave, shown while it is held (talk/given.rs).
+pub fn passing(piece: &Piece) -> ResultView {
+    let file = FileView {
+        ext: piece.name.rsplit_once('.').map(|(_, extension)| extension.to_lowercase()).unwrap_or_default(),
+        size: piece.size,
+        look: piece.look(),
+        small: small_of(&piece.name),
+        address: None,
+        there: true,
+        wide: piece.wide,
+        high: piece.high,
+        name: piece.name.clone(),
+    };
+    ResultView {
+        id: piece.id.clone(),
+        kind: made::FILE.into(),
+        title: piece.name.rsplit_once('.').map_or(piece.name.as_str(), |(stem, _)| stem).to_string(),
+        at: piece.at,
+        made_by: None,
+        from: piece.from.clone(),
+        project: None,
+        task: None,
+        work: None,
+        version: 1,
+        newest: 1,
+        fresh: false,
+        small: file.small,
+        waits: false,
+        mark: false,
+        removed: false,
+        file: Some(file),
+        card: None,
+        window: None,
+        text: None,
+        draft: None,
+        shown: false,
+        passing: true,
+        until: Some(piece.until),
+        private: false,
+    }
 }
 
 /// What words point at, for their bubble: a result and a place in it.
@@ -181,6 +266,8 @@ pub struct AboutView {
     pub place: Option<String>,
 }
 
+/// The kinds that take marks: a place on some, words alone on a card and a window.
+const MARKED: [&str; 5] = [made::FILE, PAGE, MESSAGE, made::CARD, WINDOW];
 /// The words of a small view, at most, in characters.
 const HEAD_CHARS: usize = 600;
 
@@ -269,6 +356,8 @@ impl<'a> Views<'a> {
             version: shown,
             newest: kept.version,
             fresh: !kept.seen_by(self.who),
+            waits: is_file(&kept.kind) && shown == kept.version && self.results.waits(kept),
+            mark: self.talk.marks().is_some() && MARKED.contains(&kept.kind.as_str()) && kept.removed_at.is_none(),
             removed: kept.removed_at.is_some(),
             small: file.as_ref().is_some_and(|file| file.small && file.there)
                 || self.results.shot(&kept.id, shown).is_some(),
@@ -281,6 +370,10 @@ impl<'a> Views<'a> {
             window: (kept.kind == WINDOW).then(|| window(kept, data.as_ref(), version)),
             text,
             draft: (made::is_draft(&kept.kind) || kept.kind == made::SKILL).then(|| kept.of.id.clone()),
+            shown: kept.shown,
+            passing: false,
+            until: None,
+            private: false,
         }
     }
 
@@ -305,6 +398,8 @@ impl<'a> Views<'a> {
             small: small_of(&name),
             address: self.results.in_place(kept).then(|| kept.of.id.clone()),
             there: file.is_some(),
+            wide: version.and_then(|version| version.size).map(|(wide, _)| wide),
+            high: version.and_then(|version| version.size).map(|(_, high)| high),
             name,
         }
     }
@@ -340,6 +435,8 @@ fn beginning(text: &str, most: usize) -> String {
 
 /// The text of a result given with the words about it, at most, in characters: the rest is opened when it is needed.
 const POINTED_CHARS: usize = 3_000;
+/// The things of one phrase whose text it gets, at most.
+const POINTED_MOST: usize = 3;
 /// The words of a place pointed at, at most, in characters.
 const PLACE_CHARS: usize = 200;
 
@@ -359,6 +456,14 @@ impl TalkLayer {
         });
         let place = place.filter(|place| !place.text.is_empty() || !place.path.is_empty());
         Some(self.pointed(About { result: kept.id, version, place, words: None }))
+    }
+
+    /// The thing the face names by its ref, `results:r-…`, at its newest version, when it is this person's to see.
+    pub fn about_named(&self, principal: &Principal, named: &str) -> Option<About> {
+        let id = named.trim().trim_matches(['[', ']', '`']);
+        let id = id.strip_prefix(RESULTS).and_then(|id| id.strip_prefix(':')).unwrap_or(id);
+        let version = self.results()?.get(id)?.version;
+        self.pointing(principal, About { result: id.to_string(), version, place: None, words: None })
     }
 
     /// A pointer with its words for a model, as the thing is now.
@@ -408,12 +513,24 @@ impl TalkLayer {
         (!parts.is_empty()).then(|| parts.join("\n"))
     }
 
+    /// What the things its words are about say: a few of them, each its share.
     fn pointed_text(&self, origin: &Origin) -> Option<String> {
-        let about = origin.about.as_ref()?;
+        let mut things: Vec<&About> = Vec::new();
+        for about in origin.things() {
+            if things.iter().all(|known| known.result != about.result) && things.len() < POINTED_MOST {
+                things.push(about);
+            }
+        }
+        let each = POINTED_CHARS / things.len().max(1);
+        let said: Vec<String> = things.iter().filter_map(|about| self.text_pointed(about, each)).collect();
+        (!said.is_empty()).then(|| said.join("\n"))
+    }
+
+    fn text_pointed(&self, about: &About, most: usize) -> Option<String> {
         let results = self.results()?;
         let kept = results.get(&about.result)?;
         let text = results.version(&kept.id, about.version).and_then(|version| results.text_of(&kept, &version))?;
-        let whole = text.chars().count() <= POINTED_CHARS;
+        let whole = text.chars().count() <= most;
         let rest = match whole {
             true => String::new(),
             false => format!(" (its beginning; `open_found` {RESULTS}:{} gives more)", kept.id),
@@ -421,7 +538,7 @@ impl TalkLayer {
         Some(format!(
             "The person has the result «{}» open, and their words are about it. What it says{rest}:\n{}",
             kept.title,
-            beginning(&text, POINTED_CHARS)
+            beginning(&text, most)
         ))
     }
 }

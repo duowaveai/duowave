@@ -87,6 +87,7 @@
   "too_often": "Quá thường xuyên",
   "you_skipped_such": "Bạn đã bỏ qua những tin như vậy",
   "sense_decided": "“Trực giác” đã quyết định",
+  "was_not_heard": "Chưa phát ra tiếng, vẫn có trong chat",
   "delayed_command_can": "Lệnh hoãn chỉ có thể hủy.",
   "no_new_decisions": "Không có quyết định mới trong nhật ký.",
   "sense": "Trực giác",
@@ -120,5 +121,9 @@
   "no_small_model": "Chưa chọn Mô hình nhỏ cho “Sense”.",
   "only_this_computer": "Chỉ Ngôi nhà của chính máy tính này mới đọc được tin nhắn bot của nó.",
   "not_now_why": "không bây giờ: {why}",
-  "computer_is_asleep": "Máy tính đang ngủ. Tôi sẽ làm khi nó thức dậy."
+  "computer_is_asleep": "Máy tính đang ngủ. Tôi sẽ làm khi nó thức dậy.",
+  "not_a_decision_model": "“{model}” không phải là mô hình ra quyết định.",
+  "too_many_candidates": "Chỉ so sánh được tối đa {max} mô hình.",
+  "no_decision_model": "Chưa chọn mô hình ra quyết định.",
+  "decider_has_no_switch": "Mô hình ra quyết định tự bật sau khi vượt qua kiểm tra."
 }

@@ -538,9 +538,11 @@ pub async fn install_engine(context: &JobContext, plan: &InstallPlan) -> Result<
     let check = vec!["-c".to_string(), check_script(engine), arg(&target.join("repo"))];
     let checked = context.run(&python, &check, RunOptions { env: Some(offline), ..RunOptions::default() }).await?;
     let fallback = fits.device.map(|device| device.as_str()).unwrap_or("cpu");
+    // PyTorch names the Mac's video card for every engine; VoXtream3 and CosyVoice speak on the processor there.
+    let found = checked.get("device").and_then(Value::as_str).filter(|device| *device != "mps").unwrap_or(fallback);
     let ready = ReadyInfo {
         engine: engine.id.as_str().into(),
-        device: checked.get("device").and_then(Value::as_str).unwrap_or(fallback).to_string(),
+        device: found.to_string(),
         torch: checked.get("torch").and_then(Value::as_str).unwrap_or(engine.torch).to_string(),
         source,
         installed_at: now_iso(),

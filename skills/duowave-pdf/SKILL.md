@@ -4,6 +4,7 @@ description: Papers to print, sign or send as a PDF
 metadata:
   answer: pdf
   when: the result is a paper to print, sign, hand over or send outside, such as a letter, a contract, an invoice or a handout
+  quick: "a PDF: to print or sign"
 ---
 
 # A paper as a PDF

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::core::danger::YesFrom;
 use crate::core::identity::principal::Restrictions;
 use crate::core::identity::roles::{normalize_role, Role};
 use crate::core::settings::{
@@ -606,6 +607,17 @@ pub const HOUSEHOLD: SettingDefinition<Household> = SettingDefinition {
     },
 };
 
+/// «Кто может разрешать» (docs/plans/dangerous-yes.md): which places besides the window at home may allow a dangerous
+/// step. The rule that reads it is `core::danger::counts`. Changed only by an admin at home
+/// (`PUT /api/v1/household/yes`).
+pub const YES_FROM: SettingDefinition<YesFrom> = SettingDefinition {
+    key: "yes.from",
+    scope: SettingScope::Global,
+    description: "Кто может разрешать опасные шаги",
+    sensitive: false,
+    parse: |value| value.as_object().map(|_| YesFrom::read(value)),
+};
+
 /// A station's voice server addresses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LinkAddresses {
@@ -675,6 +687,16 @@ pub const FIRST_LANGUAGE: SettingDefinition<String> = SettingDefinition {
     parse: |value| value.as_str().and_then(crate::locale::normalize),
 };
 
+/// The language a new home took from the computer's system, while nobody has settled it (`locale::seed_first`): the home
+/// speaks it, and nothing big is fetched for it (`locale::settled`). Forgotten once the panel sets the language.
+pub const LANGUAGE_GUESSED: SettingDefinition<String> = SettingDefinition {
+    key: "language.guessed",
+    scope: SettingScope::Global,
+    description: "Язык нового дома взят у системы, его ещё не подтвердили",
+    sensitive: false,
+    parse: |value| value.as_str().and_then(crate::locale::normalize),
+};
+
 /// The household's country as gateway 0.13.0 kept it (the panel asked): an ISO 3166-1 alpha-2 code or `none`. No longer
 /// asked or written: the app «VPN» keeps the answer as its own setting, and an answer found here moves there once
 /// (src/locale/country.rs).
@@ -694,6 +716,18 @@ pub const KEEP_REQUESTS: SettingDefinition<u32> = SettingDefinition {
     sensitive: false,
     parse: |value| value.as_u64().filter(|days| *days <= 3650).map(|days| days as u32),
 };
+
+/// How much of what was shown in the chat is kept, in GB (docs/plans/show-in-chat.md, section 6): the oldest go first.
+pub const SHOWN_KEEP_GB: SettingDefinition<u32> = SettingDefinition {
+    key: "shown_keep_gb",
+    scope: SettingScope::Global,
+    description: "Сколько места занимает показанное в чате",
+    sensitive: false,
+    parse: |value| value.as_u64().map(|gb| gb as u32).filter(|gb| SHOWN_GB.contains(gb)),
+};
+/// What `SHOWN_KEEP_GB` may be, and what it is when nobody chose.
+pub const SHOWN_GB: &[u32] = &[1, 2, 5, 10, 20, 50];
+pub const SHOWN_GB_USUAL: u32 = 2;
 
 /// A profile's model: the panel's provider and its model id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1552,13 +1586,21 @@ pub const TURBO_SHARES: SettingDefinition<TurboShares> = SettingDefinition {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TalkVoice {
-    /// The talk's two sounds, «слушаю» and «услышала» (Handy's marimba, duowave-ears `channel/mouth.rs`).
+    /// The talk's sounds: the walkie-talkie's «слушаю» and «услышала» (Handy's marimba), a call's start and end
+    /// (duowave-ears `channel/mouth.rs`).
     #[serde(default = "yes")]
     pub sounds: bool,
-    /// How loud they play, in percent of the marimba as made (owner 06.12: «громкость» on «Голос и слух»).
+    /// How loud they play, in percent of the sounds as made (owner 06.12: «громкость» on «Голос и слух»).
     #[serde(default = "full_volume")]
     pub sound_volume: u8,
-    /// Speaking over the computer stops it — once the echo check has passed (К7).
+    /// «Метки в звонке» (docs/plans/call-sounds.md; owner, 26.12): in a call a soft sound tells that the person has
+    /// finished and that they may speak again. Apart from `sounds`.
+    #[serde(default = "yes")]
+    pub marks: bool,
+    /// How loud the marks play, in percent of the marks as made.
+    #[serde(default = "full_volume")]
+    pub marks_volume: u8,
+    /// Speaking over the computer stops it, where the system takes our own sound out of the microphone (К7).
     #[serde(default = "yes")]
     pub barge_in: bool,
     /// The strip over all windows (К8): a thin line at the top of the screen, opening into the island while a talk or
@@ -1598,6 +1640,18 @@ pub struct TalkVoice {
     /// person's words taken into its plan — outside «Разговор» too. Off by default: in «Разговор» they are said anyway.
     #[serde(default)]
     pub step_news: bool,
+    /// «Вопросы программ вслух» (docs/architecture/program-sessions.md): a question a program shows in its own terminal
+    /// is said aloud too, when nobody answered it there for a while. On by default; off, the screens alone show it.
+    #[serde(default = "yes")]
+    pub program_questions: bool,
+    /// «Различать голоса» (docs/plans/voices-apart.md): each phrase heard after the person's own is held against their
+    /// voice, so that a room's talk and a TV stay out of tasks. On by default.
+    #[serde(default = "yes")]
+    pub voices: bool,
+    /// The app's own echo canceller (docs/plans/echo-canceller.md), for the microphones where the system has none; none —
+    /// as the app has it on this system: a Mac has it on, Windows and Linux off, as it is on trial there (the owner, 26.12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canceller: Option<bool>,
 }
 
 impl Default for TalkVoice {
@@ -1605,6 +1659,8 @@ impl Default for TalkVoice {
         TalkVoice {
             sounds: true,
             sound_volume: 100,
+            marks: true,
+            marks_volume: 100,
             barge_in: true,
             strip: true,
             word: false,
@@ -1616,6 +1672,9 @@ impl Default for TalkVoice {
             aloud: true,
             after_answer: false,
             step_news: false,
+            program_questions: true,
+            voices: true,
+            canceller: None,
         }
     }
 }
@@ -1659,8 +1718,36 @@ pub const TALK_KEY: SettingDefinition<String> = SettingDefinition {
     parse: |value| value.as_str().map(str::trim).filter(|key| !key.is_empty()).map(str::to_string),
 };
 
-/// The key the app takes when none was chosen: ⌥Пробел, as in the panel.
-pub const DEFAULT_TALK_KEY: &str = "Alt+Space";
+/// The talk key that needs no permission: the usual one off a Mac, and on a Mac the one that stands in for the right ⌥
+/// until Accessibility lets it be heard. There it is dictation's usual key, which goes before it.
+pub const SPARE_TALK_KEY: &str = "Alt+Space";
+
+/// The key the app takes when none was chosen, as in the panel (the owner, 26.12): on a Mac the right ⌥ alone, elsewhere
+/// ⌥Space (the right Alt types letters on many Windows and Linux keyboards).
+pub fn default_talk_key() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "AltRight"
+    } else {
+        SPARE_TALK_KEY
+    }
+}
+
+/// The modifiers that may be the talk key alone, as the panel and handy-keys both name them.
+pub const LONE_TALK_KEYS: [&str; 3] = ["AltRight", "MetaRight", "ControlRight"];
+
+/// The talk key now: the one chosen, else the usual one. A dictation set on the right ⌥ before it became the talk's
+/// keeps it: talk and dictation never share a key.
+pub fn talk_key(settings: &super::SettingsService) -> String {
+    settings.get(&TALK_KEY, None).unwrap_or_else(|| {
+        // Dictation's setting is defined above the base (duowave-pc): its switch and its key are read as they are stored.
+        let dictation = settings.raw("dictation").unwrap_or_default();
+        let on = dictation.get("on").and_then(Value::as_bool).unwrap_or_default();
+        let its = dictation.get("key").and_then(Value::as_str).filter(|_| on);
+        let usual = default_talk_key();
+        let held = its.is_some_and(|key| key == usual || (usual == "AltRight" && key == "OptRight"));
+        if held { SPARE_TALK_KEY } else { usual }.to_string()
+    })
+}
 
 /// The home's quiet hours (stage 3, «К6»; one setting for everything that speaks first, own-agent.md too): from and
 /// to, minutes after midnight by the device's clock. Then the computer does not speak first: a notification instead.

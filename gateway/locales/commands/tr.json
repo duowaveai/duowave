@@ -86,11 +86,7 @@
       "(müzik|şarkı) aç",
       "çal {query}"
     ],
-    "tale": [
-      "(bana )?(bir )?((uyku|ninni) )?(masal|hikaye|öykü)( {topic} hakkında)?( anlat| oku)?",
-      "{topic} hakkında (bir )?(masal|hikaye|öykü) anlat",
-      "(anlat|oku)( bana)?( bir)? (masal|hikaye|öykü)( {topic} hakkında)?"
-    ],
+    "tale": ["(bana )?(bir )?((uyku|ninni) )?masal(ı)?( {topic} hakkında)? (aç|çal)", "{topic} hakkında (bir )?masal (aç|çal)"],
     "audiobook": [
       "(çal|aç|başlat|koy) (bir )?sesli kitap( ı| yu)?( {query})?",
       "(bir )?sesli kitap( ı| yu)?( {query})?( aç| çal| başlat)?"
@@ -220,7 +216,7 @@
     "radio": ["radyoyu aç", "aç radyo kral pop", "çal show radyosu"],
     "favorites": ["favorilerimi çal", "beğendiklerimi aç"],
     "music": ["biraz müzik çal", "müzik aç"],
-    "tale": ["bana masal anlat", "ejderha hakkında masal anlat"],
+    "tale": ["masal aç", "ejderha hakkında masal çal"],
     "audiobook": ["sesli kitap aç"],
     "weather": ["yarın hava nasıl", "yağmur yağacak mı", "hava durumu"],
     "news": ["haberler neler", "bana haberleri ver", "futbol hakkında haberler"],
@@ -527,6 +523,8 @@
       "list": "Hatırlatıcılar: {items}.",
       "item": "{text}, {when}",
       "cancelled": "Hatırlatıcılar iptal edildi.",
+      "cancelled_one": "Hatırlatıcı iptal edildi: {text}.",
+      "no_such": "Böyle bir hatırlatıcı yok: {text}.",
       "fired": "Hatırlatma: {text}."
     },
     "later": {

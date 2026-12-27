@@ -1,5 +1,6 @@
 // Urdu: a draft by scripts/i18n/draft-panel.mjs from en/results.ts (a person who checked it writes «// checked» here).
 
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/results';
 
@@ -35,14 +36,27 @@ const words: PartialTranslation<typeof ru> = {
     open: (title: string) => `“${title}” کھولیں`,
     fresh: 'ابھی تک نہیں کھولا',
 
-    sorts: { all: 'سب', page: 'صفحات', file: 'فائلیں', plug: 'کنکشنز', chat: 'پیغامات', apps: 'ویجیٹس' },
+    sorts: { main: 'مرکزی', page: 'صفحات', file: 'فائلیں', plug: 'کنکشنز', chat: 'پیغامات', apps: 'ویجیٹس', shown: 'چیٹ سے' },
     sortsLabel: 'کیا دکھائیں',
     none: 'یہاں ابھی کچھ نہیں۔ آپ کے کاموں کی بنائی ہوئی ہر چیز اور چیٹ سے آپ کی رکھی ہوئی چیزیں یہاں آتی ہیں۔',
     noneOfSort: 'اس قسم کی ابھی کوئی چیز نہیں۔',
+    noneShown: 'چیٹ میں دکھائی گئی ہر چیز یہاں ہوگی: اسکرین شاٹ، تصویریں، ویڈیوز اور فائلیں۔',
+    room: (used: string, most: string) => `${most} میں سے ${used} بھرا ہے`,
+    roomTitle: 'دکھائی گئی چیزوں کے لیے جگہ',
+    roomAbout: 'جگہ ختم ہونے پر چیٹ میں دکھائی گئی سب سے پرانی چیزیں پہلے ہٹتی ہیں۔ جو آپ نے “مرکزی” میں رکھا، وہ رہتا ہے اور یہاں شمار نہیں ہوتا۔',
+    roomGoes: (size: string) => `${size} پرانی چیزیں ہٹ جائیں گی`,
+    roomLess: (size: string) => `کم کریں اور ${size} مٹائیں`,
     earlier: 'پہلے والے دکھائیں',
     task: 'اس کام سے',
 
     keep: 'نتیجوں میں رکھیں',
+    keepWords: 'صرف جواب کے الفاظ',
+    keepShownSub: '“مرکزی” میں رکھیں تاکہ وقت کے ساتھ نہ ہٹے',
+    showPicture: 'تصویر دکھائیں',
+    showFile: 'فائل دکھائیں',
+    playFilm: (title: string) => `“${title}” چلائیں`,
+    notHeld: 'اب محفوظ نہیں',
+    heldDay: 'ایک دن رہتا ہے اور نتیجوں میں نہیں جاتا',
     keepSub: 'چیٹ میں یہ دن سمٹ جانے پر بھی یہ رہے گا',
     kept: 'نتیجوں میں ہے',
     keptSub: 'کھولیں',
@@ -105,10 +119,20 @@ const words: PartialTranslation<typeof ru> = {
     sideWidth: 'گفتگو کی چوڑائی',
     changeLabel: (title: string) => `“${title}” میں کیا بدلنا ہے`,
     changeEmpty: 'بتائیں کہ کیا بدلنا ہے۔ تبدیلیاں نئے ورژن کی صورت میں یہاں آئیں گی۔',
-    pick: 'جگہ دکھائیں',
-    picking: 'جگہ دبائیں',
-    unpick: 'جگہ ہٹائیں',
-    spot: 'یہ جگہ',
+    own: {
+        waits: (folder: string, count: number) => (count > 1 ? `“${folder}” میں ابھی پچھلی فائلیں ہیں` : `“${folder}” میں ابھی پچھلی فائل ہے`),
+        changed: 'کیا بدلا',
+        more: (count: number) => `اور ${count} ${plural(count, { one: 'تبدیلی', other: 'تبدیلیاں' })}`,
+        put: 'فولڈر میں بدل دیں',
+        putAll: (count: number) => `سب ${count} بدل دیں`,
+        beside: 'ساتھ رکھ دیں',
+        besideAll: 'نئے فولڈر میں رکھ دیں',
+        anyway: 'پھر بھی بدل دیں',
+        didPut: (count: number) => (count > 1 ? `فولڈر میں بدلی گئیں: ${count}` : 'فولڈر میں بدل دی گئی'),
+        didBeside: (name: string) => `ساتھ میں “${name}” ہے`,
+        back: (count: number) => (count > 1 ? 'پچھلی فائلیں واپس رکھیں' : 'پچھلی فائل واپس رکھیں'),
+        didBack: (count: number) => (count > 1 ? 'فولڈر میں پھر سے پچھلی فائلیں ہیں' : 'فولڈر میں پھر سے پچھلی فائل ہے'),
+    },
     gone: 'یہ نتیجہ اب موجود نہیں۔',
 };
 

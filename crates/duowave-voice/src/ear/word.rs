@@ -23,6 +23,8 @@ pub struct ActivatorSpec {
     pub title: String,
     pub heard: Vec<String>,
     pub character: Option<String>,
+    /// The home's recognition hears the word a second time on a computer, and one that was none closes the listening.
+    pub check: bool,
 }
 
 /// The ways recognition may write one word, at most.

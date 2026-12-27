@@ -38,6 +38,8 @@ const en: Translation<typeof ru> = {
         later: 'Not now',
         putOff: 'Put off',
         unfold: (head: string) => `Unfold: ${head}`,
+        /** Where the home lets no such yes: over the web, on a phone it was taken from. */
+        onlyHome: 'This can be allowed at home, in the DuoWave window.',
         tapOnly: 'By a tap only',
         working: 'Sending the answer…',
     },

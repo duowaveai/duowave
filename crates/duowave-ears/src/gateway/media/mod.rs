@@ -27,9 +27,15 @@ use crate::gateway::media::stream::StreamRelays;
 use crate::platform::http::{ApiError, Caller, Uses, Zone};
 
 pub mod engine;
+pub mod frames;
+#[cfg(target_os = "macos")]
+mod frames_mac;
 pub mod kind;
 pub mod probe;
 pub mod routes;
+pub mod sound;
+#[cfg(target_os = "macos")]
+mod sound_mac;
 pub mod stream;
 
 pub use engine::{Allow, Grant, Link, MediaEngine};

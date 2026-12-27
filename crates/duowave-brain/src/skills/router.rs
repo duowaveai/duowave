@@ -337,6 +337,7 @@ impl Router {
         let built_in = match_quick_command(&input.text)
             .or_else(|| playing.then(|| match_while_playing(&input.text)).flatten())
             .or_else(|| (playing || input.ringing).then(|| match_while_busy(&input.text)).flatten());
+        let built_in = built_in.filter(|rule| !(input.model.enabled && self.left_to_model(&rule.intent, input)));
         // The open door of the workshop takes the phrase before the built-in rules, the station's controls apart.
         let controls = built_in.as_ref().is_some_and(|rule| STATION_CONTROLS.contains(&rule.intent.capability));
         let first = (!controls).then(|| self.first_rules(input)).flatten();
@@ -372,6 +373,14 @@ impl Router {
         Decision::Unsupported {
             capability: CapabilityName::Chat,
             reason: "no dialog model (DIALOG_PROVIDER=none)".into(),
+        }
+    }
+
+    /// A quick rule's intent our skill would rather the model answered, when it is ours to serve.
+    fn left_to_model(&self, intent: &Intent, input: &RouteInput) -> bool {
+        match self.resolve(intent, input.yandex_available, input.principal.as_ref()) {
+            Resolution::Own(skill) => skill.leaves_to_model(intent),
+            _ => false,
         }
     }
 

@@ -489,6 +489,8 @@ pub struct PluginHost {
     devices: std::sync::OnceLock<Arc<dyn crate::door::Devices>>,
     /// The way to the screens for an app's answer that asks for its page (page.rs). Set once the chat stands.
     screens: std::sync::OnceLock<super::page::Screens>,
+    /// Where an app's answer shows its files (show.rs). Set once the chat stands.
+    pub(super) show: std::sync::OnceLock<super::show::ShowLinks>,
 }
 
 /// The gateway's own packages of an earlier build that are not among `kept` go whole (`bundled::retire`): folder, row,
@@ -590,6 +592,7 @@ impl PluginHost {
             wake_offer: std::sync::OnceLock::new(),
             devices: std::sync::OnceLock::new(),
             screens: std::sync::OnceLock::new(),
+            show: std::sync::OnceLock::new(),
             config,
             db,
             settings,
@@ -1658,7 +1661,7 @@ impl PluginHost {
         let _ = self.cloud_model.set(cloud);
     }
 
-    fn model_in_cloud(&self) -> bool {
+    pub(super) fn model_in_cloud(&self) -> bool {
         self.cloud_model.get().is_some_and(|cloud| cloud())
     }
 
@@ -3538,13 +3541,26 @@ impl PluginHost {
                             if let Some(asked) = host.question(&plugin, capability, &answer, &context) {
                                 return asked.map_err(anyhow::Error::from);
                             }
+                            // Its files: for a talk of ours alone, which has a chat to show them in.
+                            let mut shows = match context.told.is_talk() {
+                                true => {
+                                    let on_screen = context.ear.is_none();
+                                    host.shows(&plugin, &mut answer, Some(&context.principal), on_screen).await
+                                }
+                                false => Default::default(),
+                            };
+                            let things = std::mem::take(&mut shows.things);
                             if let Some(words) = host.for_the_person(&plugin, &answer, &context.told) {
+                                context.told.beside(things);
                                 return Ok(words);
                             }
                             let answer = host.for_the_talk(&plugin, answer, &context.told);
+                            context.told.beside(things);
+                            context.told.gave(shows.pieces.clone(), std::mem::take(&mut shows.pictures));
                             // An act that did nothing is a failed call: the model, the journal and the sheet
                             // read it as not done (`ModelWords`: the words, and the receipt `refused`).
                             host.act(&plugin, capability, answer, on_screens, context.ear.as_ref(), &away)
+                                .map(|text| shows.named(text))
                                 .map_err(anyhow::Error::from)
                         })
                     }),

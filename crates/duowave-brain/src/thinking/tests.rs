@@ -128,6 +128,7 @@ fn notice(id: &str) -> Outside {
         to: Some(Hint { device: Some("computer".into()), ..Hint::default() }),
         until: None,
         expects: Expects::Free,
+        waited: false,
     }))
 }
 
@@ -156,6 +157,33 @@ async fn a_notice_is_said_once_by_the_thinking_that_stands_for_its_device_now() 
     assert_eq!(next, notice("work:2"));
     let more = futures::FutureExt::now_or_never(heard.next());
     assert!(more.is_none(), "the other's notice of the same work is not said twice");
+}
+
+/// docs/plans/voiced-results.md: a phone is no station. Its notices are the talk layer's, whoever stands for the
+/// computer and the stations, and what became of one goes back there.
+#[tokio::test]
+async fn a_phone_s_notice_is_the_talk_layer_s() {
+    let (talk, ours) = (Arc::new(Script::saying("talk")), Arc::new(Script::saying("ours")));
+    let switch = Switch::new(talk.clone(), ours.clone(), settings());
+    let mut heard = switch.notices();
+    let to = |device: &str| {
+        let mut outside = notice("work:1");
+        if let Unasked::Notice(notice) = &mut outside.what {
+            notice.to = Some(Hint { device: Some(device.into()), ..Hint::default() });
+        }
+        outside
+    };
+    talk.notice(to("kitchen"));
+    talk.notice(to("phone:p1"));
+    let first = futures::FutureExt::now_or_never(heard.next()).flatten();
+    assert_eq!(first, Some(to("phone:p1")), "said into the call; the station's is ours by default");
+    switch.tell(News::new(Told::Delivered {
+        notice: Some("work:1".into()),
+        outcome: door::Delivery::Said,
+        device: "phone:p1".into(),
+        heard: None,
+    }));
+    assert_eq!((ours.news().len(), talk.news().len()), (0, 1));
 }
 
 #[tokio::test]
@@ -332,16 +360,16 @@ impl crate::sense::ModelStep for ScreenModel {
         }
     }
 
-    async fn ask(&self, _question: &crate::sense::Question) -> Option<crate::sense::Answer> {
+    async fn ask(&self, _question: &crate::sense::Question) -> Result<crate::sense::Answer, crate::sense::Missed> {
         self.asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Some(crate::sense::Answer {
+        Ok(crate::sense::Answer {
             pick: Some(self.pick.into()),
             p: vec![(self.pick.into(), self.p)],
             ..crate::sense::Answer::default()
         })
     }
 
-    fn threshold(&self, _lang: &str) -> f32 {
+    fn threshold(&self, _kind: crate::sense::Kind, _lang: &str) -> f32 {
         0.5
     }
 }
@@ -367,7 +395,7 @@ async fn a_phrase_said_on_this_computer_goes_to_the_screen_part_when_screen_is_s
             Arc::new(move || on.load(Ordering::SeqCst))
         };
         parts.add("touch", super::Part { thinking: screen, called: None, meant: Some(meant) });
-        (Switch::with_parts(talk, ours, settings(), parts).with_sense(sense), model)
+        (Switch::with_parts(talk, ours, settings(), parts).asking(sense), model)
     };
     let mail = |turn: &str, kind: Kind| {
         let mut phrase = phrase(turn, kind, true);
@@ -407,4 +435,66 @@ async fn a_phrase_said_on_this_computer_goes_to_the_screen_part_when_screen_is_s
     let (off, model) = switch(Mode::On, "screen", 0.95);
     assert_eq!(said(off.phrase(mail("t-6", Kind::Computer))).await, ["ours"], "the part off");
     assert_eq!(model.asked.load(Ordering::SeqCst), 0);
+}
+
+/// One reading for a phrase is planned at the door (stage Б2 of docs/plans/sense-decision-models.md): the switch
+/// calls the planner for every phrase, once, before `screen` is asked, with whether the phrase goes to our Thinking
+/// and with `screen`'s question when the switch asks it. A phrase said to a second agent or to a part by its words
+/// is not ours; a phone's phrase has no question of the screen.
+#[tokio::test]
+async fn every_phrase_is_planned_at_the_door_before_the_screen_is_asked() {
+    use crate::sense::{Mode, Sense};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let model = Arc::new(ScreenModel { mode: Mode::On, pick: "other", p: 0.95, asked: AtomicUsize::new(0) });
+    let sense = Arc::new(Sense::new(Vec::new()).with_models(vec![model.clone()]));
+    let (talk, ours) = (Arc::new(Script::saying("talk")), Arc::new(Script::saying("ours")));
+    let parts = Arc::new(super::OwnParts::default());
+    let called = Arc::new(|text: &str| text.starts_with("на компьютере"));
+    let meant = Arc::new(|| true);
+    let screen = Arc::new(Script::saying("screen"));
+    parts.add("touch", super::Part { thinking: screen, called: Some(called), meant: Some(meant) });
+    // What the planner saw: the turn, whether it is ours, the screen's question, and how often the model had been
+    // asked by then.
+    type Seen = (String, bool, Option<crate::sense::Question>, usize);
+    let seen: Arc<std::sync::Mutex<Vec<Seen>>> = Arc::default();
+    let planner: super::Planner = {
+        let (seen, model) = (seen.clone(), model.clone());
+        Arc::new(move |phrase: &Phrase, ours: bool, screen: Option<&crate::sense::Question>| {
+            let asked = model.asked.load(Ordering::SeqCst);
+            seen.lock().unwrap().push((phrase.turn.clone(), ours, screen.cloned(), asked));
+        })
+    };
+    let switch = Switch::with_parts(talk, ours, settings(), parts).asking(sense).planning(planner);
+    switch.add_agent("agent:hermes", Arc::new(Script::saying("hermes")));
+
+    let mut mail = phrase("t-1", Kind::Computer, true);
+    mail.text = "Ответь на последнее письмо в Почте".into();
+    assert_eq!(said(switch.phrase(mail)).await, ["ours"]);
+    assert_eq!(said(switch.phrase(phrase("t-2", Kind::Phone, true))).await, ["ours"]);
+    let mut to_hermes = phrase("t-3", Kind::Computer, true);
+    to_hermes.to.agent = Some("agent:hermes".into());
+    assert_eq!(said(switch.phrase(to_hermes)).await, ["hermes"]);
+    let mut by_words = phrase("t-4", Kind::Computer, true);
+    by_words.text = "на компьютере открой почту".into();
+    assert_eq!(said(switch.phrase(by_words)).await, ["screen"]);
+
+    let seen = seen.lock().unwrap().clone();
+    let turns: Vec<(&str, bool, bool, usize)> =
+        seen.iter().map(|(turn, ours, screen, asked)| (turn.as_str(), *ours, screen.is_some(), *asked)).collect();
+    assert_eq!(
+        turns,
+        [
+            // Planned before `screen` was asked of it: the model had not been asked yet.
+            ("t-1", true, true, 0),
+            ("t-2", true, false, 1),
+            ("t-3", false, false, 1),
+            ("t-4", false, false, 1),
+        ]
+    );
+    // The question the planner got is the one the switch then asked: the phrase, its device, the turn it is about.
+    let question = seen[0].2.clone().unwrap();
+    assert_eq!(question.kind, crate::sense::Kind::Screen);
+    assert_eq!(question.text, "Ответь на последнее письмо в Почте");
+    assert_eq!((question.device.as_deref(), question.about.as_deref()), (Some("computer"), Some("t-1")));
+    assert_eq!(model.asked.load(Ordering::SeqCst), 1);
 }

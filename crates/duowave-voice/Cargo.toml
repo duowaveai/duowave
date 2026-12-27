@@ -13,6 +13,8 @@ station = ["duowave-base/station"]
 # Silero VAD on ONNX Runtime (a prebuilt library, downloaded at build time; the hearing core's vad/): PC builds only.
 # Without it VAD_ENGINE=silero falls back to the energy VAD.
 silero = ["duowave-hearing/silero"]
+# Whose voice a phrase was said in (the hearing core's voices/): every build for a computer.
+voices = ["duowave-hearing/voices"]
 # What the tests of the crates above take from this one (the voice lab's and the recognition's stand-ins).
 testing = ["duowave-base/testing"]
 

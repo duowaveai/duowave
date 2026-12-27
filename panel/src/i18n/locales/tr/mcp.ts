@@ -15,6 +15,7 @@ const tr: PartialTranslation<typeof ru> = {
     toolsSummary: (on: number, total: number) => `Açık araçlar: ${on} / ${total}`,
     toolsChanged: (n: number) => `Değişen: ${n}`,
     instructionsWait: 'Talimat onay bekliyor',
+    windowsWait: 'Pencereler onay bekliyor',
 
     addTitle: 'MCP sunucusu ekle',
     addAbout: 'Hazır olanlar zaten test edildi. Kendi sunucularınızı kendi kararınızla bağlarsınız.',
@@ -158,6 +159,10 @@ const tr: PartialTranslation<typeof ru> = {
     windowNotRead: 'Pencerenin adresleri açılınca bilinir.',
     windowAsked: (list: string) => `Pencere yeni adresler istiyor: ${list}. O zamana kadar onsuz çalışır.`,
     windowApprove: 'Adreslere izin ver',
+    windowWaits: 'Bu aracın artık bir penceresi var. Siz izin verene kadar araç sözle yanıt verir.',
+    windowAllow: 'Pencereye izin ver',
+    serverWindows: 'Bu sunucunun pencereleri var. Pencerelerle birlikte araçlarını da değiştirdiği için şimdilik sözle yanıt veriyor. Pencereler gösterilince değişen araçları yeniden açın.',
+    serverWindowsShow: 'Pencereleri göster',
     tryIt: 'Dene',
     argsLabel: (title: string) => `${title} değişkenleri`,
     call: 'Çağır',

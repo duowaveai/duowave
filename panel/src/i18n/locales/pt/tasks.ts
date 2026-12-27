@@ -27,6 +27,21 @@ const words: PartialTranslation<typeof ru> = {
         checked: 'Conferida',
     },
 
+    doing: {
+        think: 'Pensando',
+        search: 'Buscando na internet',
+        fetch: (site: string) => `Lendo ${site}`,
+        page: 'Lendo uma página',
+        read: 'Vendo os arquivos',
+        edit: 'Preparando o arquivo',
+        execute: 'Calculando e conferindo',
+        connection: (name: string) => `Consultando: ${name}`,
+        plan: 'Montando um plano',
+        write: 'Escrevendo a resposta',
+        other: 'Trabalhando nisso',
+        long: 'Preciso de um tempo',
+    },
+
     groups: { waits: 'Precisa de você', check: 'Pronta para conferir', goes: 'Funcionando', today: 'Concluídas hoje' },
     canDo: 'Posso fazer isto',
     list: 'Lista de tarefas',

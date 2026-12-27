@@ -26,6 +26,7 @@
   "no_access_to": "Mikrofona erişim yok. DuoWave için izin verin: «Sistem Ayarları» → «Gizlilik ve Güvenlik» → «Mikrofon».",
   "there_is_nobody": "Dinleyecek kimse yok: «Duyma» ayarlanmamış. «Ayarlar» → «Mikrofon» içinde seçilir.",
   "waiting": "Bekliyorum.",
+  "did_not_catch": "Anlaşılmadı.",
   "computer_is_in": "Bilgisayar şu an bir konuşmada: biraz sonra denetleyin.",
   "computer_has_no": "Bilgisayarın kendi sesi yok: «Ses» içinde birini seçin.",
   "checking_whether_i": "Kendimi duyuyor muyum, denetliyorum. Bir, iki, üç.",

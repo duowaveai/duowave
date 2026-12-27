@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use serde::Serialize;
 
 use super::front::App;
-use crate::dictation::port::{Field, Outcome};
+use crate::dictation::port::{Field, Outcome, LOOK, SCREEN};
 use crate::talk::acts::ActBy;
 
 /// The border around the screen while a work holds it (the owner, 16.12: «чтобы было более явно»): DuoWave sees and
@@ -286,7 +286,7 @@ pub async fn type_text(text: &str) -> Result<Typed, String> {
     let port = crate::dictation::port::port().ok_or_else(|| crate::tr!(touch::only_app_types))?;
     let text = text.to_string();
     tokio::task::spawn_blocking(move || {
-        let field = port.field();
+        let field = port.field(SCREEN);
         // Where Dictation cannot tell the field, the desktop's accessibility layer may.
         let read = if field == Field::Unreadable { self::port().and_then(|port| port.focused()) } else { None };
         let role = read.map(|element| element.role).unwrap_or_default();
@@ -297,10 +297,28 @@ pub async fn type_text(text: &str) -> Result<Typed, String> {
             }
             _ => {}
         }
-        typed(port.insert(&text, true), role == TERMINAL_ROLE)
+        let outcome = port.insert(SCREEN, &text, true);
+        port.forget(SCREEN);
+        typed(outcome, role == TERMINAL_ROLE)
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/// Whether a picture of the screen may have a password on it now: the keys are in a password field, or a keeper of
+/// passwords is in front. Not known without the app's eyes: then it may.
+pub async fn secret_in_front(front: Option<&App>) -> bool {
+    if front.is_some_and(|app| super::programs::is(super::programs::Kind::Passwords, &app.bundle)) {
+        return true;
+    }
+    let Some(port) = crate::dictation::port::port() else { return true };
+    let password = move || {
+        let field = port.field(LOOK);
+        port.forget(LOOK);
+        let read = if field == Field::Unreadable { self::port().and_then(|port| port.focused()) } else { None };
+        field == Field::Password || read.is_some_and(|element| element.role == PASSWORD_ROLE)
+    };
+    tokio::task::spawn_blocking(password).await.unwrap_or(true)
 }
 
 /// AT-SPI's words, the only ones `TouchPort::focused` is asked for.

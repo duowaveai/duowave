@@ -6,12 +6,14 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { api, type PathKind, type PathStage, type PathStep, type RunPath, type TaskRow } from '../api';
+import type { OpenResult } from '../chat/open';
 import { currentStage, pathOf, piecesOf, shownSteps, stageView, toneOfPath, underWay, workedBy, type StageView } from '../chat/path';
 import { tr } from '../i18n';
 import { KApps, KChat, KCheck, KChevron, KChevronDown, KClose, KEdit, KInfo, KPause, KPlay, KSearch, KShield, KSparkle, KSpot, type KIcon } from '../kit/icons';
 import { IconButton } from '../kit/parts';
 import { ScreenOrb } from '../kit/screen-orb';
 import { usePoll } from '../poll';
+import { ShownThings } from '../results/shown';
 import { tookFor } from '../shell/spans';
 import { onPathMove } from '../voice/works';
 import { GoButton, HaltButtons, useTaskActs } from './task-row';
@@ -87,9 +89,9 @@ function useWhole(line: RunPath, on: boolean): { path: RunPath; failed: boolean;
 
 /**
  * The card. `row`: the task as it stands now, on the last run's card only: what can be done with it. `onOpen` leads to
- * the task; none in its own talk.
+ * the task; none in its own talk. `open`: its last screenshot.
  */
-export function RunPathCard({ line, row, current = false, onOpen }: { line: RunPath; row?: TaskRow; current?: boolean; onOpen?: () => void }) {
+export function RunPathCard({ line, row, current = false, onOpen, open }: { line: RunPath; row?: TaskRow; current?: boolean; onOpen?: () => void; open: OpenResult }) {
     const t = tr.tasks.path;
     // What the person pressed; none: open while the run goes. It is asked anew when the run ends.
     const [asked, setAsked] = useState<{ open: boolean; live: boolean } | null>(null);
@@ -125,6 +127,7 @@ export function RunPathCard({ line, row, current = false, onOpen }: { line: RunP
             <div class={`k-path-fold${wants ? ' is-open' : ''}`} inert={!wants}>
                 <div>{wants || live || asked ? <Way path={path} failed={failed} again={again} /> : null}</div>
             </div>
+            {path.frame && !live && <ShownThings results={[path.frame]} open={open} />}
             <footer class="k-path-foot">
                 <span>{facts}</span>
                 {(path.stages.length > 0 || path.end) && (

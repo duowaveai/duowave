@@ -87,6 +87,7 @@
   "too_often": "Masyadong madalas",
   "you_skipped_such": "Nilaktawan mo ang ganitong mga mensahe",
   "sense_decided": "Desisyon ng «Sense»",
+  "was_not_heard": "Hindi narinig, nasa chat pa rin",
   "delayed_command_can": "Ang naka-delay na command ay pwede lang i-cancel.",
   "no_new_decisions": "Walang bagong desisyon sa event log.",
   "sense": "Sense",
@@ -120,5 +121,9 @@
   "no_small_model": "Walang napiling maliit na Model para sa «Sense».",
   "only_this_computer": "Ang messages ng bot ng computer na ito ay binabasa lang ng sarili nitong Home.",
   "not_now_why": "hindi ngayon: {why}",
-  "computer_is_asleep": "Natutulog ang computer. Gagawin ko kapag gumising na ito."
+  "computer_is_asleep": "Natutulog ang computer. Gagawin ko kapag gumising na ito.",
+  "not_a_decision_model": "Hindi Decision Model ang “{model}”.",
+  "too_many_candidates": "Hanggang {max} Model lang ang pwedeng ihambing.",
+  "no_decision_model": "Walang napiling Decision Model.",
+  "decider_has_no_switch": "Nag-o-on nang mag-isa ang Decision Model kapag pumasa ito sa check."
 }

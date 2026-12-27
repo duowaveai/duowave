@@ -249,6 +249,12 @@ mod claude {
             }
             _ => {}
         }
+        // A closed session gone on with in the background (works/plugs/sessions): its arguments, one JSON list a line.
+        if args.iter().any(|arg| arg == "--bg") {
+            stub.append("resumed.log", &json!(args).to_string());
+            println!("backgrounded · 0a1b2c3d");
+            return ExitCode::SUCCESS;
+        }
         let (session, allowed) = read_args(args);
         let mut prompt = String::new();
         let _ = std::io::stdin().read_to_string(&mut prompt);

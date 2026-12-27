@@ -15,6 +15,7 @@ const pt: PartialTranslation<typeof ru> = {
     toolsSummary: (on: number, total: number) => `Ferramentas ligadas: ${on} de ${total}`,
     toolsChanged: (n: number) => `Alteradas: ${n}`,
     instructionsWait: 'A instrução aguarda aprovação',
+    windowsWait: 'As janelas aguardam aprovação',
 
     addTitle: 'Adicionar um servidor MCP',
     addAbout: 'Os prontos já foram testados. Os seus você conecta por sua conta e risco.',
@@ -158,6 +159,10 @@ const pt: PartialTranslation<typeof ru> = {
     windowNotRead: 'Os endereços da janela serão conhecidos quando ela abrir.',
     windowAsked: (list: string) => `A janela pede novos endereços: ${list}. Até lá, ela funciona sem eles.`,
     windowApprove: 'Permitir os endereços',
+    windowWaits: 'Esta ferramenta agora tem uma janela. Até você permitir, a ferramenta responde com palavras.',
+    windowAllow: 'Permitir a janela',
+    serverWindows: 'Este servidor tem janelas. Com elas, ele também muda as ferramentas, por isso responde com palavras por enquanto. Quando as janelas aparecerem, ligue de novo as ferramentas que mudaram.',
+    serverWindowsShow: 'Mostrar janelas',
     tryIt: 'Testar',
     argsLabel: (title: string) => `Argumentos de ${title}`,
     call: 'Chamar',

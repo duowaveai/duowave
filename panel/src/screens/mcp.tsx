@@ -57,15 +57,24 @@ function pairs(text: string, separator: '=' | ':'): Record<string, string> {
     return out;
 }
 
+/** How many of a server's tools are on. One only for its windows is nobody's to turn on, so it does not count. */
+function toolsLine(server: McpServer): string {
+    const own = server.tools.filter((tool) => !tool.appOnly);
+    return tr.mcp.toolsSummary(own.filter((tool) => tool.on).length, own.length);
+}
+
+/** A window of this server waits for «Разрешить окно» or «Показывать окна». */
+export const windowsWait = (server: McpServer): boolean => !!server.windowsWait || server.tools.some((tool) => tool.window?.waits);
+
 /** A server in a row: its tools when it works, else its trouble or where it is. */
 export function serverLine(server: McpServer): string {
     const t = tr.mcp;
     if (server.state !== 'ready') return server.detail ?? whereOf(server);
-    const on = server.tools.filter((tool) => tool.on).length;
     const changed = server.tools.filter((tool) => tool.changed).length;
-    const parts = [t.toolsSummary(on, server.tools.length)];
+    const parts = [toolsLine(server)];
     if (changed) parts.push(t.toolsChanged(changed));
     if (server.instructions.text && !server.instructions.approved) parts.push(t.instructionsWait);
+    if (windowsWait(server)) parts.push(t.windowsWait);
     return parts.join('. ');
 }
 
@@ -749,7 +758,6 @@ export function McpServerWindow({
     const askSecret = guide ? guide.secret : true;
     const askTenant = !!guide?.tenant;
     const keyReady = !!keyId.trim() && (!guide?.secret || !!keySecret.trim());
-    const toolsOn = server.tools.filter((tool) => tool.on).length;
     // What waits for «Сохранить»: the hint to the model and the new values of keys.
     const secretChange: McpServerInput = {};
     for (const secret of server.secrets) {
@@ -930,8 +938,22 @@ export function McpServerWindow({
                                 </div>
                             </WinSection>
                         )}
+                        {server.windowsWait && (
+                            <WinSection title={t.windowsTitle} aside={<Chip tone="warn">{t.awaitsApproval}</Chip>} group>
+                                <div class="k-set-agent-tool">
+                                    <p class="k-field-note">{t.serverWindows}</p>
+                                    {mayManage && (
+                                        <div class="k-set-agent-actions">
+                                            <Button size="sm" busy={busy === 'windows'} onClick={() => void act('windows', () => api.updateMcpServer(server.id, { windows: true }))}>
+                                                {t.serverWindowsShow}
+                                            </Button>
+                                        </div>
+                                    )}
+                                </div>
+                            </WinSection>
+                        )}
                         {server.tools.length > 0 && (
-                            <WinSection title={t.tools} aside={t.toolsSummary(toolsOn, server.tools.length)} group>
+                            <WinSection title={t.tools} aside={toolsLine(server)} group>
                                 {server.tools.map((tool) => (
                                     <ToolBlock
                                         key={tool.name}
@@ -1115,9 +1137,41 @@ export function McpServerWindow({
 /**
  * A tool's window: the addresses its page reaches, and those it asks for anew. A tool that is off approves what its
  * page declares when it is turned on; one that is on (or only for windows) shows the new ones and «Разрешить адреса».
+ * A window that came to a tool turned on without it waits for «Разрешить окно», its addresses with it.
  */
-function ToolWindow({ shown, approves, mayApprove, busy, onApprove }: { shown: McpToolWindow; approves: boolean; mayApprove: boolean; busy: boolean; onApprove: () => void }) {
+function ToolWindow({
+    shown,
+    approves,
+    mayApprove,
+    busy,
+    onApprove,
+    onAllow,
+}: {
+    shown: McpToolWindow;
+    approves: boolean;
+    mayApprove: boolean;
+    busy: boolean;
+    onApprove: () => void;
+    onAllow: () => void;
+}) {
     const t = tr.mcp;
+    if (shown.waits) {
+        return (
+            <>
+                <Note tone="warn">
+                    <span role="status">{t.windowWaits}</span>
+                </Note>
+                <p class="k-field-note">{!shown.read ? t.windowNotRead : shown.domains.length > 0 ? t.windowAddresses(formatList(shown.domains)) : t.windowNoAddresses}</p>
+                {mayApprove && (
+                    <div class="k-set-agent-actions">
+                        <Button size="sm" busy={busy} onClick={onAllow}>
+                            {t.windowAllow}
+                        </Button>
+                    </div>
+                )}
+            </>
+        );
+    }
     if (!shown.read) return <p class="k-field-note">{t.windowNotRead}</p>;
     const reach = approves ? shown.domains.filter((domain) => shown.approved.includes(domain)) : shown.domains;
     const asked = approves ? shown.domains.filter((domain) => !shown.approved.includes(domain)) : [];
@@ -1198,6 +1252,7 @@ function ToolBlock({
                     mayApprove={mayManage && ready}
                     busy={busy === `domains:${tool.name}`}
                     onApprove={() => onSet(`domains:${tool.name}`, { domains: true })}
+                    onAllow={() => onSet(`domains:${tool.name}`, { on: true })}
                 />
             )}
             {tool.changed && (

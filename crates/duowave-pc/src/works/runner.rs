@@ -2,8 +2,8 @@
 //! run → the notes said on the way, each a new run in the same session → a commit if the agent left changes → the
 //! branch into the folder → the folder's checks → the end. A short limit of the service is waited out and tried again
 //! (1, 5, 15 minutes); a plan's limit is waited for until it resets — the person is asked «подождать или
-//! остановить?», and silence waits. A key without money and an agent not signed in end it «не доделано» with honest
-//! words. Each run is one deal of the router.
+//! остановить?», and silence waits. An agent signed out is waited for too, until the person signs in (signin.rs). A key
+//! without money ends it «не доделано» with honest words. Each run is one deal of the router.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -113,7 +113,18 @@ impl FolderWorks {
         let Some(harness) = self.harness(&record.agent) else {
             return Came::why(State::Failed, FolderWhy::NoAgent, Some(crate::tr!(works::agent_is_gone)));
         };
-        let ready = harness.ready().await;
+        // How many times it waited for the agent's sign-in: a refusal right after one ends the work, so it never loops.
+        let mut signins = 0u32;
+        let mut ready = harness.ready().await;
+        if matches!(ready.not, Some(NotReady::SignedOut { .. })) {
+            if let Some(signin) = Self::waits_signin(harness.as_ref()) {
+                signins += 1;
+                if !self.wait_signin(id, &mut record, &signin, harness.as_ref(), going).await {
+                    return Came::of(State::Stopped);
+                }
+                ready = harness.ready().await;
+            }
+        }
         if let Some(not) = &ready.not {
             let (why, words) = not_ready_words(not);
             return Came::why(State::Failed, why, Some(words).filter(|words| !words.is_empty()));
@@ -254,7 +265,17 @@ impl FolderWorks {
             read_only: false,
             bench: None,
         };
-        let session = match harness.open(open).await {
+        let mut opened = harness.open(open.clone()).await;
+        let refused = signins == 0 && matches!(opened, Err(NotOpened::Auth(_)));
+        if let Some(signin) = Self::waits_signin(harness.as_ref()).filter(|_| refused) {
+            signins += 1;
+            if !self.wait_signin(id, &mut record, &signin, harness.as_ref(), going).await {
+                self.end_run(id, &run, "stopped", None, None, &log);
+                return Came::of(State::Stopped);
+            }
+            opened = harness.open(open).await;
+        }
+        let session = match opened {
             Ok(session) => session,
             Err(not) => {
                 log.step(
@@ -327,6 +348,7 @@ impl FolderWorks {
                     }
                     Ended::Stopped => break Came::of(State::Stopped),
                     Ended::Limit { until } => {
+                        signins = 0;
                         limits += 1;
                         if limits > LIMIT_TIMES {
                             break Came::why(State::Unfinished, FolderWhy::Limit, end.error.clone());
@@ -350,7 +372,16 @@ impl FolderWorks {
                         Some((resume.to_string(), What::Resume))
                     }
                     Ended::Billing => break Came::why(State::Unfinished, FolderWhy::Billing, end.error.clone()),
-                    Ended::Auth => break Came::why(State::Unfinished, FolderWhy::Auth, end.error.clone()),
+                    Ended::Auth => {
+                        let Some(signin) = Self::waits_signin(harness.as_ref()).filter(|_| signins == 0) else {
+                            break Came::why(State::Unfinished, FolderWhy::Auth, end.error.clone());
+                        };
+                        signins += 1;
+                        if !self.wait_signin(id, &mut record, &signin, harness.as_ref(), going).await {
+                            break Came::of(State::Stopped);
+                        }
+                        Some((resume.to_string(), What::Resume))
+                    }
                     Ended::Budget if hit => Some((resume.to_string(), What::Resume)),
                     Ended::Budget => break Came::why(State::Unfinished, FolderWhy::Budget, end.error.clone()),
                     Ended::Turns => break Came::why(State::Unfinished, FolderWhy::Turns, end.error.clone()),
@@ -755,7 +786,7 @@ impl FolderWorks {
     }
 
     /// The work's model and set as kept now: a set switched while it waited (stage 5 of docs/plans/work-systems.md).
-    fn refresh_model(&self, record: &mut Record) {
+    pub(super) fn refresh_model(&self, record: &mut Record) {
         if let Some(fresh) = self.record(&record.id) {
             record.model = fresh.model;
             record.model_set = fresh.model_set;

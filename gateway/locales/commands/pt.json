@@ -89,7 +89,7 @@
       "(toca|liga|põe) (umas )?(músicas|canções|uma canção|uma faixa|a minha playlist|uma playlist|a playlist)( {query})?",
       "toca (umas )?{query}"
     ],
-    "tale": ["(conta|lê|toca)( me|-me)? (um|uma) (conto de fadas|conto de dormir|conto|história)( (sobre|de) {topic})?"],
+    "tale": ["(toca|põe|coloca)( me|-me)? (um|uma|o|a) (conto de fadas|conto de dormir|conto|história)( (sobre|de) {topic})?"],
     "audiobook": ["(toca|liga|põe) (um |o |meu )?audiolivro( {query})?"],
     "weather": [
       "(qual é|como está) o tempo( hoje)?( {asked})?",
@@ -205,7 +205,7 @@
     "radio": ["toca a rádio", "toca bbc rádio", "liga a estação de rádio kiss fm"],
     "favorites": ["toca as minhas favoritas"],
     "music": ["toca umas músicas", "toca queen", "põe uma canção dos adele"],
-    "tale": ["conta-me uma história", "lê-me um conto de fadas sobre um dragão"],
+    "tale": ["toca uma história", "toca um conto de fadas sobre um dragão"],
     "audiobook": ["toca um audiolivro"],
     "weather": ["como está o tempo amanhã", "vai chover hoje", "o tempo"],
     "news": ["quais são as notícias", "diz-me as notícias sobre futebol"],
@@ -552,6 +552,8 @@
       "list": "Lembretes: {items}.",
       "item": "{text} {when}",
       "cancelled": "Lembretes cancelados.",
+      "cancelled_one": "Lembrete cancelado: {text}.",
+      "no_such": "Não há nenhum lembrete assim: {text}.",
       "fired": "Lembrete: {text}."
     },
     "later": {

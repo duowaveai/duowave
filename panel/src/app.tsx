@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { AccessCatalog, ApiError, Health, MovedGateway, SessionSnapshot, Station, UnsupportedEntry, api, can, sessionStore } from './api';
 import { noteAvailability } from './availability';
-import { homeLanguage, language, tr } from './i18n';
+import { language, tr } from './i18n';
 import { settingsPlace } from './builtin';
 import { useLive, useStationLive } from './live';
 import { inPhoneApp } from './phone-app';
@@ -72,7 +72,7 @@ import { CreationFlow } from './voice/flow';
 import { MagicPlaceFlow, noteMagicPlaceOpen } from './magicplace/open';
 import { STORE_TAB } from './magicplace/section';
 import { noteStoreChange } from './magicplace/state';
-import { pressTalkKey, releaseTalkKey } from './voice/phrase';
+import { dropTalkKey, pressTalkKey, releaseTalkKey } from './voice/phrase';
 import { beginCall } from './screens/call-panel';
 import { readAppVoice } from './voice/app-voice';
 import { useVoiceAction } from './voice/phrases';
@@ -85,6 +85,7 @@ import { FloatPage, FloatWaits } from './float/page';
 import { DeskAlone } from './screens/apps';
 import { noteVoice, noteVoiceInput, useOnComputer } from './voice-input';
 import { noteDropped } from './chat/attach';
+import { noteWorkDoing } from './chat/live-row';
 import { goDesk, goPlace, notePlaceShown, noteTalkChange, noteTalkOpen, noteTalkPlace, onAppAsked, onGoAsked, onPlaceAsked, onPlaceRequest } from './chat/state';
 import { scrollsItself } from './chat/task';
 import { noteDeskChange } from './shell/widgets';
@@ -288,12 +289,13 @@ export function App() {
     /** Поиск по пульту: ⌘K или Ctrl+K, лупа в верхней строке. */
     const [searchOpen, setSearchOpen] = useState(false);
     useSearchKey(() => setSearchOpen(true));
-    // ⌥Пробел — «Сказать»: только вошедшему и не во фрейме страницы компьютера.
+    // Правый ⌥ или своя клавиша — «Сказать»: только вошедшему и не во фрейме страницы компьютера.
     // Коротко — звонок, держать — одна фраза, как по рации.
     const talkKeyHere = auth === 'ok' && !OWN_PAGE && !FLOAT;
     useTalkKey(
         () => talkKeyHere && pressTalkKey(),
         (heldMs) => talkKeyHere && releaseTalkKey(heldMs, beginCall),
+        () => talkKeyHere && dropTalkKey(),
     );
     // Клавиша «Сказать» из любой программы без уха приложения (режим «Колонка»): приложение вызвало окно и зовёт
     // микрофон пульта (desktop/src-tauri/src/hotkey.rs); отпустили после удержания — мысль кончилась.
@@ -303,6 +305,7 @@ export function App() {
             if (auth !== 'ok' || OWN_PAGE || FLOAT) return;
             if (detail?.what === 'press') pressTalkKey();
             else if (detail?.what === 'release') releaseTalkKey(detail.heldMs ?? 0, beginCall);
+            else if (detail?.what === 'drop') dropTalkKey();
         };
         window.addEventListener('duowave:talk-key', onKey);
         return () => window.removeEventListener('duowave:talk-key', onKey);
@@ -315,6 +318,8 @@ export function App() {
         if (name === 'tasks.changed') return;
         // A step of a screen run: its card alone reads its path again (screens/run-path.tsx).
         if (name === 'work.path') return notePathMove(subject);
+        // A task does something else now: its row alone is read again (chat/live-row.ts).
+        if (name === 'work.doing') return noteWorkDoing(subject);
         // Новая версия или канал открылся заново (пока его не было, шлюз мог найти версию или поставить её).
         if (name === 'update.available' || name === 'hello') void readUpdateStatus();
         // Ухо приложения этого компьютера: есть ли, его клавиша и выключатели (voice/app-voice.ts).
@@ -376,7 +381,7 @@ export function App() {
         if (auth !== 'ok' || !can('settings.edit')) return;
         void api
             .language()
-            .then((answer) => (answer.language ? undefined : api.setLanguage(homeLanguage())))
+            .then((answer) => (answer.language ? undefined : api.settleLanguage()))
             .catch(() => undefined);
     }, [auth]);
     /** Когда пульт последний раз читал, что где доступно: перечитывает при каждой перемене на шлюзе и раз в минуту. */

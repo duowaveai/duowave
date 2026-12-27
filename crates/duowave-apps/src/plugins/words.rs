@@ -129,6 +129,7 @@ impl PluginHost {
                 title: word.word.title,
                 heard: word.word.heard,
                 character: Some(word.character),
+                check: false,
             }));
         }
         words

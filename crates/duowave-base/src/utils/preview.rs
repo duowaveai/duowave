@@ -3,7 +3,7 @@
 //! says; a Mac makes HEIC (an iPhone's photos) small by its own `sips`. What was made is kept in DATA_DIR's
 //! `folder-previews` — up to 500 MB, the oldest going first — under the file's place, size and time, so the same
 //! photo at the same size is made once.
-use std::io::Cursor;
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -158,13 +158,101 @@ fn made_small(source: &Path, side: u32) -> Result<Vec<u8>, String> {
     jpeg(&on_white(&opened(source)?.thumbnail(side, side)))
 }
 
+/// A picture's size in pixels as it is to be seen, turned as its camera says, by its head alone. None: not a picture
+/// read here. A film of the MP4 family says it in its head too.
+pub fn size_of(source: &Path) -> Option<(u32, u32)> {
+    use image::ImageDecoder;
+    let reader = image::ImageReader::open(source).ok()?.with_guessed_format().ok()?;
+    let Ok(mut decoder) = reader.into_decoder() else { return film_size(source) };
+    let (wide, high) = decoder.dimensions();
+    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let turned = matches!(
+        orientation,
+        image::metadata::Orientation::Rotate90
+            | image::metadata::Orientation::Rotate270
+            | image::metadata::Orientation::Rotate90FlipH
+            | image::metadata::Orientation::Rotate270FlipH
+    );
+    Some(if turned { (high, wide) } else { (wide, high) })
+}
+
+/// The size of an MP4 or MOV film as it is to be seen, by the head of its first track with a picture (`moov`, `trak`,
+/// `tkhd`): a phone's film lies on its side and is turned by the head's matrix.
+fn film_size(source: &Path) -> Option<(u32, u32)> {
+    let mut file = std::fs::File::open(source).ok()?;
+    let end = file.metadata().ok()?.len();
+    let (from, to) = box_in(&mut file, 0, end, b"moov")?;
+    let mut at = from;
+    // A film has a handful of tracks; a damaged one does not keep us here.
+    for _ in 0..32 {
+        let (track, after) = box_in(&mut file, at, to, b"trak")?;
+        at = after;
+        let Some((head, head_end)) = box_in(&mut file, track, after, b"tkhd") else { continue };
+        let mut bytes = vec![0u8; usize::try_from(head_end - head).ok()?.min(256)];
+        file.seek(SeekFrom::Start(head)).ok()?;
+        file.read_exact(&mut bytes).ok()?;
+        // The last 44 bytes: a matrix of nine numbers, then the width and the height, 16.16 each.
+        let tail = bytes.len().checked_sub(44)?;
+        let number = |nth: usize| {
+            let four = bytes.get(tail + nth * 4..tail + nth * 4 + 4)?;
+            Some(i32::from_be_bytes(four.try_into().ok()?))
+        };
+        let (wide, high) = ((number(9)? as u32) >> 16, (number(10)? as u32) >> 16);
+        if wide > 0 && high > 0 {
+            return Some(if number(0)? == 0 && number(1)? != 0 { (high, wide) } else { (wide, high) });
+        }
+    }
+    None
+}
+
+/// The first box of this name between two places of the file: where its inside begins and ends.
+fn box_in(file: &mut std::fs::File, mut at: u64, end: u64, name: &[u8; 4]) -> Option<(u64, u64)> {
+    for _ in 0..4096 {
+        if at + 8 > end {
+            return None;
+        }
+        let mut head = [0u8; 8];
+        file.seek(SeekFrom::Start(at)).ok()?;
+        file.read_exact(&mut head).ok()?;
+        let (mut size, mut inside) = (u64::from(u32::from_be_bytes(head[..4].try_into().ok()?)), at + 8);
+        if size == 1 {
+            let mut long = [0u8; 8];
+            file.read_exact(&mut long).ok()?;
+            (size, inside) = (u64::from_be_bytes(long), at + 16);
+        } else if size == 0 {
+            size = end - at;
+        }
+        let after = at.checked_add(size).filter(|after| *after >= inside && *after <= end)?;
+        if &head[4..] == name {
+            return Some((inside, after));
+        }
+        at = after;
+    }
+    None
+}
+
 /// The picture of a file, turned as its camera says.
 fn opened(source: &Path) -> Result<image::DynamicImage, String> {
+    decoded(image::ImageReader::open(source).map_err(|error| error.to_string())?)
+}
+
+/// A picture in memory made small, a JPEG no longer than `side`; nothing of it is kept.
+pub fn of_bytes(bytes: &[u8], side: u32) -> Result<Vec<u8>, String> {
+    let picture = decoded(image::ImageReader::new(Cursor::new(bytes)))?;
+    // `thumbnail` would make a smaller one large.
+    let small = picture.width().max(picture.height()) <= side;
+    jpeg(&on_white(&if small { picture } else { picture.thumbnail(side, side) }))
+}
+
+/// The size in pixels of a picture in memory, as it is to be seen. None: not a picture read here.
+pub fn size_of_bytes(bytes: &[u8]) -> Option<(u32, u32)> {
+    let picture = decoded(image::ImageReader::new(Cursor::new(bytes))).ok()?;
+    Some((picture.width(), picture.height()))
+}
+
+fn decoded<R: std::io::BufRead + std::io::Seek>(reader: image::ImageReader<R>) -> Result<image::DynamicImage, String> {
     use image::ImageDecoder;
-    let reader = image::ImageReader::open(source)
-        .map_err(|error| error.to_string())?
-        .with_guessed_format()
-        .map_err(|error| error.to_string())?;
+    let reader = reader.with_guessed_format().map_err(|error| error.to_string())?;
     let mut decoder = reader.into_decoder().map_err(|_| crate::tr!(plugins::this_picture_cannot))?;
     let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut picture =
@@ -302,6 +390,44 @@ mod tests {
         std::fs::write(dir.path().join("битое.jpg"), "not a picture").unwrap();
         assert!(preview(&dir.path().join("битое.jpg"), 400, &kept).is_err());
         assert!(picture("IMG_0001.HEIC") && !picture("doc.pdf"));
+    }
+
+    #[test]
+    fn a_film_says_its_size_as_it_is_to_be_seen() {
+        let boxed = |name: &[u8], inside: Vec<u8>| {
+            let mut out = ((inside.len() + 8) as u32).to_be_bytes().to_vec();
+            out.extend_from_slice(name);
+            out.extend(inside);
+            out
+        };
+        let one = 0x0001_0000i32;
+        let track = |matrix: [i32; 2], wide: i32, high: i32| {
+            let mut head = vec![0u8; 40];
+            for number in [matrix[0], matrix[1], 0, 0, 0, 0, 0, 0, 0x4000_0000, wide << 16, high << 16] {
+                head.extend(number.to_be_bytes());
+            }
+            boxed(b"trak", boxed(b"tkhd", head))
+        };
+        let film = |tracks: Vec<Vec<u8>>| {
+            let mut out = boxed(b"ftyp", b"mp42\0\0\0\0".to_vec());
+            out.extend(boxed(b"mdat", vec![0; 500]));
+            out.extend(boxed(b"moov", tracks.concat()));
+            out
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let size = |bytes: Vec<u8>| {
+            let place = dir.path().join("film.mp4");
+            std::fs::write(&place, bytes).unwrap();
+            size_of(&place)
+        };
+        let sound = || track([one, 0], 0, 0);
+        assert_eq!(size(film(vec![sound(), track([one, 0], 1280, 720)])), Some((1280, 720)));
+        assert_eq!(size(film(vec![track([0, one], 1920, 1080)])), Some((1080, 1920)), "turned by its matrix");
+        assert_eq!(size(film(vec![sound()])), None);
+        let whole = film(vec![track([one, 0], 1280, 720)]);
+        for cut in [4, 30, 540, whole.len() - 1] {
+            assert_eq!(size(whole[..cut].to_vec()), None, "{cut}");
+        }
     }
 
     #[test]

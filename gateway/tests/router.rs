@@ -281,7 +281,7 @@ async fn a_model_at_home_costs_nothing_and_a_plans_sign_in_is_priced_as_its_key(
         key: String::new(),
         by: Answerer {
             provider: "chatgpt".into(),
-            model: "gpt-5".into(),
+            model: "gpt-6-luna".into(),
             kind: DialogProvider::OpenAi,
             cloud: true,
             seat: Seat::Smart,
@@ -294,11 +294,12 @@ async fn a_model_at_home_costs_nothing_and_a_plans_sign_in_is_priced_as_its_key(
         bill: None,
     };
     let plan = gateway.app.router.close(&spent, Links::default()).expect("written");
-    let by_key = gateway.app.router.pool.price("openai", Some("openai"), "gpt-5").expect("the snapshot prices it");
+    let by_key = gateway.app.router.pool.price("openai", Some("openai"), "gpt-6-luna").expect("the snapshot prices it");
     assert_eq!((plan.billing.as_str(), plan.place.as_str()), ("plan", "cloud"));
     assert_eq!(plan.usd_micro, by_key.cost(&spent.tokens));
     // A model no list knows by this exact name: no dollars, not a «similar» one's.
-    let unknown = Spent { by: Answerer { model: "gpt-5-latest-preview".into(), ..spent.by.clone() }, ..spent.clone() };
+    let unknown =
+        Spent { by: Answerer { model: "gpt-6-luna-latest-preview".into(), ..spent.by.clone() }, ..spent.clone() };
     let unpriced = gateway.app.router.close(&unknown, Links::default()).unwrap();
     assert_eq!((unpriced.usd_micro, unpriced.price), (None, None));
     let stats = message(gateway.get("/api/v1/router/stats?by=billing").signed(&admin), StatusCode::OK).await;

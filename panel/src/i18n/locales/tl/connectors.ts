@@ -179,6 +179,11 @@ const tl: PartialTranslation<typeof ru> = {
     signedInKey: 'Tapos na, bayad sa API key',
     signedOut: (title: string) => `Hindi pa tapos. Buksan ang “${title}” sa terminal at mag-sign in.`,
     signInThere: (title: string) => `Sinasuri mismo ng “${title}” ang sign-in. Mag-sign in dito sa terminal.`,
+    signedOutShort: 'Hindi pa tapos',
+    openSignin: 'Buksan ang sign-in',
+    openSigninAgain: 'Mag-sign in ulit',
+    signinOpened: 'Bukas ang sign-in sa isang terminal sa computer ng bahay. Doon mag-sign in. Hindi nakikita ng DuoWave ang password o ang code.',
+    signedUntil: (at: string) => `May bisa hanggang ${at}`,
     signInUnknown: 'Hindi masuri',
     noKey: 'Walang key. I-enter ito sa ibaba.',
     factWhy: 'Kung bakit hindi handa',
@@ -198,18 +203,19 @@ const tl: PartialTranslation<typeof ru> = {
     pathPlaceholder: '/usr/local/bin/claude',
     terms: (title: string) => `Mga tuntunin ng “${title}”`,
     byHandTitle: 'Sa terminal',
-    byHandAbout:
-        'Nakikita ng DuoWave ang mga session ng Claude Code na sinisimulan mo mismo at sumasagot sa “kamusta na”. Idinadagdag ng plugin ng DuoWave para sa Claude Code ang natitira: mga tanong tungkol sa pahintulot sa boses, ang dulo ng isang turn at mga karagdagan sa gawain. I-install mo ito mismo sa dalawang command sa terminal. Ganito rin ang pag-alis nito.',
+    byHandAbout: (title: string) =>
+        `Nakikita ng DuoWave ang mga session ng ${title} na sinisimulan mo mismo at sumasagot sa “kamusta na”. Idinadagdag ng plugin ng DuoWave para sa ${title} ang natitira: mga tanong tungkol sa pahintulot sa boses, ang dulo ng isang turn at mga karagdagan sa gawain. I-install mo ito mismo gamit ang mga command sa terminal. Ganito rin ang pag-alis nito.`,
     byHandShow: 'Ipakita ang mga command',
     byHandInstall: 'I-install ang plugin',
     byHandRemove: 'Alisin ang plugin',
-    byHandElsewhere: (path: string) => `Kilala na ng Claude Code ang ibang plugin ng DuoWave, mula sa folder na ${path}. Alisin muna ito gamit ang mga command ng «Alisin ang plugin», saka i-install ito.`,
+    byHandElsewhere: (title: string, path: string) => `Kilala na ng ${title} ang ibang plugin ng DuoWave, mula sa folder na ${path}. Alisin muna ito gamit ang mga command ng «Alisin ang plugin», saka i-install ito.`,
     byHandOldLine: 'Kailangang i-update ang plugin ng DuoWave',
-    byHandOld: (heard: string, need: string) =>
-        `Luma na ang plugin ng DuoWave para sa Claude Code: naka-install ang bersyon ${heard}, kailangan ang ${need}. Hangga't hindi ito naa-update, hindi nakikita ng DuoWave ang mga hakbang sa mga session ng terminal at hindi makakapagpigil ng mapanganib na hakbang bago ito maisagawa.`,
+    byHandOld: (title: string, heard: string, need: string) =>
+        `Luma na ang plugin ng DuoWave para sa ${title}: naka-install ang bersyon ${heard}, kailangan ang ${need}. Hangga't hindi ito naa-update, hindi nakikita ng DuoWave ang mga hakbang sa mga session ng terminal at hindi makakapagpigil ng mapanganib na hakbang bago ito maisagawa.`,
     byHandUpdate: 'I-update ang plugin',
-    byHandUpdated: 'Na-update ang plugin. Gagana ito sa mga session ng Claude Code na sinimulan pagkatapos nito.',
+    byHandUpdated: (title: string) => `Na-update ang plugin. Gagana ito sa mga session ng ${title} na sinimulan pagkatapos nito.`,
     byHandUpdateByHand: 'Hindi ito na-update mula dito. Patakbuhin ang mga command na ito sa terminal.',
+    byHandInside: (title: string) => `Pagkatapos ay buksan ang “${title}” at isa-isang ilagay doon ang mga command na ito. Itatanong ng program kung pinagkakatiwalaan mo ang plugin.`,
     agentsMoved: 'Nasa “Mga Koneksyon” ang mga Agent at mga sistema ng Trabaho.',
 };
 

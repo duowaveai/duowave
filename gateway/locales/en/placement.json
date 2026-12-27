@@ -73,6 +73,7 @@
   "panel_away_from": "The panel away from home is turned off (PANEL_REMOTE).",
   "only_from_this": "Only from this computer.",
   "only_from_home": "Only from the home network.",
+  "only_in_window": "This is changed only at home, in the DuoWave window.",
   "sign_in_is": "Sign-in is required.",
   "no_right_right": "No right: {right}.",
   "update_key_can": "The update key can't be read ({error})",

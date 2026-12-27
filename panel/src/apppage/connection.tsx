@@ -11,7 +11,7 @@ import { formatDate, tr } from '../i18n';
 import { KAgent, KCloud, KComputer, KDownload, KHome, KInfo, KKey, KLock, KPower, KShield, KShieldCheck, KSliders, KTrash, KUser } from '../kit/icons';
 import { Button, Input, Note, Row, RowGroup, Toggle } from '../kit/parts';
 import { ConnectionMark } from '../screens/connectors';
-import { McpServerWindow } from '../screens/mcp';
+import { McpServerWindow, windowsWait } from '../screens/mcp';
 import { AreaInput, TextInput, cardFrom, hostOf, mcpState, openSignIn, ownKeyOf, serverFrom, useValues, whereOf } from '../screens/mcp-parts';
 import { usePanel } from '../shell/context';
 import { useFineMode } from '../shell/dev';
@@ -450,7 +450,7 @@ export function ConnectionPage({
                             ]}
                         />
                     </Fold>
-                    {server && <Line icon={KSliders} title={t.toolsAndAccess} sub={t.toolsAndAccessSub} onClick={() => setMore(true)} />}
+                    {server && <Line icon={KSliders} title={t.toolsAndAccess} sub={windowsWait(server) ? m.windowsWait : t.toolsAndAccessSub} onClick={() => setMore(true)} />}
                 </Folds>
                 {server && mayManage && (
                     <RowGroup>

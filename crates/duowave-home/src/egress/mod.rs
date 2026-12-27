@@ -177,7 +177,8 @@ impl Table {
 static TABLE: RwLock<Option<Arc<Table>>> = RwLock::new(None);
 /// The entry's port; 0 — not running.
 static ENTRY: AtomicU16 = AtomicU16::new(0);
-static SERVICE: OnceLock<Weak<Egress>> = OnceLock::new();
+/// The service that stands now, the one made last: the desktop app starts its gateway again inside one program.
+static SERVICE: RwLock<Weak<Egress>> = RwLock::new(Weak::new());
 
 fn published() -> Option<Arc<Table>> {
     TABLE.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
@@ -295,7 +296,7 @@ impl Egress {
             dirty: AtomicBool::new(true),
             table: RwLock::new(Arc::new(Table::default())),
         });
-        let _ = SERVICE.set(Arc::downgrade(&egress));
+        *SERVICE.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::downgrade(&egress);
         // The first decisions at once, before `start`: what the rest of the gateway's build sends out — a model list
         // «Мозг» asks for in the background, the MCP servers it connects — goes by them, never directly with a key from
         // a country its service refuses. The apps' rows come with `start`, once the plugins are set. A table already
@@ -821,7 +822,7 @@ fn matters(event: &GatewayEvent) -> bool {
 
 /// The service once it stands: for the hooks that only learn (a plugin's fetch, utils/http.rs `note_by`).
 fn service() -> Option<Arc<Egress>> {
-    SERVICE.get().and_then(Weak::upgrade)
+    SERVICE.read().unwrap_or_else(|poisoned| poisoned.into_inner()).upgrade()
 }
 
 #[cfg(test)]

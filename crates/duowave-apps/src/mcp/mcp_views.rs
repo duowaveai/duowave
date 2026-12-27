@@ -33,8 +33,9 @@ use crate::core::identity::{Principal, PrincipalKind, Role};
 use crate::core::settings::{SettingDefinition, SettingScope};
 use crate::talk::results::{Shown, Windows};
 
-/// «Окна MCP-серверов» (docs/plans/mcp-apps.md, decision 3): one switch for all servers, off until the owner's hand
-/// check. On, the servers hear that the gateway shows windows, and a tool's call with a window makes a view.
+/// «Окна MCP-серверов» (docs/plans/mcp-apps.md, decision 3): one switch for all servers, on until a person turns it
+/// off (`WINDOWS_AT_FIRST`). On, the servers hear that the gateway shows windows, and a tool's call with a window makes
+/// a view.
 pub const WINDOWS: SettingDefinition<bool> = SettingDefinition {
     key: "mcp.windows",
     scope: SettingScope::Global,
@@ -42,6 +43,9 @@ pub const WINDOWS: SettingDefinition<bool> = SettingDefinition {
     sensitive: false,
     parse: Value::as_bool,
 };
+
+/// The switch where nobody touched it (docs/plans/chat-flow.md, section 3): a home that turned it off stays off.
+pub const WINDOWS_AT_FIRST: bool = true;
 
 /// The most of a window's page, and of a call's result kept for its window.
 pub const PAGE_MAX: usize = if cfg!(feature = "station") { 512 * 1024 } else { 2 * 1024 * 1024 };

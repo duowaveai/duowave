@@ -87,6 +87,7 @@
   "too_often": "Too often",
   "you_skipped_such": "You skipped such messages",
   "sense_decided": "«Sense» decided",
+  "was_not_heard": "Was not heard, stays in the chat",
   "delayed_command_can": "A delayed command can only be cancelled.",
   "no_new_decisions": "No new decisions in the event log.",
   "sense": "Sense",
@@ -120,5 +121,9 @@
   "no_small_model": "No small model is chosen for «Чутьё».",
   "only_this_computer": "Only this computer's own home reads its bot's messages.",
   "not_now_why": "not now: {why}",
-  "computer_is_asleep": "The computer is asleep. I will do it when it wakes up."
+  "computer_is_asleep": "The computer is asleep. I will do it when it wakes up.",
+  "not_a_decision_model": "“{model}” is not a decision model.",
+  "too_many_candidates": "No more than {max} models can be compared.",
+  "no_decision_model": "No decision model is chosen.",
+  "decider_has_no_switch": "A decision model turns on by itself once it passes its check."
 }

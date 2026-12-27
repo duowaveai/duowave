@@ -112,6 +112,7 @@ impl TalkLayer {
         use crate::course::{self, kinds, Event, How};
         let device = origin.device.as_str();
         tracing::info!(target: "talk", "{device}: {} sent «{}» to {}", pick.by, text.chars().take(60).collect::<String>(), pick.to);
+        self.aim_given(origin, &pick);
         let Some(db) = self.works().db() else { return };
         let work = (pick.to != "new" && pick.to != "none").then(|| pick.to.clone());
         let course = work
@@ -292,8 +293,8 @@ impl TalkLayer {
         copy: bool,
     ) -> Result<String, Refusal> {
         let device = origin.device.clone();
-        let phrase = self.works().phrase_now(&device).unwrap_or_else(|| text.to_string());
-        if self.mark_now(&device).agrees_to_nothing() {
+        let phrase = self.works().phrase_of(&origin).unwrap_or_else(|| text.to_string());
+        if self.asked.mark_of(&device, &phrase).agrees_to_nothing() {
             self.picked(&origin, &phrase, Pick::nowhere("face", "nothing_open"));
             return Err(Refusal::ForModel(NOTHING_OPEN.into()));
         }
@@ -316,7 +317,7 @@ impl TalkLayer {
                 Err(Refusal::ForModel(UNKNOWN_WORK.into()))
             }
             done => {
-                if let Some(touched) = self.touched_since(&device, since) {
+                if let Some(touched) = self.touched_since(&origin, since) {
                     self.asked.take_offer(&device);
                     self.picked(&origin, &phrase, Pick::work("face", &touched));
                 }
@@ -331,6 +332,30 @@ impl TalkLayer {
     pub fn takes_words(&self, work: &Work) -> bool {
         let asks = work.question.as_ref().is_some_and(|question| question.waits() && question.takes_words());
         asks || self.executor(&work.executor).is_none_or(|executor| executor.takes_words(work))
+    }
+
+    /// The talk of a session its system only watches (finding 24 of the hand checks of 26.12: «сделай ещё 2 подобных
+    /// файла», said in a Claude Code session's own talk, went to the home's agent, who saw neither the session nor its
+    /// folder and ended «Готово» with nothing made). Words there are for the session: when they have no way to it, the
+    /// person is told why, and nobody else takes them unless they name who. The session's work, and why.
+    pub fn unheard_in(&self, task: &str, named: Option<&str>) -> Option<(Work, String)> {
+        if named.is_some() {
+            return None;
+        }
+        let session = self.session_of(task)?;
+        let ours = |run: &Work| !run.outside && !run.ended() && self.takes_words(run);
+        if self.takes_words(&session) || self.works().in_task(task).iter().any(ours) {
+            return None;
+        }
+        let why = self.executor(&session.executor)?.why_no_words(&session)?;
+        Some((session, why))
+    }
+
+    /// The session a task's talk is of: the newest one in it begun outside DuoWave, by hand in its program. Its words
+    /// stay its own when its turn is over too (finding 32 of the hand checks of 27.12: «сделай ещё 2 файла», said to a
+    /// session that had just finished and waited for words, went to the home's agent, who has another machine).
+    pub fn session_of(&self, task: &str) -> Option<Work> {
+        self.works().in_task(task).into_iter().rev().find(|run| run.outside && !run.removed())
     }
 
     /// The task of a work by its label («р3», «[w3]», «3»): what the face's `continues` names. None: no such work, a
@@ -353,23 +378,32 @@ impl TalkLayer {
     ///   An agent that is gone gives way to the home's.
     pub async fn go_on_in(&self, origin: Origin, task: &str, text: &str, more: More<'_>) -> Result<Handed, Refusal> {
         use super::works::{APP, FOLDER};
-        let device = origin.device.clone();
         let live = self.all_live_of_task(task);
         let its = |run: &Work| more.named.is_none_or(|named| run.system.as_deref() == Some(named));
         if let Some(run) = live.iter().find(|run| its(run) && self.takes_words(run)) {
             let since = now_ms();
-            let said = self.add(origin, text, Some(&run.id), false).await?;
-            let went = self.touched_since(&device, since).and_then(|id| self.works().get(&id));
+            let said = self.add_saying(origin.clone(), text, Some(&run.id), false, more.says).await?;
+            let went = self.touched_since(&origin, since).and_then(|id| self.works().get(&id));
             let work = went.unwrap_or_else(|| run.clone());
             return Ok(Handed { began: work.id != run.id, work, said, away: false });
+        }
+        if let Some((_, why)) = self.unheard_in(task, more.named) {
+            return Err(Refusal::Said(why));
+        }
+        // The turn of the talk's session is over, and it hears: the words wake it, and nobody else takes them.
+        let session = self.session_of(task).filter(|run| its(run) && self.takes_words(run));
+        if let Some(run) = session {
+            let said = self.add_saying(origin, text, Some(&run.id), false, more.says).await?;
+            let work = self.works().get(&run.id).unwrap_or(run);
+            return Ok(Handed { work, said, away: false, began: false });
         }
         let last = live.into_iter().next().or_else(|| self.works().in_task(task).pop()).ok_or(Refusal::NoThing)?;
         // The maker of a thing makes its next version: not the face's own choice of an agent (`work_start`).
         let made_here = matches!(last.kind.as_str(), APP | FOLDER) && last.target.is_some() && last.ended();
         if made_here && more.named.is_none() && more.why != Why::Face {
             let since = now_ms();
-            let said = self.add(origin, text, Some(&last.id), false).await?;
-            let went = self.touched_since(&device, since).and_then(|id| self.works().get(&id));
+            let said = self.add(origin.clone(), text, Some(&last.id), false).await?;
+            let went = self.touched_since(&origin, since).and_then(|id| self.works().get(&id));
             return Ok(Handed { work: went.unwrap_or(last), said, away: false, began: true });
         }
         if last.kind == SYSTEM && last.ended() && self.work_folder(&last).is_some() {
@@ -435,7 +469,7 @@ impl TalkLayer {
         let Handed { work, said, .. } = self.give(origin.clone(), text, More { named, said, ..More::by(Why::Tap) })?;
         self.picked(&origin, text, Pick::new_task(TAP, None).began(&work.id));
         if !files.is_empty() {
-            self.attached(&origin.device, files);
+            self.attached(&origin, files);
         }
         let card = (!files.is_empty()).then(|| super::attach::card(files));
         chat.task_given(&origin, &work, text, card, &said);
@@ -486,9 +520,15 @@ impl TalkLayer {
 
     /// «Чутьё»'s `to` (stage 5): the phrase goes on with an agent's work the device's picture shows — going, or ended
     /// lately —: its words go to that work (added while it goes, a follow-up once it ended), never a new work with the
-    /// old task. The phrase said and the work it went to; None: `to` names no such work, the phrase is a new task.
-    pub async fn go_on_with(&self, origin: Origin, text: &str, to: &str) -> Option<Result<(String, String), Refusal>> {
-        let device = origin.device.clone();
+    /// old task. The phrase said (`says`: the model's own, `said_taken`) and the work it went to; None: `to` names no
+    /// such work, the phrase is a new task.
+    pub async fn go_on_with(
+        &self,
+        origin: Origin,
+        text: &str,
+        to: &str,
+        says: Option<&str>,
+    ) -> Option<Result<(String, String), Refusal>> {
         let Found::One(work) = self.find(&origin, Some(to)) else { return None };
         let lately = work.ended_at.is_some_and(|ended| now_ms().saturating_sub(ended) < super::recent::SAID_MS);
         // A work that takes no words (a session its system only watches) is not where the phrase goes on: it is a new
@@ -503,8 +543,8 @@ impl TalkLayer {
             return None;
         }
         let since = now_ms();
-        Some(match self.add(origin, text, Some(&work.id), false).await {
-            Ok(said) => Ok((said, self.touched_since(&device, since).unwrap_or(work.id))),
+        Some(match self.add_saying(origin.clone(), text, Some(&work.id), false, says).await {
+            Ok(said) => Ok((said, self.touched_since(&origin, since).unwrap_or(work.id))),
             Err(refusal) => Err(refusal),
         })
     }
@@ -514,6 +554,8 @@ impl TalkLayer {
 pub struct More<'a> {
     /// The run's name, when a model gave one.
     pub title: Option<&'a str>,
+    /// What the person is told at once, in the words of the model that gave the task away (handover.rs, `first_words`).
+    pub says: Option<&'a str>,
     /// The agent the phrase names, by its id.
     pub named: Option<&'a str>,
     pub why: Why,
@@ -528,7 +570,7 @@ pub struct More<'a> {
 impl More<'_> {
     /// Nothing came with the words but who decided.
     pub fn by(why: Why) -> Self {
-        More { title: None, named: None, why, about: None, asked: Default::default(), said: None }
+        More { title: None, says: None, named: None, why, about: None, asked: Default::default(), said: None }
     }
 }
 

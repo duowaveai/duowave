@@ -38,15 +38,10 @@ use crate::core::private::Private;
 use crate::dialog::connectors::Asks;
 use crate::router::policy::Ask;
 use crate::router::{Answerer, Outcome, Reason, Seat, Tally};
+use crate::talk::given;
 
 /// The reply id of what is said when the model fails before saying anything (the command packs' `say`).
 pub const ERROR_PHRASE: &str = "dialog.error";
-
-/// For long texts told aloud: no lists, no markup, a voice that tells.
-const NARRATOR_PROMPT: &str = "You tell a text aloud: every word will be spoken by a voice.\n\
-Write in the language you are asked to, in plain sentences of middle length, with no lists, headings, markup or \
-emoji.\n\
-Write numbers and names the way they are naturally said.";
 
 /// How answers from real data stand in the history: the model must not take them for its guesses.
 const SKILL_SOURCE: &str = "The answer was given by the speaker's skill from real data.";
@@ -192,6 +187,14 @@ pub struct ToolOutcome {
     /// `content` is an app's question to the person («Отправить Анне: …?»), said as it is: the reply on this device is
     /// the app's.
     pub asks: Option<Asks>,
+    /// What the tool gave beside its words, held for a day (docs/plans/show-in-chat.md): `content` names each, and the
+    /// turn may show them in the chat (`given::SHOW`).
+    pub given: Vec<given::Piece>,
+    /// Its pictures made small, for a model that sees.
+    pub pictures: Vec<crate::dialog::llm::LlmPicture>,
+    /// The answer after it may be long (a story by a skill, mcp/talk_skill.rs): it is said whole, on a screen too, and
+    /// has `LONG_MAX_TOKENS`.
+    pub long: bool,
 }
 
 /// A window of an MCP server's tool call (MCP Apps, docs/plans/mcp-apps.md, stage 1): the view the panel opens it by
@@ -332,6 +335,13 @@ pub struct ToolBox {
     /// Tools offered for the model to find, not loaded until then (`LlmRequest.deferred`), and the provider's search.
     pub deferred: Vec<String>,
     pub tool_search: bool,
+    /// Tools offered only once the turn has something for them: `show_in_chat`, after a call gave a picture or named a
+    /// file. An ordinary question costs no words of theirs (docs/plans/show-in-chat.md, section 3).
+    pub held_back: Vec<LlmTool>,
+    /// The turn has something for them from its start: the files of the chat, which the prompt names.
+    pub has_to_show: bool,
+    /// The answer begins after a text from outside the house (`tainted_from_start`).
+    pub tainted: bool,
 }
 
 impl ToolBox {
@@ -361,6 +371,9 @@ impl ToolBox {
             not_last: Vec::new(),
             deferred: Vec::new(),
             tool_search: false,
+            held_back: Vec::new(),
+            has_to_show: false,
+            tainted: false,
         }
     }
 
@@ -370,6 +383,7 @@ impl ToolBox {
         if let Some(filter) = &self.safe_after_taint {
             self.tools = filter(&self.tools);
         }
+        self.tainted = true;
         self
     }
 }
@@ -420,6 +434,10 @@ pub struct Called {
     pub private: Option<Private>,
     /// An app asked by it and waits for the reply (`ToolOutcome::asks`).
     pub asks: Option<Asks>,
+    /// What it gave that can be shown in the chat (`ToolOutcome::given`).
+    pub given: Vec<given::Piece>,
+    /// A window came with its answer (`ToolOutcome::view`): what it gave is seen there.
+    pub windowed: bool,
 }
 
 impl Called {
@@ -439,6 +457,8 @@ impl Called {
             told: ran.told.clone(),
             private: ran.private.clone(),
             asks: ran.asks.clone(),
+            given: ran.given.clone(),
+            windowed: ran.windowed,
         }
     }
 
@@ -449,9 +469,7 @@ impl Called {
             input: call.input.clone(),
             failed: Some("not_run"),
             result: NOT_RUN_LAST.into(),
-            told: None,
-            private: None,
-            asks: None,
+            ..Called::default()
         }
     }
 }
@@ -478,8 +496,9 @@ fn told_note(content: &str, line: &str) -> String {
 }
 /// Who decides before a round whether it is the last.
 pub type BeforeBy = Arc<dyn Fn(&Before) -> bool + Send + Sync>;
-/// Who hears that a round's calls run long, by their names, and whether anything was said.
-pub type SlowBy = Arc<dyn Fn(&[String], bool) + Send + Sync>;
+/// Who hears that a round's calls run long, by their names, and whether anything was said. True: it said a phrase of its
+/// own, and the model's text after it starts a paragraph.
+pub type SlowBy = Arc<dyn Fn(&[String], bool) -> bool + Send + Sync>;
 
 /// Where an answer stands before a round of the model.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -566,7 +585,10 @@ pub fn parts_of(request: &LlmRequest) -> RequestParts {
                         .map(|call| estimate_tokens(&serde_json::Value::Object(call.input.clone()).to_string()))
                         .sum::<u32>()
             }
-            LlmMessage::Tool(results) => results.iter().map(|result| estimate_tokens(&result.content)).sum(),
+            LlmMessage::Tool(results) => results
+                .iter()
+                .map(|result| estimate_tokens(&result.content) + 1600 * result.pictures.len() as u32)
+                .sum(),
         })
         .sum();
     RequestParts {
@@ -625,6 +647,8 @@ pub struct DialogContext {
     /// The message's pictures (docs/plans/chat-attach.md, section 8): they go with the question only to a model that
     /// sees them; a blind one gets `Pictures::blind` in place of the question.
     pub pictures: Option<Pictures>,
+    /// The message brings its own files or marks: it is about them, and what the talk was about before is not told.
+    pub brings: bool,
     /// Where the answer's phrases leave the model's text each was cut from (`AsWritten`): a talk that shows the answer
     /// on a screen puts it together as written, line breaks and Markdown kept. None — the phrases only.
     pub written: Option<AsWritten>,
@@ -636,6 +660,9 @@ pub struct DialogContext {
     /// docs/plans/continuous-talk-b9-fixes.md): the answer is asked in it by name. None — in the language of the
     /// person's last message.
     pub language: Option<String>,
+    /// The person's phrase this answers, by its origin: the device's picture has what «Чутьё» said of this very phrase,
+    /// also when others are answered beside it (talk/lanes.rs). None — of the device's latest phrase.
+    pub phrase: Option<crate::core::origin::Origin>,
 }
 
 /// The model's text behind each phrase of an answer (`Cut`), in the order the phrases are said: the phrases stay
@@ -748,18 +775,47 @@ pub struct Pictures {
     pub blind: String,
 }
 
-/// What a model that does not see gets in place of a message's pictures: the words, with a note when they are all
-/// the message had.
-pub const UNSEEN_PICTURES: &str = "[pictures the model does not see]";
+/// What a model that does not see gets in place of a message's pictures, after its words: without it the model answers
+/// about a picture it never had, by the words alone.
+pub const UNSEEN_PICTURES: &str = "[A picture stood here, and it did not reach you: this model does not see pictures. \
+If you are asked about the picture, say so plainly, and do not guess what is in it.]";
 
-/// A request's pictures taken out for a model that does not see them: each such message keeps its words.
+/// A request's pictures taken out for a model that does not see them: each such message keeps its words, and says that
+/// a picture is missing.
 pub fn without_pictures(messages: &mut [LlmMessage]) {
-    for message in messages {
+    for message in messages.iter_mut() {
         if let LlmMessage::UserPictures { text, .. } = message {
-            let text = if text.trim().is_empty() { UNSEEN_PICTURES.to_string() } else { std::mem::take(text) };
-            *message = LlmMessage::User(text);
+            let words = text.trim_end();
+            *message = LlmMessage::User(match words.is_empty() {
+                true => UNSEEN_PICTURES.to_string(),
+                false => format!("{words}\n\n{UNSEEN_PICTURES}"),
+            });
         }
     }
+    without_tools_pictures(messages);
+}
+
+/// The pictures of the tools' answers taken out: their words name each. Whether there were any.
+fn without_tools_pictures(messages: &mut [LlmMessage]) -> bool {
+    let mut any = false;
+    for message in messages {
+        let LlmMessage::Tool(results) = message else { continue };
+        for result in results {
+            any |= !std::mem::take(&mut result.pictures).is_empty();
+        }
+    }
+    any
+}
+
+/// Whether a turn is about pictures: the person's last message has one, or a tool's answer after it. The pictures of
+/// earlier turns were seen then.
+fn about_pictures(messages: &[LlmMessage]) -> bool {
+    let last = messages.iter().rposition(|message| message.user_text().is_some()).unwrap_or(0);
+    messages[last..].iter().any(|message| match message {
+        LlmMessage::UserPictures { pictures, .. } => !pictures.is_empty(),
+        LlmMessage::Tool(results) => results.iter().any(|result| !result.pictures.is_empty()),
+        LlmMessage::User(_) | LlmMessage::Assistant(_) => false,
+    })
 }
 
 /// Who answered an exchange that is remembered without the model's words.
@@ -806,6 +862,12 @@ struct Ran {
     private: Option<Private>,
     /// An app's question (`ToolOutcome::asks`).
     asks: Option<Asks>,
+    windowed: bool,
+    /// What it gave to be shown, and its pictures for a model that sees.
+    given: Vec<given::Piece>,
+    pictures: Vec<crate::dialog::llm::LlmPicture>,
+    /// The answer after it may be long (`ToolOutcome::long`).
+    long: bool,
 }
 
 /// Phrases of an answer: cut as the text comes, said through the stream, kept for the history — a ready phrase as
@@ -819,6 +881,8 @@ struct Speaker<'a> {
     gate: Option<VoiceGate>,
     /// A round ended (its text flushed): the next round's text starts a paragraph of its own when it would run on.
     round_ended: bool,
+    /// A phrase of DuoWave's own was said (`aside`): the model's next text starts a paragraph too.
+    apart: bool,
     said: Vec<String>,
     kept: Vec<String>,
     /// The answer's words are private (`only_said`): `kept` has the line for all of them, and nothing joins it.
@@ -826,6 +890,24 @@ struct Speaker<'a> {
     /// A catchphrase said just before the first phrase of the answer — never alone: an answer that fails before its
     /// first phrase stays the error phrase.
     opening: Option<String>,
+    /// The words of the acts told by their own lines, and of their calls' arguments: a phrase of the model's made of
+    /// them says the act a second time (`says_again`).
+    acts: std::collections::HashSet<String>,
+}
+
+/// The words of a text, for `Speaker::says_again`.
+fn words_of(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_lowercase)
+}
+
+/// The words of a call's arguments: its texts, whatever they are in.
+fn words_in(value: &serde_json::Value, found: &mut std::collections::HashSet<String>) {
+    match value {
+        serde_json::Value::String(text) => found.extend(words_of(text)),
+        serde_json::Value::Array(items) => items.iter().for_each(|item| words_in(item, found)),
+        serde_json::Value::Object(map) => map.values().for_each(|item| words_in(item, found)),
+        _ => {}
+    }
 }
 
 impl<'a> Speaker<'a> {
@@ -836,17 +918,38 @@ impl<'a> Speaker<'a> {
             written: None,
             gate: None,
             round_ended: false,
+            apart: false,
             said: Vec::new(),
             kept: Vec::new(),
             private: false,
             opening: None,
+            acts: Default::default(),
         }
+    }
+
+    /// Whether a phrase only says again an act told by its own line (26.12: «Хорошо, напомню через 1 минуту. Хорошо,
+    /// напомню через минуту.»; a small model says it whatever it is told): all its words but one in five, or one of a
+    /// short phrase's four and more, are the line's or the call's own. A question is never one.
+    fn says_again(&self, phrase: &str) -> bool {
+        if self.acts.is_empty() || phrase.contains(['?', '？', '؟']) {
+            return false;
+        }
+        let words: Vec<String> = words_of(phrase).collect();
+        let new = words.iter().filter(|word| !self.acts.contains(*word)).count();
+        !words.is_empty() && new <= (words.len() / 5).max(usize::from(words.len() >= 4))
     }
 
     /// The same, leaving each phrase's written text where the context says, said or only shown as it says.
     fn writing(yielder: &'a Yielder<anyhow::Result<String>>, context: &DialogContext) -> Speaker<'a> {
         let gate = context.written.as_ref().map(|_| VoiceGate::new(context.aloud));
         Speaker { written: context.written.clone(), gate, ..Speaker::new(yielder) }
+    }
+
+    /// The rest of the answer is said whole, on a screen too.
+    fn whole(&mut self) {
+        if self.gate.is_some() {
+            self.gate = Some(VoiceGate::new(Aloud::Retold));
+        }
     }
 
     /// The history keeps `fact` in place of what was said since `from` (a length of `kept`).
@@ -875,25 +978,49 @@ impl<'a> Speaker<'a> {
 
     async fn push(&mut self, text: &str) {
         for cut in self.splitter.push_cuts(text) {
-            self.say_cut(cut).await;
+            self.say_new(cut).await;
         }
     }
 
     async fn flush(&mut self) {
         for cut in self.splitter.flush_cuts() {
-            self.say_cut(cut).await;
+            self.say_new(cut).await;
         }
         self.round_ended = true;
+    }
+
+    /// Words that are not the model's: an act's line, a tool's ready phrase. Said as they came, whatever was said.
+    async fn push_ours(&mut self, text: &str) {
+        let acts = std::mem::take(&mut self.acts);
+        self.push(text).await;
+        self.flush().await;
+        self.acts = acts;
+    }
+
+    /// A phrase of the model's, unless it says an act again.
+    async fn say_new(&mut self, cut: Cut) {
+        if self.says_again(&cut.spoken) {
+            tracing::debug!(target: "dialog", "said by its act's line already: «{}»", cut.spoken);
+            return;
+        }
+        self.say_cut(cut).await;
+    }
+
+    /// A phrase of DuoWave's own, said while the model or a tool is waited for: the history does not keep it. The
+    /// model's text after it does not run on from it («Сейчас посмотрю.В Blender открыта сцена…», 24.12).
+    async fn aside(&mut self, phrase: String) {
+        self.apart = true;
+        self.yielder.send(Ok(phrase)).await;
     }
 
     /// A phrase with its written text: the text goes where the talk reads it, then the phrase is said — or, a piece
     /// only shown, handed on for the talk to show.
     async fn say_cut(&mut self, mut cut: Cut) {
         let Some(written) = self.written.clone() else { return self.say(cut.spoken).await };
-        if std::mem::take(&mut self.round_ended)
-            && !self.said.is_empty()
-            && !cut.written.starts_with(char::is_whitespace)
-        {
+        let after_round = std::mem::take(&mut self.round_ended) && !self.said.is_empty();
+        // A catchphrase goes out right before this phrase (`say`).
+        let after_ours = std::mem::take(&mut self.apart) || self.opening.is_some();
+        if (after_round || after_ours) && !cut.written.starts_with(char::is_whitespace) {
             cut.written.insert_str(0, "\n\n");
         }
         let cuts = match self.gate.as_mut() {
@@ -991,6 +1118,7 @@ fn answered(calls: &[ToolCall], results: &[ToolResult]) -> Vec<ToolResult> {
                 id: call.id.clone(),
                 content: NOT_RUN.into(),
                 is_error: true,
+                ..ToolResult::default()
             })
         })
         .collect()
@@ -1014,7 +1142,7 @@ fn run_tool(
     async move {
         let id = call.id.clone();
         let failed = |id: String, content: String| Ran {
-            result: ToolResult { id, content, is_error: true },
+            result: ToolResult { id, content, is_error: true, ..ToolResult::default() },
             tainted: false,
             spoken: false,
             kept: None,
@@ -1023,6 +1151,10 @@ fn run_tool(
             told: None,
             private: None,
             asks: None,
+            windowed: false,
+            given: Vec::new(),
+            pictures: Vec::new(),
+            long: false,
         };
         if let Some(content) = refused {
             return failed(id, content);
@@ -1031,7 +1163,12 @@ fn run_tool(
             Ok(Ok(outcome)) => Ran {
                 // A line tells an act done: a call that failed or did nothing has none.
                 told: outcome.told.filter(|_| !outcome.is_error && !outcome.refused && !outcome.spoken),
-                result: ToolResult { id, content: outcome.content, is_error: outcome.is_error },
+                result: ToolResult {
+                    id,
+                    content: outcome.content,
+                    is_error: outcome.is_error,
+                    ..ToolResult::default()
+                },
                 tainted: outcome.tainted,
                 spoken: outcome.spoken && !outcome.is_error,
                 kept: outcome.kept,
@@ -1039,6 +1176,10 @@ fn run_tool(
                 refused: outcome.refused,
                 private: outcome.private,
                 asks: outcome.asks,
+                windowed: outcome.view.is_some(),
+                given: outcome.given,
+                pictures: outcome.pictures,
+                long: outcome.long && !outcome.is_error && !outcome.refused,
             },
             Ok(Err(error)) => failed(id, format!("error: {error}")),
             Err(error) => failed(id, format!("error: {error}")),
@@ -1070,6 +1211,8 @@ pub struct DialogService {
     shown: std::sync::OnceLock<ShownSource>,
     /// A project's or a task's talk as the chat's lines keep it, for one the program does not hold.
     past: std::sync::OnceLock<PastSource>,
+    /// What each talk is about now (talk/subject.rs).
+    subject: std::sync::OnceLock<crate::talk::subject::SubjectSource>,
     /// Where each round's spending goes (the journal's requests, the works).
     usage: std::sync::OnceLock<UsageSink>,
     /// The router's door (src/router): every answer's model goes through it once attached.
@@ -1112,8 +1255,8 @@ fn same_letters(catchphrase: &str, question: &str) -> bool {
 pub type NowSource = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
 /// The picture a talk's answer sees (src/talk/recent.rs): of the device its words were said on, and of the project or
-/// the task it is.
-pub type RecentSource = Arc<dyn Fn(&TalkKey) -> String + Send + Sync>;
+/// the task it is, for the answer to this phrase (`DialogContext::phrase`).
+pub type RecentSource = Arc<dyn Fn(&TalkKey, Option<&crate::core::origin::Origin>) -> String + Send + Sync>;
 
 /// What was said or shown in a talk after a time (ms since the epoch) outside its own answers — a work's result said on
 /// the speaker or shown in the chat —, the oldest first (src/talk/place.rs, `shown_since`).
@@ -1132,6 +1275,9 @@ pub type UsageSink = crate::router::UsageSink;
 pub const SPEECH_MAX_TOKENS: u32 = 600;
 /// An answer a screen shows, its first part said (dialog/voice_part.rs): room for its details.
 pub const SCREEN_MAX_TOKENS: u32 = 1500;
+
+/// An answer a skill lets be long (`ToolOutcome::long`): a story of some minutes, all of it said.
+pub const LONG_MAX_TOKENS: u32 = 4000;
 
 /// What a conversation's model hears when its turn ran out of the spoken answer's limit in a tool call (a long wish
 /// in `work_start`): the call did not run, the model tries again shorter.
@@ -1181,6 +1327,7 @@ impl DialogService {
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
             past: std::sync::OnceLock::new(),
+            subject: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -1490,11 +1637,6 @@ impl DialogService {
         Ok(turn)
     }
 
-    /// One short answer for «Чутьё»'s model step (docs/plans/always-on.md, section 7): its instructions and the
-    /// question, with no persona, no history and no tools, thinking little. `small`: the decision model named in
-    /// «Чутьё»'s setting, asked as it is. None: the seat «Чутьё», where the fast model stands until the router's table
-    /// names another (R2). The deal goes under `key` (`sense:<kind>`), so «Расход» shows what the judge and
-    /// «Распределитель» cost.
     /// The model «Чутьё»'s seat stands on now: the fast profile's (a router table that names others for the seat is
     /// not read). A check of the seat is of this model (`sense_models::check_seat`). None: no model is chosen.
     pub fn sense_seat(&self) -> Option<crate::settings::definitions::BrainPick> {
@@ -1502,6 +1644,11 @@ impl DialogService {
         Some(crate::settings::definitions::BrainPick { provider: slot.provider, model: slot.model })
     }
 
+    /// One short answer for «Чутьё»'s model step (docs/plans/always-on.md, section 7): its instructions and the
+    /// question, with no persona, no history and no tools, thinking little. `small`: the decision model named in
+    /// «Чутьё»'s setting, asked as it is. None: the seat «Чутьё», where the fast model stands until the router's table
+    /// names another (R2). The deal goes under `key` (`sense:<kind>`), so «Расход» shows what the judge and
+    /// «Распределитель» cost.
     pub async fn sense(
         &self,
         small: Option<&crate::settings::definitions::BrainPick>,
@@ -1510,20 +1657,105 @@ impl DialogService {
         prompt: String,
         cancel: CancellationToken,
     ) -> anyhow::Result<String> {
+        self.sense_named(small, key, system, prompt, cancel).await.1
+    }
+
+    /// As `sense`, with the model that was asked beside what came of it, `<provider>/<model>`: a failure names its
+    /// model too, so «Чутьё»'s journal tells a model that is down from one that is unsure (stage 0 of
+    /// docs/plans/sense-decision-models.md). For the seat it is the model the router's door gave, which may be another
+    /// than the fast one. None: no model stands there.
+    pub async fn sense_named(
+        &self,
+        small: Option<&crate::settings::definitions::BrainPick>,
+        key: &str,
+        system: String,
+        prompt: String,
+        cancel: CancellationToken,
+    ) -> (Option<String>, anyhow::Result<String>) {
         let (slot, asked) = match small {
-            Some(pick) => {
-                let slot = self
-                    .brain
-                    .slot_of(&pick.provider, &pick.model)
-                    .ok_or_else(|| anyhow!("no model {} at {}", pick.model, pick.provider))?;
-                let asked = Answerer::of(&slot, Seat::Sense, Reason::Seat);
-                (slot, asked)
-            }
-            None => {
-                let slot = self.brain.slot(ModelProfile::Fast).ok_or_else(|| anyhow!("модель не выбрана"))?;
-                self.door(Ask::of(Seat::Sense, Reason::Seat), slot)
-            }
+            Some(pick) => match self.brain.slot_of(&pick.provider, &pick.model) {
+                Some(slot) => {
+                    let asked = Answerer::of(&slot, Seat::Sense, Reason::Seat);
+                    (slot, asked)
+                }
+                None => {
+                    let named = format!("{}/{}", pick.provider, pick.model);
+                    return (Some(named), Err(anyhow!("no model {} at {}", pick.model, pick.provider)));
+                }
+            },
+            None => match self.brain.slot(ModelProfile::Fast) {
+                Some(slot) => self.door(Ask::of(Seat::Sense, Reason::Seat), slot),
+                None => return (None, Err(anyhow!("модель не выбрана"))),
+            },
         };
+        let named = format!("{}/{}", slot.provider, slot.model);
+        (Some(named), self.sense_on(slot, asked, key, system, prompt, cancel).await)
+    }
+
+    /// Whether this model is a decision model of its provider: «Чутьё» asks it with closed questions (`sense_decide`), never
+    /// as a chat (docs/plans/sense-decision-models.md, stage А1).
+    pub fn sense_decides(&self, pick: &crate::settings::definitions::BrainPick) -> bool {
+        self.brain.decides(&pick.provider, &pick.model)
+    }
+
+    /// One question of «Чутьё» asked of a decision model (docs/plans/sense-decision-models.md, stage А2): a state and
+    /// closed questions, each answered with a probability for every option. With the model that was asked beside what
+    /// came of it, as `sense_named`. The deal goes under `key` (`sense:<kind>`) on the seat «Чутьё», as a chat model's
+    /// does, so «Расход» shows what the judge costs. A model that is not a decision model of its provider, or may not
+    /// be asked now (its computer away, the regulator, a limit), is an error: the step passes on.
+    pub async fn sense_decide(
+        &self,
+        pick: &crate::settings::definitions::BrainPick,
+        key: &str,
+        state: Vec<(String, serde_json::Value)>,
+        questions: Vec<super::llm::decisions::Asked>,
+        cancel: CancellationToken,
+    ) -> (Option<String>, anyhow::Result<super::llm::decisions::Decided>) {
+        let named = format!("{}/{}", pick.provider, pick.model);
+        let Some(decider) = self.brain.decider_of(&pick.provider, &pick.model) else {
+            return (Some(named), Err(anyhow!("no decision model {} at {}", pick.model, pick.provider)));
+        };
+        let asked = Answerer {
+            provider: decider.provider.clone(),
+            model: decider.model.clone(),
+            // Its tokens are counted as an OpenAI-compatible service counts them: the cached ones inside the input.
+            kind: DialogProvider::OpenAi,
+            cloud: decider.cloud,
+            seat: Seat::Sense,
+            reason: Reason::Seat,
+        };
+        let tally = Tally::new(self.usage.get().cloned(), key, asked);
+        let request = super::llm::decisions::Decision { model: decider.model.clone(), state, questions };
+        tally.asking();
+        match decider.client.decide(request, cancel.clone()).await {
+            Ok(decided) => {
+                let usage = crate::core::llm::LlmUsage {
+                    input: decided.tokens_in,
+                    output: decided.tokens_out,
+                    cache_read: decided.cached,
+                    cache_write: None,
+                };
+                tally.round(tally.asked(), Some(&usage));
+                tally.end(Outcome::Ok);
+                (Some(named), Ok(decided))
+            }
+            Err(error) => {
+                tally.failed(&error, Some(&cancel));
+                (Some(named), Err(error))
+            }
+        }
+    }
+
+    /// The question of «Чутьё» asked of a model, and its deal.
+    async fn sense_on(
+        &self,
+        slot: ModelSlot,
+        asked: Answerer,
+        key: &str,
+        system: String,
+        prompt: String,
+        cancel: CancellationToken,
+    ) -> anyhow::Result<String> {
         let tally = Tally::new(self.usage.get().cloned(), key, asked);
         let request = LlmRequest {
             system,
@@ -1635,13 +1867,43 @@ impl DialogService {
     /// A turn of a conversation an agent keeps itself (the model door, mcp/agent_model.rs, in «Приложения»;
     /// docs/plans/own-agent/home-agent.md, stage 1): the model the context names — its own pick while its provider is
     /// there, else its profile's —, through the router's door on the context's seat («Агент» without one); the deal
-    /// goes under `key`. Who answers is known before the turn is asked (`AgentTurn::answering`). None — no model is
-    /// chosen.
-    pub fn agent_turn(self: &Arc<Self>, key: &str, context: &DialogContext, tools: bool) -> Option<AgentTurn> {
+    /// goes under `key`. A turn about pictures whose model does not see goes to one that does (`seeing_for`). Who
+    /// answers is known before the turn is asked (`AgentTurn::answering`). None — no model is chosen.
+    pub fn agent_turn(self: &Arc<Self>, key: &str, context: &DialogContext, request: &LlmRequest) -> Option<AgentTurn> {
         let slot = self.slot_for(context)?;
-        let (slot, asked) = self.opened(context, slot, Seat::Agent, tools);
+        let (mut slot, mut asked) = self.opened(context, slot, Seat::Agent, !request.tools.is_empty());
+        if !slot.pictures && about_pictures(&request.messages) {
+            match self.seeing_for(&slot) {
+                Some(seeing) => {
+                    tracing::info!(
+                        target: "dialog",
+                        "{key}: {} does not see pictures: {} via {} answers this turn",
+                        slot.model,
+                        seeing.model,
+                        seeing.title
+                    );
+                    asked = Answerer::of(&seeing, asked.seat, Reason::Sight);
+                    slot = seeing;
+                }
+                None => tracing::info!(
+                    target: "dialog",
+                    "{key}: {} does not see pictures, and no other chosen model may take its place: it is told so",
+                    slot.model
+                ),
+            }
+        }
         let tally = self.tally(key, asked);
         Some(AgentTurn { service: self.clone(), slot, tally })
+    }
+
+    /// The model that sees in place of a blind one, among those the person has chosen already: «Запасная», else the
+    /// smart one, else the fast one. What a model at home was asked stays at home: a picture never leaves the house
+    /// because the home's model is blind.
+    fn seeing_for(&self, blind: &ModelSlot) -> Option<ModelSlot> {
+        let backup = blind.backup.as_deref().map(|backup| backup.slot.clone());
+        let chosen =
+            [ModelProfile::Smart, ModelProfile::Fast].into_iter().filter_map(|profile| self.brain.slot(profile));
+        backup.into_iter().chain(chosen).find(|slot| slot.pictures && (blind.cloud || !slot.cloud))
     }
 
     pub fn description(&self) -> String {
@@ -1712,40 +1974,6 @@ impl DialogService {
         if !shown.is_empty() {
             self.history().weave(key, &shown);
         }
-    }
-
-    /// A long text told aloud (a tale): the strong model with a storyteller's prompt, no history, phrases as it
-    /// writes them.
-    pub fn narrate(self: &Arc<Self>, instructions: &str, cancel: CancellationToken) -> PhraseStream {
-        let service = self.clone();
-        let instructions = instructions.to_string();
-        generate(move |y| async move {
-            let Some(slot) = service.brain.slot(ModelProfile::Smart) else { return };
-            let (slot, asked) = service.opened(&DialogContext::default(), slot, Seat::Smart, false);
-            let tally = service.tally("", asked);
-            let request = LlmRequest {
-                system: NARRATOR_PROMPT.into(),
-                messages: vec![LlmMessage::User(instructions)],
-                model: Some(slot.model.clone()),
-                ..LlmRequest::default()
-            };
-            let mut speaker = Speaker::new(&y);
-            tally.asking();
-            let mut events = service.round(&slot, request, cancel.clone(), Until::Phrase);
-            while let Some(event) = events.next().await {
-                match event {
-                    Ok(LlmEvent::Text(text)) => speaker.push(&text).await,
-                    Ok(LlmEvent::Turn(done)) => spent(&tally, &slot, &done),
-                    Ok(_) => {}
-                    Err(error) => {
-                        tally.failed(&error, Some(&cancel));
-                        return y.send(Err(error)).await;
-                    }
-                }
-            }
-            speaker.flush().await;
-            tally.end(Outcome::Ok);
-        })
     }
 
     /// A conversation in a role (a game host): its own prompt and its own history under `key`, the strong model.
@@ -1823,6 +2051,27 @@ impl DialogService {
     /// (docs/plans/task-threads.md, section 4, «The short memory»).
     pub fn attach_past(&self, past: PastSource) {
         let _ = self.past.set(past);
+    }
+
+    /// What a talk is about now — a picture sent, a film shown, a result open —: from now on the answers of the
+    /// household's character get it after the person's words (talk/subject.rs).
+    pub fn attach_subject(&self, subject: crate::talk::subject::SubjectSource) {
+        let _ = self.subject.set(subject);
+    }
+
+    /// What the answer to this phrase gets of the thing its talk is about. None: a message with pictures of its own,
+    /// an answer with instructions of its own, a talk about nothing.
+    async fn subject_of(
+        &self,
+        key: &TalkKey,
+        context: &DialogContext,
+        sees: bool,
+    ) -> Option<crate::talk::subject::Before> {
+        let own = context.system.as_deref().is_some_and(|system| !system.is_empty());
+        if own || context.seat.is_some() || context.brings {
+            return None;
+        }
+        self.subject.get()?(key, context.phrase.as_ref(), sees).await
     }
 
     /// Where the model's spending goes from now on: every round, with its conversation's key, provider and seat; every
@@ -1953,12 +2202,27 @@ impl DialogService {
                 None => question.clone(),
             };
             let text = service.after_waiting(&key, &text);
+            // The thing the talk is about goes to the model with the phrase; the history keeps the phrase alone.
+            let subject = service.subject_of(&key, &context, slot.pictures).await;
+            let named = subject.is_some();
+            let (text, pictures) = match subject {
+                Some(subject) => (format!("{text}\n\n{}", subject.words), subject.pictures),
+                None => (text, pictures),
+            };
+            let mut context = context;
+            if !pictures.is_empty() {
+                let seen = crate::talk::subject::WAS_SEEN;
+                context.note = Some(context.note.map_or(seen.to_string(), |note| format!("{note} {seen}")));
+            }
             messages.push(if pictures.is_empty() {
                 LlmMessage::User(text)
             } else {
                 LlmMessage::UserPictures { text, pictures }
             });
-            let toolbox = toolbox.map(|toolbox| if tainted { toolbox.tainted_from_start() } else { toolbox });
+            let mut toolbox = toolbox.map(|toolbox| if tainted { toolbox.tainted_from_start() } else { toolbox });
+            if let Some(toolbox) = &mut toolbox {
+                toolbox.has_to_show |= named;
+            }
             let answered = service
                 .rounds(&slot, &tally, &key, &question, messages, &context, &cancel, toolbox, None, &steer, &y)
                 .await;
@@ -2009,9 +2273,18 @@ impl DialogService {
             true
         };
         let mut offered = toolbox.as_ref().map(|toolbox| toolbox.tools.clone()).unwrap_or_default();
+        // What waits for something to show (`ToolBox::held_back`), and what this turn's tools said so far.
+        let mut held_back = toolbox.as_ref().map(|toolbox| toolbox.held_back.clone()).unwrap_or_default();
+        let mut heard = String::new();
+        let mut from_outside = toolbox.as_ref().is_some_and(|toolbox| toolbox.tainted);
+        if given::names_a_thing(question) || toolbox.as_ref().is_some_and(|toolbox| toolbox.has_to_show) {
+            offered.append(&mut held_back);
+        }
         // The filler is said in the question's language: its letters, else the household's (`locale::of_phrase`).
         let language = crate::locale::of_phrase(None, None, question);
         let mut filler_said = false;
+        // A skill opened in this answer lets it be long.
+        let mut long = false;
         let mut cuts = 0;
         // Of them, turns the thinking took whole (`MAX_THOUGHT_CUTS`): the rounds after one think less.
         let mut thought_cuts = 0;
@@ -2048,6 +2321,8 @@ impl DialogService {
             let mut cut_off = None;
             // Why the connection failed this round, when it is asked again.
             let mut broke = None;
+            // The service took no pictures of a tool's answer: the round is asked again with the words alone.
+            let mut no_pictures = false;
             let turn = match given {
                 Some((text, turn)) => {
                     speaker.push(&text).await;
@@ -2070,6 +2345,9 @@ impl DialogService {
                     let mut request = self.request(slot, key, &messages, context, offer.as_ref());
                     request.cache_history = toolbox.as_ref().is_some_and(|toolbox| toolbox.cache_history);
                     request.think_less = thought_cuts > 0;
+                    if long {
+                        request.max_tokens = request.max_tokens.map(|most| most.max(LONG_MAX_TOKENS));
+                    }
                     let mut round_ms = toolbox.as_ref().and_then(|toolbox| toolbox.round_ms);
                     // The service's own limit for the model, where it says so: the wait was sized for the limit
                     // asked, a longer answer waits in proportion.
@@ -2112,7 +2390,7 @@ impl DialogService {
                                 _ = tokio::time::sleep_until(at) => {
                                     if let Some((phrase, _)) = thinking.take() {
                                         filler_said = true;
-                                        y.send(Ok(phrase)).await;
+                                        speaker.aside(phrase).await;
                                     }
                                     continue;
                                 }
@@ -2134,6 +2412,20 @@ impl DialogService {
                             }
                             Ok(LlmEvent::Tool(_)) => {}
                             Err(error) => {
+                                if first_at.is_none()
+                                    && !cancel.is_cancelled()
+                                    && error.downcast_ref::<Interrupted>().is_none()
+                                    && error.downcast_ref::<ToolCallCut>().is_none()
+                                    && without_tools_pictures(&mut messages)
+                                {
+                                    tracing::warn!(
+                                        target: "dialog",
+                                        "{}: {error}: asked again without the tools' pictures",
+                                        slot.model
+                                    );
+                                    no_pictures = true;
+                                    break;
+                                }
                                 let retries = toolbox.as_ref().map_or(0, |toolbox| toolbox.retries);
                                 if error.downcast_ref::<Interrupted>().is_some()
                                     && retried < retries
@@ -2179,6 +2471,10 @@ impl DialogService {
                     turn
                 }
             };
+            if no_pictures {
+                rounds += 1;
+                continue;
+            }
             // The connection failed the round: its turn is dropped (its calls never ran) and the same request goes
             // again after a pause. What the model said of it stays said.
             if let Some(why) = broke {
@@ -2232,6 +2528,7 @@ impl DialogService {
                                 id: call.id.clone(),
                                 content: NOT_RUN_LAST.into(),
                                 is_error: true,
+                                ..ToolResult::default()
                             })
                             .collect();
                         tracing::info!(target: "dialog", "{}: the words-only round sent a call and no words: asked once more", slot.model);
@@ -2314,6 +2611,21 @@ impl DialogService {
             };
             speaker.flush().await;
             let names: HashSet<String> = offered.iter().map(|tool| tool.name.clone()).collect();
+            // What the model wants to show is of this turn or the person's own (`given::refusal`).
+            let mut turn = turn;
+            let names_things = |call: &&mut ToolCall| [given::SHOW, crate::talk::subject::LOOK].contains(&&*call.name);
+            for call in turn.tool_calls.iter_mut().filter(names_things).filter(|call| call.error.is_none()) {
+                if let Some(why) = given::refusal(&call.input, from_outside, &heard) {
+                    call.error = Some(why.trim_start_matches("error: ").to_string());
+                }
+            }
+            // The quick model's card: what the hub fetches for it. An agent's card goes by its own rules.
+            if context.seat != Some(Seat::Agent) {
+                for call in turn.tool_calls.iter_mut().filter(|call| call.name == given::CARD_TOOL) {
+                    given::of_card(&mut call.input, from_outside, &heard);
+                }
+            }
+            let turn = turn;
             let mut running: BoxFuture<'_, Vec<Ran>> = if toolbox.in_order {
                 let calls = turn.tool_calls.clone();
                 async move {
@@ -2337,7 +2649,7 @@ impl DialogService {
                     tokio::select! {
                         outcomes = &mut running => outcomes,
                         _ = tokio::time::sleep(Duration::from_millis(steer.slow_ms)) => {
-                            slow(&names, said);
+                            speaker.apart |= slow(&names, said);
                             running.await
                         }
                     }
@@ -2347,7 +2659,7 @@ impl DialogService {
                         outcomes = &mut running => outcomes,
                         _ = tokio::time::sleep(Duration::from_millis(filler.after_ms)) => {
                             filler_said = true;
-                            y.send(Ok(filler.said_in(&language))).await;
+                            speaker.aside(filler.said_in(&language)).await;
                             running.await
                         }
                     }
@@ -2370,8 +2682,7 @@ impl DialogService {
             if !outcomes.is_empty() && outcomes.iter().all(|outcome| outcome.spoken) {
                 for outcome in &outcomes {
                     let from = speaker.kept.len();
-                    speaker.push(&outcome.result.content).await;
-                    speaker.flush().await;
+                    speaker.push_ours(&outcome.result.content).await;
                     if let Some(kept) = &outcome.kept {
                         speaker.keep_instead(from, kept);
                     }
@@ -2383,12 +2694,12 @@ impl DialogService {
             // ours, not the model's words.
             let mut outcomes = outcomes;
             let mut told: Vec<String> = Vec::new();
-            for outcome in outcomes.iter_mut() {
+            let mut acts = std::collections::HashSet::new();
+            for (call, outcome) in turn.tool_calls.iter().zip(outcomes.iter_mut()) {
                 // An app's own words to the person among other calls, private ones or a question: said as they are, in
                 // their turn. Of private ones the model reads the line.
                 if outcome.spoken && (outcome.private.is_some() || outcome.asks.is_some()) {
-                    speaker.push(&outcome.result.content).await;
-                    speaker.flush().await;
+                    speaker.push_ours(&outcome.result.content).await;
                     if let Some(private) = &outcome.private {
                         outcome.result.content = private.instead.clone();
                     }
@@ -2397,18 +2708,56 @@ impl DialogService {
                 let Some(line) = outcome.told.take() else { continue };
                 if !told.contains(&line) {
                     let from = speaker.kept.len();
-                    speaker.push(&line).await;
-                    speaker.flush().await;
+                    speaker.push_ours(&line).await;
                     speaker.keep_instead(from, &format!("({line})"));
                     told.push(line.clone());
                 }
+                acts.extend(words_of(&line));
+                call.input.values().for_each(|value| words_in(value, &mut acts));
                 outcome.result.content = told_note(&outcome.result.content, &line);
             }
+            speaker.acts.extend(acts);
             let tainted = outcomes.iter().any(|outcome| outcome.tainted);
             // What the calls opened is offered from the next round on.
             for opened in outcomes.iter().flat_map(|outcome| outcome.opens.iter()) {
                 if !offered.iter().any(|tool| tool.name == opened.name) {
                     offered.push(opened.clone());
+                }
+            }
+            for outcome in &outcomes {
+                heard.push_str(&outcome.result.content);
+                heard.push('\n');
+            }
+            from_outside |= tainted;
+            if !long && outcomes.iter().any(|outcome| outcome.long) {
+                long = true;
+                speaker.whole();
+            }
+            // Something to show came: the tool for it is offered, with one round more to use it.
+            let showable = outcomes.iter().any(|outcome| {
+                !outcome.given.is_empty() || (!outcome.result.is_error && given::names_a_thing(&outcome.result.content))
+            });
+            if showable && !held_back.is_empty() {
+                offered.append(&mut held_back);
+                if outcomes.iter().any(|outcome| !outcome.given.is_empty()) {
+                    rounds += 1;
+                    deadline += Duration::from_millis(LAST_ROUND_RESERVE_MS);
+                }
+            }
+            // The pictures go to a model that sees, the last ones of the round when there are many.
+            let look = crate::talk::subject::LOOK;
+            if !slot.pictures {
+                for (call, outcome) in turn.tool_calls.iter().zip(outcomes.iter_mut()) {
+                    if call.name == look && !outcome.pictures.is_empty() {
+                        outcome.result.content = UNSEEN_PICTURES.to_string();
+                    }
+                }
+            } else {
+                let mut room = given::SEEN_A_ROUND;
+                for outcome in outcomes.iter_mut().rev() {
+                    let from = outcome.pictures.len().saturating_sub(room);
+                    outcome.result.pictures = outcome.pictures.split_off(from);
+                    room -= outcome.result.pictures.len();
                 }
             }
             messages.push(LlmMessage::Assistant(turn));
@@ -2599,7 +2948,9 @@ impl DialogService {
         };
         // The talk's picture beside it: what was said there lately, the result said last whole, what it can do.
         let recent = match self.recent.get() {
-            Some(recent) if !own_system && key.device.is_some() => Some(recent(key)).filter(|block| !block.is_empty()),
+            Some(recent) if !own_system && key.device.is_some() => {
+                Some(recent(key, context.phrase.as_ref())).filter(|block| !block.is_empty())
+            }
             _ => None,
         };
         // The project's desk, for its chat: not for an instruction of its own (the workshop's).
@@ -3321,6 +3672,7 @@ pub mod tests {
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
             past: std::sync::OnceLock::new(),
+            subject: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -3888,7 +4240,8 @@ pub mod tests {
             vec!["set_timer", "set_alarm"]
         );
         llm.reply("Поставила таймер на минуту.");
-        let done = vec![ToolResult { id: "call_1".into(), content: "done".into(), is_error: false }];
+        let done =
+            vec![ToolResult { id: "call_1".into(), content: "done".into(), is_error: false, ..ToolResult::default() }];
         assert_eq!(
             collect(choice.continue_with(done, CancellationToken::new())).await,
             vec!["Поставила таймер на минуту."]
@@ -4063,6 +4416,7 @@ pub mod tests {
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
             past: std::sync::OnceLock::new(),
+            subject: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -4137,6 +4491,7 @@ pub mod tests {
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
             past: std::sync::OnceLock::new(),
+            subject: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -4231,6 +4586,7 @@ pub mod tests {
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
             past: std::sync::OnceLock::new(),
+            subject: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -4341,7 +4697,8 @@ pub mod tests {
             .unwrap();
         llm.calls(&[]);
         llm.reply("Поставила.");
-        let done = vec![ToolResult { id: "call_1".into(), content: "done".into(), is_error: false }];
+        let done =
+            vec![ToolResult { id: "call_1".into(), content: "done".into(), is_error: false, ..ToolResult::default() }];
         let said = collect(choice.continue_with(done, CancellationToken::new())).await;
         assert_eq!(said, vec!["Поставила."]);
         assert!(deals.lock().unwrap().is_empty(), "not closed while the choice is kept");
@@ -4414,6 +4771,7 @@ pub mod tests {
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
             past: std::sync::OnceLock::new(),
+            subject: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -4445,15 +4803,9 @@ pub mod tests {
     }
 
     #[tokio::test]
-    async fn tells_a_tale_with_the_strong_model_and_plays_a_role_with_its_own_history() {
+    async fn plays_a_role_with_its_own_history() {
         let llm = chat().await;
         let service = dialog(config(Some(&llm.url)));
-        llm.reply("Жил-был кот. Он любил молоко и спал на печи весь день напролёт.");
-        let tale = collect(service.narrate("Сказка про кота.", CancellationToken::new())).await;
-        assert_eq!(tale, vec!["Жил-был кот.", "Он любил молоко и спал на печи весь день напролёт."]);
-        let told = llm.last();
-        assert!(told["messages"][0]["content"].as_str().unwrap().starts_with("You tell a text aloud"));
-        assert_eq!(told["messages"].as_array().unwrap().len(), 2);
         llm.reply("Загадка: зимой и летом одним цветом?");
         collect(service.roleplay("game:1", "Ты ведущий игры.", "Начнём", CancellationToken::new(), false)).await;
         collect(service.roleplay("game:1", "Ты ведущий игры.", "Ёлка", CancellationToken::new(), false)).await;
@@ -4480,6 +4832,7 @@ pub mod tests {
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
             past: std::sync::OnceLock::new(),
+            subject: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -4589,12 +4942,14 @@ pub mod tests {
     }
 
     pub fn scripted(script: Script) -> (Arc<Scripted>, Arc<DialogService>) {
+        scripted_as("test-llm", script)
+    }
+
+    /// The same with a model of this name: whether it sees pictures is known by it.
+    pub fn scripted_as(model: &str, script: Script) -> (Arc<Scripted>, Arc<DialogService>) {
         let llm = Arc::new(Scripted::new(script));
-        let brain = Arc::new(Switching {
-            client: llm.clone(),
-            model: Arc::new(Mutex::new("test-llm".into())),
-            first_word_ms: None,
-        });
+        let brain =
+            Arc::new(Switching { client: llm.clone(), model: Arc::new(Mutex::new(model.into())), first_word_ms: None });
         let service = Arc::new(DialogService {
             config: config(None),
             personas: personas(),
@@ -4606,6 +4961,7 @@ pub mod tests {
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
             past: std::sync::OnceLock::new(),
+            subject: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -4613,6 +4969,106 @@ pub mod tests {
             outside: Mutex::new(std::collections::HashMap::new()),
         });
         (llm, service)
+    }
+
+    /// A decision model of the test's own (docs/plans/sense-decision-models.md): what it answers to each request, and
+    /// what it was asked.
+    pub struct Decides {
+        pub asked: Mutex<Vec<crate::dialog::llm::decisions::Decision>>,
+        answer: DecidesScript,
+    }
+
+    pub type DecidesScript = Box<
+        dyn Fn(&crate::dialog::llm::decisions::Decision) -> anyhow::Result<crate::dialog::llm::decisions::Decided>
+            + Send
+            + Sync,
+    >;
+
+    impl Decides {
+        pub fn count(&self) -> usize {
+            self.asked.lock().unwrap().len()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl crate::dialog::llm::decisions::DecisionClient for Decides {
+        async fn decide(
+            &self,
+            request: crate::dialog::llm::decisions::Decision,
+            _cancel: CancellationToken,
+        ) -> anyhow::Result<crate::dialog::llm::decisions::Decided> {
+            self.asked.lock().unwrap().push(request.clone());
+            (self.answer)(&request)
+        }
+    }
+
+    /// The test brain with a provider of decision models beside its chat model: every model of `DECIDES_AT` decides.
+    struct Deciding {
+        chat: Switching,
+        decider: Arc<Decides>,
+    }
+
+    /// The provider of the test's decision models.
+    pub const DECIDES_AT: &str = "lab";
+
+    impl BrainSource for Deciding {
+        fn slot(&self, profile: ModelProfile) -> Option<ModelSlot> {
+            self.chat.slot(profile)
+        }
+
+        fn slot_of(&self, provider: &str, model: &str) -> Option<ModelSlot> {
+            self.chat.slot_of(provider, model)
+        }
+
+        fn description(&self) -> String {
+            self.chat.description()
+        }
+
+        fn status(&self) -> BrainStatus {
+            self.chat.status()
+        }
+
+        fn decides(&self, provider: &str, _model: &str) -> bool {
+            provider == DECIDES_AT
+        }
+
+        fn decider_of(&self, provider: &str, model: &str) -> Option<crate::dialog::llm::brain::Decider> {
+            (provider == DECIDES_AT).then(|| crate::dialog::llm::brain::Decider {
+                client: self.decider.clone(),
+                model: model.to_string(),
+                provider: provider.to_string(),
+                title: "Lab".into(),
+                cloud: true,
+            })
+        }
+    }
+
+    /// The dialog as `scripted` builds it, with a decision model beside the chat one: the chat model answers by
+    /// `script`, every model of the provider `DECIDES_AT` by `decides`.
+    pub fn deciding(script: Script, decides: DecidesScript) -> (Arc<Scripted>, Arc<Decides>, Arc<DialogService>) {
+        let llm = Arc::new(Scripted::new(script));
+        let decider = Arc::new(Decides { asked: Mutex::new(Vec::new()), answer: decides });
+        let chat =
+            Switching { client: llm.clone(), model: Arc::new(Mutex::new("test-llm".into())), first_word_ms: None };
+        let service = Arc::new(DialogService {
+            config: config(None),
+            personas: personas(),
+            brain: Arc::new(Deciding { chat, decider: decider.clone() }),
+            history: Mutex::new(DialogHistory::new(2, 60_000)),
+            prompt_problem: Mutex::new(None),
+            memory: std::sync::OnceLock::new(),
+            now: std::sync::OnceLock::new(),
+            recent: std::sync::OnceLock::new(),
+            shown: std::sync::OnceLock::new(),
+            past: std::sync::OnceLock::new(),
+            subject: std::sync::OnceLock::new(),
+            usage: std::sync::OnceLock::new(),
+            router: std::sync::OnceLock::new(),
+            catchphrases: std::sync::OnceLock::new(),
+            picker: Mutex::new(Picker::default()),
+            outside: Mutex::new(std::collections::HashMap::new()),
+        });
+        (llm, decider, service)
     }
 
     /// The dialog with a model of the test's own (one that waits, one that fails), as `scripted` builds it.
@@ -4629,6 +5085,7 @@ pub mod tests {
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
             past: std::sync::OnceLock::new(),
+            subject: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -4837,6 +5294,40 @@ pub mod tests {
         );
     }
 
+    /// The hand check of 26.12: a small model says an act again whatever it is told of the line said. Its phrase made of
+    /// the line's and the call's own words is not said; one that adds something is, and so is the next act's own line.
+    #[tokio::test]
+    async fn an_act_told_by_its_line_is_not_said_again_by_the_model() {
+        let says = |again: &'static str, next: &'static str| async move {
+            let input = json!({"text": "Таймер на три минуты: время вышло", "in_seconds": 180});
+            let call = ToolCall {
+                id: "c1".into(),
+                name: "set_reminder".into(),
+                input: input.as_object().unwrap().clone(),
+                error: None,
+                written: None,
+            };
+            let (_, service) = scripted(Box::new(move |n, _| match n {
+                0 | 1 => vec![Ok(LlmEvent::Turn(AssistantTurn {
+                    tool_calls: vec![call.clone()],
+                    ..AssistantTurn::default()
+                }))],
+                _ => words(again),
+            }));
+            let toolbox = ToolBox::new(vec![tool("set_reminder")], |_, _| async move {
+                Ok(ToolOutcome::from("kept").telling("Хорошо, напомню через 3 минуты."))
+            });
+            let context = DialogContext::default();
+            let said =
+                collect(service.answer("device-44", "Напомни", context, CancellationToken::new(), Some(toolbox))).await;
+            assert_eq!(said.join(" "), format!("{0} {0}{next}", "Хорошо, напомню через 3 минуты."), "«{again}»");
+        };
+        says("Хорошо, напомню через 3 минуты.", "").await;
+        says("Хорошо, через три минуты напомню, что время вышло.", "").await;
+        says("Напомню через 3 минуты?", " Напомню через 3 минуты?").await;
+        says("Чайник пока поставьте на плиту.", " Чайник пока поставьте на плиту.").await;
+    }
+
     /// An app's private words (core/private.rs) called among others: the person hears them as they are, once, and the
     /// model, which answers about the other call, reads the line that stands for them. The history has the line for the
     /// whole answer.
@@ -4858,7 +5349,7 @@ pub mod tests {
         let toolbox = ToolBox::new(vec![tool("letters_read"), tool("get_weather")], move |call, _| async move {
             Ok(match call.name.as_str() {
                 "letters_read" => ToolOutcome {
-                    private: Some(Private { instead: line.into(), home: false }),
+                    private: Some(Private { instead: line.into(), ..Private::default() }),
                     ..ToolOutcome::spoken("Анна пишет. Буду в семь.")
                 },
                 _ => ToolOutcome::from("rain, 7 degrees"),
@@ -5220,6 +5711,61 @@ pub mod tests {
         assert_eq!(plain, said);
     }
 
+    /// The chat kept «Сейчас посмотрю.В Blender открыта сцена…» (24.12): a phrase of DuoWave's own has no text of the
+    /// model's behind it, and the model's first words ran on from it. A list right after one has to stay a list too.
+    #[tokio::test(start_paused = true)]
+    async fn the_model_s_text_after_a_phrase_of_duowave_s_own_starts_a_paragraph() {
+        async fn written_by(service: &Arc<DialogService>, device: &str, toolbox: Option<ToolBox>) -> String {
+            let written = AsWritten::new();
+            let context = DialogContext { written: Some(written.clone()), ..DialogContext::default() };
+            let question = "Что в сцене?";
+            let said = collect(service.answer(device, question, context, CancellationToken::new(), toolbox)).await;
+            let mut writing = Writing::new(Some(written));
+            said.iter().for_each(|phrase| {
+                writing.piece(phrase);
+            });
+            writing.text().to_string()
+        }
+        let looks_first = || {
+            scripted(Box::new(|n, _| match n {
+                0 => {
+                    let look = ToolCall {
+                        id: "c0".into(),
+                        name: "look".into(),
+                        input: Map::new(),
+                        error: None,
+                        written: None,
+                    };
+                    vec![Ok(LlmEvent::Turn(AssistantTurn { tool_calls: vec![look], ..AssistantTurn::default() }))]
+                }
+                _ => words("- Цилиндр\n- Сфера"),
+            }))
+            .1
+        };
+        let look = |ms: u64| {
+            let mut toolbox = ToolBox::new(vec![tool("look")], move |_, _| async move {
+                tokio::time::sleep(Duration::from_millis(ms)).await;
+                Ok(ToolOutcome::from("цилиндр, сфера"))
+            });
+            toolbox.filler = Some(LOOKUP_FILLER);
+            Some(toolbox)
+        };
+        let slow = written_by(&looks_first(), "device-42", look(2000)).await;
+        assert_eq!(slow, "Сейчас посмотрю.\n\n- Цилиндр\n- Сфера");
+        let quick = written_by(&looks_first(), "device-43", look(10)).await;
+        assert_eq!(quick, "- Цилиндр\n- Сфера", "nothing was said before it");
+
+        // A character's catchphrase before the answer is not the model's either.
+        let (_, service) = scripted(Box::new(|_, _| words("Цилиндр и сфера.")));
+        service.attach_catchphrases(Arc::new(|| {
+            Some(Catchphrases {
+                every: 1, lines: vec![("Вабба-лабба-даб-даб!".into(), PhraseAt::Start)]
+            })
+        }));
+        let opened = written_by(&service, "device-44", None).await;
+        assert_eq!(opened, "Вабба-лабба-даб-даб!\n\nЦилиндр и сфера.");
+    }
+
     /// The owner's decision of 19.12 (variant В, dialog/voice_part.rs): on a screen the voice says the answer's first
     /// part and that its details are in the chat; the details are only shown, the marker line is gone, and the model
     /// was told how to write it. With no screen everything is said, as before, and the model is told nothing new.
@@ -5455,6 +6001,152 @@ pub mod tests {
         assert!(!second.contains(&"open"), "the last round with tools opens nothing: {second:?}");
     }
 
+    /// A skill that may be long (`ToolOutcome::long`): the rounds after it have the longer limit, and a screen says the
+    /// whole answer instead of its first part.
+    #[tokio::test]
+    async fn a_long_skill_lifts_the_limit_and_the_screen_says_it_whole() {
+        let told = "Жил-был кот.\n\n- Он любил молоко.\n- Он спал на печи.";
+        for long in [true, false] {
+            let (llm, service) = scripted(Box::new(move |n, _| match n {
+                0 => calls("use_skill", json!({ "name": "storyteller" })),
+                _ => words(told),
+            }));
+            let toolbox = ToolBox::new(vec![tool("use_skill")], move |_: ToolCall, _| async move {
+                Ok(ToolOutcome { content: "Tell it.".into(), long, ..ToolOutcome::default() })
+            });
+            let written = AsWritten::new();
+            let context = DialogContext {
+                max_tokens: Some(SCREEN_MAX_TOKENS),
+                aloud: Aloud::First,
+                written: Some(written.clone()),
+                ..DialogContext::default()
+            };
+            let mut stream = service.answer("d", "расскажи сказку", context, CancellationToken::new(), Some(toolbox));
+            let (mut writing, mut voice) = (Writing::new(Some(written)), Vec::new());
+            while let Some(phrase) = stream.next().await {
+                voice.extend(writing.piece(&phrase.unwrap()).voice);
+            }
+            let voice = voice.join(" ");
+            assert_eq!(voice.contains("спал на печи"), long, "{voice}");
+            let asked: Vec<Option<u32>> = llm.requests.lock().unwrap().iter().map(|r| r.max_tokens).collect();
+            let after = if long { LONG_MAX_TOKENS } else { SCREEN_MAX_TOKENS };
+            assert_eq!(asked, [Some(SCREEN_MAX_TOKENS), Some(after)]);
+        }
+    }
+
+    fn calls(name: &str, input: serde_json::Value) -> Vec<anyhow::Result<LlmEvent>> {
+        let input = input.as_object().cloned().unwrap_or_default();
+        let call = ToolCall { id: name.into(), name: name.into(), input, error: None, written: None };
+        vec![Ok(LlmEvent::Turn(AssistantTurn { tool_calls: vec![call], ..AssistantTurn::default() }))]
+    }
+
+    /// A toolbox whose `scene` gives a picture, with `show_in_chat` held back; what was asked to be shown.
+    fn showing(tainted: bool) -> (ToolBox, Arc<Mutex<Vec<serde_json::Value>>>) {
+        let shown: Arc<Mutex<Vec<serde_json::Value>>> = Default::default();
+        let kept = shown.clone();
+        let mut toolbox = ToolBox::new(vec![tool("scene")], move |call: ToolCall, _| {
+            let kept = kept.clone();
+            async move {
+                if call.name == given::SHOW {
+                    kept.lock().unwrap().push(call.input["what"].clone());
+                    return Ok(ToolOutcome::from("Shown.".to_string()));
+                }
+                let piece: given::Piece = serde_json::from_value(serde_json::json!({ "id": "g-1a2b3c4d5e6f",
+                    "name": "scene.png", "size": 9, "wide": 4, "high": 3, "owner": "p1", "at": 1, "until": 2 }))
+                .unwrap();
+                let pictures = vec![crate::dialog::llm::LlmPicture::jpeg(vec![1, 2, 3])];
+                let (content, given) = (piece.words(), vec![piece]);
+                Ok(ToolOutcome { content, given, pictures, tainted, ..ToolOutcome::default() })
+            }
+        });
+        toolbox.rounds = Some(2);
+        toolbox.held_back = vec![tool(given::SHOW)];
+        toolbox.safe_after_taint = Some(Arc::new(|offered: &[LlmTool]| {
+            offered.iter().filter(|tool| tool.name == given::SHOW).cloned().collect()
+        }));
+        (toolbox, shown)
+    }
+
+    fn pictures_in(request: &LlmRequest) -> usize {
+        let of = |message: &LlmMessage| match message {
+            LlmMessage::Tool(results) => results.iter().map(|result| result.pictures.len()).sum(),
+            _ => 0,
+        };
+        request.messages.iter().map(of).sum()
+    }
+
+    async fn asked(service: &Arc<DialogService>, words: &str, toolbox: ToolBox) -> Vec<String> {
+        let cancel = CancellationToken::new();
+        collect(service.answer("d", words, DialogContext::default(), cancel, Some(toolbox))).await
+    }
+
+    /// docs/plans/show-in-chat.md, sections 2 and 3: the picture goes to the model that sees, `show_in_chat` is offered
+    /// only once there is something to show, and the next question has the words of the last one alone.
+    #[tokio::test]
+    async fn a_picture_a_tool_gave_is_seen_and_may_be_shown_and_leaves_with_its_turn() {
+        let (llm, service) = scripted_as(
+            "gpt-4o",
+            Box::new(|n, _| match n {
+                0 => calls("scene", serde_json::json!({})),
+                1 => calls(given::SHOW, serde_json::json!({ "what": ["g-1a2b3c4d5e6f"] })),
+                _ => words("Вот."),
+            }),
+        );
+        let (toolbox, shown) = showing(true);
+        assert_eq!(asked(&service, "покажи сцену", toolbox).await, ["Вот."]);
+        asked(&service, "спасибо", showing(false).0).await;
+        assert_eq!(*shown.lock().unwrap(), [serde_json::json!(["g-1a2b3c4d5e6f"])]);
+        let requests = llm.requests.lock().unwrap();
+        let offers = |at: usize| requests[at].tools.iter().any(|tool| tool.name == given::SHOW);
+        assert_eq!((offers(0), offers(1), offers(3)), (false, true, false));
+        assert_eq!((pictures_in(&requests[1]), pictures_in(requests.last().unwrap())), (1, 0));
+    }
+
+    /// The files of the chat, which the prompt names, can be shown from the first round: «дай мне это видео».
+    #[tokio::test]
+    async fn the_files_of_the_chat_may_be_shown_from_the_start() {
+        let (llm, service) = scripted(Box::new(|n, _| match n {
+            0 => calls(given::SHOW, serde_json::json!({ "what": ["видео.mp4"] })),
+            _ => words("Вот оно."),
+        }));
+        let (mut toolbox, shown) = showing(false);
+        toolbox.has_to_show = true;
+        assert_eq!(asked(&service, "дай мне это видео", toolbox).await, ["Вот оно."]);
+        assert_eq!(*shown.lock().unwrap(), [serde_json::json!(["видео.mp4"])]);
+        assert!(llm.requests.lock().unwrap()[0].tools.iter().any(|tool| tool.name == given::SHOW));
+    }
+
+    /// After a text from outside the house the model names only what this turn's tools gave: the call never runs.
+    #[tokio::test]
+    async fn a_page_cannot_talk_the_model_into_showing_the_homes_file() {
+        let (llm, service) = scripted(Box::new(|n, _| match n {
+            0 => calls("scene", serde_json::json!({})),
+            1 => calls(given::SHOW, serde_json::json!({ "what": ["files/home/пароли.txt"] })),
+            _ => words("Нельзя."),
+        }));
+        let (toolbox, shown) = showing(true);
+        asked(&service, "покажи сцену", toolbox).await;
+        assert!(shown.lock().unwrap().is_empty());
+        let requests = llm.requests.lock().unwrap();
+        let Some(LlmMessage::Tool(results)) = requests[2].messages.last() else { panic!("the call's answer") };
+        assert!(results[0].is_error && results[0].content.contains("outside the house"), "{}", results[0].content);
+    }
+
+    /// A service that takes no picture in a tool's answer is asked again with the words alone.
+    #[tokio::test]
+    async fn a_service_that_refuses_the_picture_gets_the_words() {
+        let (llm, service) = scripted_as(
+            "gpt-4o",
+            Box::new(|n, request| match n {
+                0 => calls("scene", serde_json::json!({})),
+                _ if pictures_in(request) > 0 => vec![Err(anyhow!("400 image content is not supported here"))],
+                _ => words("Сцена готова."),
+            }),
+        );
+        assert_eq!(asked(&service, "что там?", showing(false).0).await, ["Сцена готова."]);
+        assert_eq!(llm.requests.lock().unwrap().len(), 3);
+    }
+
     #[tokio::test]
     async fn a_toolbox_in_order_runs_a_turns_calls_one_after_another() {
         let call = |id: &str, name: &str| ToolCall {
@@ -5524,7 +6216,7 @@ pub mod tests {
             tools: vec![tool("search")],
             ..LlmRequest::default()
         };
-        let agent = service.agent_turn("agent:k1", &DialogContext::default(), true).unwrap();
+        let agent = service.agent_turn("agent:k1", &DialogContext::default(), &request).unwrap();
         let answering = agent.answering();
         assert_eq!((answering.provider.as_str(), answering.model.as_str()), ("test", "test-llm"));
         assert!(agent.tools());
@@ -5553,10 +6245,148 @@ pub mod tests {
         assert_eq!(*rounds.lock().unwrap(), ["agent:k1 test test-llm agent"]);
 
         // A limit of its own stands.
-        let agent = service.agent_turn("agent:k1", &DialogContext::default(), true).unwrap();
+        let agent = service.agent_turn("agent:k1", &DialogContext::default(), &request).unwrap();
         let _: Vec<_> =
             agent.ask(LlmRequest { max_tokens: Some(700), ..request }, CancellationToken::new()).collect().await;
         assert_eq!(llm.requests.lock().unwrap()[1].max_tokens, Some(700));
+    }
+
+    /// «Мышление» with a model of its own on each profile, as they are given.
+    struct Chosen {
+        fast: ModelSlot,
+        smart: ModelSlot,
+    }
+
+    impl BrainSource for Chosen {
+        fn slot(&self, profile: ModelProfile) -> Option<ModelSlot> {
+            Some(match profile {
+                ModelProfile::Fast => self.fast.clone(),
+                ModelProfile::Smart => self.smart.clone(),
+            })
+        }
+
+        fn description(&self) -> String {
+            "test".into()
+        }
+
+        fn status(&self) -> BrainStatus {
+            unimplemented!("not asked")
+        }
+    }
+
+    /// A model of the tests below, its requests kept: `sees` pictures or not, in the `cloud` or at home.
+    fn eyes(name: &str, sees: bool, cloud: bool) -> (Arc<Scripted>, ModelSlot) {
+        let client = Arc::new(Scripted::new(Box::new(|_, _| words("Кот."))));
+        let slot = ModelSlot {
+            client: client.clone(),
+            model: name.into(),
+            provider: name.into(),
+            kind: DialogProvider::OpenAi,
+            title: name.into(),
+            cloud,
+            backup: None,
+            first_word_ms: None,
+            pictures: sees,
+        };
+        (client, slot)
+    }
+
+    fn behind(slot: ModelSlot, backup: ModelSlot) -> ModelSlot {
+        ModelSlot { backup: Some(Arc::new(Backup::new(backup))), ..slot }
+    }
+
+    fn a_picture() -> LlmMessage {
+        LlmMessage::UserPictures {
+            text: "Что на фото?".into(),
+            pictures: vec![crate::dialog::llm::LlmPicture::jpeg(vec![1, 2, 3])],
+        }
+    }
+
+    /// Who answers an agent's turn on the smart model, and why it was that one.
+    async fn agent_seen_by(fast: ModelSlot, smart: ModelSlot, messages: Vec<LlmMessage>) -> (String, Reason) {
+        let service = Arc::new(DialogService {
+            config: config(None),
+            personas: personas(),
+            brain: Arc::new(Chosen { fast, smart }),
+            history: Mutex::new(DialogHistory::new(2, 60_000)),
+            prompt_problem: Mutex::new(None),
+            memory: std::sync::OnceLock::new(),
+            now: std::sync::OnceLock::new(),
+            recent: std::sync::OnceLock::new(),
+            shown: std::sync::OnceLock::new(),
+            past: std::sync::OnceLock::new(),
+            subject: std::sync::OnceLock::new(),
+            usage: std::sync::OnceLock::new(),
+            router: std::sync::OnceLock::new(),
+            catchphrases: std::sync::OnceLock::new(),
+            picker: Mutex::new(Picker::default()),
+            outside: Mutex::new(std::collections::HashMap::new()),
+        });
+        let (_, deals) = listen(&service);
+        let context = DialogContext { profile: Some(ModelProfile::Smart), ..DialogContext::default() };
+        let request = LlmRequest { messages, ..LlmRequest::default() };
+        let agent = service.agent_turn("agent:k1", &context, &request).unwrap();
+        let named = agent.answering().model;
+        let _: Vec<_> = agent.ask(request, CancellationToken::new()).collect().await;
+        drop(agent);
+        let deal = deals.lock().unwrap()[0].by.clone();
+        assert_eq!(
+            (deal.model.as_str(), deal.seat),
+            (named.as_str(), Seat::Agent),
+            "«Расход» has the one who answered"
+        );
+        (named, deal.reason)
+    }
+
+    fn last_of(client: &Scripted) -> LlmMessage {
+        client.requests.lock().unwrap().last().and_then(|request| request.messages.last().cloned()).unwrap()
+    }
+
+    /// An agent's picture goes to a model that sees, of those the person chose: the backup, else the other profile's.
+    /// Only the turn the picture is in: the next one is the seat's own model's again.
+    #[tokio::test]
+    async fn an_agents_picture_goes_to_a_chosen_model_that_sees() {
+        let ((spare, backup), (quick, fast), (own, smart)) =
+            (eyes("spare", true, true), eyes("quick", true, true), eyes("deep", false, true));
+        let with = behind(smart.clone(), backup);
+        assert_eq!(agent_seen_by(fast.clone(), with, vec![a_picture()]).await, ("spare".into(), Reason::Sight));
+        assert_eq!(last_of(&spare), a_picture());
+        assert_eq!(
+            agent_seen_by(fast.clone(), smart.clone(), vec![a_picture()]).await,
+            ("quick".into(), Reason::Sight)
+        );
+        assert_eq!(last_of(&quick), a_picture());
+        assert!(own.requests.lock().unwrap().is_empty(), "the blind one is not asked");
+
+        // The tools' rounds of the same turn stay with it; the person's next words do not.
+        let answer =
+            LlmMessage::Assistant(AssistantTurn { content: "Смотрю.".into(), ..AssistantTurn::default() });
+        let round = vec![a_picture(), answer.clone(), LlmMessage::Tool(vec![ToolResult::default()])];
+        assert_eq!(agent_seen_by(fast.clone(), smart.clone(), round).await.0, "quick");
+        let next = vec![a_picture(), answer, LlmMessage::User("Спасибо. Теперь найди билеты.".into())];
+        assert_eq!(agent_seen_by(fast.clone(), smart, next).await, ("deep".into(), Reason::Seat));
+
+        // A model that sees keeps its own pictures.
+        let (keen, smart) = eyes("keen", true, true);
+        assert_eq!(agent_seen_by(fast, smart, vec![a_picture()]).await, ("keen".into(), Reason::Seat));
+        assert_eq!(last_of(&keen), a_picture());
+    }
+
+    /// A blind model at home never sends a picture out of the house, not even to a backup in the cloud; and a model
+    /// that got no picture is told so, not left to guess.
+    #[tokio::test]
+    async fn a_picture_does_not_leave_the_house_for_a_blind_home_model() {
+        let ((spare, backup), (quick, fast), (own, smart)) =
+            (eyes("spare", true, true), eyes("quick", true, true), eyes("deep", false, false));
+        let with = behind(smart.clone(), backup);
+        assert_eq!(agent_seen_by(fast, with, vec![a_picture()]).await, ("deep".into(), Reason::Seat));
+        assert!(spare.requests.lock().unwrap().is_empty() && quick.requests.lock().unwrap().is_empty());
+        assert_eq!(last_of(&own), LlmMessage::User(format!("Что на фото?\n\n{UNSEEN_PICTURES}")));
+
+        // Another model at home that sees takes it.
+        let (near, fast) = eyes("near", true, false);
+        assert_eq!(agent_seen_by(fast, smart, vec![a_picture()]).await, ("near".into(), Reason::Sight));
+        assert_eq!(last_of(&near), a_picture());
     }
 
     /// An agent's turn that fails ends its stream with the error and is a failed deal. The honest words, when no model
@@ -5565,7 +6395,7 @@ pub mod tests {
     async fn an_agents_turn_that_fails_ends_in_its_error_and_the_words_leave_no_deal() {
         let failing = with_client(Arc::new(Failing { calls: AtomicUsize::new(0), after_word: true }));
         let (_, deals) = listen(&failing);
-        let agent = failing.agent_turn("agent:k2", &DialogContext::default(), false).unwrap();
+        let agent = failing.agent_turn("agent:k2", &DialogContext::default(), &LlmRequest::default()).unwrap();
         let events: Vec<_> = agent.ask(LlmRequest::default(), CancellationToken::new()).collect().await;
         assert!(matches!(&events[0], Ok(LlmEvent::Text(text)) if text == "Сейчас"));
         assert_eq!(events[1].as_ref().unwrap_err().to_string(), "the answer broke off");
@@ -5583,6 +6413,7 @@ pub mod tests {
             recent: std::sync::OnceLock::new(),
             shown: std::sync::OnceLock::new(),
             past: std::sync::OnceLock::new(),
+            subject: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -5590,7 +6421,7 @@ pub mod tests {
             outside: Mutex::new(std::collections::HashMap::new()),
         });
         let (_, none) = listen(&words);
-        let agent = words.agent_turn("agent:k3", &DialogContext::default(), false).unwrap();
+        let agent = words.agent_turn("agent:k3", &DialogContext::default(), &LlmRequest::default()).unwrap();
         assert_eq!(agent.answering().provider, WORDS_PROVIDER);
         let events: Vec<_> = agent.ask(LlmRequest::default(), CancellationToken::new()).collect().await;
         let failure = events[0].as_ref().unwrap_err().downcast_ref::<SpokenFailure>().map(|words| words.phrase.clone());
@@ -5600,9 +6431,12 @@ pub mod tests {
 
         let mut echo = config(None);
         echo.provider = DialogProvider::Echo;
-        assert!(!dialog(echo).agent_turn("agent:k4", &DialogContext::default(), true).unwrap().tools());
+        assert!(!dialog(echo)
+            .agent_turn("agent:k4", &DialogContext::default(), &LlmRequest::default())
+            .unwrap()
+            .tools());
         let mut off = config(None);
         off.provider = DialogProvider::None;
-        assert!(dialog(off).agent_turn("agent:k5", &DialogContext::default(), true).is_none());
+        assert!(dialog(off).agent_turn("agent:k5", &DialogContext::default(), &LlmRequest::default()).is_none());
     }
 }

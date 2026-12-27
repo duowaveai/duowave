@@ -67,6 +67,31 @@ pub fn builtin_ids() -> impl Iterator<Item = &'static str> {
     FILE.groups.iter().map(|group| group.id.as_str())
 }
 
+/// Installed apps and connected servers as one group, where the groups are named before a turn's own catalog is made.
+pub const APPS_LINE: (&str, &str) = (FOLDED, "an installed app, a widget or a connected service does it");
+
+/// The built-in groups a place may be offered, each with its line, in their order: those that need no hands, the
+/// place's own hands (`hands`: the groups the device that heard has), and the apps as one. What a reading is asked to
+/// choose from (stage Б2 of docs/plans/sense-decision-models.md): a turn's own catalog is made later, with its card.
+pub fn lines(hands: &[String]) -> Vec<(String, String)> {
+    let mut lines: Vec<(String, String)> = FILE
+        .groups
+        .iter()
+        .filter(|group| !group.hands || hands.contains(&group.id))
+        .map(|group| (group.id.clone(), group.line.clone()))
+        .collect();
+    lines.push((APPS_LINE.0.to_string(), APPS_LINE.1.to_string()));
+    lines
+}
+
+/// The group of `lines` a tool is in: its built-in group, else the apps'. None for a tool on every card.
+pub fn line_of(tool: &str) -> Option<&'static str> {
+    if always().iter().any(|name| name == tool) {
+        return None;
+    }
+    Some(builtin_group_of(tool).unwrap_or(FOLDED))
+}
+
 /// Where a group comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum From {

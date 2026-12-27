@@ -38,6 +38,8 @@ const de: PartialTranslation<typeof ru> = {
         later: 'Nicht jetzt',
         putOff: 'Aufgeschoben',
         unfold: (head: string) => `Ausklappen: ${head}`,
+        /** Where the home lets no such yes: over the web, on a phone it was taken from. */
+        onlyHome: 'Erlauben können Sie das zu Hause, im DuoWave-Fenster.',
         tapOnly: 'Nur durch Tippen',
         working: 'Sende die Antwort…',
     },

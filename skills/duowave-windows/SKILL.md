@@ -4,6 +4,7 @@ description: An app's own window to work or play in
 metadata:
   answer: window
   when: the person wants a thing inside DuoWave to work or play in again and again, with buttons and fields of its own, such as a game, a trainer or a calculator with memory, built at the Workshop as said above
+  quick: "an app window: to play or work in"
 ---
 
 # A window of an app

@@ -49,6 +49,13 @@
 //!   the chat, the task whose talk is open, and the result it points at, `{result, version, place?: {text, path}}`.
 //!   `about` with neither of the others is said where the result was made. `timer`: said on the page of that regular
 //!   task (section 10), so the words are about it.
+//! - `POST /api/v1/talk {…, marks: [{result, version, place?, words, shot?, answer?}]}`: marks on things
+//!   (docs/plans/file-marks.md; talk/marks.rs), with words of their own or none. All or nothing: one that cannot be
+//!   taken refuses the message. With no place named, they are said in the task all the things are of, else in the chat
+//!   of the first.
+//! - `POST /api/v1/talk {…, once?}`: a key the screen makes for its message (talk/once.rs). A second message of the same
+//!   person with the same key makes no line and begins no work: it is answered with the first one's `start` and `done`,
+//!   once the first is over. One that was refused or stopped with nothing left of it frees its key.
 //! - `POST /api/v1/talk` answers `{said, by, work?, asks?, remind?, dropped?}`: the work the phrase began or added to; whether
 //!   the answer asks (the device's question is open); a work's question nobody answered, asked once more.
 
@@ -65,14 +72,18 @@ use axum::Router;
 use futures::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
+use tokio::sync::mpsc;
 use tokio_stream::wrappers::UnboundedReceiverStream;
+use tokio_util::sync::CancellationToken;
 
 use super::executor::Doing;
+use super::once::{Slot, Taking};
 use super::origin::About;
 use super::ready::Answer;
 use super::works::{Refused, Work, WorkState, APP};
 use super::OnStation;
-use super::{input, Activator, Heard, Origin, Parts, TalkEvent, Turn, Why, COMPUTER, MAX_TEXT};
+use super::{input, Activator, Heard, Origin, Parts, Talk, TalkEvent, Turn, Why, COMPUTER, MAX_TEXT};
+use crate::core::danger::Place as From;
 use crate::core::identity::permissions::{use_of, SETTINGS_EDIT, STATION_MODE, STATION_VIEW};
 use crate::core::identity::Principal;
 use crate::core::private::Private;
@@ -95,6 +106,7 @@ pub fn routes<S: super::RouteNeeds>() -> Router<S> {
         .route("/api/v1/talk", post(talk))
         .route("/api/v1/talk/speech", post(speech))
         .route("/api/v1/talk/now", get(now))
+        .route("/api/v1/talk/asks", post(asks_shown))
         .route("/api/v1/works", get(works))
         .route("/api/v1/works/{id}", get(work))
         .route("/api/v1/works/{id}/said", post(work_said))
@@ -108,6 +120,9 @@ pub fn routes<S: super::RouteNeeds>() -> Router<S> {
         .route("/api/v1/agent-first/check", post(agent_first_check))
         .route("/api/v1/agent-first/small", axum::routing::put(set_agent_first_small))
         .route("/api/v1/agent-first/aim", axum::routing::put(set_agent_first_aim))
+        .route("/api/v1/agent-first/decider", get(decider).put(set_decider))
+        .route("/api/v1/agent-first/decider/check", post(decider_check))
+        .route("/api/v1/agent-first/candidates", axum::routing::put(set_candidates))
 }
 
 /// `GET /api/v1/agents` → `{agents}`: «Кто берёт задачи» (docs/plans/agent-first.md, §4), first first.
@@ -127,17 +142,23 @@ async fn agents_order(Uses(talk): Uses<Arc<TalkLayer>>, caller: Caller, Body(bod
     Ok(ok(serde_json::json!({ "agents": agents })))
 }
 
-/// `GET /api/v1/agent-first` → `{numbers, small}`: «Сам или агенту» on the developer page (docs/plans/agent-first.md,
-/// §10): the journal's numbers of the question `agent` (last 30 days), the small model and its check.
-async fn agent_first(Uses(settings): Uses<Arc<SettingsService>>, caller: Caller) -> ApiResult<Value> {
+/// `GET /api/v1/agent-first` → `{numbers, small, models}`: «Сам или агенту» on the developer page
+/// (docs/plans/agent-first.md, §10): the journal's numbers of the question `agent` (last 30 days), the small model and
+/// its check, and each model's own numbers over every kind the journal keeps (`outbox::numbers::by_model`, stage 0 of
+/// docs/plans/sense-decision-models.md).
+async fn agent_first(
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    Uses(settings): Uses<Arc<SettingsService>>,
+    caller: Caller,
+) -> ApiResult<Value> {
     caller.permitted(crate::core::identity::permissions::JOURNAL_VIEW)?;
-    Ok(ok(agent_first_view(&settings)))
+    Ok(ok(agent_first_view(&settings, &talk.sense())))
 }
 
-fn agent_first_view(settings: &SettingsService) -> Value {
+fn agent_first_view(settings: &SettingsService, sense: &crate::sense::Sense) -> Value {
     use std::collections::BTreeMap;
     let since = now_ms().saturating_sub(30 * 24 * 3_600_000);
-    let rows: Vec<_> = crate::sense::home()
+    let rows: Vec<_> = sense
         .journal()
         .map(|journal| journal.rows(crate::sense::Kind::Agent, 2_000))
         .unwrap_or_default()
@@ -171,20 +192,144 @@ fn agent_first_view(settings: &SettingsService) -> Value {
     // `act` of the small model (docs/plans/continuous-talk-b9.md, step 2; `aim` of Б5 before it): its mode now, and its
     // own check. The panel reads it as `aim`, the switch «Фразы при задачах».
     let aim = models.mode(crate::sense::By::Small, crate::sense::Kind::Act);
+    let decider = decider_view(&models);
+    let candidates = models.candidates.clone();
     let small = models.small.map(|small| {
         let check = small.check.clone().filter(|check| check.of(&small));
         let aim_check = small.act_check.clone().filter(|check| check.of(&small));
         serde_json::json!({
             "provider": small.provider,
             "model": small.model,
+            "decides": small.decides,
             "check": check,
             "aim": { "mode": aim, "check": aim_check },
         })
     });
+    let by_model = sense.journal().map(|journal| crate::outbox::numbers::by_model(journal, since)).unwrap_or_default();
     serde_json::json!({
         "numbers": { "asked": rows.len(), "picks": picks, "acted": acted, "outcomes": outcomes, "ms": medians },
         "small": small,
+        "decider": decider,
+        "candidates": candidates,
+        "models": by_model,
     })
+}
+
+/// The decision model of «Чутьё» as «Мозг» shows it (docs/plans/sense-decision-models.md, stage А8): the model, or
+/// none; whether its checks run now; and each kind it takes — its mode now and its last check of this model. A chat
+/// model on the small step is no decision model: `model` is null.
+///
+/// A kind is the decision model's when it decides it either way (stage Б6): asked alone (`alone`), or in one reading
+/// with the phrase's other questions (`reading`), each by its own check. `mode` says whether it decides at all;
+/// `check` and `waitMs` are those of the way in use — the reading's once the kind is taken from readings.
+fn decider_view(models: &crate::dialog::sense_models::SenseModels) -> Value {
+    use crate::dialog::sense_models::{home_lang, named};
+    use crate::sense::Mode;
+    let home = home_lang();
+    let Some(small) = models.decider() else {
+        return serde_json::json!({ "model": null, "checking": false, "lang": home, "kinds": [] });
+    };
+    let kinds: Vec<Value> = crate::dialog::sense_decisions::CHECKED
+        .into_iter()
+        .map(|kind| {
+            let alone = small.decision_mode(kind, Some(&home));
+            let alone_check = small.check_of(kind).filter(|_| small.checked_for(kind, &home));
+            let reading = small.reading_mode(kind, Some(&home));
+            let reading_check = small.reading_of(kind).filter(|_| small.reading_checked_for(kind, &home));
+            let read = reading == Mode::On;
+            let decides = read || alone == Mode::On;
+            serde_json::json!({
+                "kind": kind.as_str(),
+                "mode": if decides { Mode::On } else { Mode::Shadow },
+                "check": if read { reading_check } else { alone_check },
+                "waitMs": if read { small.reading_wait(kind) } else { small.decision_wait(kind) },
+                "alone": { "mode": alone, "check": alone_check, "waitMs": small.decision_wait(kind) },
+                // `allow` is asked alone only: it has no other way to tell of.
+                "reading": crate::dialog::sense_decisions::KINDS.contains(&kind).then(|| {
+                    serde_json::json!({ "mode": reading, "check": reading_check, "waitMs": small.reading_wait(kind) })
+                }),
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "model": { "provider": small.provider, "model": small.model },
+        "checking": crate::first::checking(&named(&small.pick())),
+        "lang": home,
+        "kinds": kinds,
+    })
+}
+
+/// `GET /api/v1/agent-first/decider` → `{model, checking, lang, kinds}`: the row «Модель решений» of «Мозг».
+async fn decider(Uses(settings): Uses<Arc<SettingsService>>, caller: Caller) -> ApiResult<Value> {
+    caller.permitted(crate::core::identity::permissions::CONNECTORS_VIEW)?;
+    Ok(ok(decider_view(&crate::dialog::sense_models::SenseModels::of(&settings))))
+}
+
+/// `PUT /api/v1/agent-first/decider {provider, model}` or `{}`: the decision model of «Чутьё», or none. Only a
+/// decision model of a connected provider is taken. It is checked at once in the background, kind by kind; a kind
+/// decides nothing until its check passed. `{}` takes the decision model away and leaves a chat model the developer
+/// page put on the small step as it is.
+async fn set_decider(
+    Uses(parts): Uses<Parts>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    Uses(settings): Uses<Arc<SettingsService>>,
+    caller: Caller,
+    Body(body): Body<Value>,
+) -> ApiResult<Value> {
+    use crate::dialog::sense_models::SenseModels;
+    use crate::settings::definitions::BrainPick;
+    caller.permitted(crate::core::identity::permissions::MODELS_MANAGE)?;
+    let text = |key: &str| body.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty());
+    let pick = match (text("provider"), text("model")) {
+        (Some(provider), Some(model)) => Some(BrainPick { provider: provider.to_string(), model: model.to_string() }),
+        _ => None,
+    };
+    let models = match pick {
+        Some(pick) if !parts.dialog.sense_decides(&pick) => {
+            return Err(ApiError::bad_request(crate::tr!(always_on::not_a_decision_model, model = pick.model)));
+        }
+        None if SenseModels::of(&settings).decider().is_none() => SenseModels::of(&settings),
+        pick => crate::first::set_small(&parts.dialog, &settings, pick, caller.actor())?,
+    };
+    crate::first::check_when_new(&parts.dialog, &settings, talk.works().db().cloned());
+    Ok(ok(decider_view(&models)))
+}
+
+/// `POST /api/v1/agent-first/decider/check`: the decision model's checks again, every kind it takes, one after
+/// another, alone and then in a reading (about a minute for Jev).
+async fn decider_check(
+    Uses(parts): Uses<Parts>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    Uses(settings): Uses<Arc<SettingsService>>,
+    caller: Caller,
+) -> ApiResult<Value> {
+    use crate::dialog::sense_models::SenseModels;
+    caller.permitted(crate::core::identity::permissions::MODELS_MANAGE)?;
+    if SenseModels::of(&settings).decider().is_none() {
+        return Err(ApiError::not_found(crate::tr!(always_on::no_decision_model)));
+    }
+    let kinds = crate::dialog::sense_decisions::CHECKED;
+    crate::first::check_decider_and_write(&parts.dialog, &settings, talk.works().db(), &kinds).await;
+    Ok(ok(decider_view(&SenseModels::of(&settings))))
+}
+
+/// `PUT /api/v1/agent-first/candidates {models: [{provider, model}]}`: the decision models tried beside the one in use
+/// (stage А5), three at most. They are asked the same questions in shadow, and the developer page compares them by
+/// what the journal wrote of each.
+async fn set_candidates(
+    Uses(parts): Uses<Parts>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    Uses(settings): Uses<Arc<SettingsService>>,
+    caller: Caller,
+    Body(body): Body<Value>,
+) -> ApiResult<Value> {
+    caller.permitted(SETTINGS_EDIT)?;
+    let picks: Vec<crate::settings::definitions::BrainPick> = body
+        .get("models")
+        .and_then(|models| serde_json::from_value(models.clone()).ok())
+        .ok_or_else(|| ApiError::bad_request("models: [{provider, model}]"))?;
+    crate::first::set_candidates(&parts.dialog, &settings, picks, caller.actor())?;
+    Ok(ok(agent_first_view(&settings, &talk.sense())))
 }
 
 /// `POST /api/v1/agent-first/check`: the small model's check again (decision 14), at most a minute.
@@ -195,10 +340,16 @@ async fn agent_first_check(
     caller: Caller,
 ) -> ApiResult<Value> {
     caller.permitted(SETTINGS_EDIT)?;
+    // A decision model has a check for every kind it takes.
+    if crate::dialog::sense_models::SenseModels::of(&settings).decider().is_some() {
+        let kinds = crate::dialog::sense_decisions::CHECKED;
+        crate::first::check_decider_and_write(&parts.dialog, &settings, talk.works().db(), &kinds).await;
+        return Ok(ok(agent_first_view(&settings, &talk.sense())));
+    }
     crate::first::check_and_write(&parts.dialog, &settings, talk.works().db())
         .await
         .ok_or_else(|| ApiError::not_found(crate::tr!(always_on::no_small_model)))?;
-    Ok(ok(agent_first_view(&settings)))
+    Ok(ok(agent_first_view(&settings, &talk.sense())))
 }
 
 /// `PUT /api/v1/agent-first/small {provider, model}` or `{}`: the small model of «Чутьё», or none. A new model is
@@ -210,35 +361,16 @@ async fn set_agent_first_small(
     caller: Caller,
     Body(body): Body<Value>,
 ) -> ApiResult<Value> {
-    use crate::dialog::sense_models::{SenseModels, Small, SENSE_MODELS};
+    use crate::settings::definitions::BrainPick;
     caller.permitted(SETTINGS_EDIT)?;
     let text = |key: &str| body.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty());
-    let mut models = SenseModels::of(&settings);
-    models.small = match (text("provider"), text("model")) {
-        (Some(provider), Some(model)) => {
-            let mut kinds = models
-                .small
-                .as_ref()
-                .filter(|small| small.provider == provider && small.model == model)
-                .map(|small| small.kinds.clone())
-                .unwrap_or_default();
-            // `act` put on for the model before is in shadow for a new one (Б5): its check is that model's.
-            let act = crate::sense::Kind::Act.as_str();
-            let act_was = models.small.as_ref().and_then(Small::act_mode);
-            if !kinds.contains_key(act) && matches!(act_was, Some(crate::sense::Mode::On | crate::sense::Mode::Shadow))
-            {
-                kinds.insert(act.to_string(), crate::sense::Mode::Shadow);
-            }
-            let check = models.small.as_ref().and_then(|small| small.check.clone());
-            let act_check = models.small.as_ref().and_then(|small| small.act_check.clone());
-            Some(Small { provider: provider.to_string(), model: model.to_string(), kinds, check, act_check })
-        }
+    let pick = match (text("provider"), text("model")) {
+        (Some(provider), Some(model)) => Some(BrainPick { provider: provider.to_string(), model: model.to_string() }),
         _ => None,
     };
-    settings.set(&SENSE_MODELS, &models, caller.actor()).map_err(|error| ApiError::internal(error.to_string()))?;
-    tracing::info!(target: "first", "the small model of «Чутьё» is now {:?}", models.small.as_ref().map(|small| &small.model));
+    crate::first::set_small(&parts.dialog, &settings, pick, caller.actor())?;
     crate::first::check_when_new(&parts.dialog, &settings, talk.works().db().cloned());
-    Ok(ok(agent_first_view(&settings)))
+    Ok(ok(agent_first_view(&settings, &talk.sense())))
 }
 
 /// `PUT /api/v1/agent-first/aim {mode}`: the small model on `act` (docs/plans/continuous-talk-b9.md, step 2; the switch
@@ -262,6 +394,10 @@ async fn set_agent_first_aim(
         .ok_or_else(|| ApiError::bad_request("mode: off, shadow or on"))?;
     let small =
         SenseModels::of(&settings).small.ok_or_else(|| ApiError::not_found(crate::tr!(always_on::no_small_model)))?;
+    // A decision model's kinds go on by their own checks (docs/plans/sense-decision-models.md, stage А4).
+    if small.decides {
+        return Err(ApiError::conflict(crate::tr!(always_on::decider_has_no_switch)));
+    }
     if mode == Mode::On && !small.act_passed() {
         let checked = crate::first::check_act_and_write(&parts.dialog, &settings, talk.works().db())
             .await
@@ -283,7 +419,7 @@ async fn set_agent_first_aim(
     now.kinds.insert(crate::sense::Kind::Act.as_str().to_string(), mode);
     settings.set(&SENSE_MODELS, &models, caller.actor()).map_err(|error| ApiError::internal(error.to_string()))?;
     tracing::info!(target: "first", "the small model on `act` is now {mode:?}");
-    Ok(ok(agent_first_view(&settings)))
+    Ok(ok(agent_first_view(&settings, &talk.sense())))
 }
 
 /// What a work's action says.
@@ -309,7 +445,9 @@ async fn work_said(Uses(parts): Uses<Parts>, caller: Caller, Path(id): Path<Stri
 /// A text typed or a button pressed in the panel: who, and their role (a system's question takes only the admin's
 /// answer, docs/plans/work-systems.md, D3).
 pub(super) fn typed(caller: &Caller) -> Origin {
-    let origin = Origin::computer(Activator::Text).at_home(caller.zone != crate::platform::http::Zone::Remote);
+    let origin = Origin::computer(Activator::Text)
+        .at_home(caller.zone != crate::platform::http::Zone::Remote)
+        .from_place(caller.place());
     match caller.principal() {
         Some(principal) => origin.of(principal),
         None => origin,
@@ -344,14 +482,6 @@ async fn work_do(
     let pack = super::pack::of(talk.lang(COMPUTER));
     if matches!(action, "answer" | "keep-file") && body.get("answer").and_then(Value::as_str) != Some("details") {
         may_answer(&talk, principal, &work)?;
-    }
-    // A dangerous yes only from home and never from a phone (docs/plans/self-host.md, stage 1): a choice counts as a
-    // yes, as the systems take it.
-    if action == "answer" {
-        if let Some(question) = &work.question {
-            let affirmative = matches!(body.get("answer").and_then(Value::as_str), Some("yes" | "fit" | "choice"));
-            question.refuses_yes(affirmative, caller.trusted_for_danger())?;
-        }
     }
     // «Сохранить в Документы» on a sheet of a file the work made (docs/plans/landing-chat-tasks.md §8).
     if action == "keep-file" {
@@ -390,9 +520,12 @@ async fn work_do(
             }
             _ => None,
         };
+        // A button names the question it stands under; whether its yes counts from here is the one rule's.
+        let origin = typed(&caller).to_question(body.get("q").and_then(Value::as_str));
         if let Some(reply) = reply {
+            talk.reply_counts(&origin, &work, &reply)?;
             let said = talk
-                .reply_work(typed(&caller), &id, reply)
+                .reply_work(origin, &id, reply)
                 .await
                 .ok_or_else(|| ApiError::conflict(crate::tr!(services::work_asks_nothing)))?;
             return Ok(ok(WorkSaid { said, saved: None, name: None }));
@@ -403,7 +536,8 @@ async fn work_do(
             return Err(ApiError::field("answer", crate::tr!(works::answer_is_yes)));
         };
         let yes = matches!(answer, Answer::Yes);
-        let said = match talk.answer_work(typed(&caller), &id, answer).await {
+        talk.answer_counts(&origin, &work, &answer)?;
+        let said = match talk.answer_work(origin, &id, answer).await {
             Some(said) => said,
             // «Открыть» on a sheet of a thing the work made: the chat's own yes, not a question of the work.
             None if yes && talk.chat().is_some_and(|chat| chat.opened(&id)) => crate::tr!(works::opened),
@@ -526,6 +660,56 @@ async fn work_deals(
     }
     deals.truncate(crate::router::deals::LIST_MAX);
     Ok(ok(WorkDealList { deals }))
+}
+
+/// Which question a screen of this computer shows now, and whether the whole of it (docs/plans/dangerous-yes.md, «When it
+/// counts»): a yes by voice to the most dangerous counts only while it is seen. Said again every few seconds.
+#[derive(Debug, serde::Deserialize)]
+struct AsksShown {
+    /// The screen's own name: the strip, or a window.
+    screen: String,
+    /// The question's id; none — it shows none any more.
+    #[serde(default)]
+    q: Option<String>,
+    #[serde(default)]
+    whole: bool,
+}
+
+/// Where a yes in a phrase comes from (docs/plans/dangerous-yes.md). A voice is taken for one at this computer alone:
+/// only here is it known what its screen shows. Words nobody typed (`ready`: a button of a card, a connection's window)
+/// and words about files or marks are never a yes to anything dangerous.
+fn said_from(body: &Value, via: super::origin::Via, place: From, zone: crate::platform::http::Zone) -> From {
+    let about_things = |field: &str| body.get(field).and_then(Value::as_array).is_some_and(|list| !list.is_empty());
+    if body.get("ready").and_then(Value::as_bool) == Some(true) || about_things("files") || about_things("marks") {
+        return From::Nobody;
+    }
+    match (via, place, zone) {
+        (super::origin::Via::Voice, From::Window, crate::platform::http::Zone::Local) => From::COMPUTER_VOICE,
+        (super::origin::Via::Voice, ..) => From::Nobody,
+        (_, place, _) => place,
+    }
+}
+
+/// The longest name of a screen and of a question.
+const SHOWN_NAME_MAX: usize = 120;
+
+async fn asks_shown(
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    caller: Caller,
+    Body(shown): Body<AsksShown>,
+) -> ApiResult<Value> {
+    caller.zone_at_least(crate::platform::http::Zone::Local)?;
+    if caller.place() != From::Window {
+        return Err(ApiError::forbidden(crate::tr!(works::not_allowed_from_here)));
+    }
+    let q = shown.q.as_deref().filter(|q| !q.is_empty());
+    if shown.screen.is_empty()
+        || [shown.screen.as_str(), q.unwrap_or_default()].iter().any(|name| name.len() > SHOWN_NAME_MAX)
+    {
+        return Err(ApiError::bad_request("screen: a short name of this screen"));
+    }
+    talk.asks_shown(&shown.screen, q.map(|q| (q, shown.whole)));
+    Ok(ok(serde_json::json!({})))
 }
 
 /// The block «Сейчас» as a device's brain gets it.
@@ -672,6 +856,9 @@ pub(super) struct WorkItem {
     /// strip asks it at once with its buttons, whatever the kind (the hand check of 11.12, finding 24).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     holds: bool,
+    /// Whether this screen gives the yes to its dangerous question (`allow::gives`); none: it has no such question.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    gives: Option<super::allow::Gives>,
     /// What an app's agent is at: `thinking`, `writing`, `reading`, `checking`, `trying`, `phrase`, `docs`, `journal`.
     #[serde(skip_serializing_if = "Option::is_none")]
     doing: Option<&'static str>,
@@ -701,6 +888,8 @@ pub(super) struct Shelf<'a> {
     asking: std::collections::HashSet<String>,
     queued: Vec<Work>,
     admin: bool,
+    /// Where the page stands, and what the home lets such a place allow.
+    allows: (From, crate::core::danger::YesFrom),
 }
 
 impl<'a> Shelf<'a> {
@@ -708,7 +897,8 @@ impl<'a> Shelf<'a> {
         let asking = parts.talk.waiting().into_iter().map(|work| work.id).collect();
         let mut queued = parts.talk.works().all(None, Some(WorkState::Queued));
         queued.sort_by_key(|work| (work.started_at, work.id.parse::<u64>().unwrap_or(0)));
-        Shelf { parts, asking, queued, admin: caller.permitted(SETTINGS_EDIT).is_ok() }
+        let allows = (caller.place(), parts.talk.yes_from());
+        Shelf { parts, asking, queued, admin: caller.permitted(SETTINGS_EDIT).is_ok(), allows }
     }
 
     /// Where a work stands: going, in the queue, asking — as «Ждёт вас» counts it — or recent.
@@ -738,7 +928,10 @@ impl<'a> Shelf<'a> {
         };
         let (model, spent) = if self.admin { self.spending(&work) } else { (None, None) };
         let holds = group == Group::Asking && holds(&work);
-        WorkItem { work, group, wait, doing, step, model, spent, holds }
+        let (place, allows) = &self.allows;
+        let asks = work.question.as_ref().filter(|question| question.dangerous);
+        let gives = asks.map(|question| super::allow::gives(question, *place, allows));
+        WorkItem { work, group, wait, doing, step, model, spent, holds, gives }
     }
 
     /// Why a work waits: what the limits say of it now, as the queue asks them (layer.rs, `run_queue`).
@@ -956,7 +1149,8 @@ fn turn_of(body: &Value) -> Result<Turn, ApiError> {
         .map(|text| text.trim().chars().take(MAX_TEXT).collect())
         .unwrap_or_default();
     let with_files = body.get("files").and_then(Value::as_array).is_some_and(|files| !files.is_empty());
-    if text.is_empty() && !with_files {
+    let with_marks = body.get("marks").and_then(Value::as_array).is_some_and(|marks| !marks.is_empty());
+    if text.is_empty() && !with_files && !with_marks {
         return Err(ApiError::bad_request(crate::tr!(services::say_or_write)));
     }
     let place = |value: &str| match value {
@@ -1014,16 +1208,42 @@ async fn talk(
 ) -> Result<Response, ApiError> {
     let principal = caller.permitted(&use_of(CapabilityName::Chat))?.clone();
     let mut turn = turn_of(&body)?;
+    let stream = headers
+        .get(header::ACCEPT)
+        .and_then(|accept| accept.to_str().ok())
+        .is_some_and(|accept| accept.contains("text/event-stream"));
+    // Before anything of it is read or placed: a message taken already has spent its files and its small pictures.
+    let slot = match once_of(&body)? {
+        None => None,
+        Some(key) => match chat.once.take(&principal.id, key).await {
+            Taking::New(slot) => Some(slot),
+            Taking::Same(request, ended) => {
+                return answered(taken_before(request, ended.unwrap_or_default()), stream, |_| {}).await
+            }
+            Taking::Busy => return Err(ApiError::conflict(crate::tr!(works::chat_did_not))),
+        },
+    };
     // Said at home, or from outside: a new app's rights are agreed to at home only (docs/plans/self-host.md).
     turn.origin.home = caller.zone != crate::platform::http::Zone::Remote;
+    turn.origin.place = said_from(&body, turn.origin.via, caller.place(), caller.zone);
     // Where it is said (docs/plans/own-agent/home-agent.md; talk/place.rs): the task or the project the panel has open,
     // else the project its words name, else the person's general chat. The works it begins report there.
     let named = |field: &str| body.get(field).and_then(Value::as_str).map(str::to_string);
-    let about = pointed_at(&parts, &principal, &body)?;
-    // Words about a result with no place of their own are said where it was made: in its task, else its chat.
-    let of = about.as_ref().filter(|_| named("task").is_none() && named("thread").is_none());
-    let of = of.and_then(|about| parts.talk.results()?.get(&about.result));
-    let (of_task, of_thread) = of.map(|kept| (kept.task, kept.thread)).unwrap_or_default();
+    let marks = super::marks::given_of(&body)?;
+    let marked = parts.talk.marked(&principal, &marks)?;
+    let about = if marks.is_empty() { pointed_at(&parts, &principal, &body)? } else { None };
+    // Words about a result with no place of their own are said where it was made: in its task, else its chat. So are
+    // marks, when all the things are of one task.
+    let of = || match &about {
+        Some(about) => parts.talk.results()?.get(&about.result).map(|kept| (kept.task, kept.thread)),
+        None => {
+            let first = marked.first()?;
+            let one = marked.iter().all(|kept| kept.task == first.task);
+            Some((first.task.clone().filter(|_| one), first.thread.clone()))
+        }
+    };
+    let placed = named("task").is_some() || named("thread").is_some();
+    let (of_task, of_thread) = (!placed).then(of).flatten().unwrap_or_default();
     let thread = chat.thread_for(&principal, named("thread").or(of_thread).as_deref())?;
     if let Some(task) = named("task").or(of_task) {
         let known = chat.in_task(&principal, &task);
@@ -1044,6 +1264,16 @@ async fn talk(
         let files = chat.files().ok_or_else(|| ApiError::conflict(crate::tr!(plugins::files_cannot_be)))?;
         turn.files = files.take(&principal, &thread, &ids, &given)?;
     }
+    if !marks.is_empty() {
+        let said =
+            marks.iter().map(|mark| mark.words.as_str()).chain([turn.text.as_str()]).collect::<Vec<_>>().join("\n");
+        turn.origin.language = Some(crate::locale::of_phrase(None, None, &said).to_string());
+        let (layer, by, origin, words) =
+            (parts.talk.clone(), principal.clone(), turn.origin.clone(), turn.text.clone());
+        let taken = tokio::task::spawn_blocking(move || layer.mark(&by, &origin, &words, marks, &marked)).await;
+        let taken = taken.ok().flatten().ok_or_else(|| ApiError::internal(crate::tr!(works::chat_did_not)))?;
+        turn.origin.marks = Some(taken);
+    }
     // The panel on a phone says so: the chat signs the phrase «Телефон».
     let from_phone = body.get("from").and_then(Value::as_str) == Some(super::chat::PHONE);
     // The line's card: the files it carries, without their text.
@@ -1052,33 +1282,81 @@ async fn talk(
     // message with files goes to the talk's own chain: the door's phrase carries words only, and both keep one history
     // (`panel:<person>`), so a follow-up through the door still sees the files' text.
     let place = crate::thinking::settings::Where::of(crate::door::Kind::Computer, turn.voice);
-    let ours =
-        card.is_none() && thinking.settings().implementation(place) == crate::thinking::settings::Implementation::Ours;
+    let carries = card.is_some() || turn.origin.marks.is_some();
+    let ours = !carries && thinking.settings().implementation(place) == crate::thinking::settings::Implementation::Ours;
     let ours = ours && parts.dialog.enabled();
     // «На компьютере …» typed on this computer (docs/plans/touch-voice.md): its own part takes it, as by voice. The
     // screen is this computer's: from elsewhere (a phone) the phrase is the chat's like any other.
-    let part = (card.is_none() && caller.zone == crate::platform::http::Zone::Local)
+    let part = (!carries && caller.zone == crate::platform::http::Zone::Local)
         .then(|| own.called(&turn.text))
         .flatten()
         .and_then(|name| own.thinking(&name).map(|thinking| (name, thinking)));
-    let mut talk = if let Some((name, part)) = part {
+    let talk = if let Some((name, part)) = part {
         crate::thinking::panel::to_part(&name, part, &principal, &turn, &parts.journal)
     } else if ours {
         crate::thinking::panel::talk(&thinking, &principal, &turn)
     } else {
         super::begin(&parts, &principal, turn)?
     };
-    let stream = headers
-        .get(header::ACCEPT)
-        .and_then(|accept| accept.to_str().ok())
-        .is_some_and(|accept| accept.contains("text/event-stream"));
+    let talk = match slot {
+        Some(slot) => known_by(slot, talk),
+        None => talk,
+    };
+    answered(talk, stream, move |request| chat.note_start(request, from_phone, card.clone())).await
+}
+
+/// The key of a message (talk/once.rs).
+fn once_of(body: &Value) -> Result<Option<&str>, ApiError> {
+    match body.get("once") {
+        None | Some(Value::Null) => Ok(None),
+        Some(key) => {
+            let key = key.as_str().filter(|key| super::once::valid(key));
+            key.map(Some).ok_or_else(|| ApiError::bad_request("`once` is 8 to 64 letters, digits, `-` or `_`"))
+        }
+    }
+}
+
+/// Tells the key which request its message became, whether or not the screen is still there to hear it.
+fn known_by(mut slot: Slot, talk: Talk) -> Talk {
+    let Talk { mut events, cancel } = talk;
+    let (sender, receiver) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Some(event) = events.recv().await {
+            if let TalkEvent::Start { request, .. } = &event {
+                slot.began(request);
+            }
+            let _ = sender.send(event);
+        }
+    });
+    Talk { events: receiver, cancel }
+}
+
+/// The answer to a message that came twice: what the first one was answered.
+fn taken_before(request: String, ended: super::once::Ended) -> Talk {
+    let (events, receiver) = mpsc::unbounded_channel();
+    let _ = events.send(TalkEvent::Start { request, by: "home" });
+    let _ = events.send(TalkEvent::Done {
+        said: ended.said,
+        written: ended.written,
+        by: "home",
+        ms: 0,
+        work: ended.work,
+        asks: false,
+        remind: None,
+        dropped: false,
+    });
+    Talk { events: receiver, cancel: CancellationToken::new() }
+}
+
+/// The talk's events as the caller asked for them: a stream, or the answer once it is whole. `begun` hears its request.
+async fn answered(mut talk: Talk, stream: bool, begun: impl Fn(&str) + Send + 'static) -> Result<Response, ApiError> {
     if !stream {
         // The caller going away drops the guard, and that stops the answer.
         let _guard = talk.cancel.clone().drop_guard();
         let mut action = None;
         while let Some(event) = talk.events.recv().await {
             if let TalkEvent::Start { request, .. } = &event {
-                chat.note_start(request, from_phone, card.clone());
+                begun(request);
             }
             match event {
                 TalkEvent::Action { id } => action = Some(id),
@@ -1096,7 +1374,7 @@ async fn talk(
     let body = UnboundedReceiverStream::new(talk.events).map(move |event| {
         let _ = &guard;
         if let TalkEvent::Start { request, .. } = &event {
-            chat.note_start(request, from_phone, card.clone());
+            begun(request);
         }
         let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".into());
         Ok::<_, Infallible>(format!("data: {data}\n\n"))
@@ -1271,6 +1549,35 @@ pub(crate) mod tests {
 
     /// A home with a database and its chat: a project of the household's (made at a station) and one person's own,
     /// and works begun in them by people.
+    /// Words nobody typed are nobody's yes, and a voice is one only where its screen is known.
+    #[test]
+    fn a_phrase_says_where_its_yes_comes_from() {
+        use crate::platform::http::Zone;
+        use crate::talk::origin::Via;
+        let phone = From::Phone { unlocked: false };
+        let typed = |body: Value, place| said_from(&body, Via::Text, place, Zone::Local);
+        for place in [From::Window, phone, From::PhonePage, From::Outside, From::Nobody] {
+            assert_eq!(typed(json!({ "files": [], "marks": [], "ready": false }), place), place, "typed there");
+            for not_theirs in [
+                json!({ "ready": true }),
+                json!({ "files": ["f1"] }),
+                json!({ "marks": [{ "result": "r1", "note": "да" }] }),
+            ] {
+                assert_eq!(typed(not_theirs.clone(), place), From::Nobody, "{not_theirs}");
+            }
+        }
+        let said = |place, zone| said_from(&json!({}), Via::Voice, place, zone);
+        assert_eq!(said(From::Window, Zone::Local), From::COMPUTER_VOICE);
+        assert_eq!(
+            said(From::Window, Zone::Home),
+            From::Nobody,
+            "a window of another computer: its screen is not known"
+        );
+        for place in [phone, From::PhonePage, From::Outside, From::Nobody] {
+            assert_eq!(said(place, Zone::Local), From::Nobody);
+        }
+    }
+
     fn home_with_projects() -> (Arc<TalkLayer>, Arc<crate::talk::chat::Chat>, String, String) {
         let db = Arc::new(crate::storage::Db::memory());
         let events = crate::core::events::EventBus::new();
@@ -1311,7 +1618,7 @@ pub(crate) mod tests {
             work.question = Some(crate::talk::works::Question::new("?".into(), u64::MAX, kind));
             holds(work)
         };
-        for kind in [Kind::Permission, Kind::Plan, Kind::Wait, Kind::Budget, Kind::Question] {
+        for kind in [Kind::Permission, Kind::Plan, Kind::Wait, Kind::Budget, Kind::Question, Kind::Signin] {
             assert!(of(&mut work, kind), "{kind:?} holds its work");
         }
         for kind in [Kind::Ready, Kind::Unfinished, Kind::Apply, Kind::More, Kind::Hand] {

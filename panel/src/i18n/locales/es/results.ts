@@ -1,5 +1,6 @@
 // Spanish: a draft by scripts/i18n/draft-panel.mjs from en/results.ts (a person who checked it writes «// checked» here).
 
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/results';
 
@@ -35,14 +36,27 @@ const words: PartialTranslation<typeof ru> = {
     open: (title: string) => `Abrir «${title}»`,
     fresh: 'Aún sin abrir',
 
-    sorts: { all: 'Todo', page: 'Páginas', file: 'Archivos', plug: 'Conexiones', chat: 'Mensajes', apps: 'Widgets' },
+    sorts: { main: 'Principal', page: 'Páginas', file: 'Archivos', plug: 'Conexiones', chat: 'Mensajes', apps: 'Widgets', shown: 'Del chat' },
     sortsLabel: 'Qué mostrar',
     none: 'Aún no hay nada aquí. Aquí llega todo lo que hacen tus tareas y lo que guardas del chat.',
     noneOfSort: 'Aún no hay nada de este tipo.',
+    noneShown: 'Aquí estará todo lo que se mostró en el chat: capturas, fotos, videos y archivos.',
+    room: (used: string, most: string) => `${used} de ${most} en uso`,
+    roomTitle: 'Espacio para lo mostrado',
+    roomAbout: 'Cuando se acaba el espacio, primero se va lo más antiguo que se mostró en el chat. Lo que moviste a «Principal» se queda y no cuenta aquí.',
+    roomGoes: (size: string) => `Se irán ${size} de cosas antiguas`,
+    roomLess: (size: string) => `Reducir y borrar ${size}`,
     earlier: 'Ver anteriores',
     task: 'De la tarea',
 
     keep: 'Guardar en Resultados',
+    keepWords: 'Solo las palabras de la respuesta',
+    keepShownSub: 'Mover a «Principal» para que no se vaya con el tiempo',
+    showPicture: 'Mostrar la imagen',
+    showFile: 'Mostrar el archivo',
+    playFilm: (title: string) => `Reproducir «${title}»`,
+    notHeld: 'Ya no se guarda',
+    heldDay: 'Se guarda un día y no entra en los resultados',
     keepSub: 'Se queda aunque el chat pliegue este día',
     kept: 'En Resultados',
     keptSub: 'Abrir',
@@ -105,10 +119,20 @@ const words: PartialTranslation<typeof ru> = {
     sideWidth: 'Ancho de la conversación',
     changeLabel: (title: string) => `Qué cambiar en «${title}»`,
     changeEmpty: 'Di qué cambiar. Los cambios llegan aquí como una versión nueva.',
-    pick: 'Señalar un lugar',
-    picking: 'Toca un lugar',
-    unpick: 'Quitar el lugar',
-    spot: 'este lugar',
+    own: {
+        waits: (folder: string, count: number) => (count > 1 ? `En «${folder}» siguen los archivos anteriores` : `En «${folder}» sigue el archivo anterior`),
+        changed: 'Qué cambió',
+        more: (count: number) => `Y ${count} ${plural(count, { one: 'cambio más', many: 'cambios más', other: 'cambios más' })}`,
+        put: 'Reemplazar en la carpeta',
+        putAll: (count: number) => `Reemplazar los ${count}`,
+        beside: 'Poner al lado',
+        besideAll: 'Poner en una carpeta nueva',
+        anyway: 'Reemplazar de todos modos',
+        didPut: (count: number) => (count > 1 ? `Reemplazados en la carpeta: ${count}` : 'Reemplazado en la carpeta'),
+        didBeside: (name: string) => `Al lado está «${name}»`,
+        back: (count: number) => (count > 1 ? 'Volver a los anteriores' : 'Volver al anterior'),
+        didBack: (count: number) => (count > 1 ? 'La carpeta tiene otra vez los archivos anteriores' : 'La carpeta tiene otra vez el archivo anterior'),
+    },
     gone: 'Este resultado ya no existe.',
 };
 

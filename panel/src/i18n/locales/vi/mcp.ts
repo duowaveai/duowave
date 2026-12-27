@@ -15,6 +15,7 @@ const words: PartialTranslation<typeof ru> = {
     toolsSummary: (on: number, total: number) => `Công cụ đang bật: ${on} trên ${total}`,
     toolsChanged: (n: number) => `Đã thay đổi: ${n}`,
     instructionsWait: 'Hướng dẫn đang chờ phê duyệt',
+    windowsWait: 'Cửa sổ đang chờ phê duyệt',
 
     addTitle: 'Thêm máy chủ MCP',
     addAbout: 'Các máy chủ có sẵn đã được kiểm tra. Máy chủ của riêng bạn do bạn tự quyết định khi kết nối.',
@@ -158,6 +159,10 @@ const words: PartialTranslation<typeof ru> = {
     windowNotRead: 'Địa chỉ của cửa sổ sẽ được biết khi nó mở.',
     windowAsked: (list: string) => `Cửa sổ yêu cầu địa chỉ mới: ${list}. Trước đó nó hoạt động mà không có chúng.`,
     windowApprove: 'Cho phép các địa chỉ',
+    windowWaits: 'Công cụ này nay đã có cửa sổ. Cho đến khi bạn cho phép, công cụ trả lời bằng lời.',
+    windowAllow: 'Cho phép cửa sổ',
+    serverWindows: 'Máy chủ này có cửa sổ. Khi có cửa sổ, nó cũng đổi các công cụ, nên hiện tại nó trả lời bằng lời. Sau khi hiển thị cửa sổ, hãy bật lại các công cụ đã đổi.',
+    serverWindowsShow: 'Hiển thị cửa sổ',
     tryIt: 'Thử',
     argsLabel: (title: string) => `Tham số của ${title}`,
     call: 'Gọi',

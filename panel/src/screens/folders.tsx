@@ -22,6 +22,7 @@ import { KAgent, KBackIcon, KChat, KChevron, KDownload, KFile, KFolder, type KIc
 import { Button, Empty, Note, PageHead, Row, Section, SkeletonRows, Tile, Toggle } from '../kit/parts';
 import { clock, folderLinks, mediaSrc } from '../media/links';
 import { openMedia } from '../media/viewer';
+import { useMarkFile } from '../chat/open';
 import { shareFrom } from '../frame/share';
 import { usePanel, useSectionTab } from '../shell/context';
 import { ask } from '../ui/confirm';
@@ -369,6 +370,7 @@ function Browser({ root, start, name }: { root: string; start: string; name: str
         };
     }, [items]);
     const shown = items.filter((item) => links[item.address]?.url);
+    const markFile = useMarkFile(name);
     const [said, setSaid] = useState<string | null>(null);
     useEffect(() => setSaid(null), [at]);
     const open = (item: FolderItem): void => {
@@ -386,6 +388,7 @@ function Browser({ root, start, name }: { root: string; start: string; name: str
             {
                 start: Math.max(0, shown.indexOf(item)),
                 onShare: (link) => shareFrom({ address: link.address, url: mediaSrc(link), title: link.title }),
+                onMark: markFile,
             },
         ).catch((e) => setError(problemOf(e)));
     };

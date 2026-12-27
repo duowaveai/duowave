@@ -130,8 +130,8 @@ impl Seat {
 }
 
 /// Why this model: the conversation's rule by the phrase (`skills/quick_commands.rs`, `choose_profile`) — a command, a
-/// hard question, a short one; what stands on the seat; «Запасная», which took over from a model that gave no answer;
-/// a rule of the router's table (`table:<rule>`); a step of a budget (`budget:cheaper`).
+/// hard question, a short one; what stands on the seat; «Запасная», which took over from a model that gave no answer; a
+/// model that sees pictures, in place of one that does not; a rule of the router's table (`table:<rule>`); a step of a budget (`budget:cheaper`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reason {
     RuleCommand,
@@ -139,6 +139,7 @@ pub enum Reason {
     RuleShort,
     Seat,
     Backup,
+    Sight,
     Table(String),
     Budget(Act),
 }
@@ -151,6 +152,7 @@ impl Reason {
             Reason::RuleShort => "rule:short".into(),
             Reason::Seat => "seat".into(),
             Reason::Backup => "backup".into(),
+            Reason::Sight => "sight".into(),
             Reason::Table(rule) => format!("table:{rule}").into(),
             Reason::Budget(step) => format!("budget:{}", step.as_str()).into(),
         }
@@ -1128,12 +1130,13 @@ mod tests {
             Reason::RuleShort,
             Reason::Seat,
             Reason::Backup,
+            Reason::Sight,
             Reason::Table("night".into()),
             Reason::Budget(Act::Cheaper),
         ];
         assert_eq!(
             reasons.map(|reason| reason.as_str().into_owned()),
-            ["rule:command", "rule:hard", "rule:short", "seat", "backup", "table:night", "budget:cheaper"]
+            ["rule:command", "rule:hard", "rule:short", "seat", "backup", "sight", "table:night", "budget:cheaper"]
         );
     }
 

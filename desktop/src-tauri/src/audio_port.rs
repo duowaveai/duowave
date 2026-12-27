@@ -4,6 +4,10 @@
 //! - One `AVAudioEngine`: the capture is a tap on its input node, the speech goes through its `AVAudioPlayerNode`, so
 //!   the system's voice processing — the echo cancelling, noise suppression and gain FaceTime and Zoom use — knows
 //!   what we play and takes it out of what we hear.
+//! - A microphone chosen by name has no voice processing; neither has a Mac that refuses it. There the app cancels the echo
+//!   itself (duowave-hearing's `echo::OwnEcho`, docs/plans/echo-canceller.md): a second tap, on the main mixer, tells it
+//!   what is played, and the microphone's sound goes to the channel through it. While the system cancels, it stands
+//!   aside.
 //! - The capture comes in the input's own format; its first channel is taken and brought to 16 kHz mono here.
 //! - With the word on (К10) the capture runs all the time, plain, without voice processing: switched on all the time
 //!   it would hush other programs' music, and there is nothing to cancel while the computer is silent. It is switched
@@ -25,7 +29,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
-use duowave::ear::port::{Access, AudioPort, Frames, RATE};
+use duowave::ear::port::{Access, AudioPort, Canceller, Echo, Frames, RATE};
+use duowave_capture::Resampler;
+use duowave_hearing::echo::OwnEcho;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, NSObjectProtocol};
 use objc2::{sel, AllocAnyThread};
@@ -39,8 +45,8 @@ use objc2_core_audio::{
     kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices, kAudioHardwarePropertyProcessObjectList,
     kAudioObjectPropertyElementMain, kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal,
     kAudioObjectPropertyScopeInput, kAudioObjectSystemObject, kAudioProcessPropertyBundleID,
-    kAudioProcessPropertyIsRunningInput, kAudioProcessPropertyPID, AudioObjectGetPropertyData,
-    AudioObjectGetPropertyDataSize, AudioObjectID, AudioObjectPropertyAddress,
+    kAudioProcessPropertyIsRunningInput, kAudioProcessPropertyIsRunningOutput, kAudioProcessPropertyPID,
+    AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID, AudioObjectPropertyAddress,
 };
 use objc2_foundation::NSString;
 use tauri::{AppHandle, Manager};
@@ -86,6 +92,55 @@ fn guarded<R>(what: &str, call: impl FnOnce() -> R) -> Result<R, String> {
     })
 }
 
+/// The buffers the taps ask for; macOS gives them as long as it likes, up to 100 ms.
+const TAPPED: u32 = 1024;
+
+unsafe extern "C" {
+    /// The host's clock now, the one a tap's times are told by.
+    fn mach_absolute_time() -> u64;
+}
+
+/// When a tap's buffer began; `len`: how long it is, for one whose time is not told.
+fn moment(when: &AVAudioTime, len: Duration) -> Instant {
+    let now = Instant::now();
+    // SAFETY: reads of the time's own properties, and of the host's clock.
+    unsafe {
+        if !when.isHostTimeValid() {
+            return now.checked_sub(len).unwrap_or(now);
+        }
+        let (then, host) = (when.hostTime(), mach_absolute_time());
+        let apart = Duration::try_from_secs_f64(AVAudioTime::secondsForHostTime(then.abs_diff(host)));
+        let apart = apart.unwrap_or_default();
+        if then > host {
+            now + apart
+        } else {
+            now.checked_sub(apart).unwrap_or(now)
+        }
+    }
+}
+
+/// A tap's sound at 16 kHz for the canceller, with no sample lost between its buffers: `to_16k` leaves out a part of a
+/// sample at each, and the canceller would hear that as a clock gone wrong.
+#[derive(Default)]
+struct Brought(Option<(u32, Resampler)>);
+
+impl Brought {
+    fn bring(&mut self, samples: &[f32], rate: f64) -> Vec<i16> {
+        let rate = rate.round() as u32;
+        if self.0.as_ref().is_none_or(|(was, _)| *was != rate) {
+            self.0 = Resampler::new(rate).map(|resampler| (rate, resampler));
+        }
+        let mut brought = Vec::new();
+        if let Some((_, resampler)) = self.0.as_mut() {
+            resampler.push(samples, &mut brought);
+        }
+        brought
+            .iter()
+            .map(|sample| (sample.clamp(-1.0, 1.0) * 32767.0) as i16)
+            .collect()
+    }
+}
+
 /// One buffer less given to the player and not done yet; never below none.
 fn one_less(playing: &AtomicUsize) {
     let mut now = playing.load(Ordering::SeqCst);
@@ -104,6 +159,8 @@ struct Engine {
     format: Retained<AVAudioFormat>,
     voice: bool,
     tapped: bool,
+    /// The tap on what is played, for the app's own canceller.
+    told: bool,
     /// The input node was taken before the engine last started: only then does the engine open the microphone.
     input: bool,
 }
@@ -120,8 +177,11 @@ pub struct MacPort {
     stops: Arc<AtomicU64>,
     /// Buffers given to the player and not done yet.
     playing: Arc<AtomicUsize>,
-    /// Voice processing switched on and working: the echo is cancelled.
-    cancels: AtomicBool,
+    /// Voice processing switched on and working: the system cancels the echo.
+    cancels: Arc<AtomicBool>,
+    /// The app's own canceller, where the system does not, and whether it is switched on. None: its thread did not start.
+    own: Option<Arc<OwnEcho>>,
+    own_on: Arc<AtomicBool>,
     /// The last sound heard or played: a buffer's end counts too.
     last_use: Arc<Mutex<Instant>>,
     /// A capture began before the person answered macOS's question about the microphone: once they allow it, the
@@ -136,7 +196,7 @@ pub struct MacPort {
     revived_told: AtomicBool,
     /// The microphone chosen to listen with, by name (the first steps, «Слух»); None — the system's. Another one is
     /// heard without voice processing: Apple's echo cancelling takes the system's devices, and set on another one it
-    /// may move the sound out too (28.11).
+    /// may move the sound out too (28.11). The app's own canceller works there.
     input: Mutex<Option<String>>,
     /// The chosen microphone the engine refused: the system's listens until another is chosen (07.12: a refused one
     /// left the engine unable to start, and the capture tried again twice a second, deaf).
@@ -151,12 +211,21 @@ pub struct MacPort {
 impl MacPort {
     /// The port, with its watch that stops the engine when it is idle.
     pub fn new(app: AppHandle) -> Arc<MacPort> {
+        let capture: Arc<Mutex<Option<mpsc::UnboundedSender<Vec<i16>>>>> = Arc::new(Mutex::new(None));
+        let to = capture.clone();
+        let own = OwnEcho::new(move |pcm| {
+            if let Some(sender) = to.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref() {
+                let _ = sender.send(pcm);
+            }
+        });
         let port = Arc::new(MacPort {
             engine: Mutex::new(None),
-            capture: Arc::new(Mutex::new(None)),
+            capture,
             stops: Arc::new(AtomicU64::new(0)),
             playing: Arc::new(AtomicUsize::new(0)),
-            cancels: AtomicBool::new(true),
+            cancels: Arc::new(AtomicBool::new(true)),
+            own: own.ok().map(Arc::new),
+            own_on: Arc::new(AtomicBool::new(true)),
             last_use: Arc::new(Mutex::new(Instant::now())),
             awaiting_access: AtomicBool::new(false),
             frame_at: Arc::new(Mutex::new(None)),
@@ -245,7 +314,7 @@ impl MacPort {
         // gave nothing (27.11, the trial of main: every start over stayed silent after «Разрешить»).
         let restarted = self.engine(&mut slot).and_then(|engine| {
             let started = self.run(engine, voice, true);
-            let tapped = self.tap(engine);
+            let tapped = self.tap(engine).and_then(|()| self.tap_played(engine));
             started.and_then(|started| tapped.map(|()| started))
         });
         if restarted.is_err() {
@@ -275,6 +344,9 @@ impl MacPort {
             if engine.tapped {
                 engine.engine.inputNode().removeTapOnBus(0);
             }
+            if engine.told {
+                engine.engine.mainMixerNode().removeTapOnBus(0);
+            }
             if engine.engine.isRunning() {
                 engine.engine.stop();
             }
@@ -282,6 +354,9 @@ impl MacPort {
         if let Err(error) = left {
             // The player's handlers may never be called now: nothing it held plays any more.
             self.playing.store(0, Ordering::SeqCst);
+            if let Some(own) = &self.own {
+                own.sounds(false);
+            }
             self.note(&error);
         }
     }
@@ -336,6 +411,7 @@ impl MacPort {
                     format,
                     voice: false,
                     tapped: false,
+                    told: false,
                     input: false,
                 })
             })??;
@@ -349,8 +425,7 @@ impl MacPort {
     /// to it did not sound, or sounded «from the middle», and its end never came — 27.11, the trial of main).
     fn run(&self, engine: &mut Engine, voice: bool, listen: bool) -> Result<bool, String> {
         let chosen = self.chosen_device();
-        // A chosen microphone is heard plainly: no voice processing, so no echo cancelling (speaking over the
-        // computer is by the key then).
+        // A chosen microphone is heard plainly, with no voice processing: the app cancels the echo there itself.
         let voice = voice && chosen.is_none();
         if chosen.is_some() {
             self.cancels.store(false, Ordering::Relaxed);
@@ -360,6 +435,8 @@ impl MacPort {
             let mut started = false;
             if engine.voice != voice {
                 if engine.engine.isRunning() {
+                    // Before the stop: it may end what plays at once, and that is cut, not said to its end.
+                    self.stops.fetch_add(1, Ordering::SeqCst);
                     engine.engine.stop();
                 }
                 let input = engine.engine.inputNode();
@@ -381,7 +458,7 @@ impl MacPort {
                         }
                     }
                     Err(error) => {
-                        // Without it the port still hears and speaks; speaking over the computer is by the key then.
+                        // Without it the port still hears and speaks, and the app cancels the echo itself.
                         if voice {
                             self.cancels.store(false, Ordering::Relaxed);
                         }
@@ -394,6 +471,7 @@ impl MacPort {
                 // a tap put on it later gets nothing (07.12, «Слушать слово»: the capture without voice processing,
                 // on an engine built fresh, stayed silent; the voice processing's switch had always taken it).
                 if engine.engine.isRunning() {
+                    self.stops.fetch_add(1, Ordering::SeqCst);
                     engine.engine.stop();
                 }
                 let _ = engine.engine.inputNode();
@@ -441,21 +519,22 @@ impl MacPort {
             return Ok(());
         }
         let (capture, frame_at) = (self.capture.clone(), self.frame_at.clone());
-        let block = RcBlock::new(move |buffer: NonNull<AVAudioPCMBuffer>, _when: NonNull<AVAudioTime>| {
+        let (cancels, own, own_on) = (self.cancels.clone(), self.own.clone(), self.own_on.clone());
+        if let Some(own) = &own {
+            own.begins();
+        }
+        let brought = Mutex::new(Brought::default());
+        let block = RcBlock::new(move |buffer: NonNull<AVAudioPCMBuffer>, when: NonNull<AVAudioTime>| {
             *frame_at.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Instant::now());
-            // SAFETY: the buffer is valid for the call; its float data has `frameLength` frames per channel.
-            let samples = unsafe {
-                let buffer = buffer.as_ref();
-                let frames = buffer.frameLength() as usize;
-                let rate = buffer.format().sampleRate();
-                let channels = buffer.floatChannelData();
-                if channels.is_null() || frames == 0 {
-                    return;
-                }
-                let first = (*channels).as_ptr();
-                let samples = std::slice::from_raw_parts(first, frames);
-                to_16k(samples, rate)
+            // SAFETY: the buffer and its time are valid for the call.
+            let Some((samples, rate, at)) = (unsafe { first_channel(buffer.as_ref(), when.as_ref()) }) else {
+                return;
             };
+            if let Some(own) = own.as_ref().filter(|_| at_work(&cancels, &own_on)) {
+                let mut brought = brought.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                return own.heard(at, brought.bring(samples, rate));
+            }
+            let samples = to_16k(samples, rate);
             let sender = capture.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
             if let Some(sender) = sender {
                 let _ = sender.send(samples);
@@ -464,9 +543,42 @@ impl MacPort {
         // SAFETY: the engine's calls, under the lock; the block is retained by the node.
         guarded("the microphone's tap", || unsafe {
             let input = engine.engine.inputNode();
-            input.installTapOnBus_bufferSize_format_block(0, 1024, None, RcBlock::as_ptr(&block));
+            input.installTapOnBus_bufferSize_format_block(0, TAPPED, None, RcBlock::as_ptr(&block));
         })?;
         engine.tapped = true;
+        Ok(())
+    }
+
+    /// The tap on the main mixer, where the app cancels the echo itself: what is played, pauses too, with its time.
+    fn tap_played(&self, engine: &mut Engine) -> Result<(), String> {
+        if engine.told || !at_work(&self.cancels, &self.own_on) {
+            return Ok(());
+        }
+        let Some(own) = self.own.clone() else { return Ok(()) };
+        let (cancels, own_on) = (self.cancels.clone(), self.own_on.clone());
+        let brought = Mutex::new(Brought::default());
+        let block = RcBlock::new(move |buffer: NonNull<AVAudioPCMBuffer>, when: NonNull<AVAudioTime>| {
+            if !at_work(&cancels, &own_on) {
+                return;
+            }
+            // SAFETY: the buffer and its time are valid for the call.
+            if let Some((samples, rate, at)) = unsafe { first_channel(buffer.as_ref(), when.as_ref()) } {
+                let mut brought = brought.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                own.played(0, at, brought.bring(samples, rate));
+            }
+        });
+        // SAFETY: the engine's calls, under the lock; the block is retained by the node.
+        let tapped = guarded("the tap on the computer's voice", || unsafe {
+            let mixer = engine.engine.mainMixerNode();
+            mixer.installTapOnBus_bufferSize_format_block(0, TAPPED, None, RcBlock::as_ptr(&block));
+        });
+        if let Err(error) = tapped {
+            // This engine is left, and the next capture does without the canceller: a voice does not cut the answer, and
+            // the computer is not deaf.
+            self.own_on.store(false, Ordering::Relaxed);
+            return Err(error);
+        }
+        engine.told = true;
         Ok(())
     }
 
@@ -597,9 +709,30 @@ impl MacPort {
     }
 }
 
-/// The programs other than DuoWave that run input now, by their bundle id (empty when Core Audio names none); None —
+/// The app's own canceller is the one to work: it is switched on, and the system does not cancel.
+fn at_work(cancels: &AtomicBool, own_on: &AtomicBool) -> bool {
+    own_on.load(Ordering::Relaxed) && !cancels.load(Ordering::Relaxed)
+}
+
+/// A tap's buffer: its first channel, its rate and when it began; None — an empty one.
+///
+/// # Safety
+/// The buffer's data is read for as long as the buffer is borrowed: nothing may write to it meanwhile.
+unsafe fn first_channel<'a>(buffer: &'a AVAudioPCMBuffer, when: &AVAudioTime) -> Option<(&'a [f32], f64, Instant)> {
+    let frames = buffer.frameLength() as usize;
+    let rate = buffer.format().sampleRate();
+    let channels = buffer.floatChannelData();
+    if channels.is_null() || frames == 0 || rate <= 0.0 {
+        return None;
+    }
+    let first = (*channels).as_ptr();
+    let at = moment(when, Duration::from_secs_f64(frames as f64 / rate));
+    Some((std::slice::from_raw_parts(first, frames), rate, at))
+}
+
+/// The programs other than DuoWave that run input now (`kAudioProcessPropertyIsRunningInput`) or output, by their bundle id (empty when Core Audio names none); None —
 /// this macOS does not list the processes that use audio (Core Audio's process objects came with macOS 14).
-fn others_on_input() -> Option<Vec<String>> {
+fn others_on(running: u32) -> Option<Vec<String>> {
     let mut address = AudioObjectPropertyAddress {
         mSelector: kAudioHardwarePropertyProcessObjectList,
         mScope: kAudioObjectPropertyScopeGlobal,
@@ -642,7 +775,7 @@ fn others_on_input() -> Option<Vec<String>> {
     Some(
         processes
             .into_iter()
-            .filter(|process| process_u32(*process, kAudioProcessPropertyIsRunningInput) == Some(1))
+            .filter(|process| process_u32(*process, running) == Some(1))
             .filter(|process| process_u32(*process, kAudioProcessPropertyPID).map(|pid| pid as i32) != Some(own))
             .map(|process| object_string(process, kAudioProcessPropertyBundleID).unwrap_or_default())
             .collect(),
@@ -817,7 +950,12 @@ impl AudioPort for MacPort {
             if *chosen == name {
                 return;
             }
+            // Known before the first capture with it: whether a voice may cut the answer is asked earlier.
+            self.cancels.store(name.is_none(), Ordering::Relaxed);
             *chosen = name;
+        }
+        if let Some(own) = &self.own {
+            own.devices();
         }
         *self.refused.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         // The engine is built anew with it: at its next use if it rests, after it stops if it runs.
@@ -850,7 +988,8 @@ impl AudioPort for MacPort {
                 engine.tapped = false;
             }
             self.run(engine, voice, true)?;
-            self.tap(engine)
+            self.tap(engine)?;
+            self.tap_played(engine)
         });
         if let Err(error) = started {
             *self.capture.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
@@ -935,9 +1074,16 @@ impl AudioPort for MacPort {
             let done_by = Mutex::new(Some(done_by));
             let (playing, last_use) = (self.playing.clone(), self.last_use.clone());
             playing.fetch_add(1, Ordering::SeqCst);
+            let own = self.own.clone();
+            if let Some(own) = &own {
+                own.sounds(true);
+            }
             let finished = RcBlock::new(move || {
                 if let Some(done_by) = done_by.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take() {
                     one_less(&playing);
+                    if let Some(own) = own.as_ref().filter(|_| playing.load(Ordering::SeqCst) == 0) {
+                        own.sounds(false);
+                    }
                     // The idle stop counts from the end of the sound, not from its start: between two phrases the
                     // engine is not stopped under the next one.
                     *last_use.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Instant::now();
@@ -959,6 +1105,9 @@ impl AudioPort for MacPort {
                 if !handed {
                     // Never given to the player: its handler is never called.
                     one_less(&self.playing);
+                    if let Some(own) = self.own.as_ref().filter(|_| self.playing.load(Ordering::SeqCst) == 0) {
+                        own.sounds(false);
+                    }
                 }
                 self.note(&error);
                 self.discard(&mut slot);
@@ -1010,8 +1159,38 @@ impl AudioPort for MacPort {
         }
     }
 
-    fn cancels_echo(&self) -> bool {
-        self.cancels.load(Ordering::Relaxed)
+    fn echo(&self) -> Echo {
+        if self.cancels.load(Ordering::Relaxed) {
+            Echo::System
+        } else if self.own.is_some() && self.own_on.load(Ordering::Relaxed) {
+            Echo::Software
+        } else {
+            Echo::Nobody
+        }
+    }
+
+    fn canceller(&self) -> Option<Canceller> {
+        // A Mac on Intel has no Silero in its build (Cargo.toml): with nothing to tell a voice by, the scraps of the
+        // computer's own speech stop its answer now and then, so there it is on trial.
+        let trusted = if cfg!(target_arch = "aarch64") {
+            Canceller::Working
+        } else {
+            Canceller::Trial
+        };
+        self.own.as_ref().map(|_| trusted)
+    }
+
+    fn set_canceller(&self, on: bool) {
+        // The tap on what is played comes with the next capture.
+        self.own_on.store(on, Ordering::Relaxed);
+        if let Some(own) = &self.own {
+            own.begins();
+        }
+    }
+
+    fn echo_taken(&self) -> Option<i32> {
+        let own = self.own.as_ref().filter(|_| self.echo() == Echo::Software)?;
+        own.taken()
     }
 
     /// Another program has the microphone: a call, a recorder. DuoWave's own engine is not one (17.12: it runs on for
@@ -1020,13 +1199,17 @@ impl AudioPort for MacPort {
         if self.capturing() {
             return false;
         }
-        let holder = match others_on_input() {
+        let holder = match others_on(kAudioProcessPropertyIsRunningInput) {
             Some(others) => others.into_iter().next(),
             // An older macOS tells only the device: while DuoWave's own engine holds it, the microphone is ours.
             None => (!self.own_input_runs() && MacPort::input_runs_somewhere()).then(String::new),
         };
         self.tell_holder(holder.as_deref());
         holder.is_some()
+    }
+
+    fn others_sound(&self) -> Option<bool> {
+        others_on(kAudioProcessPropertyIsRunningOutput).map(|others| !others.is_empty())
     }
 
     fn access(&self) -> Access {
@@ -1073,6 +1256,31 @@ mod tests {
         assert!(
             error.starts_with("the second tap: required condition is false"),
             "{error}"
+        );
+    }
+
+    #[test]
+    fn a_tap_s_sound_loses_no_sample_between_its_buffers_and_keeps_its_moment() {
+        let mut brought = Brought::default();
+        let count: usize = (0..480).map(|_| brought.bring(&[0.1; 1000], 48_000.0).len()).sum();
+        assert!((159_900..=160_000).contains(&count), "{count} of ten seconds");
+
+        // SAFETY: a time made of the host's clock.
+        let (early, late, none) = unsafe {
+            let host = mach_absolute_time();
+            let ticks = AVAudioTime::hostTimeForSeconds(0.25);
+            let made = |host| AVAudioTime::initWithHostTime(AVAudioTime::alloc(), host);
+            let none = AVAudioTime::initWithSampleTime_atRate(AVAudioTime::alloc(), 0, 48_000.0);
+            (made(host - ticks), made(host + ticks), none)
+        };
+        let now = Instant::now();
+        let block = Duration::from_millis(100);
+        let close = |at: Instant, wanted: Instant| at.max(wanted) - at.min(wanted) < Duration::from_millis(50);
+        assert!(close(moment(&early, block), now - Duration::from_millis(250)));
+        assert!(close(moment(&late, block), now + Duration::from_millis(250)));
+        assert!(
+            close(moment(&none, block), now - block),
+            "no host time: it has just ended"
         );
     }
 

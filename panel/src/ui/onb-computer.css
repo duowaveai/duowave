@@ -7,11 +7,6 @@
 
 /* ─── Микрофон ──────────────────────────────────────────── */
 .onb .oc-mic { display: flex; flex-direction: column; gap: 12px; }
-.onb .oc-mic-row { display: flex; align-items: center; gap: 12px; }
-.onb .oc-mic-text { flex: 1; min-width: 0; font-size: 15px; line-height: 22px; }
-.onb .oc-mic-bar { width: 100%; }
-/* The level moves the fill with transform, not width: no layout on every frame. */
-.onb .oc-mic-bar i { width: 100%; transition: transform 0.08s linear; }
 
 /* ─── Клавиша разговора (key-picker.tsx) ────────────────── */
 .onb .oc-key { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
@@ -42,28 +37,6 @@
 @media (prefers-reduced-motion: reduce) { .onb .oc-keycap.is-waiting { animation: none; } }
 .onb .oc-keys-note { margin: 0; color: var(--sub); }
 .onb .oc-keys-note.is-problem { color: var(--bad); }
-
-/* ─── Агент (screens/onb/agent.tsx) ─────────────────────── */
-.onb .oc-agent { display: flex; flex-direction: column; gap: 8px; }
-/* The four points under the light agent (screens/onb/agent.tsx): said before «Дальше». */
-.onb .oc-box-points { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; color: var(--sub); font-size: 14px; line-height: 20px; }
-
-/* ─── Инструменты ───────────────────────────────────────── */
-.onb .oc-tool-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.onb .oc-tool { display: flex; align-items: flex-start; gap: 14px; }
-.onb .oc-tool-mark { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--radius-inner); background: var(--paper); box-shadow: var(--shadow-ring); font: 600 13px/18px var(--font-ui); text-transform: uppercase; }
-.onb .oc-tool-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.onb .oc-tool-body .small { color: var(--sub); }
-.onb .oc-tool-btn { align-self: flex-start; }
-.onb .oc-tool-note { margin: 0; color: var(--sub); }
-.onb .oc-plugin { display: flex; flex-direction: column; gap: 8px; }
-.onb .oc-commands { margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--raise); font: 13px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.onb .oc-plugin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.onb .oc-assign { display: flex; flex-direction: column; gap: 8px; }
-.onb .oc-assign-choices { display: flex; flex-wrap: wrap; gap: 8px; }
-.onb .oc-hints { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.onb .oc-hints .small { color: var(--sub); }
-.onb .oc-hint { padding: 4px 12px; border-radius: var(--radius-pill); background: var(--chip); font-size: 13px; line-height: 18px; }
 /* Выбор микрофона на шаге «Микрофон» (MicPicker, владелец 28.11). */
 .onb .oc-mic-pick-title { font-size: 14px; line-height: 20px; font-weight: 500; }
 .onb .oc-mic-select {

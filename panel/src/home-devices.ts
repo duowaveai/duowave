@@ -7,6 +7,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { ApiError, api, problemOf } from './api';
 import type { Health, HomeDevice, HomeDevices } from './api';
 import { tr } from './i18n';
+import { LOCAL_HOST } from './local-host';
 import { usePoll } from './poll';
 import { usePanel } from './shell/context';
 import { VIA } from './via';
@@ -114,8 +115,6 @@ export function useHomeDevices(): { view?: HomeDevices; older: boolean; error: s
 // берёт у себя, мимо прохода, один раз: id его шлюза и колонки, которые он знает.
 let ownGateway: string | null | undefined;
 let ownHealth: Health | null = null;
-/** Пульт открыт на самом шлюзе: окно приложения DuoWave на этом компьютере. */
-const LOCAL_HOST = ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
 const ownListeners = new Set<() => void>();
 
 function readOwnGateway(): void {

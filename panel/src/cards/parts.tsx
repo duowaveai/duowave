@@ -131,7 +131,8 @@ export interface CardData {
     file?: CardFile;
     progress?: { value: number; text?: string };
     input?: { placeholder?: string; submit: string; max?: number };
-    buttons?: Array<{ text: string; tap: string; with?: unknown; ink?: boolean }>;
+    /** `app`: the phone's app around this page gives this yes, on its own screen (phone-app.ts). */
+    buttons?: Array<{ text: string; tap: string; with?: unknown; ink?: boolean; app?: boolean }>;
     choice?: { options: Array<{ id: string; text: string }>; selected?: string; tap: string };
     toggle?: { text: string; on: boolean; tap: string };
     empty?: string;
@@ -993,6 +994,9 @@ function siteOf(link: string | undefined): string | null {
     }
 }
 
+/** The longest value that leaves a title its width in a narrow card: «89 900 ₽», «8,1». */
+const SHORT_VALUE = 10;
+
 /**
  * The part `items`: a row a thing, its picture on the left, the title with its line, its bar and the site of its link
  * under it, the value and up to two buttons on the right. The link opens in the person's own browser (a new window:
@@ -1014,8 +1018,10 @@ function Items({ items, tap, busy }: { items: ItemPart[]; tap: Tap; busy: boolea
                     .slice(0, 2);
                 const done = typeof item.progress === 'number' && Number.isFinite(item.progress) ? Math.round(Math.min(1, Math.max(0, item.progress)) * 100) : null;
                 const picked = item.picked === true;
+                // In a narrow card buttons and long words go under the title; a price or a rating stays beside it.
+                const under = buttons.length > 0 || String(item.value ?? '').length > SHORT_VALUE;
                 return (
-                    <li key={index} class={`k-cards-item${picked ? ' is-picked' : ''}`} aria-current={picked ? 'true' : undefined}>
+                    <li key={index} class={`k-cards-item${picked ? ' is-picked' : ''}${under ? ' is-under' : ''}`} aria-current={picked ? 'true' : undefined}>
                         {hasPicture(item.picture) ? (
                             Thumb ? (
                                 <Thumb picture={item.picture} size={160} class="k-cards-item-pic" />

@@ -48,6 +48,15 @@ pub struct Recognition {
     pub model_language: Option<String>,
 }
 
+/// Who hears a recording, and what finds the speech in it.
+#[derive(Clone)]
+pub struct FileEar {
+    pub recognizer: Arc<dyn SpeechRecognizer>,
+    pub vad: Arc<dyn VadEngine>,
+    /// The sound stays at home.
+    pub at_home: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SpeechStatus {
     pub vad: String,
@@ -254,6 +263,20 @@ impl SpeechService {
         let recognizer = self.recognizer.as_ref().filter(|recognizer| recognizer.available())?;
         drop(recognizer.refresh());
         Some(recognizer.model())
+    }
+
+    /// Who hears a recording (what is said in a film: docs/plans/chat-attach.md, section 10). While the home hears for
+    /// itself, its own ear alone: a long film never goes on to a cloud because a piece of it failed. Else the cloud,
+    /// when the recording may leave the home. None: nobody may hear it now.
+    pub fn file_ear(&self, may_leave: bool) -> Option<FileEar> {
+        let recognizer = self.recognizer()?;
+        let own = |ear: Arc<dyn SpeechRecognizer>| FileEar { recognizer: ear, vad: self.engine.clone(), at_home: true };
+        let by_address = recognizer.at_home().is_none() && self.at_home();
+        let home = || recognizer.home_ear().or_else(|| by_address.then(|| recognizer.clone()));
+        if self.at_home() || !may_leave {
+            return home().map(own);
+        }
+        Some(FileEar { recognizer: recognizer.clone(), vad: self.engine.clone(), at_home: false })
     }
 
     /// The household's recognizer as it stands (the helpers' chain: this computer's own parts, the helpers, the
@@ -604,6 +627,24 @@ mod tests {
         ear.home.store(true, Ordering::SeqCst);
         tokio::time::sleep(Duration::from_millis(KEEP_WARM_IDLE_MS + 50)).await;
         assert_eq!(ear.asked.load(Ordering::SeqCst), 1);
+    }
+
+    /// A recording goes to a cloud only when it may leave the home and the home does not hear for itself.
+    #[test]
+    fn a_recording_is_heard_at_home_or_goes_to_a_cloud_only_when_it_may() {
+        let speech = |url: &str| {
+            let recognizer: Arc<dyn SpeechRecognizer> = Arc::new(Counting(Default::default()));
+            SpeechService::with_recognizer(config(&[("VAD_ENGINE", "energy"), ("ASR_BASE_URL", url)]), Some(recognizer))
+        };
+        let home = speech("http://127.0.0.1:8090/v1");
+        assert!([true, false].map(|may| home.file_ear(may).is_some_and(|ear| ear.at_home)).iter().all(|home| *home));
+        let cloud = speech("https://api.openai.com/v1");
+        assert!(cloud.file_ear(true).is_some_and(|ear| !ear.at_home));
+        assert!(cloud.file_ear(false).is_none(), "nobody may hear it");
+        // A chain that hears outside the home and has nobody in it.
+        let away = Arc::new(Roaming { asked: Default::default(), home: Default::default() });
+        let away = SpeechService::with_recognizer(config(&[("VAD_ENGINE", "energy")]), Some(away));
+        assert!(away.file_ear(false).is_none() && away.file_ear(true).is_some_and(|ear| !ear.at_home));
     }
 
     #[test]

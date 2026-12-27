@@ -116,7 +116,10 @@ pub const T3_CODE: &str = "t3code";
 
 /// Claude Code's short name of a model as its full id.
 fn full_claude(short: &str) -> String {
-    format!("claude-{short}-5-5")
+    match short {
+        "haiku" => "claude-haiku-5-5".into(),
+        _ => format!("claude-{short}-5-6"),
+    }
 }
 
 /// Every set: the bundled ones (one's own of the same id in its place), then one's own.

@@ -73,6 +73,7 @@
   "panel_away_from": "Panel di luar rumah dimatikan (PANEL_REMOTE).",
   "only_from_this": "Hanya dari komputer ini.",
   "only_from_home": "Hanya dari jaringan rumah.",
+  "only_in_window": "Ini hanya diubah di rumah, di jendela DuoWave.",
   "sign_in_is": "Anda harus masuk.",
   "no_right_right": "Tidak ada hak: {right}.",
   "update_key_can": "Kunci pembaruan tidak bisa dibaca ({error})",

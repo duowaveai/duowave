@@ -1,5 +1,6 @@
 // French: a draft by scripts/i18n/draft-panel.mjs from en/results.ts (a person who checked it writes «// checked» here).
 
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/results';
 
@@ -35,14 +36,27 @@ const words: PartialTranslation<typeof ru> = {
     open: (title: string) => `Ouvrir « ${title} »`,
     fresh: 'Pas encore ouvert',
 
-    sorts: { all: 'Tout', page: 'Pages', file: 'Fichiers', plug: 'Connexions', chat: 'Messages', apps: 'Widgets' },
+    sorts: { main: 'Principal', page: 'Pages', file: 'Fichiers', plug: 'Connexions', chat: 'Messages', apps: 'Widgets', shown: 'Du chat' },
     sortsLabel: 'Que montrer',
     none: 'Rien ici pour le moment. Tout ce que font vos tâches arrive ici, ainsi que ce que vous gardez de la discussion.',
     noneOfSort: 'Rien de ce genre pour le moment.',
+    noneShown: 'Tout ce qui a été montré dans le chat sera ici : captures, photos, vidéos et fichiers.',
+    room: (used: string, most: string) => `${used} utilisés sur ${most}`,
+    roomTitle: 'Espace pour ce qui a été montré',
+    roomAbout: 'Quand la place manque, ce qui a été montré en premier dans le chat part en premier. Ce que vous avez déplacé dans « Principal » reste et n’est pas compté ici.',
+    roomGoes: (size: string) => `${size} d’anciens éléments partiront`,
+    roomLess: (size: string) => `Réduire et supprimer ${size}`,
     earlier: 'Voir les précédents',
     task: 'De la tâche',
 
     keep: 'Garder dans Résultats',
+    keepWords: 'Seulement les mots de la réponse',
+    keepShownSub: 'Déplacer dans « Principal » pour que cela ne parte pas avec le temps',
+    showPicture: 'Montrer l’image',
+    showFile: 'Montrer le fichier',
+    playFilm: (title: string) => `Lire « ${title} »`,
+    notHeld: 'N’est plus conservé',
+    heldDay: 'Conservé un jour, sans aller dans les résultats',
     keepSub: 'Reste même quand la discussion replie ce jour',
     kept: 'Dans Résultats',
     keptSub: 'Ouvrir',
@@ -105,10 +119,20 @@ const words: PartialTranslation<typeof ru> = {
     sideWidth: 'Largeur de la discussion',
     changeLabel: (title: string) => `Que changer dans « ${title} »`,
     changeEmpty: 'Dites ce qu’il faut changer. Les modifications arrivent ici comme une nouvelle version.',
-    pick: 'Montrer un endroit',
-    picking: 'Touchez un endroit',
-    unpick: 'Oublier l’endroit',
-    spot: 'cet endroit',
+    own: {
+        waits: (folder: string, count: number) => (count > 1 ? `« ${folder} » contient encore les fichiers précédents` : `« ${folder} » contient encore le fichier précédent`),
+        changed: 'Ce qui a changé',
+        more: (count: number) => `Et encore ${count} ${plural(count, { one: 'modification', many: 'modifications', other: 'modifications' })}`,
+        put: 'Remplacer dans le dossier',
+        putAll: (count: number) => `Remplacer les ${count}`,
+        beside: 'Mettre à côté',
+        besideAll: 'Mettre dans un nouveau dossier',
+        anyway: 'Remplacer quand même',
+        didPut: (count: number) => (count > 1 ? `Remplacés dans le dossier : ${count}` : 'Remplacé dans le dossier'),
+        didBeside: (name: string) => `« ${name} » est à côté`,
+        back: (count: number) => (count > 1 ? 'Remettre les précédents' : 'Remettre le précédent'),
+        didBack: (count: number) => (count > 1 ? 'Le dossier contient à nouveau les fichiers précédents' : 'Le dossier contient à nouveau le fichier précédent'),
+    },
     gone: 'Ce résultat n’existe plus.',
 };
 

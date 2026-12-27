@@ -4,6 +4,9 @@
 //! `instructions` (a system message is refused); functions grouped in a namespace, and a call comes back — and goes
 //! back — with it. The plan's limit can fail a response after it began (`response.failed`): the station says so in
 //! words, and the provider's card shows it.
+//!
+//! OpenAI's own key asks the newer models here too (openai_by_model.rs), by the API's plain rules: functions as they
+//! are, an output limit, and how much to think; its refusals are said as the chat client says them.
 
 use anyhow::anyhow;
 use futures::StreamExt;
@@ -22,6 +25,10 @@ use crate::utils::http::client;
 
 /// The namespace our functions travel in: the plan takes functions only grouped.
 pub const NAMESPACE: &str = "duowave";
+
+/// The instructions of a request that has none. OpenAI's own API may be asked without the field, but whether the plan's
+/// service may is not known: it takes the instructions in this field alone, so it always gets it with words.
+const NO_INSTRUCTIONS: &str = "Answer the message.";
 
 /// Said when the plan's limit is reached.
 pub const LIMIT_PHRASE: &str = "Лимит подписки ChatGPT исчерпан. Выберите в пульте другую модель или подождите.";
@@ -68,8 +75,14 @@ impl LlmClient for OpenAiResponsesLlm {
     }
 }
 
-/// A turn as input items: the user's text, the model's text and calls (with their namespace), the calls' results.
-fn to_input(message: &LlmMessage) -> Vec<Value> {
+/// Whether this is the ChatGPT plan: its access is a sign-in, a key of one's own has none.
+fn by_plan(settings: &LlmSettings) -> bool {
+    settings.access.is_some()
+}
+
+/// A turn as input items: the user's text, the model's text and calls (with their namespace at the plan), the calls'
+/// results.
+fn to_input(message: &LlmMessage, plan: bool) -> Vec<Value> {
     match message {
         LlmMessage::User(text) => vec![json!({"role": "user", "content": text})],
         LlmMessage::UserPictures { text, pictures } => {
@@ -89,13 +102,12 @@ fn to_input(message: &LlmMessage) -> Vec<Value> {
             }
             for call in &turn.tool_calls {
                 let arguments = serde_json::to_string(&call.input).unwrap_or_else(|_| "{}".into());
-                items.push(json!({
-                    "type": "function_call",
-                    "call_id": call.id,
-                    "name": call.name,
-                    "namespace": NAMESPACE,
-                    "arguments": arguments,
-                }));
+                let mut item =
+                    json!({"type": "function_call", "call_id": call.id, "name": call.name, "arguments": arguments});
+                if plan {
+                    item["namespace"] = json!(NAMESPACE);
+                }
+                items.push(item);
             }
             items
         }
@@ -108,23 +120,34 @@ fn to_input(message: &LlmMessage) -> Vec<Value> {
                 } else {
                     result.content.clone()
                 };
-                json!({"type": "function_call_output", "call_id": result.id, "output": output})
+                if result.pictures.is_empty() {
+                    return json!({"type": "function_call_output", "call_id": result.id, "output": output});
+                }
+                let mut parts = vec![json!({"type": "input_text", "text": output})];
+                let pictures = result.pictures.iter();
+                parts.extend(pictures.map(|picture| json!({"type": "input_image", "image_url": picture.data_url()})));
+                json!({"type": "function_call_output", "call_id": result.id, "output": parts})
             })
             .collect(),
     }
 }
 
-/// The request's body by the plan's rules.
+/// The request's body by the plan's rules, or by the API's own with a key.
 fn body_of(settings: &LlmSettings, request: &LlmRequest) -> Value {
-    let instructions = match request.system_tail.as_deref().filter(|tail| !tail.is_empty()) {
-        Some(tail) => format!("{}\n\n{tail}", request.system),
-        None => request.system.clone(),
-    };
+    let instructions = request.instructions_as_one().unwrap_or_else(|| NO_INSTRUCTIONS.into());
     let model = request.model.clone().filter(|model| !model.is_empty()).unwrap_or_else(|| settings.model.clone());
+    let plan = by_plan(settings);
     let mut body = Map::new();
     body.insert("model".into(), json!(model));
     body.insert("instructions".into(), json!(instructions));
-    body.insert("input".into(), Value::Array(request.messages.iter().flat_map(to_input).collect()));
+    let input = request.messages.iter().flat_map(|message| to_input(message, plan)).collect();
+    body.insert("input".into(), Value::Array(input));
+    if !plan {
+        // A turn before this one spent its whole answer on thinking: this one thinks less.
+        let effort = if request.think_less { "low" } else { settings.effort.as_str() };
+        body.insert("reasoning".into(), json!({ "effort": effort }));
+        body.insert("max_output_tokens".into(), json!(request.max_tokens.unwrap_or(settings.max_tokens)));
+    }
     if !request.tools.is_empty() {
         let functions: Vec<Value> = request
             .tools
@@ -133,15 +156,17 @@ fn body_of(settings: &LlmSettings, request: &LlmRequest) -> Value {
                 json!({"type": "function", "name": tool.name, "description": tool.description, "parameters": tool.parameters})
             })
             .collect();
-        body.insert(
-            "tools".into(),
+        let tools = if plan {
             json!([{
                 "type": "namespace",
                 "name": NAMESPACE,
                 "description": "DuoWave: the station's commands, lookups and the connected services.",
                 "tools": functions,
-            }]),
-        );
+            }])
+        } else {
+            Value::Array(functions)
+        };
+        body.insert("tools".into(), tools);
         if request.tool_choice == ToolChoice::None {
             body.insert("tool_choice".into(), json!("none"));
         }
@@ -158,10 +183,11 @@ fn failure(settings: &LlmSettings, status: Option<u16>, error: &Value) -> anyhow
     let message = error.get("message").and_then(Value::as_str).unwrap_or_default();
     let code_status = status;
     let status = status.map(|status| format!("HTTP {status}: ")).unwrap_or_default();
+    let who = if by_plan(settings) { "ChatGPT" } else { "OpenAI" };
     let detail = if message.is_empty() {
-        format!("ChatGPT: {status}{code}")
+        format!("{who}: {status}{code}")
     } else {
-        format!("ChatGPT: {status}{code}: {}", head(message, 200))
+        format!("{who}: {status}{code}: {}", head(message, 200))
     };
     match code {
         "subscription_sharing_usage_limit_exceeded" => {
@@ -242,11 +268,19 @@ async fn run(
     };
     if !response.status().is_success() {
         let status = response.status().as_u16();
+        let refused_headers = response.headers().clone();
         let text = tokio::select! {
             _ = cancel.cancelled() => return Err(aborted()),
             text = response.text() => text.unwrap_or_default(),
         };
-        return Err(refused(settings, status, &text));
+        if by_plan(settings) {
+            return Err(refused(settings, status, &text));
+        }
+        // With a key: a limit or a refused key in the words the chat client says, the rest as the service wrote it.
+        let cell = settings.limits.as_ref();
+        return Err(cell
+            .and_then(|cell| super::llm_client::refusal(cell, status, &refused_headers, &text))
+            .unwrap_or_else(|| anyhow!("HTTP {status}: {}", head(&text, 300))));
     }
 
     // Server-sent events, each a JSON object with its `type`; the answer is whole at `response.completed`.
@@ -323,7 +357,7 @@ async fn run(
                 }
                 "response.incomplete" => {
                     let reason = data.pointer("/response/incomplete_details/reason").and_then(Value::as_str);
-                    tracing::warn!(target: "dialog", "ChatGPT ended the answer early: {}", reason.unwrap_or("no reason"));
+                    tracing::warn!(target: "dialog", "the service ended the answer early: {}", reason.unwrap_or("no reason"));
                     // The limit cut a call short: it is not run.
                     if let (Some("max_output_tokens"), Some((_, name, arguments))) = (reason, begun.last()) {
                         return Err(anyhow::Error::new(ToolCallCut::new("the model", name, arguments)));
@@ -458,6 +492,20 @@ mod tests {
         llm.stream(request, CancellationToken::new()).collect::<Vec<_>>().await.into_iter().collect()
     }
 
+    /// The plan's service takes the instructions in their own field alone: it never goes empty.
+    #[test]
+    fn the_instructions_are_never_empty() {
+        let of = |system: &str, tail: Option<&str>| {
+            let request =
+                LlmRequest { system: system.into(), system_tail: tail.map(str::to_string), ..LlmRequest::default() };
+            body_of(&settings("http://127.0.0.1:1", Arc::new(Signed::default())), &request)["instructions"].clone()
+        };
+        assert_eq!(of("", None), json!(NO_INSTRUCTIONS));
+        assert_eq!(of(" ", Some("")), json!(NO_INSTRUCTIONS));
+        assert_eq!(of("", Some("Сейчас 10:00.")), json!("Сейчас 10:00."));
+        assert_eq!(of("Ты Алиса.", Some("Сейчас 10:00.")), json!("Ты Алиса.\n\nСейчас 10:00."));
+    }
+
     #[tokio::test]
     async fn a_call_the_plans_limit_cut_short_is_not_run_and_says_its_file() {
         let (stub, url) = stub().await;
@@ -510,6 +558,7 @@ mod tests {
                     id: "call_1".into(),
                     content: "нет колонки".into(),
                     is_error: true,
+                    ..ToolResult::default()
                 }]),
             ],
             model: Some("gpt-plan-mini".into()),
@@ -555,6 +604,53 @@ mod tests {
         assert_eq!(body["tools"][0]["name"], json!("duowave"));
         assert_eq!(body["tools"][0]["tools"][0]["name"], json!("set_volume"));
         assert_eq!(body["tools"][0]["tools"][0]["type"], json!("function"));
+    }
+
+    /// With a key of one's own the same API is asked by its plain rules: functions as they are, a limit, the effort; a
+    /// refusal is no word on ChatGPT's sign-in.
+    #[tokio::test]
+    async fn a_key_asks_by_the_apis_plain_rules() {
+        let (stub, url) = stub().await;
+        *stub.events.lock().unwrap() = vec![json!({"type": "response.completed", "response": {"id": "resp_3"}})];
+        let own = LlmSettings {
+            access: None,
+            api_key: Some("sk-test-own-0001".into()),
+            effort: "medium".into(),
+            max_tokens: 700,
+            ..settings(&url, Arc::new(Signed::default()))
+        };
+        let llm = OpenAiResponsesLlm::new(own);
+        let mut input = Map::new();
+        input.insert("level".into(), json!(3));
+        let call = ToolCall { id: "call_1".into(), name: "set_volume".into(), input, error: None, written: None };
+        let request = LlmRequest {
+            messages: vec![
+                LlmMessage::User("Громче".into()),
+                LlmMessage::Assistant(AssistantTurn { tool_calls: vec![call], ..AssistantTurn::default() }),
+            ],
+            tools: vec![tool()],
+            ..LlmRequest::default()
+        };
+        events(&llm, request.clone()).await.unwrap();
+        events(&llm, LlmRequest { think_less: true, max_tokens: Some(4000), ..request.clone() }).await.unwrap();
+        let sent = stub.requests.lock().unwrap().clone();
+        assert_eq!(sent[0].1["authorization"], "Bearer sk-test-own-0001");
+        assert_eq!(
+            (&sent[0].0["max_output_tokens"], &sent[0].0["reasoning"]),
+            (&json!(700), &json!({"effort": "medium"}))
+        );
+        assert_eq!(
+            (&sent[1].0["max_output_tokens"], &sent[1].0["reasoning"]),
+            (&json!(4000), &json!({"effort": "low"}))
+        );
+        assert_eq!(
+            (&sent[0].0["tools"][0]["type"], &sent[0].0["tools"][0]["name"]),
+            (&json!("function"), &json!("set_volume"))
+        );
+        assert!(sent[0].0["input"][1].get("namespace").is_none(), "{}", sent[0].0);
+        *stub.refusal.lock().unwrap() = Some((401, json!({"error": {"message": "Incorrect API key"}}).to_string()));
+        let error = events(&llm, request).await.unwrap_err();
+        assert!(error.to_string().contains("HTTP 401") && !error.to_string().contains("ChatGPT"), "{error}");
     }
 
     #[tokio::test]
@@ -611,11 +707,29 @@ mod tests {
         let picture = crate::dialog::llm::LlmPicture::jpeg(vec![1, 2, 3]);
         let message = LlmMessage::UserPictures { text: String::new(), pictures: vec![picture] };
         assert_eq!(
-            super::to_input(&message),
+            super::to_input(&message, true),
             vec![serde_json::json!({ "role": "user", "content": [
                 { "type": "input_image", "image_url": "data:image/jpeg;base64,AQID" }
             ] })],
             "no empty words"
+        );
+    }
+
+    #[test]
+    fn a_tools_pictures_go_in_its_output_after_the_words() {
+        let picture = crate::dialog::llm::LlmPicture::jpeg(vec![1, 2, 3]);
+        let result = crate::dialog::llm::ToolResult {
+            id: "a".into(),
+            content: "[picture g-1]".into(),
+            pictures: vec![picture],
+            ..Default::default()
+        };
+        assert_eq!(
+            super::to_input(&LlmMessage::Tool(vec![result]), true),
+            vec![serde_json::json!({ "type": "function_call_output", "call_id": "a", "output": [
+                { "type": "input_text", "text": "[picture g-1]" },
+                { "type": "input_image", "image_url": "data:image/jpeg;base64,AQID" }
+            ] })]
         );
     }
 }

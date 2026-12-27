@@ -8,19 +8,23 @@
 //! - `POST /api/v1/dictation/pause` — the key rests while the panel records a new one (`paused`), a minute at most;
 //! - `POST /api/v1/dictation/trust` — the system's question about Accessibility;
 //! - `GET /api/v1/dictation/last`, `POST /api/v1/dictation/last/copy` — the last dictation, in memory only;
+//! - `POST /api/v1/dictation/kept/{id}/recognize` — «Распознать ещё раз»: a dictation that was not recognised, its text
+//!   goes to the clipboard; `DELETE /api/v1/dictation/kept/{id}` — its sound is deleted. The list is in the view;
 //! - `GET /api/v1/dictation/events` — what the pill shows, as server-sent events.
 
 use std::convert::Infallible;
 use std::sync::Arc;
 
+use axum::extract::Path;
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::Router;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 
 use super::hearing::Deaf;
+use super::kept::KeptView;
 use super::port::{self, KeyKind, Microphone, Output};
 use super::{DictationService, Ending, Last, RouteNeeds};
 use crate::core::identity::permissions::SETTINGS_EDIT;
@@ -36,6 +40,8 @@ pub fn routes<S: RouteNeeds>() -> Router<S> {
         .route("/api/v1/dictation/trust", post(trust))
         .route("/api/v1/dictation/last", get(last))
         .route("/api/v1/dictation/last/copy", post(copy_last))
+        .route("/api/v1/dictation/kept/{id}", delete(delete_kept))
+        .route("/api/v1/dictation/kept/{id}/recognize", post(recognize_kept))
         .route("/api/v1/dictation/events", get(events))
 }
 
@@ -84,6 +90,8 @@ pub struct View {
     pub microphones: Vec<Microphone>,
     /// The speakers and headphones the sounds may play on.
     pub outputs: Vec<Output>,
+    /// The dictations that were not recognised: their sounds, a day at most.
+    pub kept: Vec<KeptView>,
 }
 
 fn kind_name(kind: KeyKind) -> &'static str {
@@ -109,6 +117,7 @@ fn view(service: &DictationService) -> View {
         talk: service.talk_hears(),
         microphones: port.as_ref().map(|port| port.microphones()).unwrap_or_default(),
         outputs: port.map(|port| port.outputs()).unwrap_or_default(),
+        kept: service.kept(),
     }
 }
 
@@ -255,6 +264,35 @@ async fn copy_last(caller: Caller, Uses(service): Uses<Arc<DictationService>>) -
     port.copy(&last.text)
         .map_err(|problem| ApiError::conflict(crate::tr!(services::text_was_not, problem = problem)))?;
     Ok(ok(serde_json::json!({ "copied": true })))
+}
+
+fn no_kept() -> ApiError {
+    ApiError::not_found(crate::tr!(services::dictation_sound_is_gone))
+}
+
+async fn recognize_kept(
+    caller: Caller,
+    Uses(service): Uses<Arc<DictationService>>,
+    Path(id): Path<String>,
+) -> ApiResult<Waiting> {
+    here(&caller)?;
+    with_port(&service)?;
+    match service.recognize_kept(&id).ok_or_else(no_kept)? {
+        Ok(()) => Ok(ok(Waiting { waiting: true, ending: None })),
+        Err(ending) => Ok(ok(Waiting { waiting: false, ending: Some(ending) })),
+    }
+}
+
+async fn delete_kept(
+    caller: Caller,
+    Uses(service): Uses<Arc<DictationService>>,
+    Path(id): Path<String>,
+) -> ApiResult<View> {
+    here(&caller)?;
+    if !service.delete_kept(&id) {
+        return Err(no_kept());
+    }
+    Ok(ok(view(&service)))
 }
 
 /// What the pill shows, as it happens.

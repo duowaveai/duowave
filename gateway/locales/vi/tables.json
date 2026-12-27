@@ -184,6 +184,7 @@
   "Недорогие модели DeepSeek.": "Mô hình DeepSeek giá rẻ.",
   "Открытые модели на очень быстром железе: первое слово почти сразу.": "Mô hình mở trên phần cứng rất nhanh: từ đầu tiên gần như ngay lập tức.",
   "Модели Mistral AI.": "Mô hình Mistral AI.",
+  "Модели решений Jev. Быстро отвечают на короткий вопрос о фразе, текст не пишут.": "Các mô hình ra quyết định Jev. Trả lời nhanh một câu hỏi ngắn về câu nói và không viết văn bản.",
   "Свой, OpenAI-совместимый": "Tùy chỉnh, tương thích OpenAI",
   "Любой сервис или сервер с /chat/completions: vLLM, llama.cpp, прокси.": "Dịch vụ hoặc máy chủ bất kỳ có /chat/completions: vLLM, llama.cpp, proxy.",
   "Свой, Anthropic-совместимый": "Tùy chỉnh, tương thích Anthropic",

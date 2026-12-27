@@ -21,6 +21,8 @@
 //!   a name taken already gets « (2)».
 //! - **The work's folder goes with the work** (`forget`), and at the start the folders of the works no longer kept go
 //!   (`sweep`).
+//! - **A card of the quick model's** has no work: its pictures lie in a folder of its own, `files/work/chat-<hex>`
+//!   (`begin_card`), and go at the start once no line of a chat and no kept result names them.
 //! - **A project's work keeps the files of its cards in the project's `output`** (docs/plans/projects-board.md,
 //!   decision 10): `Projects/<name>/output/<file>`, a taken name getting a free one. Its cards' pictures stay in the
 //!   work's own folder: they are the card's. `forget` and `sweep` never touch `output`.
@@ -45,6 +47,9 @@ use super::agent_cards::{Media, Page, Source, Taken};
 use super::link_pictures::{self, Pages, CARD_TIME, PAGE_TIME};
 use crate::bus::address::Address;
 use crate::bus::providers::files::{self, path, work_id, Places, Spot, OUTPUT, PROJECTS, STATION_ALL_MAX, WORKS};
+use crate::talk::chat::CARD_PICTURES;
+use crate::talk::given::{kind_of, Given};
+use crate::talk::threads::HOUSEHOLD;
 use crate::utils::net_guard;
 
 /// Where the built-in agent's machine sees the home folder's shared folders: agent-box/init mounts them there.
@@ -73,6 +78,7 @@ const STEM_MAX: usize = 60;
 /// A copy's stem when nothing of the given name is left.
 const PICTURE_STEM: &str = "picture";
 const FILE_STEM: &str = "file";
+const PAGE_STEM: &str = "page";
 
 /// What each work took already, by the address or the file given: the same thing is not taken twice.
 type Remembered = HashMap<String, HashMap<String, Taken>>;
@@ -101,7 +107,14 @@ pub struct AgentMedia {
     /// The checks alone: a server at 127.0.0.1, by plain http, counts as the internet.
     loopback: bool,
     outputs: std::sync::OnceLock<Outputs>,
+    /// What tools gave, and whose a work is: an agent names a thing of its own person's by `g-…`.
+    given: std::sync::OnceLock<(Arc<Given>, OwnerOf)>,
+    /// Whose the quick model's cards being made are, by their folders.
+    cards: Mutex<HashMap<String, String>>,
 }
+
+/// The person a work belongs to, as the chats name owners.
+pub type OwnerOf = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 /// What is asked for: a picture of the card, or its file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,6 +154,8 @@ enum Kind {
     Md,
     /// A page the agent made itself, never one of an address: that one is its site's, and a card links to it.
     Html,
+    /// Any other thing a tool gave (`talk/given.rs`), by the extension its bytes were given there.
+    Given(&'static str),
 }
 
 impl Kind {
@@ -158,6 +173,7 @@ impl Kind {
             Kind::Txt => "txt",
             Kind::Md => "md",
             Kind::Html => "html",
+            Kind::Given(extension) => extension,
         }
     }
 
@@ -215,6 +231,7 @@ impl Kind {
             Kind::Pdf => head.windows(5).any(|window| window == b"%PDF-"),
             Kind::Xlsx | Kind::Docx => head.starts_with(b"PK\x03\x04"),
             Kind::Csv | Kind::Txt | Kind::Md | Kind::Html => !head.contains(&0),
+            Kind::Given(_) => true,
         }
     }
 }
@@ -387,7 +404,51 @@ impl AgentMedia {
             card_time: CARD_TIME,
             loopback: false,
             outputs: std::sync::OnceLock::new(),
+            given: std::sync::OnceLock::new(),
+            cards: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Where what tools gave is held (docs/plans/show-in-chat.md, stage 2): set once by the gateway's wiring.
+    pub fn set_given(&self, given: Arc<Given>, owner_of: OwnerOf) {
+        let _ = self.given.set((given, owner_of));
+    }
+
+    /// A thing a tool gave, copied to the work as a download is. It was measured when it came, so a picture may be
+    /// bigger than one of an address.
+    fn given_thing(&self, work: &str, id: &str, want: Want) -> Result<Taken, String> {
+        let picture =
+            |taken: &Taken| split(&taken.address).1.as_deref().and_then(Kind::by_extension).map(Kind::picture);
+        let fits = |taken: &Taken| matches!(want, Want::File) || picture(taken) == Some(true);
+        if let Some(taken) = self.remembered(work, id).filter(fits) {
+            return Ok(taken);
+        }
+        let gone = || format!("{id}: there is no such thing here now");
+        let (given, owner_of) = self.given.get().ok_or_else(gone)?;
+        let card = self.cards.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(work).cloned();
+        let owner = card.or_else(|| owner_of(work)).ok_or_else(gone)?;
+        let piece = given.get(id).filter(|piece| piece.owner == owner || piece.owner == HOUSEHOLD).ok_or_else(gone)?;
+        let bytes = std::fs::read(given.file(&piece).ok_or_else(gone)?).map_err(|_| gone())?;
+        let limit = self.limit(FILE_MAX)?;
+        if bytes.len() as u64 > limit {
+            return Err(self.too_big(FILE_MAX, limit));
+        }
+        let (folder, base) = match want {
+            Want::Picture => (self.folder(work)?, format!("files/{WORKS}/{work}")),
+            Want::File => self.file_place(work)?,
+        };
+        let kind = match want {
+            Want::Picture => Kind::picture_of(&bytes).ok_or_else(not_a_picture)?,
+            Want::File => kind_of(&bytes, Some(&piece.name)).map(Kind::Given).ok_or_else(not_taken_kind)?,
+        };
+        std::fs::create_dir_all(&folder).map_err(not_kept)?;
+        let (part, mut file) = Part::new(&folder)?;
+        file.write_all(&bytes).map_err(not_kept)?;
+        drop(file);
+        let name = part.keep(&folder, &safe_stem(split(&piece.name).0, PICTURE_STEM), kind)?;
+        let taken = Taken { address: address_in(&base, &name)?, size: Some(bytes.len() as u64), mark: false };
+        self.remember(work, id, &taken);
+        Ok(taken)
     }
 
     /// How a work's project folder is found (decision 10): set once by the gateway's wiring.
@@ -404,6 +465,20 @@ impl AgentMedia {
             return Ok((folder, format!("files/project/{project}/{OUTPUT}")));
         }
         Ok((self.folder(work)?, format!("files/{WORKS}/{work}")))
+    }
+
+    /// A card of the quick model's begins, for this person: the name of its pictures' folder.
+    pub fn begin_card(&self, owner: &str) -> String {
+        let id = format!("{CARD_PICTURES}{}", crate::utils::ids::random_hex(12));
+        self.cards.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id.clone(), owner.to_string());
+        id
+    }
+
+    /// Its pictures are taken: only its folder stays.
+    pub fn end_card(&self, id: &str) {
+        self.cards.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(id);
+        self.memo().remove(id);
+        self.looked().retain(|(of, _), _| of != id);
     }
 
     /// The work's folder goes with the work: what DuoWave took for its cards.
@@ -487,6 +562,15 @@ impl AgentMedia {
         }
     }
 
+    /// Whether a page written here fits.
+    fn room_for(&self, html: &str) -> Result<(), String> {
+        let limit = self.limit(FILE_MAX)?;
+        if html.len() as u64 > limit {
+            return Err(self.too_big(FILE_MAX, limit));
+        }
+        Ok(())
+    }
+
     /// Why a copy longer than its limit is not kept: its kind's most, or the station's room.
     fn too_big(&self, max: u64, limit: u64) -> String {
         if limit < max {
@@ -565,6 +649,37 @@ impl AgentMedia {
         };
         let name = part.keep(folder, &stem, kind)?;
         Ok(Taken { address: address_in(base, &name)?, size: Some(size), mark: false })
+    }
+
+    /// The bytes at an address a tool named, for the chat (docs/plans/show-in-chat.md): judged and measured as an
+    /// agent's file is, and its name there.
+    pub async fn bytes_of(&self, address: &str) -> Result<(Vec<u8>, Option<String>), String> {
+        let start = Url::parse(address.trim()).map_err(|_| not_https(address))?;
+        let loading = async {
+            let (url, mut response) = self.guard().get(start.clone(), "*/*").await?;
+            if !response.status().is_success() {
+                return Err(answered(response.status()));
+            }
+            let limit = self.limit(FILE_MAX)?;
+            if response.content_length().is_some_and(|length| length > limit) {
+                return Err(self.too_big(FILE_MAX, limit));
+            }
+            let named = response.headers().get(reqwest::header::CONTENT_DISPOSITION);
+            let named = named.and_then(|value| disposition_name(&String::from_utf8_lossy(value.as_bytes())));
+            let named = named.or_else(|| name_in(&url)).or_else(|| name_in(&start));
+            let mut bytes = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(|error| not_downloaded(&url, &error))? {
+                if (bytes.len() + chunk.len()) as u64 > limit {
+                    return Err(self.too_big(FILE_MAX, limit));
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            Ok((bytes, named))
+        };
+        match tokio::time::timeout(self.file_time, loading).await {
+            Ok(loaded) => loaded,
+            Err(_) => Err(crate::tr!(works::not_downloaded_in, seconds = self.file_time.as_secs())),
+        }
     }
 
     /// Every address of a host judged (`Guard::judge`).
@@ -658,6 +773,7 @@ impl AgentMedia {
         match from {
             Source::Address(address) => self.download(work, address, Want::Picture).await,
             Source::Path(given) => self.copy_picture(work, given, own),
+            Source::Given(id) => self.given_thing(work, id, Want::Picture),
             Source::Page(_) => Err("a page is not a picture".into()),
         }
     }
@@ -797,8 +913,35 @@ impl Media for AgentMedia {
         match from {
             Source::Address(address) => self.download(work, address, Want::File).await,
             Source::Path(given) => self.agent_file(given, own),
+            Source::Given(id) => self.given_thing(work, id, Want::File),
             Source::Page(_) => Err("a page is not a file".into()),
         }
+    }
+
+    async fn page(&self, work: &str, name: &str, html: &str) -> Result<Taken, String> {
+        let (folder, base) = self.file_place(work)?;
+        self.room_for(html)?;
+        std::fs::create_dir_all(&folder).map_err(not_kept)?;
+        let (part, mut file) = Part::new(&folder)?;
+        file.write_all(html.as_bytes()).map_err(not_kept)?;
+        drop(file);
+        let name = part.keep(&folder, &safe_stem(name, PAGE_STEM), Kind::Html)?;
+        Ok(Taken { address: address_in(&base, &name)?, size: Some(html.len() as u64), mark: false })
+    }
+
+    async fn page_again(&self, address: &str, html: &str) -> Result<(), String> {
+        let spot = Address::parse(address).ok().and_then(|address| self.places.spot(&address));
+        // Inside its folder after every link: a link there must not name a file of the computer.
+        let at = spot.and_then(|spot| path::existing(&spot.root, &spot.rest).ok()).filter(|at| at.is_file());
+        let at = at.ok_or_else(|| not_in_folders(address))?;
+        let folder = at.parent().ok_or_else(|| not_in_folders(address))?;
+        self.room_for(html)?;
+        let (mut part, mut file) = Part::new(folder)?;
+        file.write_all(html.as_bytes()).map_err(not_kept)?;
+        drop(file);
+        std::fs::rename(&part.path, &at).map_err(not_kept)?;
+        part.kept = true;
+        Ok(())
     }
 }
 
@@ -1018,7 +1161,7 @@ fn not_a_picture() -> String {
     crate::tr!(works::this_is_not)
 }
 
-fn not_taken_kind() -> String {
+pub(super) fn not_taken_kind() -> String {
     crate::tr!(works::such_files_are)
 }
 
@@ -1050,6 +1193,8 @@ impl AgentMedia {
             card_time: time,
             loopback: true,
             outputs: std::sync::OnceLock::new(),
+            given: std::sync::OnceLock::new(),
+            cards: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -1256,6 +1401,32 @@ mod tests {
         assert!(judge(&["93.184.215.14", "192.168.1.20"]).is_err());
         assert!(judge(&["93.184.215.14", "8.8.4.4"]).is_err(), "this computer's own");
         assert!(judge(&[]).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_thing_a_tool_gave_is_copied_to_the_work_of_its_person_alone() {
+        use crate::talk::given::{Limits, Whose};
+        let dir = tempfile::tempdir().unwrap();
+        let places = places(dir.path());
+        let media = AgentMedia::for_tests(places.clone(), Duration::from_secs(10));
+        let given = Arc::new(Given::new(dir.path().join("given"), Limits::COMPUTER));
+        let hold = |bytes: &[u8], name: &str| {
+            let whose = Whose { owner: "anna".into(), ..Whose::default() };
+            Source::Given(given.hold(bytes, Some(name), &whose).unwrap().id)
+        };
+        let (picture, film) = (hold(&png(100), "scene.png"), hold(b"\0\0\0\x18ftypmp42....", "../clip.mp4"));
+        assert!(media.picture("7", &picture, false).await.is_err(), "nothing is given here yet");
+        let owner_of = |work: &str| (work != "9").then(|| if work == "7" { "anna" } else { "boris" }.to_string());
+        media.set_given(given.clone(), Box::new(owner_of));
+        let taken = media.picture("7", &picture, false).await.unwrap();
+        assert_eq!(taken, Taken { address: "files/work/7/scene.png".into(), size: Some(100), mark: false });
+        assert_eq!(media.file("7", &picture, false).await.unwrap(), taken, "one copy");
+        assert_eq!(media.file("7", &film, false).await.unwrap().address, "files/work/7/clip.mp4");
+        assert!(media.picture("7", &film, false).await.is_err(), "a film is no picture of a card");
+        for work in ["8", "9"] {
+            assert!(media.file(work, &picture, true).await.is_err(), "{work}: another's, or of no work");
+        }
+        assert_eq!(names(&places.works()), ["7"]);
     }
 
     #[tokio::test]

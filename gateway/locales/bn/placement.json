@@ -73,6 +73,7 @@
   "panel_away_from": "বাড়ির বাইরের প্যানেল বন্ধ আছে (PANEL_REMOTE)।",
   "only_from_this": "শুধু এই কম্পিউটার থেকে।",
   "only_from_home": "শুধু বাড়ির নেটওয়ার্ক থেকে।",
+  "only_in_window": "এটি শুধু বাড়িতে, DuoWave উইন্ডোতে বদলানো হয়।",
   "sign_in_is": "সাইন ইন করুন — এটি দরকার।",
   "no_right_right": "অনুমতি নেই: {right}।",
   "update_key_can": "আপডেট কী পড়া যাচ্ছে না ({error})",

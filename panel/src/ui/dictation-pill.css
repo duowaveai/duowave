@@ -1,6 +1,6 @@
 /* The dictation pill (voice/dictation-pill.tsx, docs/plans/dictation.md, Д7): the app's own see-through window over
-   every window. The page paints nothing but the pill, a dark capsule 300 × 48 CSS px, 4 px under the top edge in the
-   middle of the window (at least 320 × 64: the rest is room for its shadow). Dark in any theme, as the voice island
+   every window. The page paints nothing but the pill, a dark capsule 336 × 48 CSS px, 4 px under the top edge in the
+   middle of the window (360 × 64: the rest is room for its shadow). Dark in any theme, as the voice island
    (ui/pill.css): lime is the microphone's and the main button's, amber the clipboard's and the near ceiling's. Classes
    «dpill»: the panel has its own «.pill» chips (glass.css). */
 html:has(.dpill-root),
@@ -32,7 +32,7 @@ body:has(.dpill-root) {
     --dpill-amber: #f59e0b;
     --dpill-red: #f87171;
     box-sizing: border-box;
-    width: 300px;
+    width: min(336px, 100vw - 20px);
     height: 48px;
     padding: 0 10px 0 16px;
     display: flex;
@@ -62,7 +62,7 @@ body:has(.dpill-root) {
     }
 }
 
-/* «Слушаю…»: five bars of the microphone's level. */
+/* «Слушаю…»: the wave of the voice, the middle bar now, the outer ones a moment ago. */
 .dpill-bars {
     flex: none;
     display: inline-flex;
@@ -80,12 +80,35 @@ body:has(.dpill-root) {
     transition: transform 0.08s linear;
 }
 
+/* The microphone gives no sound yet. */
+.dpill-bars > i.is-off {
+    background: var(--dpill-sub);
+}
+
 .dpill-text {
     flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+/* The words as they come: a line that runs, its beginning fading where it goes out. */
+.dpill-text.is-running {
+    text-overflow: clip;
+    text-align: start;
+}
+.dpill-text.is-running.is-over {
+    --dpill-fade: to right;
+    -webkit-mask-image: linear-gradient(var(--dpill-fade), transparent, #000 20px);
+    mask-image: linear-gradient(var(--dpill-fade), transparent, #000 20px);
+}
+.dpill-text.is-running.is-over[dir='rtl'] {
+    --dpill-fade: to left;
+}
+.dpill-line {
+    position: relative;
+    display: inline-block;
+    vertical-align: top;
 }
 .dpill-text.is-hint {
     color: var(--dpill-sub);
@@ -112,6 +135,18 @@ body:has(.dpill-root) {
 }
 .dpill-time.is-soon {
     color: var(--dpill-amber);
+}
+
+/* «+1»: dictations before this one, still being recognised. */
+.dpill-queue {
+    flex: none;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--dpill-text) 12%, transparent);
+    font-size: 12px;
+    line-height: 20px;
+    font-variant-numeric: tabular-nums;
+    color: var(--dpill-text);
 }
 
 .dpill button {
@@ -141,6 +176,18 @@ body:has(.dpill-root) {
     height: 10px;
     border-radius: 2px;
     background: currentColor;
+}
+/* «Ещё раз»: a sound that was kept. */
+.dpill .dpill-again {
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--dpill-lime);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 30px;
+    white-space: nowrap;
+    color: var(--dpill-bg);
 }
 /* ✕: dropped, nothing goes in. */
 .dpill-x {

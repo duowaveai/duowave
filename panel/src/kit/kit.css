@@ -734,6 +734,7 @@ input::-webkit-caps-lock-indicator { align-self: center; width: 17px; height: 17
 }
 .k-send[aria-disabled='true'] { opacity: 0.4; cursor: default; }
 .k-send:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-send.is-stop svg { fill: currentColor; }
 /* The round lime call while the field is empty (docs/plans/simpler-hub.md, stage 1); the dictation card and the call
    itself: kit/areas/line-voice.css. */
 .k-call-start {

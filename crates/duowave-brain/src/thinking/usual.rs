@@ -44,7 +44,7 @@ pub struct Usual {
 }
 
 /// Tools never counted as usual: they are on every card, or they only open others.
-const NOT_USUAL: &[&str] = &["recall", "open", "use"];
+const NOT_USUAL: &[&str] = &["recall", "open", "use", "use_skill"];
 
 impl Usual {
     /// The count of these lines.

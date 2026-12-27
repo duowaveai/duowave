@@ -24,6 +24,7 @@ pub mod plugs;
 pub mod routes;
 mod runner;
 pub mod runs;
+pub mod signin;
 pub mod system;
 pub mod watch;
 pub mod ways;
@@ -59,7 +60,7 @@ crate::route_needs!(
     Arc<crate::talk::TalkLayer>,
     Arc<crate::talk::chat::Chat>,
     Arc<crate::secrets::SecretsService>,
-    Option<Arc<plugs::claude::ClaudeByHand>>,
+    Option<Arc<plugs::sessions::SessionSystems>>,
     Arc<crate::config::Config>,
     Arc<crate::access::AccessService>
 );
@@ -381,6 +382,7 @@ fn event_work(event: &PortEvent) -> &str {
         | PortEvent::Waits { id, .. }
         | PortEvent::Budget { id, .. }
         | PortEvent::Plan { id, .. }
+        | PortEvent::Signin { id, .. }
         | PortEvent::Planned { id, .. }
         | PortEvent::Ran { id, .. }
         | PortEvent::Ended { id, .. } => id,
@@ -417,6 +419,11 @@ pub struct FolderWorks {
     pub export: Arc<export::Export>,
     /// The numbered logs of the works a hub began here (works/hub.rs).
     pub hubs: hub::HubLogs,
+    /// When an agent's own sign-in was last opened here (ms), and what opens it in place of a terminal, in tests.
+    signin_at: AtomicU64,
+    /// What an agent said of its sign-in when its service refused it, by agent: the same words later are no sign-in.
+    signin_refused: Mutex<HashMap<String, signin::Said>>,
+    pub(crate) opens_signin: std::sync::OnceLock<signin::OpensSignin>,
 }
 
 impl FolderWorks {
@@ -488,6 +495,9 @@ impl FolderWorks {
             watch,
             export,
             hubs,
+            signin_at: AtomicU64::new(0),
+            signin_refused: Mutex::new(HashMap::new()),
+            opens_signin: std::sync::OnceLock::new(),
         })
     }
 
@@ -600,6 +610,11 @@ impl FolderWorks {
         let mut all = vec![self.claude.clone() as Arc<dyn Harness>];
         all.extend(self.agents.list().into_iter().map(|agent| agent as Arc<dyn Harness>));
         all
+    }
+
+    /// The programs a person turned off in «Программы с ИИ» (router/who.rs).
+    fn turned_off(&self) -> std::collections::BTreeSet<String> {
+        self.settings.get(&crate::router::who::WORK_SYSTEMS, None).unwrap_or_default().off
     }
 
     /// The newest works, at most `limit`.
@@ -749,12 +764,14 @@ impl FolderWorks {
         match event {
             PortEvent::Taken { .. } => hub::LinkEvent::Taken,
             PortEvent::Model { provider, model, .. } => hub::LinkEvent::Model { provider, model },
-            PortEvent::Waits { until, agent, .. } => hub::LinkEvent::Waits { until, agent },
+            PortEvent::Waits { until, agent, .. } => hub::LinkEvent::Waits { until, agent, signin: false },
             PortEvent::Goes { .. } => hub::LinkEvent::Goes,
             PortEvent::Budget { deal, .. } => {
                 hub::LinkEvent::Budget { budget: deal.budget, scope: deal.scope, spent: deal.spent, step: deal.step }
             }
             PortEvent::Plan { plan, .. } => hub::LinkEvent::Plan { plan },
+            // As a wait: a hub of an older version knows no other word for it.
+            PortEvent::Signin { agent, .. } => hub::LinkEvent::Waits { until: None, agent, signin: true },
             PortEvent::Planned { entries, .. } => hub::LinkEvent::Planned { entries },
             PortEvent::Ran { n, spent, .. } => hub::LinkEvent::Ran { run: n, spent: RunSpent::of(&spent) },
             PortEvent::Ended { end, .. } => hub::LinkEvent::Ended {
@@ -809,13 +826,14 @@ impl FolderWorks {
         let folder = folders::get(&self.settings, &start.folder).ok_or("no such work folder")?;
         // The work's ask, else its folder's, else the seat «Исполнитель» (router_seats), else Claude Code.
         let seat = self.settings.get(&ROUTER_SEATS, None).unwrap_or_default().worker;
+        let off = self.turned_off();
         let (agent, model) = crate::router::seats::worker_of(
             (start.agent.as_deref(), start.model.as_deref()),
             (folder.agent.as_deref(), folder.model.as_deref()),
             &seat,
-            |agent| self.harness(agent).is_some(),
+            |agent| self.harness(agent).is_some() && !off.contains(agent),
         );
-        if self.harness(&agent).is_none() {
+        if self.harness(&agent).is_none() || off.contains(&agent) {
             return Err(format!("no agent {agent}"));
         }
         // The set (router/sets.rs, stage 5 of docs/plans/work-systems.md): one chosen for this work gives the model
@@ -911,7 +929,22 @@ impl WorksPort for FolderWorks {
     }
 
     fn agents(&self) -> Vec<(String, String)> {
-        self.harnesses().into_iter().map(|agent| (agent.id(), agent.title())).collect()
+        // One turned off in «Программы с ИИ» is offered to nobody.
+        let off = self.turned_off();
+        self.harnesses()
+            .into_iter()
+            .map(|agent| (agent.id(), agent.title()))
+            .filter(|(id, _)| !off.contains(id))
+            .collect()
+    }
+
+    fn turned_off(&self) -> Vec<(String, String)> {
+        let off = FolderWorks::turned_off(self);
+        self.harnesses()
+            .into_iter()
+            .map(|agent| (agent.id(), agent.title()))
+            .filter(|(id, _)| off.contains(id))
+            .collect()
     }
 
     fn start(&self, start: FolderStart) -> Result<String, String> {
@@ -970,6 +1003,25 @@ impl WorksPort for FolderWorks {
             }
             None => false,
         }
+    }
+
+    fn open_signin(&self, id: &str) -> bool {
+        let Some((record, me)) = self.record(id).zip(self.me.upgrade()) else { return false };
+        // Whether there is a sign-in to open is known at once; the terminal opens on its own.
+        if self.harness(&record.agent).and_then(|harness| harness.signin()).is_none() {
+            return false;
+        }
+        let id = id.to_string();
+        tokio::spawn(async move {
+            let Err(why) = me.open_signin_of(&record.agent).await else { return };
+            tracing::warn!(target: "works", "{}: its sign-in did not open: {why}", record.agent);
+            // The work still waits for it: the person is asked again.
+            let waits = me.going_of(&id).is_some_and(|going| *locked(&going.doing) == Some(FolderDoing::WaitsSignin));
+            if let Some(harness) = me.harness(&record.agent).filter(|_| waits) {
+                me.tell(PortEvent::Signin { id, agent: harness.title() });
+            }
+        });
+        true
     }
 
     fn told(&self, id: &str) -> Option<FolderTold> {

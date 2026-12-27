@@ -1,6 +1,6 @@
 {
   "language": "tl",
-  "version": 17,
+  "version": 19,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -36,7 +36,18 @@
     "asked": " Hiniling: {asks}.",
     "ask": "«{text}»",
     "added": "+ ",
-    "ack": ["Sige.", "Okay.", "Noted.", "Gets.", "Ayos.", "Sige, idadagdag ko.", "Naintindihan."],
+    "ack": ["Sige.", "Okay.", "Noted.", "Gets.", "Sige, isasaalang-alang ko.", "Naintindihan, ganoon ang gagawin ko."],
+    "ack_more": [
+      "Sige, isasama ko iyan at sasabihin ko kapag handa na.",
+      "Naintindihan, isasaalang-alang ko iyan sa susunod na hakbang.",
+      "Okay, tatapusin ko lang ang hakbang na ito, tapos isasama ko na iyan.",
+      "Sige, idadagdag ko iyan sa ginagawa ko ngayon.", "Sige, idadagdag ko iyan at babalik ako maya-maya."
+    ],
+    "ack_later": [
+      "May iba pa akong iniisip ngayon, babalik ako na may sagot maya-maya.",
+      "Sige, idadagdag ko ang tanong na iyan at babalikan ko maya-maya.",
+      "Titingnan ko rin iyan. Sasagutin ko maya-maya.", "Kailangan ko ng kaunting oras, sasagutin ko rin iyan."
+    ],
     "awaiting": "- Naghihintay ng sagot [{label}]: {face} «{title}» — handa noong {ago}, {said}.",
     "unfinished": "- Hindi natapos [{label}]: {face} «{title}» — {ago} ang nakalipas, {said}; tinanong kung itutuloy.",
     "interrupted": "- Naantala [{label}]: {face} «{title}» — nag-restart ang DuoWave noong {ago}; maaaring ituloy kapag hiniling.",
@@ -78,7 +89,13 @@
     "say": {
       "started": "Ginagawa ko: {title}. Mga isang minuto. May idadagdag pa ba?",
       "started_first": "Ginagawa ko: {title}. Mga isang minuto. Puwede kang magdagdag ng detalye habang nagpapatuloy. May idadagdag pa ba?",
-      "noted": "Idadagdag ko sa «{title}».",
+      "noted": [
+        "Idadagdag ko sa «{title}».", "Sige, isasama ko iyan sa «{title}».", "Naintindihan, para iyan sa «{title}»."
+      ],
+      "noted_later": [
+        "Sige, idadagdag ko ang tanong na iyan sa «{title}» at babalikan ko maya-maya.",
+        "Tanong iyan para sa «{title}». Sasagutin ko maya-maya."
+      ],
       "noted_after": "Idadagdag ko ito sa “{title}”. Babasahin ito ng {system} pagkatapos ng sagot nito.",
       "placed": "Idinagdag sa plano: {entry}.",
       "taken_out": "Tinanggal sa plano: {entry}.",
@@ -90,6 +107,7 @@
       "ready": "{title}: handa na.",
       "nothing": "Wala pang ginagawa ngayon.",
       "stopped": "Hininto: {title}.",
+      "stops_next": "Hihinto sa susunod na hakbang: {title}.",
       "held": "Naka-hold: {title}.",
       "held_at": "{title}: naka-hold, {done} sa {total} ang tapos na.",
       "cut": "{title}: naputol ang Trabaho.",
@@ -111,10 +129,16 @@
       "not_copied": "Sige, walang kopya.",
       "gone": "Wala na ang «{title}» — tinanggal ito. Gawin muli?",
       "not_remade": "Sige, hindi ko gagawin muli.",
+      "meant": "Para ba iyan sa «{title}»?",
+      "not_meant": "Sige, hindi ko idadagdag.",
       "unchanged_line": "{title}: walang nagbago. Ano ang gagawin?",
       "desk_later": "Ginagawa pa — ilalagay ko sa desk kapag handa na.",
       "enough": "Sapat na ang bagong gawa sa boses ngayong araw: marami pa sa workshop ng panel.",
-      "queued_next": "May ginagawa pang iba — ito ang susunod: {title}.",
+      "queued_next": [
+        "Tatapusin ko muna ang ginagawa ko, tapos ito naman: {title}.",
+        "Sige, nasa pila na: {title}. Sisimulan ko kapag may puwang na.",
+        "May iba pa akong ginagawa ngayon, babalikan ko ito maya-maya: {title}."
+      ],
       "queued_in": "Magsisimula sa loob ng {in}: {title}.",
       "waiting": "{title}: nakapila, magsisimula nang mag-isa.",
       "similar": "Baguhin ang «{title}» — o gumawa ng bago?",
@@ -191,7 +215,6 @@
       "face": "trabaho sa likod",
       "fine": "Sige.",
       "started": "Sinimulan: {title}. Sasabihin ko kapag handa na.",
-      "queued": "{title}: nakapila, may ibang trabahong umaatakbo. Sasabihin ko kapag handa na.",
       "paid": "May bayad ang takbong ito: {title}. Paandarin?",
       "not_run": "Sige, hindi ko papandarin.",
       "task_started": "Nagsimula na: {title}. Sasabihin ko kapag handa na.",
@@ -217,8 +240,7 @@
       "ask_found": "Natagpuan ko mismo ang folder na «{folder}». Doon ba ako gagawa?",
       "found_hidden": "Sige, hindi ko na iaalok ang folder na «{folder}».",
       "started": "Tinanggap sa trabaho sa folder na «{folder}»: «{title}». Sasabihin ko kapag handa na.",
-      "queued": "«{title}»: nakapila — may ibang trabahong umaatakbo sa mga folder. Sasabihin ko kapag handa na.",
-      "again": "Ipinapasa sa ahente: {title}. Sasabihin ko kapag tapos na.",
+      "again": "Itinutuloy ko: {title}. Sasabihin ko kapag tapos na.",
       "reads": "bumabasa ng {what}",
       "edits": "nag-eedit ng {what}",
       "runs": "pinapatakbo ang {what}",
@@ -233,7 +255,7 @@
       "prepares": "naghahanda ng working copy",
       "checks": "tsinetsiki: {what}",
       "hands": "sine-save ang branch",
-      "begins": "sinisimulan ang ahente",
+      "begins": "nagsisimula na",
       "waits_until": "naghihintay ng limit hanggang {until}",
       "waits": "naghihintay ng limit",
       "limit_q_until": "Naubos ang limit ng {agent} hanggang {until}: maghintay o huminto?",
@@ -289,6 +311,11 @@
       "plan_q": "Ang plano para sa «{title}»: {plan} Gawin ko ba?",
       "plan_go": "Ginagawa ko ayon sa plano.",
       "waits_plan": "naghihintay ng oo sa plano",
+      "signin_q": "Humihiling ang {agent} na mag-sign in, naghihintay ang «{title}». Buksan ko ba ang sign-in sa computer?",
+      "signin_open": "Binubuksan ang sign-in sa computer. Mag-sign in doon at kusang magpapatuloy ang gawain.",
+      "signin_failed": "Hindi nabuksan ang sign-in. Mag-sign in sa programa sa computer.",
+      "signin_waiting": "Naghihintay ako. Kusang magpapatuloy ang gawain kapag naka-sign in ka na.",
+      "waits_signin": "naghihintay ng sign-in",
       "way_review": ["\\b(?:may review|at i-review(?: mo)?|at tsinetsiki)\\b"],
       "way_plan": ["\\b(?:plano muna|may plano|ayon sa plano)\\b"],
       "resume_prompt": "Ipagpatuloy ang trabaho mula sa huminto ka.",
@@ -304,7 +331,7 @@
       "untitled": "Trabaho",
       "commits": ["commit"],
       "then": ["tapos", "pagkatapos"],
-      "give": ["ibigay", "ipasa", "sabihan", "bigyan"]
+      "give": ["ibigay", "ipasa", "sabihan", "bigyan", "hayaan ang", "sabihin sa"]
     },
     "rules": {
       "status": [
@@ -459,18 +486,127 @@
       "no_place": "Walang proyekto ang {system} para sa folder na «{folder}».",
       "add_or_new": "Idagdag sa «{title}» o magsimula ng bago?",
       "given": "Naibigay sa {system}: «{title}». Sasabihin ko kapag tapos na.",
-      "handed": "Ipinapasa ko sa agent.",
-      "handed_away": "Hindi available ngayon ang pangunahing agent. Ipinapasa ko sa simpleng agent.",
-      "handed_at": "Ipapasa ko sa agent {when}.",
+      "handed": "Ginagawa ko na ito.",
+      "handed_at": "Magsisimula ako {when}.",
       "starts_at": "Magsisimula {when}",
       "quick": "Pinindot ng tao ang «Sagutin nang mabilis» sa {label}: ikaw mismo ang sumagot sa pariralang ito rito, maikli at walang ahente; huwag magsimula ng anumang gawain sa turn na ito.",
       "handback": "Narito ang sagot, walang ahente.",
       "follows": "Naipasa sa {system} ang karagdagang salita para sa «{title}». Sasabihin ko kapag sumagot.",
       "agent_to": "ahente",
       "agent_admin_only": "Admin lang ng bahay ang maaaring magbigay ng gawa sa ahente.",
+      "off": "Naka-off ang {system}. Puwede mo itong i-on sa settings.",
+      "off_ask": "Naka-off ang {system}. Puwede mo itong i-on sa settings. Gawin ko ba nang wala ito?",
+      "off_kept": "Sige, hindi ko gagawin.",
       "voice_no_agent": "Hindi mabibigyan ng gawa ang ahente sa boses. Payagan ito sa panel, sa «Mga tao at access».",
       "voice_no_folder": "Sa boses, gawa lang walang folder ang maaaring ibigay sa ahente. Ang trabaho sa folder ay pinapayagan sa panel.",
       "voice_no_permission": "Hindi ito mapapayagan sa ahente sa boses. Pindot ito sa panel."
+    },
+    "allow": {
+      "yes": [
+        "oo", "opo", "sige", "sigurado", "siyempre", "okay", "ok", "oks", "tama", "tamang tama", "totoo",
+        "pwede", "puwede", "maaari", "gawin mo", "gawin", "gawin mo na", "sang-ayon", "sang-ayon ako",
+        "payag ako", "pumapayag ako", "kinukumpirma ko", "kumpirmahin", "kumpirmado", "payagan", "payagan mo",
+        "pinapayagan ko", "pinapayagan", "aprubado", "inaaprubahan ko", "walang problema", "bakit hindi"
+      ],
+      "no": [
+        "hindi", "huwag", "wag", "ayaw", "ayoko", "wala", "hindi pwede", "hindi puwede", "kanselahin",
+        "kanselado", "tigil", "itigil", "hinto", "huminto", "tumanggi", "tinatanggihan ko", "tanggihan",
+        "bawal", "teka", "sandali", "mamaya", "mamaya na", "hindi ngayon", "iwan", "hindi kailanman",
+        "nagbago ang isip ko"
+      ],
+      "beside": [
+        "e", "eh", "kung gayon", "ngayon", "ngayon na", "agad", "na", "nga", "po", "ho", "lang", "paki",
+        "pakiusap", "ito", "iyan", "iyon", "yan", "yun", "siya", "sila", "ko", "mo", "ako", "ikaw", "ka",
+        "kami", "tayo", "natin", "salamat", "at", "ang", "ng", "sa", "isang beses", "minsan", "mga"
+      ],
+      "money": {
+        "say": "oo, bayaran",
+        "words": [
+          "bayaran", "bayaran mo", "bayaran na", "magbayad", "magbayad ka", "bayad", "ang bayad",
+          "kinukumpirma ko ang bayad", "kumpirmahin ang bayad", "payagan ang bayad", "i-pay", "bilhin",
+          "bilhin mo", "bilhin na", "bumili", "pagbili", "kumpirmahin ang pagbili", "mag-order", "i-order",
+          "order", "orderin", "mag-book", "i-book", "sa card", "gamit ang card", "ang tiket", "mga tiket"
+        ]
+      },
+      "delete": {
+        "say": "oo, burahin",
+        "words": [
+          "burahin", "burahin mo", "burahin na", "magbura", "i-delete", "i-delete mo", "delete",
+          "kinukumpirma ko ang pagbura", "tanggalin", "tanggalin mo", "alisin", "alisin mo", "itapon",
+          "itapon mo", "linisin", "sa basurahan", "basurahan", "ang file", "mga file"
+        ]
+      },
+      "outside": {
+        "say": "oo, ipadala",
+        "words": [
+          "ipadala", "ipadala mo", "ipadala na", "magpadala", "i-send", "i-send mo", "send",
+          "kinukumpirma ko ang pagpapadala", "i-post", "i-post mo", "post", "ilathala", "i-publish", "ibahagi",
+          "ibahagi mo", "i-share", "sagutin", "sumagot", "i-reply", "ang email", "ang sulat", "ang mensahe",
+          "email", "mensahe"
+        ]
+      },
+      "locks": {
+        "say": "oo, buksan",
+        "words": [
+          "buksan", "buksan mo", "buksan na", "magbukas", "i-unlock", "i-unlock mo", "isara", "isara mo",
+          "isara na", "magsara", "i-lock", "i-lock mo", "ikandado", "papasukin", "papasukin mo", "pinto",
+          "ang pinto", "kandado", "gate", "garahe", "alarm"
+        ]
+      },
+      "camera": {
+        "say": "oo, i-on",
+        "words": [
+          "i-on", "i-on mo", "i-on na", "buksan", "buksan mo", "paandarin", "i-record", "i-record mo",
+          "mag-record", "irekord", "ipakita", "ipakita mo", "kunan", "kunan mo", "kumuha ng litrato", "tingnan",
+          "tingnan mo", "panoorin", "camera", "kamera", "mikropono", "mic", "video", "litrato"
+        ]
+      },
+      "access": {
+        "say": "oo, payagan ang access",
+        "words": [
+          "payagan ang access", "payagan mo ang access", "pinapayagan ko ang access", "bigyan ng access",
+          "bigyan mo ng access", "magbigay ng access", "ibigay ang access", "i-allow ang access",
+          "buksan ang access", "aprubahan ang access", "access", "ikonekta", "ikonekta mo", "i-connect",
+          "papasukin"
+        ]
+      },
+      "command": {
+        "say": "oo, patakbuhin",
+        "words": [
+          "patakbuhin", "patakbuhin mo", "patakbuhin na", "i-run", "i-run mo", "run", "isagawa", "isagawa mo",
+          "simulan", "simulan mo", "paandarin", "command", "ang command", "script"
+        ]
+      },
+      "computer": {
+        "say": "oo, ituloy",
+        "words": [
+          "ituloy", "ituloy mo", "ituloy na", "magpatuloy", "tuloy", "patuloy", "patakbuhin", "patakbuhin mo",
+          "i-run", "isagawa", "i-click", "i-click mo", "pindutin", "pindutin mo", "command", "ang command"
+        ]
+      },
+      "run": {
+        "say": "oo, simulan",
+        "words": [
+          "simulan", "simulan mo", "simulan na", "magsimula", "patakbuhin", "patakbuhin mo", "i-run", "run",
+          "paandarin", "isagawa", "bayaran", "magbayad", "bilhin", "gumawa", "lumikha", "i-generate"
+        ]
+      },
+      "raise": {
+        "say": "oo, dagdagan",
+        "words": [
+          "dagdagan", "dagdagan mo", "dagdagan pa", "magdagdag", "magdagdag pa", "magdagdag ng pera",
+          "dagdagan ang budget", "taasan", "taasan mo", "taasan ang budget", "itaas", "i-top up", "bayaran",
+          "magbayad", "pa", "budget", "ang budget", "pera"
+        ]
+      },
+      "name_it": "Sabihin ang “{say}” o pindutin ang “Payagan”.",
+      "on_screen": "Sumagot sa screen.",
+      "look": "Narito ang tanong. Sabihin ulit.",
+      "noise": "May tumutunog sa malapit. Sabihin ulit kapag tahimik o pindutin ang “Payagan”.",
+      "must_read": "Kailangang makita ang command. Sumagot sa screen.",
+      "payment": "Hindi mapapayagan ang bayad sa boses sa speaker. Sumagot sa screen.",
+      "press": "Pindutin ang “Payagan”: hihingin ng telepono ang mukha, daliri o code.",
+      "elsewhere": "Hindi ito mapapayagan mula rito. Sumagot sa bahay, sa window ng DuoWave."
     },
     "handoff": {
       "task": "Ang gawa kung paano ibinigay ng tao:",
@@ -638,6 +774,18 @@
     "brief": "Mga file na nakalakip sa chat (basahin nang buo):",
     "units": ["KB", "MB", "."]
   },
+  "marks": {
+    "page": "p. {n}",
+    "cell": "cell {cell}",
+    "cells": "mga cell {from}–{to}",
+    "sheet": "sheet na “{sheet}”",
+    "doing": "Ginagawa ang mga pagbabago: {count}.",
+    "title": "Mga pagbabago: {title}",
+    "title_several": "Mga pagbabago sa mga file: {count}",
+    "ended": "Tapos na ang {count} sa {of}.",
+    "ended_asks": "Naghihintay ng sagot mo: {count}.",
+    "ended_left": "Hindi nagawa: {count}."
+  },
   "screen": {
     "calls": [
       "sa computer",
@@ -684,7 +832,11 @@
     "unavailable": "Hindi available ngayon ang kontrol ng screen.",
     "empty": "Walang gagawin sa screen: walang laman ang utos.",
     "started": "Ginagawa ko na sa screen.",
-    "queued": "Gagawin ko sa screen pagkatapos ng kasalukuyang utos.",
+    "queued": [
+      "Gagawin ko sa screen pagkatapos ng kasalukuyang utos.",
+      "Sige, tatapusin ko muna ang utos na ito, tapos ang susunod.",
+      "Tatapusin ko lang ang nasa screen, tapos gagawin ko na iyan."
+    ],
     "instant_opened": "Binuksan ang “{app}”.",
     "instant_done": "Tapos na.",
     "doing": "Ngayon: {line}.",

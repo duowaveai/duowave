@@ -1,5 +1,6 @@
 // Indonesian: a draft by scripts/i18n/draft-panel.mjs from en/results.ts (a person who checked it writes «// checked» here).
 
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/results';
 
@@ -35,14 +36,27 @@ const words: PartialTranslation<typeof ru> = {
     open: (title: string) => `Buka “${title}”`,
     fresh: 'Belum dibuka',
 
-    sorts: { all: 'Semua', page: 'Halaman', file: 'File', plug: 'Koneksi', chat: 'Pesan', apps: 'Widget' },
+    sorts: { main: 'Utama', page: 'Halaman', file: 'File', plug: 'Koneksi', chat: 'Pesan', apps: 'Widget', shown: 'Dari chat' },
     sortsLabel: 'Yang ditampilkan',
     none: 'Belum ada apa-apa di sini. Semua buatan tugas Anda masuk ke sini, juga yang Anda simpan dari obrolan.',
     noneOfSort: 'Belum ada yang seperti ini.',
+    noneShown: 'Semua yang ditampilkan di chat akan ada di sini: tangkapan layar, foto, video, dan file.',
+    room: (used: string, most: string) => `${used} dari ${most} terpakai`,
+    roomTitle: 'Ruang untuk yang ditampilkan',
+    roomAbout: 'Saat ruang habis, yang paling lama ditampilkan di chat hilang lebih dulu. Yang Anda pindahkan ke “Utama” tetap ada dan tidak dihitung di sini.',
+    roomGoes: (size: string) => `${size} yang lama akan hilang`,
+    roomLess: (size: string) => `Kurangi dan hapus ${size}`,
     earlier: 'Tampilkan yang lebih lama',
     task: 'Dari tugas',
 
     keep: 'Simpan di Hasil',
+    keepWords: 'Hanya kata-kata jawaban',
+    keepShownSub: 'Pindahkan ke “Utama” agar tidak hilang seiring waktu',
+    showPicture: 'Tampilkan gambar',
+    showFile: 'Tampilkan file',
+    playFilm: (title: string) => `Putar “${title}”`,
+    notHeld: 'Tidak disimpan lagi',
+    heldDay: 'Disimpan satu hari dan tidak masuk ke hasil',
     keepSub: 'Tetap ada meski obrolan melipat hari ini',
     kept: 'Ada di Hasil',
     keptSub: 'Buka',
@@ -105,10 +119,20 @@ const words: PartialTranslation<typeof ru> = {
     sideWidth: 'Lebar percakapan',
     changeLabel: (title: string) => `Apa yang diubah di “${title}”`,
     changeEmpty: 'Katakan apa yang perlu diubah. Perubahan muncul di sini sebagai versi baru.',
-    pick: 'Tunjuk bagian',
-    picking: 'Ketuk bagian',
-    unpick: 'Batalkan bagian',
-    spot: 'bagian ini',
+    own: {
+        waits: (folder: string, count: number) => (count > 1 ? `Di “${folder}” masih ada berkas sebelumnya` : `Di “${folder}” masih ada berkas sebelumnya`),
+        changed: 'Yang berubah',
+        more: (count: number) => `Dan ${count} ${plural(count, { other: 'perubahan lagi' })}`,
+        put: 'Ganti di folder',
+        putAll: (count: number) => `Ganti semua ${count}`,
+        beside: 'Taruh di sampingnya',
+        besideAll: 'Taruh di folder baru',
+        anyway: 'Tetap ganti',
+        didPut: (count: number) => (count > 1 ? `Diganti di folder: ${count}` : 'Sudah diganti di folder'),
+        didBeside: (name: string) => `“${name}” ada di sampingnya`,
+        back: (count: number) => (count > 1 ? 'Kembalikan yang sebelumnya' : 'Kembalikan yang sebelumnya'),
+        didBack: (count: number) => (count > 1 ? 'Folder kembali berisi berkas sebelumnya' : 'Folder kembali berisi berkas sebelumnya'),
+    },
     gone: 'Hasil ini sudah tidak ada.',
 };
 

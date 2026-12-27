@@ -3,6 +3,203 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.45.0 — 28.12.2026
+
+- **The first steps are four screens.** Sign in or give a key, see who does the work, say something, and connect the phone
+  or another computer. DuoWave chooses the agent that fits the computer and downloads it while you go on. "Go on
+  without signing in" lets you look around first. What else there is to choose stands under "Advanced settings". Calling by
+  the word is off in a new home until you turn it on there.
+- **The language chosen in the first steps is the home's too.** It changed only the panel, and a new English home could turn
+  Russian on a computer that had a Russian home before. English is first in the list of languages. Hearing is downloaded
+  for the language you settled on, not for the one the computer's system has.
+- **A voice chosen in the first steps is there after a restart.** Its download goes on by itself, and a voice chosen late no
+  longer stops the one that is starting.
+- **On a Mac the talk key is the right Option.** A tap starts a call, holding it is a walkie-talkie. It works in every
+  program once Accessibility is allowed. Until then Option with Space stands in for it. A key you chose
+  stays, and so does dictation on the right Option. Typing with the right Option starts nothing. On Windows and Linux the
+  key is Alt with Space, as before.
+- **Dictation is off in a new home until you turn it on.** On a Mac its usual key is Option with Space. Homes that already
+  use dictation keep it as it is.
+- **Choose which programs with AI get tasks.** Claude Code, Codex and others found on the computer stand in one list with
+  switches. One that is off gets no task. Name it, and DuoWave says that it is off and asks whether to do the task
+  without it.
+- **DuoWave works with the Claude Code you run yourself in a terminal.** A question with options and a plan come with
+  their options, and you answer by voice, on the phone or in the panel. The terminal shows the question too, and the first
+  answer wins. It is said aloud only when nobody answered for 15 seconds.
+- **Add words to your Claude Code session while it works, or stop it.** "Add the changelog too" reaches it at its next step.
+  "Stop" ends the turn at the next step.
+- **Go on with a Claude Code session after it ended.** Words sent to it wake it in its terminal. If the terminal is closed,
+  it goes on in the background, in the same folder and with what you had not committed.
+- **A Claude Code session ends when it ends.** Esc no longer counts as ready, and a build still running in the background
+  is told of. It needs the new plugin: "Update the plugin" in Claude Code's window.
+- **"Open sign-in" for Claude Code, Codex and other programs.** When a program is signed out, DuoWave opens its own sign-in
+  in a terminal, and the task that waited goes on by itself. Such a task used to fail. DuoWave sees no password.
+- **Words written to a finished Claude Code session go into that session.** They started a new task for the agent.
+- **In a session you began yourself, Claude Code asks by its own rules.** DuoWave holds no step there and passes the
+  questions and your answers on.
+- **A program's question is said by what the step does**, not as a raw command. The screen still shows the command. The
+  switch is in "Voice and hearing".
+- **"Open in Claude Code" is in the task's chat.** On a Mac it brings forward the app where the session is open. A closed
+  session goes on in a new terminal window.
+- **The password is asked where it is needed.** Connecting a phone, a speaker or another computer asks for the hub's
+  password as its first step and then goes on by itself.
+- **What you asked for by voice is said aloud at night too.** If you asked no more than 10 minutes ago, the result is said
+  where you asked, in quiet hours and under "Do not disturb". What DuoWave says on its own stays silent.
+- **A phone in a call hears the result of a task.** It was only written to the chat. With the call closed it still comes to
+  the chat.
+- **"What about the hotels?" is answered with what was found.** For a finished task DuoWave said only that it was done.
+- **On the phone the first part of a long answer is said, and the whole of it is in the chat**, as on the computer.
+- **A phrase the voice failed to make is tried once more.** It was skipped.
+- **"Said aloud" is written only when it sounded.** A busy speaker or a cut line was written down as said.
+- **You choose who may allow a dangerous step.** Sending, deleting, paying and the like could be allowed only in DuoWave's
+  window at home. Now there is "Who can allow" in Settings, People and access: the phone, a voice at the computer, a voice
+  at a speaker, the panel away from home. The window at home and the small window over the screen always can.
+- **A photo sent alone is seen on the phone.** A message of files with no words was missing from the phone's chat, and the
+  answer stood under nothing. Now the names of the files stand there.
+- **The phone app allows a dangerous step.** For a payment, a lock, a camera, access or a command on the computer itself
+  it asks for your face, your finger or the phone's code first. It needs the new version of the app.
+- **A yes by voice at the computer.** A letter or a deletion is allowed by a plain "yes" while the question is on the
+  screen and nothing else sounds. If you let the voice allow the most dangerous too, name the step: "yes, pay". Your own
+  words will do. A payment can never be allowed at a speaker.
+- **A long command is shown whole before it is allowed.** It was cut at 2,000 characters.
+- **"Allow" in the small window over the screen works for a short command.** It was refused.
+- **One yes allows one step.** A press on an old card, or a "yes" said to the question before, no longer answers the next.
+- **A paid tool asks before it runs in every case.** "Ask before each call" was kept only for tools that run in the
+  background.
+- **A "no" at a speaker is taken.** With "Only safe ones" it was refused.
+- **A spoken "yes" to sending a branch sends it.** It was lost.
+- **DuoWave remembers what you are talking about.** Send a picture, a film or your marks and go on, typing or aloud: the
+  next phrases are about it, and the picture itself is looked at again when needed. Before, it was forgotten after one
+  answer.
+- **DuoWave sees what is in a video.** Ask "what is this video?" and it looks at eight frames over its length, or at the
+  second you name.
+- **DuoWave hears what is said in a video or a recording.** Ask "what do they say at 0:42?" or "what is this talk about?".
+  The words come with their times, in the language spoken, and a recording of any length is taken in parts. It is heard on
+  your own computer if that is where DuoWave hears you.
+- **The agent hears it too:** subtitles, a summary, a cut at a phrase. An agent on another computer at home can send its own
+  recording. If DuoWave hears in the cloud and the folder is closed to the cloud, you are asked first.
+- **Files of any size in the chat.** Dropped on the app's window or chosen with "+" on the same computer, they need no
+  upload. From a phone or a browser they go in pieces, and a lost piece is sent again. If the disk has no room, you are
+  told before the upload begins.
+- **A file goes to a task only when the task is about it.** A video you sent earlier went along with every task of the next
+  half hour.
+- **The agent cuts, joins and converts video and sound.** GIFs, subtitles, music, a vertical crop, a smaller size: it has a
+  skill for it. The light machine now has the tools for it inside, so its download is 274 MB, not 135 MB.
+- **A spoken phrase stands in its place in the chat**, below what was typed while you were speaking.
+- **"[details]" no longer shows in answers,** and DuoWave no longer takes back what it rightly said about a picture in
+  front of it.
+- **The agent sees photos again when the home's model is Claude.** Every photo and every frame of a film it wanted to look
+  at came back with an error.
+- **The agent looks at a photo with a model that sees.** If the model chosen for it does not see pictures, the photo goes
+  to another one you have chosen: the backup, the smart or the fast one. A photo given to a model at home stays at home.
+  If none of them sees, the agent says so and does not guess.
+- **DuoWave knows better which models see pictures.** OpenRouter, Mistral, Ollama and LM Studio say it themselves. Many new
+  models counted as blind.
+- **"Give me this video" gives the video.** A file you sent to the chat comes back by its name. A list of all your folders
+  came instead.
+- **A task begins with words about it.** "Looking at which synthesizers you can buy now" in place of "Passing this to the
+  agent", in every language.
+- **A decision model can answer the short questions about a phrase.** Reply itself, hand it to the agent or to the screen,
+  what a phrase said during a task means: such a model picks one of the answers, writes no text and takes a fraction of a
+  second. Connect TypeSafe or OpenRouter, or name the model of a server of your own, and choose it on "Brain" in the row
+  "Decision model". Each question is checked first in your home's language and turned on only if the check passed.
+  Without such a model, or when it is unsure or silent, the fast model decides as before. The row says whether your
+  phrases go to a service in the cloud.
+- **A question keeps its answer when you give a task meanwhile.** If you asked something and then gave a task before the
+  answer came, the question ended with the task's first words and its answer was lost.
+- **You see what is being done.** While an answer is made, one line says it and changes in place: "Searching the web",
+  "Reading thomann.de", "Looking at Calendar", with the time once it takes long. A task's row in the chat, the list of
+  tasks and the open task say the same, and an open task shows its plan while it goes.
+- **"Stop" in the chat.** While an answer is made, the send button stops it. What was said stays. If nothing was said yet,
+  your words are back in the field. A task that has begun goes on.
+- **Answers as cards.** Films, goods, places, prices and a few numbers come as a card with pictures. Quick answers have
+  them too, with buttons for what you may ask next: a press sends the button's words as your phrase. If an answer came as
+  a bare list or a table, its words are there at once and the card appears under them a little later. "Card" is the first
+  of "Kinds of answers" in the page "Agent", with a switch, and "in plain words" in your question gives words only.
+- **Lists and tables of the simple agent keep their lines.** They came as one long paragraph.
+- **Windows of connections are on.** A connection that has a window of its own, a map or a budget with sliders, shows it
+  under the answer. "Windows of MCP servers" is on for everyone who did not turn it off, and the switch is back under your
+  connections. The tools you turned on stay on. If one of them got a window, it answers in words until you press "Allow
+  the window" at it. The list of connections says where a window waits.
+- **The whole answer beside a task's window.** Only its first words stood there.
+- **Old days of the chat are there when you scroll up.** Days that the general chat had folded into one line could be
+  missing when you went back to them.
+- **Mark what to change.** Open a photo, a film, a sound, a page, a document, a PDF or a table and press "Mark": show a
+  place, write what to do there, and go on to the next one. The marks gather in a list, also from several files, and go
+  all together at one press. Nothing is sent before, and a closed window loses none of them. The answer comes by the same
+  numbers: what is done, what is not and why, and what needs your word. "Before" and "After" show the same place in both
+  versions. It works for a file in any answer, in "Results", in a task and in "Folders".
+- **Talk in the room stays out of your tasks.** While you talk with DuoWave, it tells your voice from others. Words it
+  hears in another voice, a TV's too, do not go into a task by themselves, do not answer its questions and do not keep the
+  conversation going. If they sound meant for a task, you are asked first: "Is that for 'Hotels in Phuket'?" It needs
+  about a second of speech to tell. It works on this computer, with nothing to download, and voices are never saved. The
+  switch "Tell voices apart" is in "Voice and hearing", under "Hearing", on from the start. A speaker's own microphone is
+  not covered yet.
+- **Interrupt the computer from the first answer.** Say "enough" or a new question while it speaks. The echo check is not
+  needed first. If the computer hears its own voice, it stops listening over itself and says so. "Talk over the computer"
+  turns it off.
+- **With any microphone on a Mac.** With a microphone chosen by name, only the key stopped an answer. Now DuoWave takes its
+  own voice out of what that microphone hears.
+- **The same on Windows and Linux, as an experiment.** It is off. Switch on "Ignore its own voice" in "Voice and
+  hearing", under "Hearing".
+- **A TV does not cut the answer short.** The computer waits a moment to tell whose voice it is, and another's lets it go
+  on. "Stop" and "enough" stop it in anyone's voice.
+- **"Stop" always stops the answer.** It was missed when the answer had the same word in it, in Spanish and Portuguese
+  above all. You can say the assistant's name or "thanks" with it: "Deevi, stop, thanks". "Wait" only quiets the voice, and
+  DuoWave listens for what you say next.
+- **A noise no longer changes the language** of the next questions and results.
+- **"Stop" after another sentence stops too.** "That's fine. Stop." went to the model as a question.
+- **"How much is left?" knows the timer** that is running, also after a task has ended.
+- **One reminder can be cancelled.** Name it by its words or its time, and the others stay. All of them went before. If
+  two fit, you are asked which one.
+- **A reminder set for an hour is said back with that hour.** "At 1:37" came back as "in 2 minutes".
+- **"Do Not Disturb" has a switch in "Time and schedule".** It says until what hour it is quiet, and what waited comes as
+  soon as you turn it off.
+- **Skills for Deevi.** A package can bring a skill for the talk: Deevi opens the one that fits your words, and a skill for
+  stories lets it speak longer than usual. The list of skills says which ones Deevi uses too.
+- **The app Tales is no longer built in.** Recordings in the home's folder play as before. With none there, ask for a story
+  and Deevi tells one.
+- **Newer models are advised.** For Claude it is Sonnet as the fast one, Opus as the smart one and Haiku as the cheaper one.
+  The advice for OpenAI, Gemini, DeepSeek, Groq and Mistral is new too, and follows the newest version your key can use.
+- **A chat message shows where it came from:** a small picture of the speaker, the computer, the phone or Telegram, and
+  whether it was said or typed.
+- **An app's own word can be heard twice on a computer.** If its package asks for it, DuoWave checks the word with its own
+  recognition. A sound that was not the word closes the listening quietly. Over an answer it only pauses it, and the answer
+  goes on from where it was.
+- **A call has its own sounds.** It has its own start and end, and two quiet marks: DuoWave has heard you out, and you may
+  speak. The marks have a switch and a volume. The walkie-talkie keeps its marimba, and nothing sounds at the moment the
+  key goes down.
+- **The list of characters' voices gives advice.** It says which model is recommended, which sounds best but is slower, and
+  what each is like. The choice is there with a single computer too.
+- **A character does not fall silent.** When its voice is 15 seconds late with a phrase, a simple voice already installed
+  says it, in the language of the phrase. A voice server that is stuck is started again by itself.
+- **Voice servers end with the app.** One of about 5 GB could stay in memory after you quit.
+- **Another voice cannot say yes for you.** When DuoWave asks to send a message, to open a door or to give a task to the
+  agent, a "yes" from a TV or somebody else in the room does not count, and the question waits for you. A "yes" shorter
+  than a second is too short to tell by and counts as before.
+- **Say it in the chat with nothing opened.** "Make the photo of the house lighter" changes that photo, and its next version
+  stands beside the first one. If two things fit, you are asked which one.
+- **Files of your own folders change only when you press.** An agent works on a copy. Its card says what changed and offers
+  "Replace in the folder" or "Put next to it", and "Put the earlier one back" after that. If you changed the file
+  yourself meanwhile, nothing is replaced without asking.
+- **Earlier versions of big files too.** A film or a large photo keeps its two earlier versions, and the file as it was
+  before the first change is kept as well. All of it takes 10 GB at most and never more than a fifth of the free room on
+  the disk. A kept version that was damaged on the disk is not put over your file: DuoWave says so instead.
+- **A dictation is not lost when recognition fails.** Its sound stays on your computer until the text is in. If it could
+  not be recognised, or the app closed in the middle, the dictation settings keep it for a day with "Recognise again".
+- **DuoWave tells you when it did not catch a phrase.** If recognition fails, it tries once more and then says so.
+  Before, it fell silent.
+- **The end of a phrase is not cut off** when you let go of the talk key on the last word.
+- **Add to what you have just said.** Press the talk key again at once, and both phrases go together.
+- **Dictate one after another.** Press the key again while the last dictation is still being recognised. The texts go in
+  in the order you said them.
+- **Dictation starts when the microphone hears.** With Bluetooth headphones the start sound and "Listening" now wait for
+  the first real sound, so the first word is not cut off.
+- **Longer dictations, up to 30 minutes.** With recognition in the cloud, a long one is ready sooner, and less data goes
+  out.
+- **The wave follows your voice.** In the dictation's pill and in the island it hardly moved for an ordinary voice. The
+  recognised words of a dictation now run by as a line.
+
 ## 0.44.0 — 25.12.2026
 
 - **A character can speak several languages as itself.** Its package may now hold a personality, sample lines and a
@@ -73,18 +270,32 @@ What a gateway user can see, release by release. The format follows
   place" and point at it. A page an agent made runs closed off: it sends nothing out and reads nothing of yours.
 - **ScreenWave's run has a card in the chat.** It shows the plan, the steps and what ScreenWave does now. The card stays
   in the chat, a project or a task after the run ends.
+- **ScreenWave ticks the steps of its plan.** A step is ticked when it goes on to the next one, and "Step news" tells of
+  it too. A step it could not do stays not done. Before, a run ended as "Done" with one step ticked, whatever it did.
 - **"Ready to check".** A task that made a page, a file or a table waits until you mark it as done: in the task, by its
   ring in the list, or in your own words. A new version asks again. Short answers, regular tasks and work begun in a
   terminal never ask.
 - **An answer in the kind that suits it.** A long answer of the agent comes as a page with a short total in the chat, a
   calculation as a table, something to print as a PDF. "Kinds of answers" in the agent's settings has a switch for each
   kind. Pages take the agent longer and more of its limit; with the switch off it answers in words.
+- **The chat shows pictures, sound, films and files.** What a connection or an agent made, a screenshot, a render, a
+  recording, a table, now stands under the answer. Say "show it", or the assistant shows it when it is better seen
+  than told. Click a picture to open it. If something was made but not shown, there is a button for it.
+- **"From the chat" in "Results".** Everything shown in the chat is kept there by itself, up to 2 GB, then the oldest goes
+  first. The size can be changed there. "Keep in results" moves a thing to "Main", where it stays.
+- **"Pictures, films and files" in "Kinds of answers".** The switch is for the agent and for the quick model.
+- **ScreenWave leaves its last screenshot in the chat,** the whole screen, in the card of its run. Everyone who reads that
+  chat sees it. With a password field or a password manager open it is not kept.
+- **The simple agent makes pages.** It has no computer, so a long answer of its came as words in the chat. Now it comes as a
+  page in "Results", and "add a fourth day" makes the next version. Tables as files and PDFs still need the agent with its
+  own computer.
 - **"Folders" and "Work folders" are laid out anew.** Who sees a folder and which apps use it stand in its "Access".
   A project's "Code folder" is chosen from your work folders; a path typed there by hand never worked.
 - **Folders of projects and tasks have plain names.** A new folder is named in Latin letters with a short mark, so that
   every program opens it. DuoWave renames the ones it made before at its first start and keeps the links to them.
 - **A task goes on after DuoWave restarts.** The restart used to end it.
 - **A paused task no longer stands under "Done"** on the desk and on phones.
+- **An answer in the chat no longer runs on from "Let me check."** It starts on a line of its own.
 - **The desk for the phone apps.** The hub now gives the desk's widgets to the phone app as cards, so the app can draw them
   itself: tap a button in a card, change its size, move, add or remove it. The order and the sizes on the phone are its
   own. A widget that draws itself in its own way opens as a page. This needs a phone app that knows such cards.

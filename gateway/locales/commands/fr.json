@@ -100,10 +100,7 @@
       "(mets|allume|lance) (un peu de |de la |une |un |du |ma |la )?(musique|chanson|morceau|playlist)( {query})?",
       "joue( un peu de |de la |quelque chose comme )?{query}"
     ],
-    "tale": [
-      "(raconte|lis|lance)([- ]moi )?(un |une |le |la )?(belle )?(histoire|conte)( (de|sur|a propos de) {topic})?",
-      "(raconte|lis)([- ]moi )?(un |une )?beau conte( (de|sur) {topic})?"
-    ],
+    "tale": ["(mets|lance|joue)([- ]moi)? (un |une |le |la )?(histoire|conte)( (de|sur|a propos de) {topic})?"],
     "audiobook": ["(mets|allume|lance)( un |l'|mon |un )?livre audio( {query})?", "(mets|lance) (un )?audiobook( {query})?"],
     "weather": [
       "(il fait quel temps|quel temps fait-il|quel temps (fait-il )?fera-t-il|c'est quoi la météo|quelle est la météo)( {asked})?",
@@ -238,7 +235,7 @@
     "radio": ["mets la radio", "radio nrj", "mets la station kiss fm"],
     "favorites": ["mets mes favoris"],
     "music": ["mets de la musique", "joue renaud", "mets une chanson de brel"],
-    "tale": ["raconte-moi une histoire", "raconte-moi un conte de dragon"],
+    "tale": ["mets un conte", "mets-moi une histoire de dragon"],
     "audiobook": ["mets un livre audio"],
     "weather": ["quel temps fera-t-il demain", "va-t-il pleuvoir aujourd'hui", "la météo"],
     "news": ["quelles sont les actualités", "raconte-moi les infos sur le football"],
@@ -622,6 +619,8 @@
       "list": "Rappels : {items}.",
       "item": "{text} {when}",
       "cancelled": "Rappels annulés.",
+      "cancelled_one": "Rappel annulé : {text}.",
+      "no_such": "Aucun rappel de ce genre : {text}.",
       "fired": "Rappel : {text}."
     },
     "later": {

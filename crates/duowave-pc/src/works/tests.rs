@@ -233,9 +233,6 @@ async fn the_key_goes_only_by_key_and_an_agent_not_ready_says_why() {
     std::fs::write(bench.stub.join("signed-out"), "").unwrap();
     let ready = bench.works.claude.ready().await;
     assert_eq!((ready.signed_in, ready.ok()), (Some(false), false));
-    let id = bench.start("Сделай страницу");
-    assert_eq!(bench.ended(&id).await, FolderEnd::Failed);
-    assert_eq!(bench.works.record(&id).unwrap().why.as_deref(), Some("auth"));
     std::fs::remove_file(bench.stub.join("signed-out")).unwrap();
     let ready = bench.works.claude.ready().await;
     assert_eq!((ready.version.as_deref(), ready.pays.as_deref(), ready.ok()), (Some("2.1.302"), Some("plan"), true));
@@ -344,6 +341,45 @@ async fn a_plans_limit_is_waited_out_and_the_session_goes_on() {
     let outcomes: Vec<Option<String>> =
         runs::list(&bench.db, &id).unwrap().into_iter().map(|run| run.outcome).collect();
     assert_eq!(outcomes, [Some("limit".to_string()), Some("ok".to_string())]);
+}
+
+/// Its agent signed out (docs/plans/agent-sessions.md, stage 2): the work asks and waits, the person's «да» opens the
+/// agent's own sign-in, and the work goes on by itself once the program says it is signed in.
+#[tokio::test]
+async fn an_agent_signed_out_is_waited_for_and_the_work_goes_on() {
+    let bench = Bench::new().await;
+    std::fs::write(bench.stub.join("signed-out"), "").unwrap();
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let kept = opened.clone();
+    // The first time no terminal opens.
+    let opens: super::signin::OpensSignin = Box::new(move |signin| {
+        let mut kept = kept.lock().unwrap();
+        kept.push(signin.open.join(" "));
+        (kept.len() > 1).then_some(()).ok_or_else(|| "no terminal".to_string())
+    });
+    let _ = bench.works.opens_signin.set(opens);
+    let id = bench.start("Сделай страницу");
+    let asks = |event: &PortEvent| matches!(event, PortEvent::Signin { agent, .. } if agent == "Claude Code");
+    bench.until("the question", |bench| bench.heard.lock().unwrap().iter().any(asks)).await;
+    assert_eq!(bench.works.record(&id).unwrap().state, State::Waiting);
+    assert_eq!(bench.works.doing(&id), Some(FolderDoing::WaitsSignin));
+    let times = |bench: &Bench| bench.heard.lock().unwrap().iter().filter(|event| asks(event)).count();
+    assert_eq!(times(&bench), 1);
+    assert!(bench.works.open_signin(&id));
+    bench.until("asked again: it did not open", |bench| times(bench) == 2).await;
+    assert!(bench.works.open_signin(&id));
+    bench.until("the sign-in opened", |_| *opened.lock().unwrap() == ["auth login", "auth login"]).await;
+    std::fs::remove_file(bench.stub.join("signed-out")).unwrap();
+    assert_eq!(bench.ended(&id).await, FolderEnd::Ready);
+    assert!(bench.heard.lock().unwrap().iter().any(|event| matches!(event, PortEvent::Goes { .. })));
+    assert_eq!(bench.calls().len(), 1);
+
+    // Stopped while it waits.
+    std::fs::write(bench.stub.join("signed-out"), "").unwrap();
+    let id = bench.start("Сделай ещё страницу");
+    bench.until("it waits", |bench| bench.works.doing(&id) == Some(FolderDoing::WaitsSignin)).await;
+    assert!(bench.works.stop(&id));
+    assert_eq!(bench.ended(&id).await, FolderEnd::Stopped);
 }
 
 /// Stage 5 of docs/plans/work-systems.md: a set chosen for a work gives its model; on a plan's limit the cheaper set is
@@ -540,11 +576,12 @@ fn card_on(protocol: u64) -> AgentCard {
             min_version: None,
         },
         acp: AgentAcp { command: Vec::new(), protocol },
-        signin: AgentSignin { check: Vec::new(), hint: Some("sign in to the stub".into()) },
+        signin: AgentSignin { check: Vec::new(), hint: Some("sign in to the stub".into()), own: None },
         model: AgentModel { choose: true, via: "agent".into() },
         resume: Some("acp-stub --resume {session}".into()),
         asks: Some(true),
         system: None,
+        sessions: None,
     }
 }
 
@@ -576,6 +613,23 @@ impl Bench {
     fn agent_calls(&self) -> String {
         std::fs::read_to_string(self.stub.join("calls.log")).unwrap_or_default()
     }
+}
+
+/// A card's agent turned off in the settings (router/who.rs, `off`) is offered to nobody and begins no work, and the hub
+/// still knows its name, to say so when it is asked (duowave-brain, talk/turned_off.rs).
+#[tokio::test]
+async fn an_agent_turned_off_is_left_out_and_named_apart() {
+    use crate::router::who::{assign, Assign, WorkSystemsSetup, WORK_SYSTEMS};
+    use crate::talk::folder::WorksPort;
+    let bench = Bench::new().await;
+    bench.with_agent(&[]);
+    let port: &dyn WorksPort = &*bench.works;
+    let has = |all: Vec<(String, String)>| all.iter().any(|(id, title)| id == AGENT && title == "Stub Agent");
+    assert!(has(port.agents()) && port.turned_off().is_empty());
+    let mut setup = WorkSystemsSetup::default();
+    assign(&mut setup, AGENT, &Assign::Off);
+    bench.settings.set(&WORK_SYSTEMS, &setup, None).unwrap();
+    assert!(!has(port.agents()) && has(port.turned_off()));
 }
 
 /// A work with an agent of ACP goes the same way as with Claude Code: steps in the journal, the end, the branch, the
@@ -1347,7 +1401,8 @@ impl Hub {
     }
 
     fn admin() -> crate::talk::origin::Origin {
-        let mut admin = crate::talk::origin::Origin::computer(crate::talk::origin::Activator::Button);
+        let mut admin = crate::talk::origin::Origin::computer(crate::talk::origin::Activator::Button)
+            .from_place(crate::core::danger::Place::Window);
         admin.role = Some(crate::core::identity::Role::Admin);
         admin
     }

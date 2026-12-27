@@ -73,7 +73,8 @@
 .k-rs-first { margin: 0; background: #fff; }
 .k-rs-first > img { display: block; width: 100%; }
 .k-rs-played { display: grid; place-items: center; width: 100%; height: 100%; }
-.k-rs-played.is-film { background: #000; }
+/* One row of its height: a tall film stands whole in it instead of running off the sheet. */
+.k-rs-played.is-film { grid-template-rows: minmax(0, 1fr); background: #000; }
 /* A thing of the Workshop on the desk's own ground, the whole of the sheet. */
 .k-rs-sheet > .k-stage { align-items: center; min-height: 100%; box-sizing: border-box; border-radius: 0; box-shadow: none; }
 .k-rs-nothing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 100%; padding: 32px; box-sizing: border-box; text-align: center; color: var(--k-sub); }
@@ -87,6 +88,43 @@
 .k-rs-words { min-width: 0; display: flex; flex-direction: column; }
 .k-rs-words b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 19px; font-weight: 500; }
 .k-rs-words small { font-size: 12px; line-height: 17px; color: var(--k-sub); }
+
+/* What an answer shows: a picture or a film alone keeps its shape, no wider than itself and no higher than 420. */
+.k-rs-large { position: relative; display: block; width: min(100%, calc(var(--high) * var(--shape)), max(var(--own, 100vw), 180px)); aspect-ratio: var(--shape); margin: 2px 0 0; padding: 0; overflow: hidden; border: 0; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); color: var(--k-sub); cursor: pointer; }
+.k-rs-large > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.k-rs-large:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-rs-large.is-played { background: #000; cursor: default; }
+.k-rs-large.is-played :is(video, img) { display: block; width: 100%; height: 100%; max-height: none; object-fit: contain; border-radius: 0; }
+.k-rs-large.is-gone { display: flex; align-items: center; justify-content: center; gap: 8px; aspect-ratio: auto; min-height: 88px; box-sizing: border-box; padding: 12px 16px; font-size: 13px; line-height: 18px; cursor: default; }
+.k-rs-play { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: rgba(0, 0, 0, 0.55); color: #fff; }
+.k-rs-chip.is-gone { box-sizing: border-box; margin: 0; opacity: 0.6; cursor: default; }
+.k-rs-chip.is-gone:hover { background: var(--k-chat-in); }
+.k-rs-sound { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); }
+.k-rs-sound > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 19px; font-weight: 500; }
+.k-rs-sound > audio { display: block; width: 100%; height: 36px; }
+.k-rs-unshown { margin-top: 2px; }
+.k-rs-held { min-height: 240px; }
+.k-rs-held.is-picture > .k-rs-photo:not(.is-large) > img { max-height: 70vh; }
+.k-rs-held.is-film video { max-height: 70vh; }
+.k-rs-room { display: inline-flex; align-items: center; gap: 4px; margin: 14px 0 0; padding: 0; border: 0; background: none; color: var(--k-sub); font: inherit; font-size: 13px; line-height: 18px; }
+button.k-rs-room { cursor: pointer; }
+button.k-rs-room:hover { color: var(--k-text); }
+button.k-rs-room:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 3px; border-radius: 6px; }
+
+/* A changed file of one's own folder: what changed, and where it goes. */
+.k-rs-own { flex: none; display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; width: 326px; max-width: 100%; margin-top: 2px; padding: 10px 12px 12px; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); font-size: 14px; line-height: 19px; }
+.k-rs-stage > .k-rs-own { width: 100%; margin: 0; border-radius: 12px; background: var(--k-chip); }
+.k-rs-own > p { margin: 0; }
+.k-rs-own-where { color: var(--k-sub); font-size: 13px; line-height: 18px; }
+.k-rs-own-rows { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.k-rs-own-rows > li { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 6px; min-width: 0; overflow-wrap: anywhere; }
+.k-rs-own-rows s, .k-rs-own-rows svg, .k-rs-own-rows > .is-more { color: var(--k-sub); }
+.k-rs-own-rows svg { flex: none; }
+.k-rs-own-rows b { font-weight: 500; }
+.k-rs-own-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.k-rs-own-did { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.k-rs-own-did > svg { flex: none; color: var(--k-mark-ok); }
+.k-rs-own-did > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 
 /* ─── An opened result ─── */
 .k-rs-place { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; container: result / size; }
@@ -113,10 +151,6 @@
 .k-rs-side .k-line-wrap { padding-inline: 12px; }
 .k-rs-hints { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 2px 8px; }
 .k-rs-hints .k-chat-starter { height: 32px; padding: 0 12px; }
-.k-rs-spot > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.k-rs-spot > svg { flex: none; }
-.k-rs-spot { max-width: 100%; box-sizing: border-box; display: inline-flex; align-items: center; gap: 6px; margin: 0 2px 8px; padding: 4px 6px 4px 10px; border-radius: 999px; background: var(--k-ink); color: var(--k-on-ink); font-size: 13px; }
-.k-rs-spot button { display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; flex: none; }
 .k-rs-vers { margin: 0; padding: 4px 8px; list-style: none; }
 .k-rs-vers button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; border: 0; border-radius: 12px; background: none; color: var(--k-text); font: inherit; text-align: left; cursor: pointer; }
 .k-rs-vers button:focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }

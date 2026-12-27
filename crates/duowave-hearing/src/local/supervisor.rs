@@ -542,6 +542,11 @@ impl LocalAsr {
         self.choose(pick.model);
     }
 
+    /// The model a fresh computer gets for this language: the better one when it carries it, else the first.
+    pub fn fresh_model(&self, language: &str) -> Option<&'static str> {
+        catalog::pick_with(None, Some(language), (self.options.better)(), |_| false).map(|pick| pick.model)
+    }
+
     /// The household's language changed: the same choice served again for it.
     pub fn relook(&self) {
         let asked = self.lock().asked.clone();
@@ -701,6 +706,16 @@ impl LocalAsr {
             Some("") => None,
             Some(_) => self.language(),
             None => entry.hint(self.language().as_deref()).map(str::to_string),
+        }
+    }
+
+    /// What the model is told for a recording whose caller names its language: a one-language model its own whatever
+    /// is asked, another the one asked when it knows it. An empty one (or one it does not know): nothing, it hears
+    /// which for itself. None: as for a phrase of the household.
+    fn language_asked(&self, entry: &GgufModel, asked: Option<&str>) -> Option<String> {
+        match asked {
+            None => self.language_for(entry),
+            Some(asked) => entry.hint(Some(asked.trim())).map(str::to_string),
         }
     }
 
@@ -924,17 +939,19 @@ impl LocalAsr {
         sample_rate: u32,
         cancel: &CancellationToken,
     ) -> Result<String> {
-        Ok(self.recognize_run(pcm, sample_rate, false, cancel).await?.text)
+        Ok(self.recognize_run(pcm, sample_rate, false, None, cancel).await?.text)
     }
 
-    /// The whole of an audio with each word's time and the language (the hearing for apps, `system/hearing`).
+    /// The whole of an audio with each word's time and the language (the hearing for apps, `system/hearing`; what is
+    /// said in a recording). `language`: `language_asked`.
     pub async fn recognize_heard(
         self: &Arc<Self>,
         pcm: &[i16],
         sample_rate: u32,
+        language: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<Heard> {
-        self.recognize_run(pcm, sample_rate, true, cancel).await
+        self.recognize_run(pcm, sample_rate, true, language, cancel).await
     }
 
     /// A phrase, with each word's time and the language when `words` (the [`crate::recognizer::Recognizer`]'s way).
@@ -945,7 +962,7 @@ impl LocalAsr {
         words: bool,
         cancel: &CancellationToken,
     ) -> Result<Heard> {
-        self.recognize_run(pcm, sample_rate, words, cancel).await
+        self.recognize_run(pcm, sample_rate, words, None, cancel).await
     }
 
     async fn recognize_run(
@@ -953,12 +970,13 @@ impl LocalAsr {
         pcm: &[i16],
         sample_rate: u32,
         words: bool,
+        language: Option<&str>,
         cancel: &CancellationToken,
     ) -> Result<Heard> {
         self.wait_loading(cancel).await;
         let audio = to_f32_16k(pcm, sample_rate);
-        let me = self.clone();
-        let task = tokio::spawn(async move { me.recognize_now(audio, words).await });
+        let (me, language) = (self.clone(), language.map(str::to_string));
+        let task = tokio::spawn(async move { me.recognize_now(audio, words, language.as_deref()).await });
         tokio::select! {
             result = task => result.map_err(|error| anyhow!("recognition task: {error}"))?,
             _ = cancel.cancelled() => bail!("recognition cancelled"),
@@ -978,7 +996,7 @@ impl LocalAsr {
         }
     }
 
-    async fn recognize_now(&self, audio: Vec<f32>, words: bool) -> Result<Heard> {
+    async fn recognize_now(&self, audio: Vec<f32>, words: bool, asked: Option<&str>) -> Result<Heard> {
         if self.stop.is_cancelled() {
             bail!(self.say(Say::Stopped));
         }
@@ -990,7 +1008,7 @@ impl LocalAsr {
                 bail!(self.not_ready());
             };
             let Some(entry) = catalog::find(&worker.model) else { bail!("unknown model {}", worker.model) };
-            let language = self.language_for(entry);
+            let language = self.language_asked(entry, asked);
             let request = Request::Run { language: language.clone(), words };
             let seconds = audio.len() as u32 / SAMPLE_RATE;
             let deadline = self.options.run_floor.max(RUN_PER_AUDIO_SECOND * seconds);
@@ -1375,6 +1393,26 @@ mod tests {
         asr.serve(None);
         assert_eq!(heard_with(&asr, &launch).await.as_deref(), Some("ru"));
         assert_eq!(asr.status().serving.as_deref(), Some(GIGAAM), "no language: the choice serves");
+    }
+
+    /// A recording is not of the household: its language is the one named, else the model hears it.
+    #[tokio::test]
+    async fn a_recording_is_told_the_language_asked_and_never_the_households() {
+        let launch = MemoryLaunch::new(&[]);
+        let (asr, _cell, _dir) = speaking(launch.clone(), &[GIGAAM, "parakeet-0.6b-v3"], "ru", None);
+        asr.serve(Some("parakeet-0.6b-v3"));
+        asr.settle().await;
+        let cancel = CancellationToken::new();
+        for (asked, told) in [(Some(""), None), (Some("en"), Some("en")), (Some("ja"), None), (None, Some("ru"))] {
+            asr.recognize_heard(&[0i16; 1_600], 16_000, asked, &cancel).await.unwrap();
+            let last = launch.told.lock().unwrap().last().cloned().flatten();
+            assert_eq!(last.as_deref(), told, "{asked:?}");
+        }
+        // A model of one language is told its own, and says that it knows no other.
+        asr.serve(Some(GIGAAM));
+        asr.settle().await;
+        let heard = asr.recognize_heard(&[0i16; 1_600], 16_000, Some("en"), &cancel).await.unwrap();
+        assert_eq!(heard.model_language(), Some("ru"));
     }
 
     #[tokio::test]

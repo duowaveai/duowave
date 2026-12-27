@@ -1,6 +1,6 @@
 {
   "language": "en",
-  "version": 18,
+  "version": 20,
   "format": 2,
   "status": "checked",
   "name": "Deevi",
@@ -36,7 +36,20 @@
     "asked": " Asked: {asks}.",
     "ask": "\"{text}\"",
     "added": "+ ",
-    "ack": ["Okay.", "Got it.", "Noted.", "Will do.", "Sure.", "Understood.", "On it."],
+    "ack": [
+      "Okay.", "Got it.", "Noted.", "Sure, will do.", "Understood, I'll work that in.",
+      "Okay, I'll take that into account."
+    ],
+    "ack_more": [
+      "Okay, I'll work that in and tell you when it's ready.", "Got it, I'll pick that up at the next step.",
+      "Right, I'll finish this step and take that in.", "Sure, I'll add that to what I'm doing.",
+      "Okay, I'll add that and come back a little later."
+    ],
+    "ack_later": [
+      "I'm on something else right now, I'll come back with an answer a little later.",
+      "Okay, I'll add that question and come back to it a little later.",
+      "I'll look at that too. The answer will come a little later.", "That needs a bit of time, I'll answer it soon."
+    ],
     "awaiting": "- Waiting for an answer [{label}]: {face} \"{title}\" — ready {ago} ago, {said}.",
     "unfinished": "- Not finished [{label}]: {face} \"{title}\" — {ago} ago, {said}; asked whether to go on.",
     "interrupted": "- Interrupted [{label}]: {face} \"{title}\" — DuoWave restarted {ago} ago; it can go on when asked.",
@@ -78,7 +91,11 @@
     "say": {
       "started": "Making it: {title}. About a minute. Anything else to add?",
       "started_first": "Making it: {title}. About a minute. You can add details as it goes. Anything else to add?",
-      "noted": "Will add it to «{title}».",
+      "noted": ["Will add it to «{title}».", "Okay, I'll take that into «{title}».", "Got it, that goes to «{title}»."],
+      "noted_later": [
+        "Okay, I'll add that question to «{title}» and come back to it a little later.",
+        "That's a question for «{title}». I'll answer a little later."
+      ],
       "noted_after": "Will add it to «{title}». {system} reads it after its answer.",
       "placed": "Added to the plan: {entry}.",
       "taken_out": "Taken out of the plan: {entry}.",
@@ -90,6 +107,7 @@
       "ready": "{title}: ready.",
       "nothing": "Nothing is in work now.",
       "stopped": "Stopped: {title}.",
+      "stops_next": "Stopping at the next step: {title}.",
       "held": "On hold: {title}.",
       "held_at": "{title}: on hold, {done} of {total} done.",
       "cut": "{title}: the work was cut off.",
@@ -111,10 +129,16 @@
       "not_copied": "All right, no copy.",
       "gone": "\"{title}\" is gone — it was removed. Make it again?",
       "not_remade": "All right, not making it.",
+      "meant": "Is that for \"{title}\"?",
+      "not_meant": "All right, not adding it.",
       "unchanged_line": "{title}: nothing changed. What should be done?",
       "desk_later": "Still making it — it goes on the desk once it is ready.",
       "enough": "Enough new things by voice for today: more can be made in the panel's workshop.",
-      "queued_next": "Something else is being made — this one starts next: {title}.",
+      "queued_next": [
+        "I'll finish what I'm doing now, then take this up: {title}.",
+        "Okay, it's in the queue: {title}. I'll start as soon as I'm free.",
+        "I'm busy with something else right now, I'll come back to this a little later: {title}."
+      ],
       "queued_in": "It starts in {in}: {title}.",
       "waiting": "{title}: queued, it starts by itself.",
       "similar": "Change \"{title}\" — or make a new one?",
@@ -180,7 +204,6 @@
       "face": "background job",
       "fine": "All right.",
       "started": "Started: {title}. I'll say when it's ready.",
-      "queued": "{title}: in the queue, other jobs are running. I'll say when it's ready.",
       "paid": "This run is paid: {title}. Run it?",
       "not_run": "All right, not running it.",
       "task_started": "Begun: {title}. I'll say when it's ready.",
@@ -206,8 +229,7 @@
       "ask_found": "I found the folder «{folder}» myself. Shall I work in it?",
       "found_hidden": "All right, I won't offer the folder «{folder}» again.",
       "started": "Taken into work in the folder \"{folder}\": \"{title}\". I'll say when it's ready.",
-      "queued": "\"{title}\": in the queue — another work in folders is running. I'll say when it's ready.",
-      "again": "Passing it to the agent: {title}. I'll say when it's done.",
+      "again": "Carrying on with {title}. I'll say when it's ready.",
       "reads": "reading {what}",
       "edits": "editing {what}",
       "runs": "running {what}",
@@ -222,7 +244,7 @@
       "prepares": "preparing the work copy",
       "checks": "checking: {what}",
       "hands": "saving the branch",
-      "begins": "starting the agent",
+      "begins": "getting started",
       "waits_until": "waiting for the limit until {until}",
       "waits": "waiting for the limit",
       "limit_q_until": "The {agent} limit is used up until {until}: wait or stop?",
@@ -278,6 +300,11 @@
       "plan_q": "The plan for «{title}»: {plan} Shall I do it?",
       "plan_go": "Doing it by the plan.",
       "waits_plan": "waits for a yes to the plan",
+      "signin_q": "{agent} asks you to sign in, «{title}» waits. Shall I open the sign-in on the computer?",
+      "signin_open": "Opening the sign-in on the computer. Sign in there, and the task goes on by itself.",
+      "signin_failed": "The sign-in did not open. Sign in within the program on the computer.",
+      "signin_waiting": "Waiting. The task goes on by itself once you sign in.",
+      "waits_signin": "waits for the sign-in",
       "way_review": ["\\b(?:with a review|and review it|and check it)\\b"],
       "way_plan": ["\\b(?:plan (?:it )?first|with a plan)\\b"],
       "resume_prompt": "Continue the work from where you stopped.",
@@ -293,7 +320,7 @@
       "untitled": "Work",
       "commits": ["commit"],
       "then": ["then"],
-      "give": ["give", "ask"]
+      "give": ["give", "ask", "let", "tell"]
     },
     "rules": {
       "status": [
@@ -435,18 +462,134 @@
       "no_place": "{system} has no project for the folder «{folder}».",
       "add_or_new": "Add it to «{title}» or start a new one?",
       "given": "Gave it to {system}: «{title}». I'll tell you when it's done.",
-      "handed": "Passing this to the agent.",
-      "handed_away": "The main agent is not available now. Passing this to the simple agent.",
-      "handed_at": "I'll pass this to the agent {when}.",
+      "handed": "Working on it.",
+      "handed_at": "I'll begin {when}.",
       "starts_at": "Starts {when}",
       "quick": "The person pressed “Answer quickly” on {label}: answer this phrase here yourself, briefly, without the agent; start no work this turn.",
       "handback": "The answer is here, without the agent.",
       "follows": "Passed it on to {system} for «{title}». I'll tell you when it answers.",
       "agent_to": "the agent",
       "agent_admin_only": "Only the home's admin can give an agent a task.",
+      "off": "{system} is turned off. You can turn it on in the settings.",
+      "off_ask": "{system} is turned off. You can turn it on in the settings. Shall I do it without it?",
+      "off_kept": "All right, I won't do it.",
       "voice_no_agent": "An agent can't be given tasks by voice. You can allow it in the panel, under “People and access”.",
       "voice_no_folder": "By voice an agent can be given only a task with no folder. Work in a folder is allowed in the panel.",
       "voice_no_permission": "This can't be allowed to an agent by voice. It takes a tap in the panel."
+    },
+    "allow": {
+      "yes": [
+        "yes", "yeah", "yep", "yup", "ya", "sure", "sure thing", "of course", "ok", "okay", "alright",
+        "all right", "fine", "right", "correct", "that's right", "absolutely", "definitely", "go ahead",
+        "go for it", "do it", "do that", "just do it", "please do", "go on", "agreed", "i agree", "confirm",
+        "confirmed", "i confirm", "approve", "approved", "i approve", "allow", "allow it", "i allow it",
+        "allowed", "permit it", "sounds good", "no problem", "why not"
+      ],
+      "no": [
+        "no", "nope", "nah", "not", "never", "don't", "dont", "do not", "cancel", "cancel it", "stop",
+        "stop it", "deny", "denied", "refuse", "i refuse", "decline", "reject", "forbid", "abort", "wait",
+        "hold on", "later", "not now", "no way", "never mind", "forget it", "leave it", "changed my mind"
+      ],
+      "beside": [
+        "well", "so", "then", "now", "please", "it", "this", "that", "them", "these", "those", "him", "her",
+        "the", "a", "my", "i", "you", "and", "just", "thanks", "thank you", "deevi", "right now", "right away",
+        "here", "there", "up", "one", "once", "for me", "let's", "lets", "i want to", "i'd like to", "you can",
+        "you may", "can", "may", "with"
+      ],
+      "money": {
+        "say": "yes, pay",
+        "words": [
+          "pay", "pay it", "pay for it", "pay for that", "pay for them", "pay now", "paying", "payment",
+          "the payment", "confirm the payment", "i confirm the payment", "approve the payment",
+          "allow the payment", "make the payment", "buy", "buy it", "buy them", "buying", "purchase",
+          "purchase it", "the purchase", "confirm the purchase", "order", "order it", "order them", "the order",
+          "place the order", "confirm the order", "book it", "book them", "book", "check out", "checkout",
+          "spend it", "spend the money", "charge it", "charge my card", "charge the card", "by card",
+          "i'll take it", "get it", "the tickets", "the ticket", "the bill"
+        ]
+      },
+      "delete": {
+        "say": "yes, delete",
+        "words": [
+          "delete", "delete it", "delete them", "delete that", "deleting", "erase", "erase it", "remove",
+          "remove it", "remove them", "removing", "wipe", "wipe it", "clear", "clear it", "trash it", "bin it",
+          "throw it away", "throw them away", "get rid of it", "get rid of them", "confirm the deletion",
+          "confirm deletion", "allow the deletion", "the file", "the files"
+        ]
+      },
+      "outside": {
+        "say": "yes, send",
+        "words": [
+          "send", "send it", "send them", "send that", "sending", "send it off", "send away", "email it",
+          "mail it", "post", "post it", "posting", "publish", "publish it", "publishing", "share it", "share",
+          "reply", "submit", "submit it", "deliver it", "put it up", "the email", "the mail", "the letter",
+          "the message", "the post"
+        ]
+      },
+      "locks": {
+        "say": "yes, open",
+        "words": [
+          "open", "open it", "open up", "opening", "unlock", "unlock it", "close", "close it", "lock",
+          "lock it", "lock up", "disarm", "disarm it", "arm", "arm it", "let them in", "let him in",
+          "let her in", "the door", "the lock", "the gate", "the garage", "the alarm"
+        ]
+      },
+      "camera": {
+        "say": "yes, turn it on",
+        "words": [
+          "turn it on", "turn on", "switch it on", "switch on", "start the camera", "start recording", "record",
+          "record it", "show me", "show it", "show", "take a photo", "take the photo", "take a picture",
+          "take the picture", "look", "watch", "the camera", "the microphone", "the mic", "the video",
+          "the recording"
+        ]
+      },
+      "access": {
+        "say": "yes, allow access",
+        "words": [
+          "allow access", "allow the access", "i allow access", "give access", "give it access",
+          "give them access", "give access to it", "grant access", "grant it access", "grant it", "grant",
+          "access granted", "approve access", "confirm access", "open access", "let it in", "let them in",
+          "let it access", "connect", "connect it"
+        ]
+      },
+      "command": {
+        "say": "yes, run it",
+        "words": [
+          "run", "run it", "run that", "run them", "running", "execute", "execute it", "launch it", "start it",
+          "the command", "the script"
+        ]
+      },
+      "computer": {
+        "say": "yes, continue",
+        "words": [
+          "continue", "continue it", "keep going", "carry on", "proceed", "run", "run it", "execute",
+          "execute it", "launch it", "start it", "press it", "click it", "click", "the command"
+        ]
+      },
+      "run": {
+        "say": "yes, run it",
+        "words": [
+          "run", "run it", "run that", "running", "start", "start it", "launch", "launch it", "begin", "pay",
+          "pay it", "pay for it", "buy it", "generate", "generate it", "the run", "confirm the run"
+        ]
+      },
+      "raise": {
+        "say": "yes, add more",
+        "words": [
+          "add", "add it", "add more", "add some", "add some more", "add money", "add more money",
+          "add to the budget", "top up", "top it up", "raise", "raise it", "raise the budget", "increase",
+          "increase it", "increase the budget", "more", "more money", "pay", "pay it", "pay for it",
+          "the budget"
+        ]
+      },
+      "name_it": "Say “{say}” or press “Allow”.",
+      "on_screen": "Answer on the screen.",
+      "look": "Here is the question. Say it again.",
+      "noise": "Something is playing nearby. Say it again when it’s quiet, or press “Allow”.",
+      "must_read": "A command has to be seen. Answer on the screen.",
+      "payment": "A payment can’t be allowed by voice at a speaker. Answer on the screen.",
+      "press": "Press “Allow”: the phone will ask for your face, finger or code.",
+      "elsewhere": "This can’t be allowed from here. Answer at home, in the DuoWave window."
     },
     "handoff": {
       "task": "The task as the person gave it:",
@@ -610,6 +753,18 @@
     "brief": "Files attached in the chat (read them whole):",
     "units": ["KB", "MB", "."]
   },
+  "marks": {
+    "page": "page {n}",
+    "cell": "cell {cell}",
+    "cells": "cells {from}–{to}",
+    "sheet": "sheet “{sheet}”",
+    "doing": "Making the changes: {count}.",
+    "title": "Changes: {title}",
+    "title_several": "Changes in files: {count}",
+    "ended": "{count} of {of} done.",
+    "ended_asks": "Waiting for your answer: {count}.",
+    "ended_left": "Not done: {count}."
+  },
   "screen": {
     "calls": ["on the computer", "on my computer", "on the mac", "on my mac", "on the macbook", "on my macbook", "on the laptop", "on my laptop", "on the screen", "on my screen", "on the pc", "on my pc", "screenwave", "screen wave", "screen-wave"],
     "optional": ["the", "my"],
@@ -642,7 +797,11 @@
     "unavailable": "ScreenWave is not available now.",
     "empty": "Nothing to do on the screen: the command is empty.",
     "started": "Doing it on the screen.",
-    "queued": "I'll do it on the screen after the current command.",
+    "queued": [
+      "I'll do it on the screen after the current command.",
+      "Okay, I'll finish this command first, then do the next one.",
+      "I'm finishing something on the screen, then I'll take this up."
+    ],
     "instant_opened": "Opened «{app}».",
     "instant_done": "Done.",
     "doing": "Now: {line}.",

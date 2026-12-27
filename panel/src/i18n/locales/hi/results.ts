@@ -1,5 +1,6 @@
 // Hindi: a draft by scripts/i18n/draft-panel.mjs from en/results.ts (a person who checked it writes «// checked» here).
 
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/results';
 
@@ -35,14 +36,27 @@ const words: PartialTranslation<typeof ru> = {
     open: (title: string) => `“${title}” खोलें`,
     fresh: 'अभी तक नहीं खोला',
 
-    sorts: { all: 'सभी', page: 'पेज', file: 'फ़ाइलें', plug: 'कनेक्शन', chat: 'मैसेज', apps: 'विजेट' },
+    sorts: { main: 'मुख्य', page: 'पेज', file: 'फ़ाइलें', plug: 'कनेक्शन', chat: 'मैसेज', apps: 'विजेट', shown: 'चैट से' },
     sortsLabel: 'क्या दिखाएँ',
     none: 'यहाँ अभी कुछ नहीं है। आपके कामों से बनी हर चीज़ और चैट से आपकी रखी हुई चीज़ें यहाँ आती हैं।',
     noneOfSort: 'इस तरह का अभी कुछ नहीं है।',
+    noneShown: 'चैट में दिखाई गई हर चीज़ यहाँ होगी: स्क्रीनशॉट, फ़ोटो, वीडियो और फ़ाइलें।',
+    room: (used: string, most: string) => `${most} में से ${used} भरा है`,
+    roomTitle: 'दिखाई गई चीज़ों के लिए जगह',
+    roomAbout: 'जगह खत्म होने पर चैट में दिखाई गई सबसे पुरानी चीज़ें पहले हटती हैं। जो आपने “मुख्य” में डाला, वह रहता है और यहाँ नहीं गिना जाता।',
+    roomGoes: (size: string) => `${size} पुरानी चीज़ें हट जाएँगी`,
+    roomLess: (size: string) => `घटाएँ और ${size} मिटाएँ`,
     earlier: 'पहले वाले दिखाएँ',
     task: 'इस काम से',
 
     keep: 'नतीजों में रखें',
+    keepWords: 'सिर्फ़ जवाब के शब्द',
+    keepShownSub: '“मुख्य” में डालें, ताकि समय के साथ न हटे',
+    showPicture: 'तस्वीर दिखाएँ',
+    showFile: 'फ़ाइल दिखाएँ',
+    playFilm: (title: string) => `“${title}” चलाएँ`,
+    notHeld: 'अब सहेजा हुआ नहीं है',
+    heldDay: 'एक दिन रहता है और नतीजों में नहीं जाता',
     keepSub: 'चैट में यह दिन समेटे जाने पर भी यह बना रहेगा',
     kept: 'नतीजों में है',
     keptSub: 'खोलें',
@@ -105,10 +119,20 @@ const words: PartialTranslation<typeof ru> = {
     sideWidth: 'बातचीत की चौड़ाई',
     changeLabel: (title: string) => `“${title}” में क्या बदलना है`,
     changeEmpty: 'बताएँ कि क्या बदलना है। बदलाव नए वर्ज़न के रूप में यहाँ आएँगे।',
-    pick: 'जगह दिखाएँ',
-    picking: 'जगह दबाएँ',
-    unpick: 'जगह हटाएँ',
-    spot: 'यह जगह',
+    own: {
+        waits: (folder: string, count: number) => (count > 1 ? `“${folder}” में अभी पहले वाली फ़ाइलें हैं` : `“${folder}” में अभी पहले वाली फ़ाइल है`),
+        changed: 'क्या बदला',
+        more: (count: number) => `और ${count} ${plural(count, { one: 'बदलाव', other: 'बदलाव' })}`,
+        put: 'फ़ोल्डर में बदलें',
+        putAll: (count: number) => `सभी ${count} बदलें`,
+        beside: 'साथ में रखें',
+        besideAll: 'नए फ़ोल्डर में रखें',
+        anyway: 'फिर भी बदलें',
+        didPut: (count: number) => (count > 1 ? `फ़ोल्डर में बदली गईं: ${count}` : 'फ़ोल्डर में बदल दी गई'),
+        didBeside: (name: string) => `साथ में “${name}” है`,
+        back: (count: number) => (count > 1 ? 'पहले वाली वापस रखें' : 'पहले वाली वापस रखें'),
+        didBack: (count: number) => (count > 1 ? 'फ़ोल्डर में फिर से पहले वाली फ़ाइलें हैं' : 'फ़ोल्डर में फिर से पहले वाली फ़ाइल है'),
+    },
     gone: 'यह नतीजा अब नहीं है।',
 };
 

@@ -1,13 +1,22 @@
 //! One dictation: the microphone's sound in, the text out (docs/plans/dictation.md, Д1). The sound is cut into pieces
 //! on pauses ([`crate::pieces`]) and each piece is recognized as soon as it is cut, while the person is still talking,
-//! one at a time and in order, so after a minute of dictation only the last piece is left at the end. The pieces are
-//! joined with the language pack's rules ([`crate::joining`]); the text so far goes out as an [`Event::Text`] after
-//! each piece.
+//! [`Settings::at_once`] at a time, so after a minute of dictation only the last piece is left at the end. Whatever
+//! comes back first, the pieces are joined in the order they were said, with the language pack's rules
+//! ([`crate::joining`]); the text so far goes out as an [`Event::Text`] after each piece.
+//!
+//! A microphone that was opened does not hear yet: a Bluetooth headset gives nothing, or zeros, for a few tenths of a
+//! second. [`Event::Hearing`] comes with its first real sound: that is when the program may say «speak».
 //!
 //! The dictation finishes on [`Control::Finish`]: [`Settings::tail`] more of sound is taken so the last syllable is not
-//! lost, then the rest is recognized. [`Control::Cancel`] drops it: nothing more is recognized and no text comes back.
-//! It also finishes at [`Settings::ceiling`], with an [`Event::CeilingSoon`] [`Settings::warning`] before.
+//! lost, then [`Event::Closed`] says that the microphone may be closed, and the rest is recognized.
+//! [`Control::Cancel`] drops it: nothing more is recognized and no text comes back. It also finishes at
+//! [`Settings::ceiling`], with an [`Event::CeilingSoon`] [`Settings::warning`] before, and when the microphone gives no
+//! sound at all any more ([`NO_SOUND`]: headphones that went away).
+//!
+//! All the sound also goes to a [`Keep`], as it was taken, so a program can save it. A piece that could not be
+//! recognized does not stop the listening: the person speaks on, all of it is kept, and the failure is told at the end.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,6 +26,7 @@ use duowave_hearing::recognizer::Recognizer;
 use duowave_hearing::vad::vad_engine::VadEngine;
 use duowave_hearing::SAMPLE_RATE;
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::joining::{Joiner, Rules};
@@ -29,8 +39,10 @@ pub struct Settings {
     pub rules: Rules,
     /// The language the person dictates in: its pack serves the pieces whose language the model does not say.
     pub language: Option<String>,
-    /// Sound taken after the finish.
+    /// Sound taken after the finish. A Bluetooth microphone's sound comes later than it was said: it needs a longer one.
     pub tail: Duration,
+    /// How many pieces are recognized at a time: one for a model on this computer, a few for a cloud.
+    pub at_once: usize,
     /// The longest dictation.
     pub ceiling: Duration,
     /// How long before the ceiling the warning comes.
@@ -44,10 +56,32 @@ impl Default for Settings {
             rules: Rules::default(),
             language: None,
             tail: Duration::from_millis(200),
-            ceiling: Duration::from_secs(10 * 60),
+            at_once: 1,
+            ceiling: Duration::from_secs(30 * 60),
             warning: Duration::from_secs(30),
         }
     }
+}
+
+/// A microphone that gave sound and then gives none at all for this long is gone.
+pub const NO_SOUND: Duration = Duration::from_secs(3);
+/// The same before its first sound: the system may be asking the person about the microphone.
+pub const NO_SOUND_YET: Duration = Duration::from_secs(60);
+/// A microphone that gives only zeros for this long is taken as hearing: a muted one never gives anything else, and the
+/// person must not wait for a sign that does not come.
+const ONLY_ZEROS: Duration = Duration::from_millis(1500);
+
+/// Where a dictation's sound is kept as it is taken: 16 kHz mono. It is called between the sound's frames, so it must
+/// return at once.
+pub trait Keep: Send {
+    fn take(&mut self, pcm: &[i16]);
+}
+
+/// Keeps nothing.
+pub struct KeepNothing;
+
+impl Keep for KeepNothing {
+    fn take(&mut self, _: &[i16]) {}
 }
 
 /// What the program tells a dictation.
@@ -62,6 +96,8 @@ pub enum Control {
 /// What a dictation tells the program's interface while it goes.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
+    /// The microphone's first real sound: it hears now. Once.
+    Hearing,
     /// The microphone's level in dBFS, about twenty times a second.
     Level(f32),
     /// The text so far, after another piece was recognized.
@@ -70,6 +106,8 @@ pub enum Event {
     CeilingSoon { left: Duration },
     /// Finishing: the tail and the last piece.
     Finishing,
+    /// The tail is taken: the microphone may be closed.
+    Closed,
 }
 
 /// How a dictation ended.
@@ -133,29 +171,58 @@ impl Text<'_> {
     }
 }
 
-/// Recognizes the pieces one at a time, in order; the first failure ends it.
+/// Recognizes the pieces, `at_once` at a time, and gives them back in the order they were cut; the first failure ends it.
 async fn recognize_in_order(
     mut pieces: mpsc::UnboundedReceiver<Piece>,
     heard: mpsc::UnboundedSender<Result<(Heard, bool), String>>,
     recognizer: Arc<dyn Recognizer>,
+    at_once: usize,
     cancel: CancellationToken,
 ) {
-    while let Some(piece) = pieces.recv().await {
+    // The pieces asked about, the earliest first. Dropping one of these stops its request.
+    let mut asked: VecDeque<AbortOnDrop> = VecDeque::new();
+    let mut more = true;
+    while more || !asked.is_empty() {
         let result = tokio::select! {
-            result = recognizer.recognize(&piece.pcm, SAMPLE_RATE, false, &cancel) => result,
+            piece = pieces.recv(), if more && asked.len() < at_once.max(1) => {
+                match piece {
+                    Some(piece) => {
+                        let (recognizer, cancel) = (recognizer.clone(), cancel.clone());
+                        asked.push_back(AbortOnDrop(tokio::spawn(async move {
+                            let said = recognizer.recognize(&piece.pcm, SAMPLE_RATE, false, &cancel).await;
+                            said.map(|said| (said, piece.forced)).map_err(|error| format!("{error:#}"))
+                        })));
+                    }
+                    None => more = false,
+                }
+                continue;
+            }
+            result = first(&mut asked), if !asked.is_empty() => result,
             _ = cancel.cancelled() => return,
         };
-        match result {
-            Ok(said) => {
-                if heard.send(Ok((said, piece.forced))).is_err() {
-                    return;
-                }
-            }
-            Err(error) => {
-                let _ = heard.send(Err(format!("{error:#}")));
-                return;
-            }
+        asked.pop_front();
+        let failed = result.is_err();
+        if heard.send(result).is_err() || failed {
+            return;
         }
+    }
+}
+
+type Said = Result<(Heard, bool), String>;
+
+struct AbortOnDrop(tokio::task::JoinHandle<Said>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// The earliest piece's answer.
+async fn first(asked: &mut VecDeque<AbortOnDrop>) -> Said {
+    match asked.front_mut() {
+        Some(piece) => (&mut piece.0).await.unwrap_or_else(|error| Err(error.to_string())),
+        None => std::future::pending().await,
     }
 }
 
@@ -164,8 +231,13 @@ struct Intake<'a> {
     cutter: Cutter,
     to_recognize: Option<mpsc::UnboundedSender<Piece>>,
     events: &'a mpsc::UnboundedSender<Event>,
+    keep: &'a mut dyn Keep,
+    /// The microphone gave a real sound ([`Event::Hearing`] was told).
+    hears: bool,
     taken: u64,
     level_due: u64,
+    /// The energy of the sound since the last level, and its samples: a level is of all of it, not of its last frame.
+    level_of: (f64, u64),
     ceiling: u64,
     warn_at: u64,
     warned: bool,
@@ -177,9 +249,17 @@ impl Intake<'_> {
         let room = (self.ceiling - self.taken.min(self.ceiling)) as usize;
         let pcm = &pcm[..pcm.len().min(room)];
         self.taken += pcm.len() as u64;
+        self.keep.take(pcm);
+        if !self.hears && (pcm.iter().any(|&sample| sample != 0) || self.taken >= samples(ONLY_ZEROS)) {
+            self.hears = true;
+            let _ = self.events.send(Event::Hearing);
+        }
+        self.level_of.0 += levels(pcm).rms.powi(2) * pcm.len() as f64;
+        self.level_of.1 += pcm.len() as u64;
         if self.taken >= self.level_due && !pcm.is_empty() {
             self.level_due = self.taken + u64::from(SAMPLE_RATE / 20);
-            let _ = self.events.send(Event::Level(dbfs(levels(pcm).rms) as f32));
+            let (energy, samples) = std::mem::take(&mut self.level_of);
+            let _ = self.events.send(Event::Level(dbfs((energy / samples as f64).sqrt()) as f32));
         }
         for piece in self.cutter.push(pcm) {
             if let Some(to_recognize) = &self.to_recognize {
@@ -206,31 +286,50 @@ impl Intake<'_> {
 /// One dictation, from the first sound to the text. `frames`: the microphone's sound, 16 kHz mono, as it comes;
 /// `control`: the program's finish or cancel; `events`: for its interface.
 pub async fn dictate(
+    frames: mpsc::Receiver<Vec<i16>>,
+    control: mpsc::UnboundedReceiver<Control>,
+    events: mpsc::UnboundedSender<Event>,
+    recognizer: Arc<dyn Recognizer>,
+    vad: &dyn VadEngine,
+    settings: &Settings,
+) -> Result<Dictated, DictationError> {
+    dictate_kept(frames, control, events, recognizer, vad, settings, &mut KeepNothing).await
+}
+
+/// [`dictate`], with all the sound taken given to `keep` too.
+pub async fn dictate_kept(
     mut frames: mpsc::Receiver<Vec<i16>>,
     mut control: mpsc::UnboundedReceiver<Control>,
     events: mpsc::UnboundedSender<Event>,
     recognizer: Arc<dyn Recognizer>,
     vad: &dyn VadEngine,
     settings: &Settings,
+    keep: &mut dyn Keep,
 ) -> Result<Dictated, DictationError> {
     let cancel = CancellationToken::new();
     let _cancel_on_drop = cancel.clone().drop_guard();
     let (to_recognize, pieces) = mpsc::unbounded_channel();
     let (heard_tx, mut heard) = mpsc::unbounded_channel();
-    let worker = tokio::spawn(recognize_in_order(pieces, heard_tx, recognizer, cancel.clone()));
+    let worker = tokio::spawn(recognize_in_order(pieces, heard_tx, recognizer, settings.at_once, cancel.clone()));
     let mut text = Text { joiner: Joiner::new(settings.rules), language: None, settings, events: &events };
     let ceiling = samples(settings.ceiling);
     let mut intake = Intake {
         cutter: Cutter::new(vad, settings.cutting),
         to_recognize: Some(to_recognize),
         events: &events,
+        keep,
+        hears: false,
         taken: 0,
         level_due: 0,
+        level_of: (0.0, 0),
         ceiling,
         warn_at: ceiling.saturating_sub(samples(settings.warning)),
         warned: false,
     };
     let mut control_open = true;
+    // The first piece that could not be recognized: told at the end, when the person has said everything.
+    let mut failed: Option<String> = None;
+    let mut quiet_until = Instant::now() + NO_SOUND_YET;
 
     let mut ended = loop {
         tokio::select! {
@@ -240,19 +339,21 @@ pub async fn dictate(
                 Some(Control::Cancel) => return Err(DictationError::Cancelled),
                 None => control_open = false,
             },
-            said = heard.recv() => match said {
+            said = heard.recv(), if failed.is_none() => match said {
                 Some(Ok((said, forced))) => text.heard(said, forced),
-                Some(Err(error)) => return Err(DictationError::Recognition(error)),
-                None => {}
+                Some(Err(error)) => failed = Some(error),
+                None => failed = Some("the recognition stopped".into()),
             },
             frame = frames.recv() => match frame {
                 Some(pcm) => {
+                    quiet_until = Instant::now() + NO_SOUND;
                     if intake.take(&pcm) {
                         break Ended::Ceiling;
                     }
                 }
                 None => break Ended::MicrophoneClosed,
             },
+            _ = tokio::time::sleep_until(quiet_until) => break Ended::MicrophoneClosed,
         }
     };
 
@@ -269,7 +370,7 @@ pub async fn dictate(
     if ended == Ended::Finished {
         // The tail, by its sound, with a wall clock in case the microphone stalls.
         let mut left = samples(settings.tail);
-        let deadline = tokio::time::Instant::now() + settings.tail + Duration::from_millis(400);
+        let deadline = Instant::now() + settings.tail + Duration::from_millis(400);
         while left > 0 {
             tokio::select! {
                 order = control.recv(), if control_open => match order {
@@ -293,8 +394,9 @@ pub async fn dictate(
     }
     drop(frames);
     intake.close();
+    let _ = events.send(Event::Closed);
 
-    loop {
+    while failed.is_none() {
         tokio::select! {
             order = control.recv(), if control_open => match order {
                 Some(Control::Cancel) => return Err(DictationError::Cancelled),
@@ -303,10 +405,13 @@ pub async fn dictate(
             },
             said = heard.recv() => match said {
                 Some(Ok((said, forced))) => text.heard(said, forced),
-                Some(Err(error)) => return Err(DictationError::Recognition(error)),
+                Some(Err(error)) => failed = Some(error),
                 None => break,
             },
         }
+    }
+    if let Some(error) = failed {
+        return Err(DictationError::Recognition(error));
     }
     let _ = worker.await;
     let joined = text.joiner.text();
@@ -359,6 +464,37 @@ mod tests {
                 language_by: None,
                 words: Vec::new(),
             })
+        }
+
+        fn ready(&self) -> bool {
+            true
+        }
+    }
+
+    struct Kept(Arc<Mutex<Vec<i16>>>);
+
+    impl Keep for Kept {
+        fn take(&mut self, pcm: &[i16]) {
+            self.0.lock().unwrap().extend_from_slice(pcm);
+        }
+    }
+
+    /// Answers after a wait that is shorter for each next piece, and counts how many it was asked at a time.
+    struct Overtaking {
+        asked: AtomicUsize,
+        now: AtomicUsize,
+        most: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl Recognizer for Overtaking {
+        async fn recognize(&self, _: &[i16], _: u32, _: bool, _: &CancellationToken) -> anyhow::Result<Heard> {
+            let turn = self.asked.fetch_add(1, Ordering::SeqCst);
+            let now = self.now.fetch_add(1, Ordering::SeqCst) + 1;
+            self.most.fetch_max(now, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_secs(9 - turn as u64)).await;
+            self.now.fetch_sub(1, Ordering::SeqCst);
+            Ok(Heard { text: format!("Раз{turn}."), ..Heard::default() })
         }
 
         fn ready(&self) -> bool {
@@ -466,15 +602,114 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_recognition_failure_ends_the_dictation() {
-        let recognizer = Scripted::new(&[]);
-        let run = start(recognizer, Settings::default());
-        say(&run, [tone(1000), silence(700)].concat()).await;
+    async fn after_a_recognition_failure_the_person_speaks_on_and_all_the_sound_is_kept() {
+        let (frames, frames_rx) = mpsc::channel(1024);
+        let (control, control_rx) = mpsc::unbounded_channel();
+        let (events_tx, events) = mpsc::unbounded_channel();
+        let kept = Arc::new(Mutex::new(Vec::new()));
+        let mut keep = Kept(kept.clone());
+        let done = tokio::spawn(async move {
+            let settings = Settings::default();
+            dictate_kept(frames_rx, control_rx, events_tx, Scripted::new(&[]), &energy(), &settings, &mut keep).await
+        });
+        let run = Run { frames, control, events, done };
+        let sound = [tone(1000), silence(700), tone(900), silence(700)].concat();
+        say(&run, sound.clone()).await;
+        assert!(!run.done.is_finished(), "a piece failed, and the dictation listens on");
+        finish(&run).await;
+        drop(run.frames);
         let result = run.done.await.unwrap();
+        assert_eq!(*kept.lock().unwrap(), sound);
         assert!(
             matches!(result, Err(DictationError::Recognition(ref why)) if why.contains("not loaded")),
             "{result:?}"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pieces_recognized_together_come_back_in_the_order_they_were_said() {
+        for (at_once, most) in [(1, 1), (3, 3)] {
+            let recognizer = Arc::new(Overtaking { asked: 0.into(), now: 0.into(), most: 0.into() });
+            let (frames, frames_rx) = mpsc::channel(1024);
+            let (_control, control_rx) = mpsc::unbounded_channel();
+            let (events_tx, _events) = mpsc::unbounded_channel();
+            for _ in 0..5 {
+                for chunk in [tone(1000), silence(700)].concat().chunks(1600) {
+                    frames.send(chunk.to_vec()).await.unwrap();
+                }
+            }
+            drop(frames);
+            let settings = Settings { at_once, ..Settings::default() };
+            let dictated =
+                dictate(frames_rx, control_rx, events_tx, recognizer.clone(), &energy(), &settings).await.unwrap();
+            assert_eq!(dictated.text, "Раз0. Раз1. Раз2. Раз3. Раз4.");
+            assert_eq!(recognizer.most.load(Ordering::SeqCst), most);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_microphone_hears_from_its_first_real_sound_and_may_close_after_the_tail() {
+        let mut run = start(Scripted::new(&["Да."]), Settings::default());
+        say(&run, silence(400)).await;
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        while let Ok(event) = run.events.try_recv() {
+            assert!(!matches!(event, Event::Hearing), "a headset's zeros are not a sound yet");
+        }
+        say(&run, tone(900)).await;
+        finish(&run).await;
+        say(&run, tone(300)).await;
+        run.done.await.unwrap().unwrap();
+        let mut told = Vec::new();
+        while let Ok(event) = run.events.try_recv() {
+            match event {
+                Event::Hearing => told.push("hearing"),
+                Event::Finishing => told.push("finishing"),
+                Event::Closed => told.push("closed"),
+                Event::Text(_) => told.push("text"),
+                _ => {}
+            }
+        }
+        assert_eq!(told, ["hearing", "finishing", "closed", "text"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_level_is_of_all_the_sound_since_the_last_one() {
+        let mut run = start(Scripted::new(&[]), Settings::default());
+        // 10 ms frames: the loud ones never end a level's 50 ms.
+        for _ in 0..10 {
+            for frame in [tone(40), silence(10)].concat().chunks(160) {
+                run.frames.send(frame.to_vec()).await.unwrap();
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        let mut heard = Vec::new();
+        while let Ok(event) = run.events.try_recv() {
+            if let Event::Level(level) = event {
+                heard.push(level);
+            }
+        }
+        assert!(heard.len() > 5 && heard.iter().all(|&level| level > -30.0), "{heard:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_muted_microphone_is_taken_as_hearing_after_a_while() {
+        let mut run = start(Scripted::new(&[]), Settings::default());
+        say(&run, silence(1600)).await;
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        let mut hears = false;
+        while let Ok(event) = run.events.try_recv() {
+            hears |= event == Event::Hearing;
+        }
+        assert!(hears);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_microphone_that_went_away_finishes_with_what_was_said() {
+        let run = start(Scripted::new(&["Успел."]), Settings::default());
+        say(&run, tone(800)).await;
+        // The channel stays open and nothing comes: headphones switched off.
+        let dictated = run.done.await.unwrap().unwrap();
+        assert_eq!((dictated.text.as_str(), dictated.ended), ("Успел.", Ended::MicrophoneClosed));
     }
 
     #[tokio::test]

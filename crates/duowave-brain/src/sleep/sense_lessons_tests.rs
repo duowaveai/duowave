@@ -312,6 +312,7 @@ fn the_bounds_and_a_waiting_move_hold() {
             applied("seat:ru", -0.05, State::Applied),
             applied("seat:ru", -0.05, State::Applied),
         ],
+        ..Lessons::default()
     };
     assert_eq!(two(lessons.tuned(AGENT).unwrap()), two(0.94));
     assert_eq!(two(lessons.tuned("seat:ru").unwrap()), two(0.4), "0.5 less 0.15, kept at 0.4");
@@ -631,4 +632,96 @@ fn the_examples_stay_small() {
     assert!(block.contains("фраза номер 6") && !block.contains("фраза номер 0"), "{block}");
     bench.settings.set(&SENSE_LESSONS, &false, None).unwrap();
     assert!(window_examples(&bench.settings).is_none());
+}
+
+/// Stage А4 of docs/plans/sense-decision-models.md: a decision model's bar for `agent` comes from its own check, and
+/// the night's steps are counted over it, never under it; a new model on the small step starts with none of them.
+#[test]
+fn a_decision_model_s_checked_bar_is_the_base_the_night_moves_and_a_new_model_starts_anew() {
+    use crate::dialog::sense_models::{Checked, SenseModels, Small, CHECK_TIMES, SENSE_MODELS};
+    let bench = bench();
+    let step = |id: &str, key: &str, step: f32, state: State| Move {
+        id: id.into(),
+        key: key.into(),
+        step,
+        from: 0.0,
+        to: 0.0,
+        wrong: 0,
+        missed: 0,
+        decisions: 20,
+        night: "n0".into(),
+        state,
+    };
+    // A chat model on the small step: the code's 0.8 for Russian, as before.
+    assert_eq!(two(bar(&bench.settings, By::Small, "ru")), 0.8);
+    // A decision model whose check of `agent` in Russian set 0.88.
+    let check = Checked {
+        provider: "lab".into(),
+        model: "jev".into(),
+        lang: "ru".into(),
+        right: 54,
+        total: 54,
+        passed: true,
+        bar: Some(0.88),
+        times: Some(CHECK_TIMES),
+        ..Checked::default()
+    };
+    let small =
+        Small { provider: "lab".into(), model: "jev".into(), decides: true, check: Some(check), ..Small::default() };
+    let models = SenseModels { small: Some(small), ..SenseModels::default() };
+    bench.settings.set(&SENSE_MODELS, &models, None).unwrap();
+    assert_eq!(two(bar(&bench.settings, By::Small, "ru")), 0.88, "its check's bar");
+    assert_eq!(two(bar(&bench.settings, By::Small, "en")), 0.9, "another language: the code's");
+    assert_eq!(two(bar(&bench.settings, By::Model, "ru")), 0.5, "the seat's is untouched");
+    let found = bench.found();
+    assert_eq!(
+        found.base("small:ru").map(|(base, (low, high))| (two(base), two(low), two(high))),
+        Some((0.88, 0.88, 0.95))
+    );
+    assert_eq!((two(found.value("small:ru")), found.tuned("small:ru")), (0.88, None));
+    // The part off: the base still holds.
+    bench.settings.set(&SENSE_LESSONS, &false, None).unwrap();
+    assert_eq!(two(bar(&bench.settings, By::Small, "ru")), 0.88);
+    bench.settings.set(&SENSE_LESSONS, &true, None).unwrap();
+    // The night's steps go over the base: up within the bound, and never under the base.
+    let up = Lessons { moves: vec![step("t-1", "small:ru", 0.04, State::Applied)], ..Lessons::default() };
+    bench.settings.set(&SENSE_FOUND, &up, None).unwrap();
+    assert_eq!(two(bar(&bench.settings, By::Small, "ru")), 0.92);
+    let down = Lessons {
+        moves: vec![
+            step("t-2", "small:ru", -0.05, State::Applied),
+            step("t-3", "seat:ru", -0.05, State::Applied),
+            step("t-4", "small:en", 0.02, State::Proposed),
+            step("t-5", AGENT, 0.02, State::Applied),
+        ],
+        ..Lessons::default()
+    };
+    bench.settings.set(&SENSE_FOUND, &down, None).unwrap();
+    assert_eq!(two(bar(&bench.settings, By::Small, "ru")), 0.88, "a step down stops at the checked bar");
+    // A threshold at its base moves no further down, and starts counting again.
+    let mut counts = BTreeMap::from([("small:ru".to_string(), Count { decisions: 20, wrong: 0, missed: 9 })]);
+    assert!(moves(&mut counts, &bench.found(), "n1").is_empty());
+    assert_eq!(counts["small:ru"], Count::default());
+    // The view shows the base as the threshold's own value.
+    let view = serde_json::to_value(bench.part.view()).unwrap();
+    let shown = view["thresholds"].as_array().unwrap().iter().find(|one| one["key"] == "small:ru").cloned().unwrap();
+    assert_eq!((shown["code"].as_f64(), shown["min"].as_f64()), (Some(0.88), Some(0.88)), "{shown}");
+
+    // A new model on the small step: the small step's moves and counts go, the rest stays.
+    let mark = Mark {
+        counts: BTreeMap::from([
+            ("small:ru".to_string(), Count { decisions: 7, wrong: 2, missed: 0 }),
+            ("seat:ru".to_string(), Count { decisions: 5, wrong: 1, missed: 0 }),
+        ]),
+        counts_before: BTreeMap::from([("small:en".to_string(), Count { decisions: 3, wrong: 0, missed: 1 })]),
+        ..Mark::default()
+    };
+    bench.settings.set(&SENSE_LESSONS_MARK, &mark, None).unwrap();
+    assert_eq!(forget_small(&bench.settings), 2, "the applied one and the one that waited");
+    let left: Vec<String> = bench.found().moves.iter().map(|one| one.key.clone()).collect();
+    assert_eq!(left, vec!["seat:ru".to_string(), AGENT.to_string()]);
+    let mark = bench.part.mark();
+    assert_eq!(mark.counts.keys().collect::<Vec<_>>(), vec!["seat:ru"]);
+    assert!(mark.counts_before.is_empty());
+    assert_eq!(forget_small(&bench.settings), 0, "once");
 }

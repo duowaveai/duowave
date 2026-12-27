@@ -83,6 +83,55 @@ impl ComputerHome for Computer {
         })
     }
 
+    fn voice_plan<'a>(&'a self, parts: &'a Parts, request: &'a Value) -> BoxFuture<'a, Option<Value>> {
+        Box::pin(async move {
+            if !self.models.has_own_speech() {
+                return None;
+            }
+            let request = serde_json::from_value(request.clone()).ok()?;
+            let plan = crate::home_server::voice_plan::plan(
+                &parts.characters,
+                &self.voice_lab,
+                &self.models,
+                &parts.identity,
+                &request,
+            );
+            serde_json::to_value(plan.await).ok()
+        })
+    }
+
+    fn voice_room<'a>(&'a self, engine: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async move {
+            if !self.models.has_own_speech() {
+                return Ok(());
+            }
+            crate::home_server::voice_plan::check_room(&self.voice_lab, engine).await
+        })
+    }
+
+    fn take_voice_model<'a>(
+        &'a self,
+        parts: &'a Parts,
+        character: &'a str,
+        engine: &'a str,
+        actor: Option<Actor>,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async move {
+            if !self.models.has_own_speech() {
+                return Ok(());
+            }
+            parts.characters.name_engine(character, engine)?;
+            if parts.characters.active_id().as_deref() != Some(character) {
+                return Ok(());
+            }
+            // The one who answers now moves to it at once: downloaded first when it is not here. The word stays. Where a
+            // model is chosen, little memory was said before the press (`ramFits`).
+            let body =
+                crate::characters::ChooseBody { install: true, anyway: true, word: Some(false), ..Default::default() };
+            parts.characters.choose(character, body, true, actor).await.map(|_| ())
+        })
+    }
+
     fn join_station<'a>(&'a self, station: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
         Box::pin(super::ear::join_station(&self.station_gateway, &self.events, station))
     }

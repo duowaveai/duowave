@@ -1,6 +1,6 @@
 {
   "language": "id",
-  "version": 17,
+  "version": 19,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -35,7 +35,18 @@
     "asked": " Diminta: {asks}.",
     "ask": "\"{text}\"",
     "added": "+ ",
-    "ack": ["Baik.", "Oke.", "Siap.", "Dicatat.", "Mengerti.", "Sip.", "Baik, saya tambahkan."],
+    "ack": ["Baik.", "Oke.", "Siap.", "Dicatat.", "Baik, saya perhitungkan.", "Mengerti, saya kerjakan begitu."],
+    "ack_more": [
+      "Baik, saya masukkan juga. Nanti saya kabari kalau sudah siap.",
+      "Mengerti, saya perhitungkan di langkah berikutnya.",
+      "Oke, saya selesaikan langkah ini dulu, lalu langsung saya perhitungkan.",
+      "Baik, saya tambahkan ke yang sedang saya kerjakan.", "Baik, saya tambahkan, sebentar lagi saya kembali."
+    ],
+    "ack_later": [
+      "Saya sedang mengerjakan hal lain, sebentar lagi saya kembali dengan jawabannya.",
+      "Baik, pertanyaan ini saya tambahkan dan saya jawab sebentar lagi.",
+      "Itu juga saya lihat. Jawabannya menyusul sebentar lagi.", "Perlu waktu sebentar, nanti saya jawab juga."
+    ],
     "awaiting": "- Menunggu jawaban [{label}]: {face} \"{title}\" — siap {ago} yang lalu, {said}.",
     "unfinished": "- Belum selesai [{label}]: {face} \"{title}\" — {ago} yang lalu, {said}; ditanya apakah dilanjutkan.",
     "interrupted": "- Terputus [{label}]: {face} \"{title}\" — {ago} yang lalu DuoWave dimulai ulang; bisa dilanjutkan kalau diminta.",
@@ -77,7 +88,13 @@
     "say": {
       "started": "Membuatnya: {title}. Kira-kira satu menit. Ada yang mau ditambahkan?",
       "started_first": "Membuatnya: {title}. Kira-kira satu menit. Kamu bisa menambah detail sambil jalan. Ada yang mau ditambahkan?",
-      "noted": "Akan kutambahkan ke «{title}».",
+      "noted": [
+        "Akan kutambahkan ke «{title}».", "Baik, saya masukkan ke «{title}».", "Mengerti, ini untuk «{title}»."
+      ],
+      "noted_later": [
+        "Baik, pertanyaan ini saya tambahkan ke «{title}» dan saya jawab sebentar lagi.",
+        "Ini pertanyaan untuk «{title}». Jawabannya menyusul sebentar lagi."
+      ],
       "noted_after": "Akan kutambahkan ke \"{title}\". {system} membacanya setelah menjawab.",
       "placed": "Masuk ke rencana: {entry}.",
       "taken_out": "Dikeluarkan dari rencana: {entry}.",
@@ -89,6 +106,7 @@
       "ready": "{title}: siap.",
       "nothing": "Sekarang tidak ada yang sedang dikerjakan.",
       "stopped": "Dihentikan: {title}.",
+      "stops_next": "Akan berhenti di langkah berikutnya: {title}.",
       "held": "Ditahan: {title}.",
       "held_at": "{title}: ditahan, {done} dari {total} selesai.",
       "cut": "{title}: pekerjaan terputus.",
@@ -110,10 +128,16 @@
       "not_copied": "Baik, tanpa salinan.",
       "gone": "\"{title}\" sudah tidak ada — dihapus. Bikin lagi?",
       "not_remade": "Baik, tidak kubuat.",
+      "meant": "Itu untuk \"{title}\"?",
+      "not_meant": "Baik, tidak kutambahkan.",
       "unchanged_line": "{title}: tidak ada yang berubah. Mau dikerjakan apa?",
       "desk_later": "Masih kubuat — akan kutaruh di meja kalau sudah siap.",
       "enough": "Hal baru lewat suara sudah cukup untuk hari ini: sisanya bisa dibuat di bengkel panel.",
-      "queued_next": "Ada yang lain sedang dibuat — ini menyusul: {title}.",
+      "queued_next": [
+        "Saya selesaikan dulu yang sekarang, lalu saya kerjakan ini: {title}.",
+        "Baik, masuk antrean: {title}. Saya mulai begitu ada tempat.",
+        "Saya sedang mengerjakan hal lain, sebentar lagi saya kembali ke ini: {title}."
+      ],
       "queued_in": "Dimulai dalam {in}: {title}.",
       "waiting": "{title}: dalam antrean, akan dimulai sendiri.",
       "similar": "Ubah \"{title}\" — atau bikin yang baru?",
@@ -190,7 +214,6 @@
       "face": "pekerjaan latar",
       "fine": "Baik.",
       "started": "Dimulai: {title}. Kuberitahu kalau sudah siap.",
-      "queued": "{title}: dalam antrean, pekerjaan lain sedang berjalan. Kuberitahu kalau sudah siap.",
       "paid": "Proses ini berbayar: {title}. Tetap dijalankan?",
       "not_run": "Baik, tidak dijalankan.",
       "task_started": "Dimulai: {title}. Kuberitahu kalau sudah siap.",
@@ -216,8 +239,7 @@
       "ask_found": "Folder «{folder}\" kutemukan sendiri. Bekerja di sana?",
       "found_hidden": "Baik, folder «{folder}» tidak kukulkan lagi.",
       "started": "Kualihkan ke kerja di folder «{folder}»: \"{title}\". Kuberitahu kalau sudah siap.",
-      "queued": "\"{title}\": dalam antrean — kerja di folder lain sedang berjalan. Kuberitahu kalau sudah siap.",
-      "again": "Kuserahkan ke agen: {title}. Kuberitahu kalau sudah selesai.",
+      "again": "Kulanjutkan: {title}. Kuberitahu kalau sudah selesai.",
       "reads": "membaca {what}",
       "edits": "mengedit {what}",
       "runs": "menjalankan {what}",
@@ -232,7 +254,7 @@
       "prepares": "menyiapkan salinan kerja",
       "checks": "memeriksa: {what}",
       "hands": "menyimpan cabang",
-      "begins": "menjalankan agen",
+      "begins": "mulai mengerjakan",
       "waits_until": "menunggu batas sampai {until}",
       "waits": "menunggu batas",
       "limit_q_until": "Batas {agent} habis sampai {until}: tunggu atau berhenti?",
@@ -288,6 +310,11 @@
       "plan_q": "Rencana untuk «{title}»: {plan} Kujalankan?",
       "plan_go": "Kujalankan sesuai rencana.",
       "waits_plan": "menunggu persetujuan rencana",
+      "signin_q": "{agent} minta masuk, «{title}» menunggu. Buka halaman masuk di komputer?",
+      "signin_open": "Membuka halaman masuk di komputer. Masuk di sana, lalu tugas berlanjut sendiri.",
+      "signin_failed": "Halaman masuk tidak terbuka. Masuk lewat programnya di komputer.",
+      "signin_waiting": "Kutunggu. Tugas berlanjut sendiri setelah kamu masuk.",
+      "waits_signin": "menunggu masuk",
       "way_review": ["\\b(?:dengan review|dan review|dan cek ulang|dengan pengecekan)\\b"],
       "way_plan": ["\\b(?:rencanakan dulu|pakai rencana|dengan rencana|buat rencananya dulu)\\b"],
       "resume_prompt": "Lanjutkan pekerjaan dari tempat kamu berhenti.",
@@ -303,7 +330,7 @@
       "untitled": "Kerja",
       "commits": ["commit"],
       "then": ["lalu", "kemudian", "setelah itu"],
-      "give": ["berikan", "serahkan", "pilih", "lempar ke"]
+      "give": ["berikan", "serahkan", "pilih", "lempar ke", "biarkan", "suruh", "minta"]
     },
     "rules": {
       "status": [
@@ -469,18 +496,127 @@
       "no_place": "{system} tidak punya proyek untuk folder «{folder}».",
       "add_or_new": "Tambahkan ke «{title}» atau mulai yang baru?",
       "given": "Kuserahkan ke {system}: «{title}». Kuberitahu kalau sudah selesai.",
-      "handed": "Saya teruskan ke agen.",
-      "handed_away": "Agen utama sedang tidak tersedia. Saya teruskan ke agen sederhana.",
-      "handed_at": "Saya akan meneruskan ke agen {when}.",
+      "handed": "Sedang saya kerjakan.",
+      "handed_at": "Saya mulai {when}.",
       "starts_at": "Dimulai {when}",
       "quick": "Orang itu menekan «Jawab cepat» pada {label}: jawab sendiri kalimat ini di sini, singkat, tanpa agen; jangan memulai pekerjaan apa pun di giliran ini.",
       "handback": "Jawabannya di sini, tanpa agen.",
       "follows": "Kusalimkan ke {system} untuk «{title}». Kuberitahu kalau dia menjawab.",
       "agent_to": "agen",
       "agent_admin_only": "Hanya admin rumah yang bisa memberi tugas ke agen.",
+      "off": "{system} sedang dimatikan. Kamu bisa menyalakannya di pengaturan.",
+      "off_ask": "{system} sedang dimatikan. Kamu bisa menyalakannya di pengaturan. Kukerjakan tanpa {system}?",
+      "off_kept": "Baik, tidak kukerjakan.",
       "voice_no_agent": "Agen tidak bisa diberi tugas lewat suara. Kamu bisa mengizinkannya di panel, di “Orang dan akses”.",
       "voice_no_folder": "Lewat suara, agen hanya bisa diberi tugas tanpa folder. Kerja di folder diizinkan di panel.",
       "voice_no_permission": "Ini tidak bisa diizinkan ke agen lewat suara. Harus lewat ketukan di panel."
+    },
+    "allow": {
+      "yes": [
+        "ya", "iya", "yoi", "yap", "boleh", "oke", "ok", "okay", "baik", "baiklah", "tentu", "tentu saja",
+        "silakan", "setuju", "saya setuju", "benar", "betul", "tepat", "lakukan", "lakukan saja", "kerjakan",
+        "ayo", "konfirmasi", "saya konfirmasi", "dikonfirmasi", "izinkan", "saya izinkan", "diizinkan",
+        "saya mengizinkan", "sah", "tidak masalah", "nggak masalah", "kenapa tidak"
+      ],
+      "no": [
+        "tidak", "nggak", "enggak", "gak", "tak", "bukan", "jangan", "tidak usah", "nggak usah", "tidak perlu",
+        "tidak boleh", "batal", "batalkan", "stop", "berhenti", "hentikan", "tolak", "saya tolak", "dilarang",
+        "tunggu", "nanti", "nanti saja", "lain kali", "biarkan", "berubah pikiran"
+      ],
+      "beside": [
+        "nah", "jadi", "kalau begitu", "sekarang", "langsung", "segera", "tolong", "itu", "ini", "yang", "dia",
+        "mereka", "saya", "aku", "kamu", "anda", "kita", "terima kasih", "dan", "saja", "sekali", "satu kali",
+        "dong", "deh", "lah", "bisa", "ke", "untuk"
+      ],
+      "money": {
+        "say": "ya, bayar",
+        "words": [
+          "bayar", "bayarkan", "bayarlah", "bayar saja", "dibayar", "membayar", "saya bayar", "pembayaran",
+          "pembayarannya", "konfirmasi pembayaran", "saya konfirmasi pembayaran", "izinkan pembayaran",
+          "setujui pembayaran", "lakukan pembayaran", "beli", "belikan", "beli saja", "membeli", "pembelian",
+          "konfirmasi pembelian", "pesan", "pesankan", "pesan saja", "pesanan", "buat pesanan", "booking",
+          "pakai kartu", "dengan kartu", "tagihan", "tagihannya", "tiket", "tiketnya"
+        ]
+      },
+      "delete": {
+        "say": "ya, hapus",
+        "words": [
+          "hapus", "hapuskan", "hapus saja", "hapuslah", "dihapus", "menghapus", "konfirmasi penghapusan",
+          "penghapusan", "buang", "buang saja", "singkirkan", "bersihkan", "kosongkan", "ke tempat sampah",
+          "tempat sampah", "file", "filenya", "berkas", "berkasnya"
+        ]
+      },
+      "outside": {
+        "say": "ya, kirim",
+        "words": [
+          "kirim", "kirimkan", "kirim saja", "kirimlah", "dikirim", "mengirim", "konfirmasi pengiriman",
+          "pengiriman", "terbitkan", "publikasikan", "posting", "posting saja", "unggah", "bagikan",
+          "bagikan saja", "balas", "jawab", "sampaikan", "email", "emailnya", "surat", "suratnya", "pesannya",
+          "postingan", "postingannya"
+        ]
+      },
+      "locks": {
+        "say": "ya, buka",
+        "words": [
+          "buka", "bukakan", "buka saja", "bukalah", "dibuka", "membuka", "buka kunci", "buka kuncinya",
+          "tutup", "tutup saja", "kunci", "kunci saja", "matikan alarm", "nyalakan alarm", "biarkan masuk",
+          "persilakan masuk", "pintu", "pintunya", "kuncinya", "gerbang", "gerbangnya", "garasi", "garasinya",
+          "alarm"
+        ]
+      },
+      "camera": {
+        "say": "ya, nyalakan",
+        "words": [
+          "nyalakan", "nyalakan saja", "hidupkan", "aktifkan", "mulai rekam", "rekam", "rekam saja", "merekam",
+          "rekaman", "tunjukkan", "perlihatkan", "ambil foto", "foto", "potret", "lihat", "kamera", "kameranya",
+          "mikrofon", "mikrofonnya", "video", "videonya"
+        ]
+      },
+      "access": {
+        "say": "ya, izinkan akses",
+        "words": [
+          "izinkan akses", "izinkan aksesnya", "saya izinkan akses", "beri akses", "berikan akses",
+          "kasih akses", "saya beri akses", "buka akses", "setujui akses", "akses diizinkan", "akses",
+          "aksesnya", "hubungkan", "sambungkan", "biarkan masuk"
+        ]
+      },
+      "command": {
+        "say": "ya, jalankan",
+        "words": [
+          "jalankan", "jalankan saja", "dijalankan", "menjalankan", "eksekusi", "eksekusi saja", "mulai",
+          "luncurkan", "perintah", "perintahnya", "skrip", "skripnya"
+        ]
+      },
+      "computer": {
+        "say": "ya, lanjutkan",
+        "words": [
+          "lanjutkan", "lanjut", "lanjut saja", "teruskan", "jalankan", "jalankan saja", "eksekusi", "mulai",
+          "klik", "klik saja", "tekan", "tekan saja", "perintah", "perintahnya"
+        ]
+      },
+      "run": {
+        "say": "ya, mulai",
+        "words": [
+          "mulai", "mulai saja", "mulailah", "jalankan", "jalankan saja", "dijalankan", "luncurkan", "eksekusi",
+          "bayar", "bayar saja", "beli", "buat", "buatkan", "hasilkan"
+        ]
+      },
+      "raise": {
+        "say": "ya, tambah",
+        "words": [
+          "tambah", "tambahkan", "tambah lagi", "tambah saja", "tambah uang", "tambah anggaran",
+          "tambah budget", "naikkan", "naikkan anggaran", "naikkan budget", "naikkan budgetnya", "tingkatkan",
+          "top up", "bayar", "bayar saja", "lagi", "anggaran", "anggarannya", "budget", "budgetnya", "uang"
+        ]
+      },
+      "name_it": "Katakan “{say}” atau tekan “Izinkan”.",
+      "on_screen": "Jawab di layar.",
+      "look": "Ini pertanyaannya. Katakan sekali lagi.",
+      "noise": "Ada suara di dekat sini. Katakan sekali lagi saat hening atau tekan “Izinkan”.",
+      "must_read": "Perintah harus dilihat dulu. Jawab di layar.",
+      "payment": "Pembayaran tidak bisa diizinkan dengan suara di speaker. Jawab di layar.",
+      "press": "Tekan “Izinkan”: ponsel akan meminta wajah, sidik jari, atau kode.",
+      "elsewhere": "Dari sini tidak bisa diizinkan. Jawab di rumah, di jendela DuoWave."
     },
     "handoff": {
       "task": "Tugasnya, seperti diberikan orangnya:",
@@ -648,6 +784,18 @@
     "brief": "File yang dilampirkan di chat (baca sampai habis):",
     "units": ["KB", "MB", ","]
   },
+  "marks": {
+    "page": "hlm. {n}",
+    "cell": "sel {cell}",
+    "cells": "sel {from}–{to}",
+    "sheet": "lembar “{sheet}”",
+    "doing": "Mengerjakan perubahan: {count}.",
+    "title": "Perubahan: {title}",
+    "title_several": "Perubahan di file: {count}",
+    "ended": "{count} dari {of} selesai.",
+    "ended_asks": "Menunggu jawaban Anda: {count}.",
+    "ended_left": "Belum dikerjakan: {count}."
+  },
   "screen": {
     "calls": [
       "di komputer",
@@ -696,7 +844,11 @@
     "unavailable": "Kontrol layar sedang tidak tersedia.",
     "empty": "Tidak ada yang perlu dilakukan di layar: perintahnya kosong.",
     "started": "Saya kerjakan di layar.",
-    "queued": "Saya kerjakan di layar setelah perintah yang sekarang.",
+    "queued": [
+      "Saya kerjakan di layar setelah perintah yang sekarang.",
+      "Baik, perintah ini saya selesaikan dulu, lalu yang berikutnya.",
+      "Saya selesaikan dulu yang di layar, lalu langsung saya kerjakan ini."
+    ],
     "instant_opened": "Membuka \"{app}\".",
     "instant_done": "Selesai.",
     "doing": "Sekarang: {line}.",

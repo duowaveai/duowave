@@ -148,5 +148,17 @@ pub fn ours(
 /// («Управление экраном» hears what its own key opened, and «На компьютере …», docs/plans/touch.md, touch-voice.md).
 pub fn door(app: &App, talk: Arc<dyn Thinking>) -> Arc<Switch> {
     let switch = Switch::with_parts(talk, app.thinking.clone(), app.settings.clone(), app.own_parts.clone());
-    Arc::new(switch.placing(places(&app.chat, &app.access)))
+    let switch = switch.placing(places(&app.chat, &app.access)).planning(planner(&app.thinking));
+    Arc::new(switch.asking(app.talk.sense()))
+}
+
+/// One reading for a phrase (docs/plans/sense-decision-models.md, stage Б2): our Thinking plans the questions its
+/// turn will ask «Чутьё» as the phrase comes through a door, before anyone is asked.
+pub fn planner(thinking: &Arc<OurThinking>) -> crate::thinking::Planner {
+    let thinking = Arc::downgrade(thinking);
+    Arc::new(move |phrase, ours, screen| {
+        if let Some(thinking) = thinking.upgrade() {
+            thinking.plan(phrase, ours, screen);
+        }
+    })
 }

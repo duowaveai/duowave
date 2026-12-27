@@ -5,6 +5,7 @@
 pub mod availability;
 pub mod build;
 pub mod capabilities;
+pub mod danger;
 pub mod events;
 pub mod folders;
 pub mod helpers;

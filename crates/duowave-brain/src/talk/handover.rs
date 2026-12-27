@@ -3,8 +3,10 @@
 //!
 //! - It picks the home's agent (§4): the first ready in «Кто берёт задачи», the agent named, or the project's leader.
 //! - It begins the work with the phrase (`begin_anywhere`): the passport and the note of an agent away go with it there.
-//! - It gives the line to say, from the talk pack in the phrase's language, with no gender: «Передаю агенту.», or,
-//!   past the first agent away, «Основной агент сейчас недоступен. Передаю простому агенту.».
+//! - It gives the line to say, from the talk pack in the phrase's language, with no gender: the matter in
+//!   the words of the model that gave it away («Смотрю, какие синтезаторы сейчас можно купить.»), else «Работаю над
+//!   этим.» (docs/plans/chat-flow.md, section 1). The person is not told that an agent does it; which one is on the
+//!   task's page.
 //! - It writes `route` (rule 4): who took the task and why (`first`, `named`, `leader` — the project's leader,
 //!   docs/plans/projects-board.md §7; `away` is written by `begin_anywhere`).
 //! - It keeps the phrase while the work goes, for the two buttons under it (decision 9): «Ответить быстро» stops the
@@ -17,6 +19,7 @@ use duowave_base::course;
 
 use super::address::More;
 use super::due;
+use super::lanes::Lanes;
 use super::systems::Begin;
 use super::work_tools::Refusal;
 use super::works::{Asked, End, Work, WorkResult, SHOWS};
@@ -79,7 +82,7 @@ pub struct SaidWith {
 #[derive(Debug, Clone)]
 pub struct Handed {
     pub work: Work,
-    /// The line to say: «Передаю агенту.»
+    /// The line to say: the matter in the model's words, or «Работаю над этим.»
     pub said: String,
     /// The first agent was away: another took it.
     pub away: bool,
@@ -97,14 +100,14 @@ pub struct Handovers {
     /// A phrase given back and sent again, and the request it became: the chat already has the person's line, so the
     /// request writes only the answer (no phrase twice).
     again: Mutex<Vec<(String, u64, Option<String>)>>,
-    /// The device whose phrase was given back, when, and the work given back: its face answers that phrase itself,
+    /// A phrase given back, by its lane (`Origin::lane`), and the work given back: the face answers that phrase itself,
     /// briefly — its picture says so and its toolbox has no works —, and the hand-over tool gives nothing away on it
-    /// (the hand checks of 09.12, finding 8, and of 11.12, finding 14). The device's next phrase ends it.
-    quick: Mutex<HashMap<String, (u64, String)>>,
-    /// «Чутьё»'s word on a device's phrase it left to the face: the phrase is the face's (`self`, `think`), or «Чутьё»
-    /// leaned to the agent under the bar. The face's picture says which (the hand check of 11.12, finding 13; the
-    /// re-check, N43).
-    judged: Mutex<HashMap<String, Judged>>,
+    /// (the hand checks of 09.12, finding 8, and of 11.12, finding 14). The lane's next phrase ends it.
+    quick: Lanes<String>,
+    /// «Чутьё»'s word on a phrase it left to the face, by the phrase's lane: the phrase is the face's (`self`, `think`),
+    /// or «Чутьё» leaned to the agent under the bar. The face's picture says which (the hand check of 11.12, finding 13;
+    /// the re-check, N43).
+    judged: Lanes<Judged>,
     /// The works «Ответить быстро» stops, and when: their stop ends them given back (`End::Handback`), a quick answer,
     /// not a stop (the hand check of 11.12, finding 15).
     handing_back: Mutex<HashMap<String, u64>>,
@@ -126,6 +129,46 @@ pub enum Lean {
     Face { corrections: Vec<String> },
     /// `agent` under the bar: the face keeps the phrase, and may hand it over after a tool that failed.
     Agent { bar: f32 },
+}
+
+/// The first phrase is no longer than this.
+const FIRST_WORDS: usize = 160;
+
+/// The word for an agent in the product's languages: in most by a part of it, in two whole.
+const AGENT_PARTS: [&str; 6] = ["agent", "агент", "ahente", "एजेंट", "এজেন্ট", "ایجنٹ"];
+const AGENT_WORDS: [&str; 4] = ["agen", "ajan", "ajana", "ajanı"];
+
+/// What the model that gave the task away says to the person at once (docs/plans/chat-flow.md, section 1): one short
+/// sentence that names the matter. None when it said nothing, or something else than that — several lines, a question, a
+/// text too long, another language than the phrase's, words about an agent when the person's own (`task`) had none —: then
+/// the plain words are said.
+pub(super) fn first_words(says: Option<&str>, task: &str, language: &str) -> Option<String> {
+    let says = says?.trim().trim_matches(['«', '»', '"', '“', '”', '„']).trim();
+    let fits = says.chars().count() <= FIRST_WORDS && says.chars().filter(|c| c.is_alphabetic()).count() > 2;
+    let plain = !says.contains(['\n', '`', '*', '[', '{', '<']) && !says.contains("://");
+    if !fits || !plain || says.ends_with(['?', '？', '؟', ':']) {
+        return None;
+    }
+    // In the language of the person's phrase, or not at all: a small model told a Russian phrase «Making two more
+    // files.» (finding 36 of the hand checks of 27.12).
+    if crate::locale::phrase::other_than(says, language).is_some() {
+        return None;
+    }
+    let names = |text: &str| {
+        let text = text.to_lowercase();
+        let whole = text.split(|c: char| !c.is_alphabetic()).any(|word| AGENT_WORDS.contains(&word));
+        whole || AGENT_PARTS.iter().any(|part| text.contains(part))
+    };
+    if names(says) && !names(task) {
+        return None;
+    }
+    let ended = says.ends_with(['.', '!', '…', '।', '۔']);
+    let stop = match language {
+        "hi" | "bn" => "।",
+        "ur" => "۔",
+        _ => ".",
+    };
+    Some(if ended { says.to_string() } else { format!("{says}{stop}") })
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -203,12 +246,12 @@ impl TalkLayer {
         about: Option<String>,
         asked: Asked,
     ) -> Result<Handed, Refusal> {
-        self.give(origin, task, More { title, named, why, about, asked, said: None })
+        self.give(origin, task, More { title, says: None, named, why, about, asked, said: None })
     }
 
     /// The hand-over with all that came with the words.
     pub fn give(&self, origin: Origin, task: &str, more: More<'_>) -> Result<Handed, Refusal> {
-        let More { title, named, why, about, asked, said: with } = more;
+        let More { title, says, named, why, about, asked, said: with } = more;
         let said_in = pack::of(self.lang_of_origin(&origin));
         let words = &said_in.work.system;
         if let Some(refused) = self.may_not_give(&origin) {
@@ -229,15 +272,19 @@ impl TalkLayer {
             (None, None, Some(leader)) => (leader.clone(), "leader"),
             (None, None, None) => {
                 let first = home.agent.as_ref().map(|agent| agent.id.clone());
-                (first.ok_or_else(|| Refusal::Failed("no agent".into()))?, "first")
+                let none = || match home.skipped.is_empty() {
+                    true => Refusal::Failed("no agent".into()),
+                    false => Refusal::Said(crate::tr!(works::agent_is_busy)),
+                };
+                (first.ok_or_else(none)?, "first")
             }
         };
         let away = how == "first" && !home.skipped.is_empty();
-        // The files of the message it was given from: their places, the agent reads them whole
-        // (docs/plans/chat-attach.md, 3.4). And what its words may point at: the talk just before them. Nobody spoke
+        // The files of the message it was given from, and those the model named for the task: their places, the agent
+        // reads them whole (docs/plans/chat-attach.md, 3.4 and 9). And what its words may point at: the talk just before them. Nobody spoke
         // before a start of the agent's own.
         let SaidWith { files, before } = with.unwrap_or_else(|| SaidWith {
-            files: self.files_for_work(&origin.device),
+            files: self.files_with(&origin),
             before: (why != Why::Background).then(|| self.said_before(&origin)).flatten(),
         });
         let brief = super::attach::brief_with(task, &files, said_in);
@@ -245,7 +292,7 @@ impl TalkLayer {
         // the phrase itself; the face hands its own brief, and the device's phrase is the person's.
         let said = match why {
             Why::Sense | Why::Named | Why::Tap => Some(task.trim().to_string()),
-            Why::Face => self.works.phrase_now(&origin.device).or_else(|| Some(task.trim().to_string())),
+            Why::Face => self.works.phrase_of(&origin).or_else(|| Some(task.trim().to_string())),
             Why::Background => None,
         };
         // A project tied to a work folder (docs/plans/projects-board.md, §11): its tasks get that folder.
@@ -255,8 +302,7 @@ impl TalkLayer {
         // The face's time only as the person said it (due::said_in): one the model made up is let go, never waited for
         // (the hand check of 11.12, «найти фильм на вечер» waited a minute). A start of the agent's own has no phrase.
         if let Some(when) = asked.when.clone() {
-            let phrase =
-                self.works.phrase_now(&origin.device).or_else(|| said.clone()).filter(|_| why != Why::Background);
+            let phrase = self.works.phrase_of(&origin).or_else(|| said.clone()).filter(|_| why != Why::Background);
             if phrase.is_some_and(|phrase| !due::said_in(&when, &phrase)) {
                 tracing::info!(target: "talk", "the face's time «{when}» is not in the phrase: let go");
                 asked.when = None;
@@ -288,17 +334,17 @@ impl TalkLayer {
         }
         // «Ответить быстро» gives back the person's phrase, not the brief (the hand check of 09.12, finding 8).
         let text = said.unwrap_or_else(|| task.trim().to_string());
-        self.handovers.keep(&work.id, Handover { text, origin: origin.clone(), about, at: now_ms() });
+        let handover = Handover { text: text.clone(), origin: origin.clone(), about, at: now_ms() };
+        self.handovers.keep(&work.id, handover);
         tracing::info!(target: "talk", "{}: handed over to {system} ({}), {}", work.id, why.as_str(), if away { "the first away" } else { "first" });
         let said = match work.due_at.filter(|_| work.state.queued()) {
             Some(due_at) => {
                 let when = due::when_words(self.lang_of_work(&work), due_at, now_ms(), zone);
                 pack::fill(words.handed_at, &[("when", &when)])
             }
-            None if away => words.handed_away.to_string(),
             // Another run of its task goes: this one waits for its end.
-            None if work.state.queued() => pack::fill(said_in.work.say.queued_next, &[("title", &work.title)]),
-            None => words.handed.to_string(),
+            None if work.state.queued() => self.said_waiting(&work, None, said_in.language),
+            None => first_words(says, &text, said_in.language).unwrap_or_else(|| words.handed.to_string()),
         };
         Ok(Handed { work, said, away, began: true })
     }
@@ -388,7 +434,7 @@ impl TalkLayer {
             }
         };
         if let Some(about) = &handover.about {
-            if let Some(journal) = crate::sense::home().journal() {
+            if let Some(journal) = self.sense().journal() {
                 journal.outcome(crate::sense::Kind::Agent, about, if fast { "fast" } else { "cancelled" });
             }
         }
@@ -433,26 +479,29 @@ impl TalkLayer {
         self.handovers.given_back(text)
     }
 
-    /// The device's phrase is one given back from `work` (`Some`), or a new one (`None`): see `quick_on`.
-    pub fn answer_quickly(&self, device: &str, work: Option<String>) {
-        let mut marks = lock(&self.handovers.quick);
-        let now = now_ms();
-        marks.retain(|_, (at, _)| now.saturating_sub(*at) < BACK_MS);
+    /// Whether the phrase is one given back by «Ответить быстро», asked without taking it: a reading planned at the
+    /// door has no question of «сам или агенту» for it.
+    pub fn is_given_back(&self, text: &str) -> bool {
+        let (text, now) = (text.trim(), now_ms());
+        lock(&self.handovers.back).iter().any(|(said, at, _)| said == text && now.saturating_sub(*at) < BACK_MS)
+    }
+
+    /// The lane's phrase is one given back from `work` (`Some`), or a new one (`None`): see `quick_on`.
+    pub fn answer_quickly(&self, lane: &str, work: Option<String>) {
         match work {
-            Some(work) => marks.insert(device.to_string(), (now, work)),
-            None => marks.remove(device),
-        };
+            Some(work) => self.handovers.quick.put(lane, work),
+            None => self.handovers.quick.clear(lane),
+        }
     }
 
-    /// The device's phrase was given back to the face: it is not handed over again.
-    pub fn quick_on(&self, device: &str) -> bool {
-        self.quick_work(device).is_some()
+    /// The lane's phrase was given back to the face: it is not handed over again.
+    pub fn quick_on(&self, lane: &str) -> bool {
+        self.quick_work(lane).is_some()
     }
 
-    /// The work the device's phrase was given back from by «Ответить быстро», while the face answers it.
-    pub fn quick_work(&self, device: &str) -> Option<String> {
-        let marks = lock(&self.handovers.quick);
-        marks.get(device).filter(|(at, _)| now_ms().saturating_sub(*at) < BACK_MS).map(|(_, work)| work.clone())
+    /// The work the lane's phrase was given back from by «Ответить быстро», while the face answers it.
+    pub fn quick_work(&self, lane: &str) -> Option<String> {
+        self.handovers.quick.get(lane)
     }
 
     /// The request is a phrase given back and sent again: the chat writes no person's line for it.
@@ -460,19 +509,61 @@ impl TalkLayer {
         self.handovers.said_again(text, request)
     }
 
-    /// «Чутьё» left the device's phrase `text` to the face, at `p`, leaning as `lean`. None: it said nothing of the
-    /// device's newest phrase (no answer, a late one, a hand-over), and an earlier word does not stand for it.
-    pub fn judged(&self, device: &str, text: &str, judged: Option<(f32, Lean)>) {
-        let mut kept = lock(&self.handovers.judged);
+    /// «Чутьё» left the lane's phrase `text` to the face, at `p`, leaning as `lean`. None: it said nothing of the lane's
+    /// newest phrase (no answer, a late one, a hand-over), and an earlier word does not stand for it.
+    pub fn judged(&self, lane: &str, text: &str, judged: Option<(f32, Lean)>) {
         match judged {
-            Some((p, lean)) => kept.insert(device.to_string(), Judged { text: text.trim().to_string(), p, lean }),
-            None => kept.remove(device),
-        };
+            Some((p, lean)) => self.handovers.judged.put(lane, Judged { text: text.trim().to_string(), p, lean }),
+            None => self.handovers.judged.clear(lane),
+        }
     }
 
-    /// «Чутьё»'s word on the phrase being answered on the device, when it left it to the face.
-    pub fn judged_now(&self, device: &str) -> Option<Judged> {
-        let phrase = self.works.phrase_now(device)?;
-        lock(&self.handovers.judged).get(device).filter(|judged| judged.text == phrase.trim()).cloned()
+    /// «Чутьё»'s word on the phrase being answered, when it left it to the face. `said`: the phrase's origin; none
+    /// known — the device's latest phrase.
+    pub fn judged_now(&self, device: &str, said: Option<&Origin>) -> Option<Judged> {
+        let (lane, phrase) = self.answered(device, said)?;
+        self.handovers.judged.get(lane).filter(|judged| judged.text == phrase.trim())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// docs/plans/chat-flow.md, section 1: the first phrase names the matter in the model's words; anything that is not
+    /// one short plain sentence, or that tells of an agent, leaves the plain words of the pack.
+    #[test]
+    fn the_first_phrase_is_one_plain_sentence_about_the_matter() {
+        let said = |says: &str| first_words(Some(says), "найди синтезатор до тысячи", "ru");
+        let full = "Смотрю, какие синтезаторы сейчас можно купить.";
+        assert_eq!(said(full).as_deref(), Some(full));
+        assert_eq!(said(" «Смотрю, какие синтезаторы сейчас можно купить» ").as_deref(), Some(full), "a stop is put");
+        for not in [
+            "",
+            "…",
+            "Ок",
+            "Передаю агенту поиск синтезатора.",
+            "Ищу. \nА потом сравню.",
+            "Какой у вас бюджет?",
+            "Вот что нашлось:",
+            "Смотрю https://example.com",
+            "**Ищу** синтезаторы",
+            &"Ищу ".repeat(60),
+        ] {
+            assert_eq!(said(not), None, "{not}");
+        }
+        assert_eq!(first_words(None, "x", "ru"), None);
+        assert_eq!(first_words(Some("Making two more files."), "сделай ещё 2 файла", "ru"), None, "another language");
+        assert_eq!(first_words(Some("Открываю GitHub."), "открой гитхаб", "ru").as_deref(), Some("Открываю GitHub."));
+        // The person's own words are about an agent: so may the answer's be.
+        let estate = "Looking for an estate agent in Porto.";
+        assert_eq!(first_words(Some(estate), "find an estate agent in Porto", "en").as_deref(), Some(estate));
+        assert_eq!(first_words(Some(estate), "find a flat in Porto", "en"), None);
+        assert_eq!(first_words(Some("Ajana iletiyorum"), "uçak bileti bul", "tr"), None);
+        assert_eq!(
+            first_words(Some("Ajandanı açıyorum"), "ajandamı göster", "tr").as_deref(),
+            Some("Ajandanı açıyorum.")
+        );
+        assert_eq!(first_words(Some("दुकानों में देख रही हूँ"), "फ़ोन खोजो", "hi").unwrap().chars().last(), Some('।'));
     }
 }

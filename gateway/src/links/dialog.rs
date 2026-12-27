@@ -13,16 +13,12 @@ use crate::dialog::{DialogContext, DialogService, PhraseStream, TalkKey, ToolBox
 use crate::mcp::{AskDialog, AskModel, AskToolbox};
 use crate::skills::DialogAccess;
 
-/// The skills' `DialogAccess`: whether a model answers, a tale told by the smart model, a game hosted in a role.
+/// The skills' `DialogAccess`: whether a model answers, a game hosted in a role.
 pub struct SkillsDialog(pub Arc<DialogService>);
 
 impl DialogAccess for SkillsDialog {
     fn enabled(&self) -> bool {
         self.0.enabled()
-    }
-
-    fn narrate(&self, instructions: String, cancel: CancellationToken) -> PhraseStream {
-        self.0.narrate(&instructions, cancel)
     }
 
     fn roleplay(

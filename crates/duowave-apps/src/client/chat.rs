@@ -38,13 +38,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query};
-use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::Router;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::{card_handed, Client, ClientCard};
+use super::{card_handed, Beside, Client, ClientCard};
 use crate::bus::Bus;
 use crate::core::identity::permissions::{use_of, PLUGINS_MANAGE};
 use crate::core::identity::Principal;
@@ -57,7 +56,8 @@ use crate::skills::SkillsService;
 use crate::stations::StationsService;
 use crate::talk::chat::{names_a_rule, Chat, ProjectFolders};
 use crate::talk::path::Path as RunPath;
-use crate::talk::result_view::{AboutView, ResultView, Views};
+use crate::talk::result_view::{AboutView, Look, ResultView, Views};
+use crate::talk::shown;
 use crate::talk::tasks::{TaskRow, Tasks};
 use crate::talk::threads::{self, Message, NewMessage, Thread, ThreadKind, Who};
 use crate::talk::works::{Work, WorkState, WORKSHOP};
@@ -84,6 +84,7 @@ pub fn routes<S: RouteNeeds>() -> Router<S> {
         .route("/api/v1/talk/threads/{id}/settings", post(fill))
         .route("/api/v1/talk/focus", axum::routing::put(focus))
         .route("/api/v1/talk/offers/{line}", post(offer_answer))
+        .route("/api/v1/talk/messages/{line}/show", post(show))
 }
 
 /// A page of lines at most.
@@ -215,12 +216,44 @@ pub struct LineView {
     /// The result the words are about.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub about: Option<AboutView>,
+    /// The marks it carries (talk/marks.rs), each with what became of it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub marks: Vec<crate::talk::marks::Mark>,
+    /// The general words that came with them: `text` says these and the marks, each by its number.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub general: String,
+    /// At a run's end: the marks it had, for an answer that says «Сделал 22 из 24» and asks under it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marked: Option<crate::talk::marks::RunMarks>,
     /// The result this line was kept as («В результаты»).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kept: Option<String>,
     /// This quick answer may go to the task's agent instead: «Передать агенту».
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub give: bool,
+    /// What the answer shows (docs/plans/show-in-chat.md), as it is now, at the version that was shown.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub results: Vec<ResultView>,
+    /// What a tool gave and the answer did not show: a button for it, «Показать снимок».
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unshown: Option<Unshown>,
+    /// A program turned off that the answer told of, while it is off: «Открыть настройки».
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub off: Option<OffProgram>,
+}
+
+/// A program turned off in «Программы с ИИ», by its system's id.
+#[derive(Debug, Clone, Serialize)]
+pub struct OffProgram {
+    pub id: String,
+    pub title: String,
+}
+
+/// A thing given and not shown, by its id among the pieces held.
+#[derive(Debug, Clone, Serialize)]
+pub struct Unshown {
+    pub id: String,
+    pub look: Look,
 }
 
 /// What a line carries.
@@ -379,6 +412,13 @@ pub enum LineCard {
         /// A question of the work stands behind it and waits for its answer now; a file's sheet (§8) is no question.
         /// A narrow window pins only such a sheet over the talk (the hand check of 11.12, finding 32).
         asks: bool,
+        /// The question's id: an answer names it (docs/plans/dangerous-yes.md).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        q: Option<String>,
+        /// Whether this screen gives its yes: `here`; `unlock`, the phone's app after the phone asked; `app`, that app
+        /// from a page inside it; `elsewhere`, at the computer.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        gives: Option<crate::talk::allow::Gives>,
     },
     /// A line of the outbox (docs/plans/always-on.md, section 5): «Промолчал» with «Это надо было сказать», a
     /// suggested wish with «Да», «Распределитель»'s question with «Да», «Нет», «Всегда так» (`card.ask`). The tap's
@@ -638,6 +678,9 @@ struct Before {
     /// The lines of one work only (docs/plans/projects-board.md, §12): a task's in the general chat.
     #[serde(default)]
     work: Option<String>,
+    /// The lines about one result only (docs/plans/file-marks.md, section 2).
+    #[serde(default)]
+    about: Option<String>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -649,7 +692,6 @@ async fn lines(
     Uses(skills): Uses<Arc<SkillsService>>,
     Uses(bus): Uses<Arc<Bus>>,
     caller: Caller,
-    headers: HeaderMap,
     Path(id): Path<String>,
     Query(query): Query<Before>,
 ) -> ApiResult<Page> {
@@ -657,13 +699,15 @@ async fn lines(
     let thread = chat.thread_for(&principal, Some(&id))?;
     let threads = chat.view_of(&principal, &thread)?;
     let limit = query.limit.unwrap_or(PAGE).clamp(1, 200);
-    let found = match query.work.as_deref().map(str::trim).filter(|work| !work.is_empty()) {
-        Some(work) => chat.lines_of_work(&threads, work, query.before, limit + 1)?,
-        None => chat.lines(&threads, query.before, limit + 1)?,
+    let given = |of: &Option<String>| of.as_deref().map(str::trim).filter(|of| !of.is_empty()).map(str::to_string);
+    let found = match (given(&query.work), given(&query.about)) {
+        (Some(work), _) => chat.lines_of_work(&threads, &work, query.before, limit + 1)?,
+        (None, Some(result)) => chat.lines_about(&threads, &result, query.before, limit + 1)?,
+        (None, None) => chat.lines(&threads, query.before, limit + 1)?,
     };
     let more = found.len() > limit;
     let found: Vec<Message> = found.into_iter().skip(usize::from(more)).collect();
-    let client = Client::of(&headers, &bus);
+    let client = Client::asked(&caller, &bus, &talk);
     let by = Drawer {
         chat: &chat,
         talk: &talk,
@@ -675,8 +719,113 @@ async fn lines(
     };
     let mut drawn = by.draw(&found);
     by.tasks_in(&found, &mut drawn);
+    drop_empty(&found, &mut drawn, &client);
     let counted = counts(&chat, &talk, &principal);
     Ok(ok(Page { thread: view_of(&chat, thread, &counted), lines: drawn, more, kept: chat.words_kept() }))
+}
+
+/// A line that only showed something says nothing once the thing is gone: it is not drawn. A card that this client does
+/// not draw as a line gives its words, and is left out when it has none to add. The lines go in step.
+pub(super) fn drop_empty(found: &[Message], drawn: &mut Vec<LineView>, client: &Client) {
+    let only_showed = |line: &Message| line.meta.as_ref().is_some_and(|meta| meta.get(shown::RESULTS).is_some());
+    let empty = |line: &LineView| line.text.is_empty() && line.card.is_none() && line.results.is_empty();
+    let mut gone: Vec<i64> = found
+        .iter()
+        .zip(drawn.iter())
+        .filter(|(line, view)| only_showed(line) && empty(view))
+        .map(|(line, _)| line.id)
+        .collect();
+    for (line, view) in found.iter().zip(drawn.iter_mut()).filter(|(_, view)| view.text.is_empty()) {
+        match words_of_card(line, view.card.as_ref(), client) {
+            None => {}
+            Some(words) if words.is_empty() => gone.push(line.id),
+            Some(words) => view.text = words,
+        }
+    }
+    drawn.retain(|line| !gone.contains(&line.id));
+}
+
+/// The words of a card under an answer for an app that would draw an empty bubble for it (`Client::draws_line`): what
+/// it shows, as the voice says it, and that the panel shows it whole. Empty: the answer above says it all — a card made
+/// of that answer's own words, a timer, an app's place. None: the line is drawn as it is. A message of files alone gives
+/// their names.
+fn words_of_card(line: &Message, drawn: Option<&LineCard>, client: &Client) -> Option<String> {
+    let card = line.card.as_ref()?;
+    let kind = kind_of(line).filter(|kind| !client.draws_line(kind))?;
+    // A person's message of files alone: their names, or the answer under it would answer nothing.
+    if kind == crate::talk::attach::CARD {
+        return Some(crate::talk::attach::names_of(card).join(", ")).filter(|names| !names.is_empty());
+    }
+    let shown = match kind {
+        crate::talk::chat::TIMER => String::new(),
+        crate::talk::chat::VIEW => {
+            let named =
+                |key: &str| card.get(key).and_then(Value::as_str).map(str::trim).filter(|name| !name.is_empty());
+            named("tool").or_else(|| named("server")).unwrap_or_default().to_string()
+        }
+        crate::talk::chat::RESULT => {
+            let title = match drawn {
+                Some(LineCard::Result { title, app_title, from, .. }) => {
+                    title.as_deref().or(app_title.as_deref()).or(from.as_deref())
+                }
+                _ => None,
+            };
+            let parts = card.get("parts").and_then(Value::as_object).filter(|parts| !parts.is_empty());
+            let adds = card.get(crate::talk::chat::REPEATS).is_none();
+            let parts = parts.filter(|_| adds).map(|parts| Value::Object(parts.clone()));
+            parts.map(|parts| crate::bus::cards::speech(title.unwrap_or_default(), &parts)).unwrap_or_default()
+        }
+        _ => return None,
+    };
+    let shown = shown.trim();
+    if shown.is_empty() {
+        return Some(String::new());
+    }
+    let stop = if shown.ends_with(['.', '!', '?', '…']) { "" } else { "." };
+    Some(format!("{shown}{stop} {}", crate::tr!(works::panel_shows_this)))
+}
+
+#[derive(Debug, Deserialize)]
+struct ToShow {
+    id: String,
+}
+
+/// «Показать снимок»: what a tool gave and the answer did not show stands under it now.
+#[allow(clippy::too_many_arguments)]
+async fn show(
+    Uses(chat): Uses<Arc<Chat>>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    Uses(workshop): Uses<Arc<Workshop>>,
+    Uses(stations): Uses<Arc<StationsService>>,
+    Uses(skills): Uses<Arc<SkillsService>>,
+    Uses(bus): Uses<Arc<Bus>>,
+    caller: Caller,
+    Path(line): Path<i64>,
+    Body(body): Body<ToShow>,
+) -> ApiResult<LineView> {
+    let principal = signed_in(&caller)?;
+    let gone = || ApiError::not_found(crate::tr!(works::no_longer_kept));
+    let line = threads::line(chat.db(), line).ok().flatten().ok_or_else(gone)?;
+    let thread = chat.known(Some(&line.thread)).filter(|thread| chat.sees(&principal, thread)).ok_or_else(gone)?;
+    let shown = tokio::task::spawn_blocking({
+        let chat = chat.clone();
+        move || chat.show_unshown(&line, &thread, &body.id)
+    });
+    let shown = shown.await.map_err(|error| ApiError::internal(error.to_string()))?.ok_or_else(gone)?;
+    let client = Client::asked(&caller, &bus, &talk);
+    let by = Drawer {
+        chat: &chat,
+        talk: &talk,
+        workshop: &workshop,
+        stations: &stations,
+        timers: &skills.timers,
+        principal: &principal,
+        client: &client,
+    };
+    let found = [shown];
+    let mut drawn = by.draw(&found);
+    by.tasks_in(&found, &mut drawn);
+    drawn.pop().map(ok).ok_or_else(gone)
 }
 
 /// What drawing a chat's lines, or a task's talk (client/tasks.rs), stands on.
@@ -733,7 +882,14 @@ impl Drawer<'_> {
                         let title = work.as_ref().map(|work| talk.works().name_of_task(work)).unwrap_or_default();
                         let drawn = work.as_ref().filter(|_| !folded).map(|work| {
                             let handed = talk.handover_of(&work.id).is_some();
-                            card_handed(work, asking.contains(&work.id), talk.work_notes(work), client, handed)
+                            card_handed(
+                                work,
+                                asking.contains(&work.id),
+                                talk.work_notes(work),
+                                client,
+                                handed,
+                                Beside::Sheet,
+                            )
                         });
                         let draft = work.as_ref().filter(|_| !folded).and_then(|work| draft_of(workshop, work));
                         let placed = work.as_ref().filter(|_| !folded).and_then(|work| placed_of(workshop, work));
@@ -742,7 +898,8 @@ impl Drawer<'_> {
                                 .as_ref()
                                 .and_then(|work| work.question.as_ref())
                                 .is_some_and(|question| question.sheet.is_some() && question.waits());
-                        let path = crate::talk::path::on_line(talk, chat.db(), line, work.as_ref());
+                        let path = crate::talk::path::on_line(talk, chat.db(), line, work.as_ref())
+                            .map(|path| chat.framed(&principal.id, path));
                         LineCard::Work {
                             work: id,
                             title,
@@ -781,7 +938,7 @@ impl Drawer<'_> {
                         .and_then(|id| chat.own_project(principal, id).ok())
                         .map(|project| LineCard::Promoted { project: project.id, title: project.title }),
                     Some(crate::talk::chat::TIMER) => timer_of_line(timers, line, client),
-                    Some(crate::talk::sheet::KIND) => sheet_of_line(chat.db(), talk, line),
+                    Some(crate::talk::sheet::KIND) => sheet_of_line(chat.db(), talk, line, client),
                     Some(crate::mcp::thinking_card::RESULT) => {
                         let on_desk = |app: &str| crate::talk::desks::app_on(chat.db(), &principal.id, app);
                         result_of(&titled, line, client, &on_desk)
@@ -802,7 +959,9 @@ impl Drawer<'_> {
                     .flatten();
                 let by = line.said_by.clone().filter(|by| line.who == Who::Person && *by != me);
                 let (via, thought, voice) = meta_of(&titled, line);
-                LineView {
+                let (marks, general) =
+                    crate::talk::marks::of_message(line).map(|set| (set.marks, set.words)).unwrap_or_default();
+                let mut view = LineView {
                     id: line.id,
                     at: line.at,
                     who: line.who,
@@ -824,11 +983,43 @@ impl Drawer<'_> {
                     task: line.task.clone(),
                     side: line.side,
                     about: about(line),
+                    marks,
+                    general,
+                    marked: None,
                     kept: kept.remove(&line.id),
                     give: false,
-                }
+                    results: self.shown_on(line),
+                    unshown: self.unshown_on(line),
+                    off: self.off_on(line),
+                };
+                view.marked = run_ended(&view)
+                    .and_then(|work| talk.works().get(work))
+                    .and_then(|work| talk.marks()?.of_run(&work));
+                view
             })
             .collect()
+    }
+
+    /// What an answer's line shows: each thing at the version that was shown, else as it is now. What is gone is left
+    /// out.
+    fn shown_on(&self, line: &Message) -> Vec<ResultView> {
+        let named = line.meta.as_ref().and_then(|meta| meta.get(shown::RESULTS)).and_then(Value::as_array);
+        let Some(named) = named.filter(|_| line.who == Who::Character) else { return Vec::new() };
+        named.iter().filter_map(|thing| self.chat.thing_view(&self.principal.id, thing)).collect()
+    }
+
+    /// The button of what was not shown, while the thing is held.
+    fn unshown_on(&self, line: &Message) -> Option<Unshown> {
+        let id = line.meta.as_ref()?.get(shown::UNSHOWN)?.get("id")?.as_str()?;
+        let piece = self.chat.given()?.get(id)?;
+        Some(Unshown { id: piece.id.clone(), look: piece.look() })
+    }
+
+    /// The program the answer said is turned off, while it still is.
+    fn off_on(&self, line: &Message) -> Option<OffProgram> {
+        let id = line.meta.as_ref()?.get(shown::OFF)?.as_str()?;
+        let off = self.talk.systems()?.off_of(id)?;
+        Some(OffProgram { id: off.id, title: off.title })
     }
 
     /// The tasks among a chat's lines (docs/plans/task-threads.md, section 3): the row on the line that holds it, and
@@ -873,7 +1064,9 @@ fn meta_of(titled: &dyn Fn(&str) -> Option<String>, line: &Message) -> (Option<S
     let voice = meta.get("voice").and_then(Value::as_str).filter(|_| character).map(str::to_string);
     let mut thought = meta.get("by").filter(|_| character).map(|_| meta.clone());
     if let Some(fields) = thought.as_mut().and_then(Value::as_object_mut) {
-        fields.remove("voice");
+        for other in ["voice", shown::RESULTS, shown::UNSHOWN] {
+            fields.remove(other);
+        }
         let text = |field: &str| fields.get(field).and_then(Value::as_str).unwrap_or_default().to_string();
         let name = text("name");
         match text("kind").as_str() {
@@ -1032,7 +1225,12 @@ fn kind_of(line: &Message) -> Option<&str> {
 /// A sheet's line (docs/plans/landing-chat-tasks.md §6, §7): as the hub wrote it, its state and outcome as they came.
 /// A sheet still waiting whose work is no longer going had no answer. It folds when a later line of its work comes
 /// (the work's own, or another sheet), or the work is gone; never while its question waits.
-fn sheet_of_line(db: &crate::storage::Db, talk: &crate::talk::TalkLayer, line: &Message) -> Option<LineCard> {
+fn sheet_of_line(
+    db: &crate::storage::Db,
+    talk: &crate::talk::TalkLayer,
+    line: &Message,
+    client: &Client,
+) -> Option<LineCard> {
     use crate::talk::sheet::{self, state, Word};
     let card = line.card.as_ref()?;
     let text = |key: &str| card.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
@@ -1083,6 +1281,8 @@ fn sheet_of_line(db: &crate::storage::Db, talk: &crate::talk::TalkLayer, line: &
         always: card.get("always").and_then(Value::as_bool).unwrap_or(false),
         later,
         asks,
+        q: asked.map(|question| question.id.clone()),
+        gives: asked.map(|question| client.gives(question)),
     })
 }
 
@@ -1366,7 +1566,8 @@ mod tests {
             work.question = Some(question);
         });
         let line = |id: i64, card: Value| Message { id, card: Some(card), ..line_with(Who::Character, None, None) };
-        let asks = |line: &Message| match sheet_of_line(&db, &talk, line) {
+        let panel = Client { name: "panel".into(), parts: None, lines: Vec::new(), pictures: None, allows: None };
+        let asks = |line: &Message| match sheet_of_line(&db, &talk, line, &panel) {
             Some(LineCard::Sheet { asks, .. }) => asks,
             _ => panic!("a sheet"),
         };
@@ -1394,6 +1595,7 @@ mod tests {
             task: None,
             side: false,
             about: None,
+            marks: None,
         }
     }
 
@@ -1402,7 +1604,7 @@ mod tests {
     #[test]
     fn a_result_line_is_drawn_with_its_parts() {
         let plugins = |_: &str| -> Option<String> { None };
-        let panel = Client { name: "panel".into(), parts: None, pictures: None };
+        let panel = Client { name: "panel".into(), parts: None, lines: Vec::new(), pictures: None, allows: None };
         let parts = json!({ "big": "92,40 ₽", "delta": { "text": "+2%", "tone": "up" } });
         let card = json!({ "kind": "result", "title": "Курс", "parts": parts, "text": "Курс вырос." });
         let line = line_with(Who::Character, Some(card), None);
@@ -1415,7 +1617,8 @@ mod tests {
         let empty = json!({ "kind": "result", "parts": {} });
         assert!(result_of(&plugins, &line_with(Who::Character, Some(empty), None), &panel, &|_| false).is_none());
         // Another client gets a part it does not draw as a caption.
-        let phone = Client { name: "ios".into(), parts: Some(vec!["cap".into(), "buttons".into()]), pictures: None };
+        let parts_drawn = Some(vec!["cap".into(), "buttons".into()]);
+        let phone = Client { name: "ios".into(), parts: parts_drawn, lines: Vec::new(), pictures: None, allows: None };
         let card = json!({ "kind": "result", "parts": parts });
         let drawn =
             serde_json::to_value(result_of(&plugins, &line_with(Who::Character, Some(card), None), &phone, &|_| false))
@@ -1436,7 +1639,7 @@ mod tests {
         intent.params.insert("name".into(), json!("чай"));
         let context = ExecutionContext::new(crate::talk::COMPUTER, chrono::Utc::now());
         let card = timers.execute(&intent, &context).await.unwrap().card.unwrap();
-        let panel = Client { name: "panel".into(), parts: None, pictures: None };
+        let panel = Client { name: "panel".into(), parts: None, lines: Vec::new(), pictures: None, allows: None };
         let drawn =
             serde_json::to_value(timer_of_line(&timers, &line_with(Who::Character, Some(card.clone()), None), &panel))
                 .unwrap();
@@ -1504,6 +1707,7 @@ mod tests {
             task: None,
             side: false,
             about: None,
+            marks: None,
         };
         let drawn = |chat: &Chat| serde_json::to_value(view_of_line(chat, &line)).unwrap();
         assert_eq!(drawn(&chat), gone);
@@ -1531,6 +1735,7 @@ mod tests {
             task: None,
             side: false,
             about: None,
+            marks: None,
         };
         let asked = line(json!({ "kind": "outbox", "id": "o1", "source": "dispatch", "card": { "ask": "dispatch" } }));
         assert_eq!(

@@ -35,6 +35,7 @@ use crate::talk::asked::{Kind, Pending};
 use crate::talk::executor::{
     ByVoice, Closed, Doing, Executor, Facts, NotAnswered, Put, Report, Reporter, Started, Told,
 };
+use crate::talk::given::Whose;
 use crate::talk::layer::TalkLayer;
 use crate::talk::origin::{Activator, Origin};
 use crate::talk::pack::{self, fill};
@@ -386,7 +387,7 @@ impl ToolExecutor {
 
     /// The work for a call: at once, or in the queue when three go on. The phrase the conversation hears.
     fn start_work(&self, layer: &TalkLayer, origin: Origin, call: BackgroundCall) -> Result<String, String> {
-        let words = &pack::of(layer.lang(&origin.device)).work.background;
+        let lang = layer.lang(&origin.device);
         let title = title_of(&call);
         let wait = layer.works.may_start_kind(TOOL, &origin, false, now_ms()).is_err();
         let work = layer.works.create(NewWork {
@@ -402,10 +403,10 @@ impl ToolExecutor {
         locked(&self.staged).insert(work.id.clone(), call);
         if wait {
             layer.enqueue(&work, None);
-            return Ok(fill(words.queued, &[("title", &title)]));
+            return Ok(layer.said_waiting(&work, None, lang));
         }
         let work = layer.launch(work).map_err(|refusal| format!("{refusal:?}"))?;
-        Ok(fill(words.started, &[("title", &work.title)]))
+        Ok(fill(pack::of(lang).work.background.started, &[("title", &work.title)]))
     }
 
     /// The answer to «Запуск платный: … Запускать?»: the run on «да», nothing on anything else.
@@ -449,8 +450,12 @@ impl ToolExecutor {
         // The server's questions during the call go to this work: asked by voice, yes or no.
         mcp.ask_through(&call.server_id, Some(self.asker(&target, &call.server_title)));
         locked(&self.asking).insert(target.clone(), call.server_id.clone());
+        let whose =
+            self.owner_of(&target).map(|owner| Whose { owner, thread: None, from: Some(call.server_title.clone()) });
+        let calling =
+            mcp.call_in_background(&call.server_id, &call.tool, call.input.clone(), &cancel, BACKGROUND_WAIT, whose);
         let first = tokio::select! {
-            outcome = mcp.call_in_background(&call.server_id, &call.tool, call.input.clone(), &cancel, BACKGROUND_WAIT) => outcome,
+            outcome = calling => outcome,
             _ = tokio::time::sleep_until(deadline) => Err(words.too_long.to_string()),
         };
         if cancel.is_cancelled() {
@@ -461,6 +466,7 @@ impl ToolExecutor {
             Ok(outcome) => return self.end(&target, WorkState::Failed, failed(&outcome.content)),
             Err(why) => return self.end(&target, WorkState::Failed, failed(&why)),
         };
+        self.gave(&target, &first.given);
         let mut data = first.content.clone();
         let follow =
             self.follow(&mcp, &call.server_id, &target, &title, lang, &first.content, &mut data, &run, deadline);
@@ -537,7 +543,7 @@ impl ToolExecutor {
         }
         let (answer, answered) = tokio::sync::oneshot::channel();
         locked(&self.waiting).insert(target.to_string(), Waiting { expects: expects.clone(), default, answer });
-        layer.ask_on(TOOL_EXECUTOR, target, who, text, expects, false, ELICIT_WAIT);
+        layer.ask_on(TOOL_EXECUTOR, target, who, text, expects, None, ELICIT_WAIT);
         let reply = tokio::time::timeout(ELICIT_WAIT, answered).await;
         locked(&self.waiting).remove(target);
         reply.ok()?.ok()
@@ -572,7 +578,7 @@ impl ToolExecutor {
     ) -> Option<String> {
         let dialog = self.dialog.upgrade().filter(|dialog| dialog.enabled())?;
         let words = &pack::of(lang).work.background;
-        let offer = mcp.follow_up_offer(server_id);
+        let offer = mcp.follow_up_offer(server_id, self.owner_of(target));
         let mut tools: Vec<LlmTool> = offer.as_ref().map(|offer| offer.tools.clone()).unwrap_or_default();
         if !tools.is_empty() {
             tools.push(wait_tool());
@@ -618,7 +624,7 @@ impl ToolExecutor {
             messages.push(LlmMessage::Assistant(turn));
             let mut results = Vec::new();
             for call in calls {
-                let content = self.follow_call(offer.as_ref(), &call, run, lang).await;
+                let content = self.follow_call(offer.as_ref(), target, &call, run, lang).await;
                 if run.cancel.is_cancelled() {
                     return None;
                 }
@@ -626,17 +632,39 @@ impl ToolExecutor {
                 if !is_error && call.name != WAIT {
                     *data = content.clone();
                 }
-                results.push(ToolResult { id: call.id.clone(), content: cut(&content, READ_LIMIT), is_error });
+                results.push(ToolResult {
+                    id: call.id.clone(),
+                    content: cut(&content, READ_LIMIT),
+                    is_error,
+                    ..ToolResult::default()
+                });
             }
             messages.push(LlmMessage::Tool(results));
         }
         None
     }
 
+    /// The person this work is for, as the chats name owners.
+    fn owner_of(&self, target: &str) -> Option<String> {
+        let layer = self.layer.upgrade()?;
+        let work = layer.works.of_target(TOOL_EXECUTOR, target)?;
+        Some(layer.chat()?.owner_of_work(&work))
+    }
+
+    /// What the tool gave beside its words: things this work made, results of its task.
+    fn gave(&self, target: &str, given: &[crate::talk::given::Piece]) {
+        if let Some(layer) = self.layer.upgrade() {
+            for piece in given {
+                layer.gave(TOOL_EXECUTOR, target, piece);
+            }
+        }
+    }
+
     /// One call of the follow-up: `wait`, or a reading tool of the server.
     async fn follow_call(
         &self,
         offer: Option<&crate::mcp::McpOffer>,
+        target: &str,
         call: &ToolCall,
         run: &Run,
         lang: &'static str,
@@ -655,7 +683,10 @@ impl ToolExecutor {
         };
         *locked(&run.step) = Some(pack::of(lang).work.background.checking.to_string());
         match offer.run(call, &run.cancel, None).await {
-            Ok(outcome) => (outcome.content, outcome.is_error),
+            Ok(outcome) => {
+                self.gave(target, &outcome.given);
+                (outcome.content, outcome.is_error)
+            }
             Err(_) => (String::from("cancelled"), true),
         }
     }
@@ -675,6 +706,8 @@ impl BackgroundRunner for ToolExecutor {
             locked(&self.asked).insert(key.clone(), (call, Instant::now()));
             let pending = Pending { question: Some(question.clone()), ..Pending::default() };
             layer.asked.ask_with(&origin.device, &key, Kind::Run, pending);
+            // Its yes may come in living words: the model that would read them is checked by then (talk/allow.rs).
+            layer.seat_check(duowave_brain::sense::Kind::Allow);
             return ToolOutcome::spoken(question);
         }
         match self.start_work(&layer, origin, call) {
@@ -766,14 +799,14 @@ impl Executor for ToolExecutor {
     }
 
     /// The person's yes or no to the server's question the work waits on.
-    fn answer_question(&self, work: &Work, yes: bool, by_voice: bool) -> Result<(), NotAnswered> {
-        self.answer_reply(work, if yes { Reply::Yes } else { Reply::No }, by_voice)
+    fn answer_question(&self, work: &Work, yes: bool) -> Result<(), NotAnswered> {
+        self.answer_reply(work, if yes { Reply::Yes } else { Reply::No })
     }
 
     /// The person's reply to the server's question the work waits on (docs/plans/mcp-apps.md, stage 0): an option, words,
     /// yes or no. «Нет» always goes; «да» to a choice or a field only takes the field's default, so a voice without
     /// buttons is sent to the panel's (`Dangerous`: «только кнопкой в пульте»); a reply of another kind is not taken.
-    fn answer_reply(&self, work: &Work, reply: Reply, _by_voice: bool) -> Result<(), NotAnswered> {
+    fn answer_reply(&self, work: &Work, reply: Reply) -> Result<(), NotAnswered> {
         let target = work.target.as_deref().ok_or(NotAnswered::Gone)?;
         let mut waiting = locked(&self.waiting);
         let asked = waiting.get(target).ok_or(NotAnswered::Gone)?;
@@ -968,7 +1001,7 @@ mod tests {
     #[tokio::test]
     async fn a_paid_run_is_asked_first_and_stop_cancels_it() {
         let (s, layer) = background(json!({ "background": true, "paid": true })).await;
-        let origin = Origin::computer(Activator::Text);
+        let origin = Origin::computer(Activator::Text).from_place(crate::core::danger::Place::Window);
         let outcome = offer(&s).run(&slow_call(), &CancellationToken::new(), Some(origin.clone())).await.unwrap();
         assert_eq!(outcome.content, "Запуск платный: Медленное дело. Запускать?");
         assert!(layer.works().all(None, None).is_empty(), "no work until «да»");

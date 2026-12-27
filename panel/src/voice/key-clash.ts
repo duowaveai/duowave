@@ -3,10 +3,11 @@
 // switched on over the talk key takes a spare combination instead of its usual one.
 
 import { defaultKey, keyFromPress, sameKey, type DictationOs } from './dictation-model.ts';
-import type { TalkKey } from './talk-key.ts';
+import { isLone, type TalkKey } from './talk-key-model.ts';
 
 /** The talk key spelled as dictation keys are («Alt+Shift+Space»); none for a key dictation cannot hold. */
 function talkKeyText(key: TalkKey): string | null {
+    if (isLone(key)) return key.code;
     const pressed = keyFromPress({ code: key.code, ctrlKey: key.ctrl, altKey: key.alt, shiftKey: key.shift, metaKey: key.meta });
     return pressed && 'key' in pressed ? pressed.key : null;
 }
@@ -20,7 +21,7 @@ export function keysClash(talk: TalkKey, dictationKey: string): boolean {
 /** Combinations that need no permission to be heard, the usual one first. */
 function spareKeys(os: DictationOs): string[] {
     const usual = defaultKey(os);
-    const rest = os === 'mac' ? ['Control+Shift+Space', 'Control+Alt+Space'] : ['Control+Alt+Space', 'Alt+Shift+Space'];
+    const rest = os === 'mac' ? ['Alt+Shift+Space', 'Control+Shift+Space', 'Control+Alt+Space'] : ['Control+Alt+Space', 'Alt+Shift+Space'];
     return [usual, ...rest.filter((key) => !sameKey(key, usual))];
 }
 

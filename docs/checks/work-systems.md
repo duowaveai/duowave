@@ -157,6 +157,8 @@ message.
 
 It should be: Claude Code works as before the plugin; DuoWave only lists its sessions.
 
+Since 26.12.2026 there is more, and some of 4 and 5 is otherwise: see 31–46 at the end.
+
 ## 8–14. bb and T3 Code
 
 8. «Работы» → «Рабочие папки» → «Системы работ».
@@ -285,3 +287,78 @@ It should be: the state of the work on the computer.
 
 It should be: the speaker says «готово».
 
+## 31–46. A session of your own, to the end (docs/plans/agent-sessions.md)
+
+Before it: the program with branch `agent-sessions`. In the window «Подключения» open Claude Code, «В терминале», «Установить
+плагин» (or «Обновить плагин»), and begin a new session of Claude Code in a terminal after it.
+
+31. Give it a task that asks for a right. Answer in the terminal within 15 seconds.
+
+It should be: DuoWave shows the question at once and says nothing aloud. After your answer the question is gone.
+
+32. The same, and go to another room. Wait.
+
+It should be: after 15 seconds the question is said aloud where you spoke last. «Да» lets it go on in the terminal.
+
+33. Ask it for a choice: «спроси меня, какую базу взять». Answer aloud with an option, then in your own words.
+
+It should be: the options are read and shown; the terminal goes on with your answer.
+
+34. In the plan mode ask for a plan. Answer «да» in DuoWave.
+
+It should be: «План готов …», and after «да» it begins.
+
+35. While it works say «добавь ещё …».
+
+It should be: it takes the words at its next step, in the same turn.
+
+36. While it works say «стоп».
+
+It should be: «Остановлю на следующем шаге», and the turn ends there.
+
+37. Give it a task and press Esc in the terminal.
+
+It should be: the task is «остановлена», not «готова».
+
+38. Ask it to begin a long build in the background.
+
+It should be: «Готово, в фоне ещё идёт …».
+
+39. Leave the terminal open and idle. In the panel open the task and write a few words in «Продолжить».
+
+It should be: the session wakes in the same terminal with your words. **Look at what the real Claude does with them:** its
+program tells it that the words are no message of yours. If it will not do them, write down its answer.
+
+40. Close the terminal. Write to the same task again.
+
+It should be: «Продолжаю …», it goes on in the background in the same folder, sees what is not committed, and its
+questions come to DuoWave as before.
+
+41. «Открыть в «Claude Code»» on that task.
+
+It should be: a terminal window opens with the same session.
+
+42. Say «следи за этой», let the turn end.
+
+It should be: the end is said aloud. Without it the end is quiet.
+
+43. Sign out of Claude Code (`/logout`) and give DuoWave a task for it in a work folder.
+
+It should be: «Claude Code просит войти … Открыть вход?». «Да» opens a terminal with its own sign-in. After you sign in
+there the task goes on by itself.
+
+44. The same from the phone, away from the computer.
+
+It should be: the question comes to the phone and says that the sign-in opens on the computer.
+
+45. Codex, when it is installed: the catalog's card, the plugin by the commands shown, `/hooks` to trust it, then 31, 32, 35,
+    36, 40 again. It has no answers to questions with options, and after «стоп» it may say a word before it stops.
+
+46. In «Программы с ИИ» choose «Ничего не поручать» for Claude Code, and give it a task in the terminal yourself. While it
+    works say «скажи Claude Code, пусть сначала напишет тесты».
+
+It should be: the words go to your session. When nothing goes on in Claude Code, the same phrase is answered «Claude Code
+выключен … Сделать без него?».
+
+OpenCode, Junie and Factory Droid: 43 for each. They cannot be asked whether they are signed in, so after the sign-in press
+«Продолжить» on the task.

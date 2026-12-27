@@ -48,6 +48,10 @@
 .k-set-voice-under.is-inner { padding: 8px 0 0; }
 .k-set-voice-under .k-chips { gap: 6px; }
 .k-set-voice-note { margin: 0; font-size: 13px; line-height: 19px; color: var(--k-sub); overflow-wrap: anywhere; }
+/* What a modifier alone still needs, beside its button. */
+.k-set-voice-key-access { display: flex; align-items: center; gap: 8px 16px; padding: 10px 12px; border-radius: var(--k-r-inner); background: var(--k-hover); font-size: 13px; line-height: 19px; color: var(--k-sub); }
+.k-set-voice-key-access > span { flex: 1; min-width: 0; }
+.k-set-voice-key-access > .k-btn { flex: none; }
 .k-set-voice-note.is-ok { color: var(--k-accent-text); }
 .k-set-voice-note.is-warn { color: var(--k-warn); }
 .k-set-voice-note.is-error { color: var(--k-danger); }

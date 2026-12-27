@@ -23,6 +23,7 @@ import { appVoice, appVoiceHere, appVoiceLast, onAppVoice, pressAppVoice, readAp
 import { cancelListening, finishNow, listenInCall, micLevel, micOn, onMic, setCallQuiet } from './mic';
 import { answerSpeaking, answering, onAnswering, stopAnswer } from './speak';
 import { type StripMessage, hideStrip, onStrip, stripNow } from './strip';
+import { playTone } from './tones';
 
 /** A call in a browser ends after this long with nobody speaking. */
 export const CALL_QUIET_MS = 60_000;
@@ -182,7 +183,7 @@ export async function startCall(): Promise<void> {
             if (words && state.on && (words.text !== state.words?.text || words.who !== state.words.who)) set({ words });
         }),
     );
-    listenInCall(CALL_QUIET_MS);
+    listenInCall(CALL_QUIET_MS, true);
 }
 
 /** The call follows the ear's session: its phases, and its end when the gateway ends it («хватит», a minute of quiet).
@@ -249,6 +250,8 @@ onAppVoice(() => {
 });
 
 function endLocally(problem?: string): void {
+    // The panel's own loop ends with its sound; the ear plays its own, and a call that could not listen has none.
+    if (state.on && state.where === 'panel' && !problem) playTone('callEnd');
     const ending = state.where === 'app' && !!appVoice()?.state.session;
     window.clearTimeout(gone);
     if (ending) gone = window.setTimeout(stillGoing, GONE_MS);

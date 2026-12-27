@@ -274,7 +274,7 @@ const en: Translation<typeof ru> = {
     services: 'Works with services',
     servicesCount: (n: number) => `${n} ${plural(n, { one: 'service', other: 'services' })}`,
     servicesNote: 'One service of each group is enough. Press one to connect it.',
-    setCalm: 'The set holds only texts for agents. It runs nothing and asks for no keys.',
+    setCalm: 'The set holds only texts for Deevi and agents. It runs nothing and asks for no keys.',
     setNew: 'The set has something new',
     setOn: 'Agents know these skills',
     setOff: 'The skills of the set are turned off',

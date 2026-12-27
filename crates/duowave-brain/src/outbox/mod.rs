@@ -159,6 +159,9 @@ pub mod reactions {
     }
 }
 
+/// Until when the person waits to hear the item, in its card (`NewItem::waits`).
+const WAITS_UNTIL: &str = "waitsUntil";
+
 /// An item to write.
 #[derive(Debug, Clone)]
 pub struct NewItem {
@@ -218,6 +221,15 @@ impl NewItem {
 
     pub fn card(mut self, card: Value) -> NewItem {
         self.card = Some(card);
+        self
+    }
+
+    /// The person asked for it by voice and waits to hear it until then (rule 5). Kept in its card, so that an item
+    /// decided again after a restart is decided as it was; after `card`, which it adds to.
+    pub fn waits(mut self, until: Option<u64>) -> NewItem {
+        if let Some(until) = until {
+            self.card.get_or_insert_with(|| serde_json::json!({}))[WAITS_UNTIL] = until.into();
+        }
         self
     }
 
@@ -359,7 +371,8 @@ impl Item {
 
     /// As rules A see it.
     pub fn seen(&self) -> Seen {
-        Seen { why: self.why, urgency: self.urgency, at_time: self.at_time, until: self.until }
+        let waits_until = self.card.as_ref().and_then(|card| card.get(WAITS_UNTIL)).and_then(Value::as_u64);
+        Seen { why: self.why, urgency: self.urgency, at_time: self.at_time, until: self.until, waits_until }
     }
 
     /// The thread a key names.
@@ -548,6 +561,13 @@ impl Outbox {
                 if earlier.as_ref().is_some_and(|item| item.state == states::SENT && item.via.as_deref() == Some(via)) {
                     return Ok(());
                 }
+                // It did not sound the first time: it goes once more.
+                if earlier.as_ref().and_then(|item| item.reason.as_deref()) == Some(Reason::Unsaid.as_str()) {
+                    let _ =
+                        self.db.with(|c| c.execute("UPDATE agent_outbox SET reason = NULL WHERE id = ?1", params![id]));
+                    self.mark(&id, states::SENT, None, Some(via));
+                    return Ok(());
+                }
                 return Err(earlier
                     .and_then(|item| item.reason)
                     .and_then(|reason| Reason::parse(&reason))
@@ -590,15 +610,45 @@ impl Outbox {
     /// docs/plans/continuous-talk-b9-fixes.md: the computer's door lets a work's line go that waited too long to be
     /// said): its record says so with the reason. Its words are in the chat already.
     pub fn let_go(&self, source: &str, idem: &str, reason: Reason) {
+        if let Some(id) = self.id_of(source, idem) {
+            self.mark(&id, states::DROPPED, Some(reason.as_str()), None);
+        }
+    }
+
+    /// An item a path took to say itself (`said_by`) and did not get heard: shown, cut, or its ear closed first
+    /// (docs/plans/voiced-results.md, rule 4). Its record says so, and that the chat has it; `said_by` lets it through
+    /// once more.
+    pub fn not_heard(&self, source: &str, idem: &str) {
+        if let Some(id) = self.id_of(source, idem) {
+            self.mark(&id, states::QUIET, Some(Reason::Unsaid.as_str()), Some("chat"));
+        }
+    }
+
+    /// A work's line said at last, after the item that was to say it went to the chat (its device was busy, or the line
+    /// was cut): the newest item of the source says where it sounded.
+    pub fn said_late(&self, source: &str, via: &str) {
+        let id = self.db.with(|c| {
+            c.query_row(
+                "SELECT id FROM agent_outbox WHERE source = ?1 AND state = 'sent' AND via = 'chat'
+                 ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                params![source],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+        });
+        if let Ok(Some(id)) = id {
+            self.mark(&id, states::SENT, None, Some(via));
+        }
+    }
+
+    fn id_of(&self, source: &str, idem: &str) -> Option<String> {
         let id = self.db.with(|c| {
             c.query_row("SELECT id FROM agent_outbox WHERE source = ?1 AND idem = ?2", params![source, idem], |row| {
                 row.get::<_, String>(0)
             })
             .optional()
         });
-        if let Ok(Some(id)) = id {
-            self.mark(&id, states::DROPPED, Some(reason.as_str()), None);
-        }
+        id.ok().flatten()
     }
 
     /// Whether nothing goes aloud now: the quiet hours, or «Не беспокоить».
@@ -699,15 +749,22 @@ impl Outbox {
             .flatten()
     }
 
-    /// One delivery per item: a `new` one, or a `held` one whose time came, becomes `sending`.
+    /// Whether «Не беспокоить» is off: what was held for it goes at once.
+    fn undisturbed(&self, now: u64) -> bool {
+        (self.dnd)().is_none_or(|until| until <= now)
+    }
+
+    /// One delivery per item: a `new` one, or a `held` one whose time came (`summaries`), becomes `sending`.
     fn claim(&self, id: &str, now: u64) -> Option<Item> {
+        let free = self.undisturbed(now);
         let claimed = self
             .db
             .with(|c| {
                 c.execute(
                     "UPDATE agent_outbox SET state = 'sending'
-                     WHERE id = ?1 AND (state = 'new' OR (state = 'held' AND deliver_at <= ?2))",
-                    params![id, now as i64],
+                     WHERE id = ?1 AND (state = 'new' OR (state = 'held'
+                       AND (deliver_at <= ?2 OR (reason = 'dnd' AND ?3))))",
+                    params![id, now as i64, free],
                 )
             })
             .unwrap_or(0);
@@ -1302,16 +1359,24 @@ impl Outbox {
         }
     }
 
-    /// The held items whose time came. Several of one source held for the quiet hours, «Не беспокоить» or the day's
-    /// count become one summary, and a person's items the judge merged one message: the ids to decide now.
+    /// A round now, not at the next tick: «Не беспокоить» was switched in the panel.
+    pub fn look_again(&self) {
+        self.signal.notify_one();
+    }
+
+    /// The held items whose time came, and those held for «Не беспокоить» once it is off. Several of one source held for
+    /// the quiet hours, «Не беспокоить» or the day's count become one summary, and a person's items the judge merged one
+    /// message: the ids to decide now.
     fn summaries(&self, now: u64) -> Vec<String> {
+        let free = self.undisturbed(now);
         let due: Vec<Item> = self
             .db
             .with(|c| {
                 let mut statement = c.prepare(&format!(
-                    "SELECT {COLUMNS} FROM agent_outbox WHERE state = 'held' AND deliver_at <= ?1 ORDER BY created_at"
+                    "SELECT {COLUMNS} FROM agent_outbox WHERE state = 'held'
+                       AND (deliver_at <= ?1 OR (reason = 'dnd' AND ?2)) ORDER BY created_at"
                 ))?;
-                let rows = statement.query_map(params![now as i64], Item::of)?;
+                let rows = statement.query_map(params![now as i64, free], Item::of)?;
                 rows.collect()
             })
             .unwrap_or_default();

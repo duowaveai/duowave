@@ -15,6 +15,7 @@ const es: PartialTranslation<typeof ru> = {
     toolsSummary: (on: number, total: number) => `Herramientas encendidas: ${on} de ${total}`,
     toolsChanged: (n: number) => `Cambiadas: ${n}`,
     instructionsWait: 'Las instrucciones esperan aprobación',
+    windowsWait: 'Las ventanas esperan aprobación',
 
     addTitle: 'Añadir un servidor MCP',
     addAbout: 'Las listas ya están probadas. Las tuyas las conectas bajo tu propio criterio.',
@@ -158,6 +159,10 @@ const es: PartialTranslation<typeof ru> = {
     windowNotRead: 'Las direcciones de la ventana se sabrán cuando se abra.',
     windowAsked: (list: string) => `La ventana pide nuevas direcciones: ${list}. Hasta entonces funciona sin ellas.`,
     windowApprove: 'Permitir las direcciones',
+    windowWaits: 'Esta herramienta ahora tiene una ventana. Hasta que la permitas, la herramienta responde con palabras.',
+    windowAllow: 'Permitir la ventana',
+    serverWindows: 'Este servidor tiene ventanas. Con ellas cambia también sus herramientas, así que por ahora responde con palabras. Cuando se muestren las ventanas, enciende de nuevo las herramientas que cambiaron.',
+    serverWindowsShow: 'Mostrar ventanas',
     tryIt: 'Probar',
     argsLabel: (title: string) => `Argumentos de ${title}`,
     call: 'Llamar',

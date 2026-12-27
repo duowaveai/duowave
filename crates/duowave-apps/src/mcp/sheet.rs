@@ -21,7 +21,7 @@ const FROM_MAX: usize = 60;
 const FACTS_MAX: usize = 8;
 const FACT_MAX: usize = 80;
 /// A command at most, in characters. A longer one is cut where the person sees it, and a fact says how much is shown.
-const CODE_MAX: usize = 2_000;
+const CODE_MAX: usize = 20_000;
 /// The icons the kit draws; none: by the gate.
 pub const ICONS: &[&str] = &["ticket", "cart", "trip", "file", "letter", "command"];
 
@@ -99,7 +99,8 @@ what it costs, in their language. DuoWave adds what it knows itself and the butt
         "wants": text(&wants),
         "icon": { "type": "string", "enum": ICONS },
         "peek": { "type": "object", "description": "A small card in show_card's format: items, numbers, trend." },
-        "total": { "type": "object", "properties": { "label": text("«Два места, сегодня»."), "sum": text("«24 $».") } },
+        "total": { "type": "object", "description": "Only when money is paid; leave it out when it is free.",
+            "properties": { "label": text("«Два места, сегодня»."), "sum": text("«24 $».") } },
         "from": text("What it is paid from, when the shop's page showed it: «Карта •••• 4821».") } })
 }
 
@@ -133,7 +134,10 @@ pub fn build(agent: Option<&Value>, hub: Hub) -> Value {
             let text = total.get(key)?.as_str()?.trim();
             (!text.is_empty()).then(|| text.chars().take(max).collect())
         };
-        Some(json!({ "label": cut("label", LABEL_MAX).unwrap_or_default(), "sum": cut("sum", SUM_MAX)? }))
+        // «Free» for a sum is no payment, and nothing to say or show; a zero is shown as it is.
+        let sum =
+            cut("sum", SUM_MAX).filter(|sum| sum.chars().any(char::is_numeric) || !crate::talk::gates::free(sum))?;
+        Some(json!({ "label": cut("label", LABEL_MAX).unwrap_or_default(), "sum": sum }))
     });
     if let Some(total) = total {
         sheet.insert("total".into(), total);
@@ -170,6 +174,10 @@ pub fn build(agent: Option<&Value>, hub: Hub) -> Value {
     if let Some((code, whole)) = command {
         let shown: String = code.chars().take(CODE_MAX).collect();
         sheet["code"] = Value::String(if whole > CODE_MAX { format!("{shown}\n…") } else { shown });
+        // The end of it is on no screen: only the window allows it, under the fact that says so (talk/allow.rs).
+        if whole > CODE_MAX {
+            sheet["cut"] = Value::Bool(true);
+        }
     }
     sheet
 }
@@ -394,6 +402,8 @@ mod tests {
         let rows = json!([{ "text": "Заказ", "value": "A-4471" }]);
         assert_eq!(sheet["peek"]["rows"], rows, "its title; a bare number with no title says nothing here");
         assert!(sheet.get("total").is_none() && sheet.get("icon").is_none());
+        let of = |sum: &str| build(Some(&json!({ "total": { "sum": sum } })), hub()).get("total").is_some();
+        assert!(!of("Бесплатно") && of("0 $") && of("две тысячи"), "free is no sum");
         let long = json!({ "wants": "x".repeat(500), "icon": "rocket", "total": { "sum": "" } });
         let mut big = hub();
         big.facts = (0..20).map(|n| (format!("f{n}"), "y".repeat(300))).collect();
@@ -409,10 +419,10 @@ mod tests {
     fn a_long_command_says_that_it_is_cut() {
         let asks = |code: String| build(None, Hub { code: Some(code), ..hub() });
         assert_eq!(asks("rm -rf build".into())["code"], "rm -rf build");
-        let long = asks("я".repeat(5_321));
+        let long = asks("я".repeat(25_321));
         let shown = long["code"].as_str().unwrap();
         assert!(shown.ends_with("\n…") && shown.chars().count() == CODE_MAX + 2);
-        assert_eq!(long["facts"][0], json!(["Команда", "начало, 2000 из 5321 знаков"]));
+        assert_eq!(long["facts"][0], json!(["Команда", "начало, 20000 из 25321 знаков"]));
         assert_eq!(long["facts"][1], json!(["Сервер", "Кино"]), "the hub's own stay");
     }
 

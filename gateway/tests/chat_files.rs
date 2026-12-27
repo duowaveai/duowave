@@ -120,6 +120,50 @@ async fn a_file_goes_with_the_message_into_the_chat_folder_and_its_text_to_the_m
     gateway.stop().await;
 }
 
+/// The hand check of 25.12: «дай мне это видео» about a film the person had just sent. The model looked for it in the
+/// folders, which are closed to a model in the cloud, and a card of every folder came. Now the film is shown by its own
+/// name, from the first round; the folder stays closed to the model.
+#[tokio::test]
+async fn a_film_sent_to_the_chat_is_given_back_by_its_name() {
+    let llm = ChatStub::start().await;
+    llm.set_reply("Вижу файл.");
+    let (gateway, admin) = with_brain(&llm).await;
+    let threads = message(gateway.get("/api/v1/talk/threads").signed(&admin), StatusCode::OK).await;
+    let main = threads["main"]["id"].as_str().expect("a general chat").to_string();
+    let offered = |request: &Value| {
+        let tools = request["tools"].as_array().cloned().unwrap_or_default();
+        tools.iter().any(|tool| tool["function"]["name"] == "show_in_chat")
+    };
+    message(gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": "Привет" })), StatusCode::OK).await;
+    assert!(!llm.requests().iter().any(offered), "nothing to show yet: the tool costs no words");
+
+    let held = upload(&gateway, &admin, "видео.mp4", b"\0\0\0\x18ftypmp42\0\0\0\0mp42isom".to_vec()).await;
+    let id = held["id"].as_str().expect("a held id").to_string();
+    message(
+        gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": "Что на видео?", "files": [id] })),
+        StatusCode::OK,
+    )
+    .await;
+    llm.set_responder(move |request| {
+        let asked = fakes::agent_asked(request);
+        (asked.contains("дай мне это видео") && offered(request)).then(|| {
+            if fakes::tool_answers(request).is_empty() {
+                fakes::Scripted::call("show_in_chat", json!({ "what": ["видео.mp4"] }))
+            } else {
+                fakes::Scripted::reply("Вот оно.")
+            }
+        })
+    });
+    let ask = json!({ "text": "дай мне это видео" });
+    message(gateway.post("/api/v1/talk").signed(&admin).json(&ask), StatusCode::OK).await;
+    let shown = |line: &Value| line["results"].as_array().is_some_and(|results| !results.is_empty());
+    let lines = lines_when(&gateway, &admin, &main, |lines| lines.iter().any(shown)).await;
+    let line = lines.iter().find(|line| shown(line)).unwrap_or_else(|| panic!("the film under the answer: {lines:?}"));
+    assert_eq!(line["text"], "Вот оно.");
+    assert!(line["results"][0].to_string().contains("видео"), "{line}");
+    gateway.stop().await;
+}
+
 #[tokio::test]
 async fn a_long_text_is_cut_to_the_budget_with_a_note() {
     let llm = ChatStub::start().await;

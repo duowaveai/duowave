@@ -83,6 +83,12 @@
 - **Очередь** (`TalkLayer::run_queue`): две сразу и новая голосом не чаще раза в две минуты не отказывают — работа
   встаёт в очередь (`queued`) и начинается сама, когда освободится место или пройдут две минуты; десять в сутки —
   отказ. Старт — в одном месте (`TalkLayer::launch`).
+- **What is said when something is taken in** (`talk/taken.rs`, since 25.12.2026): one choice of words for every door and
+  every kind of work, the screen too, as there is one queue. Words into a going work (`said_taken`): the line of the
+  model that sent them there, else one of the pack's — `ack` and `ack_more` for any words, `ack_later` for a question,
+  whose answer comes later, `noted` and `noted_later` with the work's name when several go. A work that waits for its turn
+  (`said_waiting`): `queued_next`, `queued_in` when it waits for the clock, `screen.queued`. Never the line said last. A
+  new door says these lines, never its own; a new language has several ways of each.
 - **Правила слоя** (`talk/rules.rs`, слова — пакеты языка `talk/pack/`): как дела, «и ещё…», примерить, на стол,
   подробнее, отменить, дверь мастерской, прежний шаблон «сделай виджет: …». Первыми среди дополнительных правил
   (`ExtraRules::matched_with` — с устройством запроса); открытая дверь (`talk/door.rs`) и ответ на вопрос устройства
@@ -96,6 +102,11 @@
   права — в пульт, `Bus::any_dangerous`; нет ключа — ставит и открывает окно, `open:needs`), «примерить», «нет»,
   «подробнее», «переделай…», «удали». Правка вещи на столе без новых прав встаёт сразу; «верни как было» в 15 минут
   её откатывает.
+- **Опасное «да»** (план): одно правило на все места, `core::danger::counts` — вид действия
+  (`Danger`), откуда ответ (`Place`) и строки «Кто может разрешать» (`yes.from`). Вопрос дела несёт `id`, кнопка
+  называет его (`with.q`). Голосом у компьютера «да» считается, пока вопрос на экране (`POST /api/v1/talk/asks`) и рядом
+  ничего не звучит. Самое опасное называют: «да, оплати», слова читает пакет (`work.allow`), живую речь — модель
+  (`Kind::Allow`, `thinking/allow.rs`). «Читатель» и общее чтение фразы такое «да» не дают. «Нет» принимается отовсюду.
 
 Порядок разбора фразы колонки: аварийные слова → ответ на вопрос слоя (фраза без активатора) → быстрые правила
 (управление колонкой) → открытая дверь мастерской (её команды) → правила слоя → остальные дополнительные правила →

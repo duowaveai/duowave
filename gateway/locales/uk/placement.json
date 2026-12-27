@@ -73,6 +73,7 @@
   "panel_away_from": "Панель поза домом вимкнена (PANEL_REMOTE).",
   "only_from_this": "Лише з цього комп'ютера.",
   "only_from_home": "Лише з домашньої мережі.",
+  "only_in_window": "Це змінюють лише вдома, у вікні DuoWave.",
   "sign_in_is": "Потрібно увійти.",
   "no_right_right": "Немає права: {right}.",
   "update_key_can": "Ключ оновлень не читається ({error})",

@@ -15,6 +15,7 @@ import { Thought, WindowWhy, api, problemOf } from '../api';
 import { tr } from '../i18n';
 import { Recorder, recordingSupport } from '../recorder';
 import { devMode } from '../shell/dev';
+import { type Wave, PILL_IDLE, waveNext } from './dictation-model';
 import { matchAction, micHeld, screenActions } from './phrases';
 import { ANSWER_WAIT_MS, answerTo, sayAloud, stopAnswer } from './speak';
 import { StripMessage, hideStrip, onStripClosed, showStrip, stripNow, updateStrip } from './strip';
@@ -85,6 +86,8 @@ interface Session {
 let session: Session | null = null;
 /** How loud it is now, 0…1: the call's face and waves follow it. */
 let loud = 0;
+/** What it is measured against: the room and the voice, as in the dictation's pill. */
+let wave: Wave = PILL_IDLE.wave;
 const listeners = new Set<(on: boolean) => void>();
 
 /**
@@ -98,10 +101,11 @@ export function setCallQuiet(quiet: ((problem?: string) => void) | null): void {
     callQuiet = quiet;
 }
 
-/** A call listens again after each answer, `ms` at most: nobody speaks — the call ends (voice/call.ts). */
-export function listenInCall(ms: number): void {
+/** A call listens again after each answer, `ms` at most: nobody speaks — the call ends (voice/call.ts). `begins`: the
+ * call's first listening, which has the call's own start sound (docs/plans/call-sounds.md). */
+export function listenInCall(ms: number, begins = false): void {
     if (session) return;
-    void listen(true, ms, undefined, true);
+    void listen(true, ms, undefined, true, begins);
 }
 
 /** Недосказанная мысль ждёт продолжения: следующая «Сказать» склеится с ней. */
@@ -172,7 +176,7 @@ onStripClosed(() => {
     if (parked && stripNow() === parked.message) parked = null;
 });
 
-async function listen(answer: boolean, wait: number, why?: WindowWhy, call = false): Promise<void> {
+async function listen(answer: boolean, wait: number, why?: WindowWhy, call = false, begins = false): Promise<void> {
     if (held()) return void (call && callQuiet?.(tr.voice.micOffText));
     // Новое «Сказать» обрывает ответ: пока пульт говорит, он себя не слушает.
     if (!answer) stopAnswer();
@@ -214,7 +218,7 @@ async function listen(answer: boolean, wait: number, why?: WindowWhy, call = fal
     };
     session = current;
     tell();
-    playTone('listen');
+    playTone(!call ? 'listen' : begins ? 'callStart' : 'markYours');
     if (!answer) showStrip({ kind: 'listen', head: tr.voice.listening, chip: { text: tr.voice.heardHere, tone: 'own' }, level: 0, caps: parkedCaps() });
     try {
         current.recorder = await startRecorder((db) => level(current, db));
@@ -274,7 +278,8 @@ function level(current: Session, db: number): void {
         }
         current.lastSpeech = now;
     }
-    loud = Math.max(0, Math.min(1, (db - FLOOR_DB) / 45));
+    wave = waveNext(wave, db);
+    loud = wave.heard[0];
     updateStrip('listen', { level: loud });
     const nobody = current.speechAt === null && now > current.startBy;
     if (nobody) {
@@ -373,7 +378,7 @@ async function finish(current: Session, ending: Ending): Promise<void> {
     if (ending === 'silence' && !current.answer && (current.end === 'hanging' || current.end === 'wait') && current.park > 0) {
         return park(text, current.park);
     }
-    playTone('heard');
+    playTone(current.call ? 'markHeard' : 'heard');
     // Фраза окна (без нажатия) не показывается, пока шлюз её не принял.
     showStrip({ kind: 'listen', head: tr.voice.heard, chip, caps: current.answer ? undefined : text }, 4000);
     if (current.call) return void answerTo({ text, via: 'call', heard: { by: current.by, ms: current.ms, what: current.what } }, undefined, true);

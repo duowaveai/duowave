@@ -60,8 +60,8 @@ pub trait ClientHooks: Send + Sync {
     /// A server's question (by the server's id) → the answer when the person accepts, None when declined or when
     /// nobody waits for that server's questions now.
     fn elicit(&self, server: String, form: Form) -> BoxFuture<'static, Option<Map<String, Value>>>;
-    /// The windows of MCP Apps are on: the handshake says the client shows them.
-    fn windows(&self) -> bool {
+    /// The windows of MCP Apps are on for this server: the handshake says the client shows them.
+    fn windows(&self, _server: &str) -> bool {
         false
     }
 }
@@ -220,7 +220,7 @@ impl ClientHandler for Hooks {
         if self.asking.elicit.is_some() {
             capabilities["elicitation"] = serde_json::json!({ "form": {} });
         }
-        if self.asking.elicit.as_ref().is_some_and(|hooks| hooks.windows()) {
+        if self.asking.elicit.as_ref().is_some_and(|hooks| hooks.windows(&self.asking.server)) {
             capabilities["extensions"][UI_EXTENSION] = serde_json::json!({ "mimeTypes": [UI_MIME] });
         }
         let capabilities: ClientCapabilities = serde_json::from_value(capabilities).unwrap_or_default();

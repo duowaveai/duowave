@@ -1,19 +1,26 @@
 //! Results (docs/plans/task-threads.md, section 5): what tasks made and what a person kept of a chat. Each is a row of
-//! `talk_results`, its versions rows of `talk_result_versions` (migration 0035), and what a version holds stands beside
-//! the base, in `DATA_DIR/results/<id>/<version>/`.
+//! `talk_results`, its versions rows of `talk_result_versions` (migration 0035). What a card, a window and an answer hold
+//! stands beside the base, in `DATA_DIR/results/<id>/<version>/`. A file and a page stand on the history of files
+//! (`files`, docs/plans/file-marks.md, section 7): a result names its file (`file`), its version the file's
+//! (`file_version`), and the bytes are the history's.
 //!
 //! - **By itself** a result is what a task left (`made`, `card`, `ended`): its files and pages, the cards and windows it
 //!   showed, the things it built, its branch. **By a tap** it is an answer of the chat (`keep`).
+//! - **Shown in the chat** (`show`, docs/plans/show-in-chat.md): a picture, a sound, a film, a file. It stands apart
+//!   (`shown`), under «Из чата», until a person moves it to «Основное» or a task changes it, and only `shown_keep_gb` of
+//!   them are kept (`keep_within`).
 //! - **The same thing changed is a new version, not a new result:** the same address, draft or card; in one task the
 //!   same name; else the result the person's words pointed at (`Origin.about`). One run makes one version: what it shows
 //!   again takes the place of what it showed before.
 //! - **What has a home of its own keeps it:** a draft of the Workshop, a skill, a branch have a row and no copy.
 //! - **A page is all its files** (`page_parts`): they are not results beside it.
-//! - **A file stays the person's.** The copy is beside it, so a later change does not lose the version before. Nothing
+//! - **A file stays the person's.** Its versions are beside it, so a later change does not lose the one before. Nothing
 //!   here deletes a file in a person's folder; «Вернуть эту» writes the old bytes back only after the ones in place are
-//!   kept as a version.
-//! - **Limits:** `VERSIONS` with a copy, `COPY_MAX` bytes each; a bigger thing opens from where it lies. A station keeps
-//!   rows alone (`root` none), the last `STATION_KEPT` of a month.
+//!   kept as a version. A file of the person's own folder is changed in a working copy (`files/lend.rs`): the changed one
+//!   is the next version of the same result, and waits for their press.
+//! - **Limits:** `VERSIONS` in the list; how many of them have their bytes is the history's to say, and one without them
+//!   opens from where it lies while it is the newest. A station keeps rows alone (`root` none), the last `STATION_KEPT`
+//!   of a month.
 //! - **Found** by the home's search (`results:<id>`, search_sources.rs): its row is written with each change.
 //! - **Rule 4:** each change is the event `result.change`; the tables hold only what is now.
 
@@ -25,17 +32,21 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row, ToS
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::attach::TalkFiles;
+use super::attach::{Place, TalkFiles};
+use super::given::Piece;
 use super::origin::About;
 use super::result_shots::Shots;
+use super::result_view::{look_of, Look};
 use super::search_sources::RESULTS;
-use super::threads::{self, Message, Thread, EVERYONE, HOUSEHOLD};
+use super::threads::{self, Message, Thread, ThreadKind, EVERYONE, HOUSEHOLD};
 use super::works::{made, Made, Work};
 use crate::core::events::{EventBus, GatewayEvent};
 use crate::course::{self, kinds, Event, How};
+use crate::files::{self, Copied, History, No, Step};
 use crate::search::index;
 use crate::storage::Db;
 use crate::utils::ids::random_hex;
+use crate::utils::preview;
 use crate::utils::time::now_ms;
 
 /// A page: an HTML file with the files it is made of.
@@ -47,10 +58,8 @@ pub const MESSAGE: &str = "message";
 /// What a thing kept of a chat's line is the same by (`Of.id`): this and the line's id.
 const LINE: &str = "line:";
 
-/// Versions of one result with a copy, at most: the oldest go first, never the newest.
+/// Versions of one result, at most: the oldest go first, never the newest.
 pub const VERSIONS: usize = 20;
-/// One version at most, in bytes: a bigger thing is opened from where it lies.
-pub const COPY_MAX: u64 = 20 * 1024 * 1024;
 /// A thing up to this is read for the home's search, in bytes: a bigger one is found by its name and its words.
 const READ_MAX: u64 = 2 * 1024 * 1024;
 /// The files of a page, at most.
@@ -148,6 +157,10 @@ pub struct Kept {
     pub created_at: u64,
     pub updated_at: u64,
     pub removed_at: Option<u64>,
+    /// Shown in the chat, and not moved to «Основное».
+    pub shown: bool,
+    /// Its file in the history of files; none: it is not one, or a station keeps rows alone.
+    pub file: Option<String>,
 }
 
 impl Kept {
@@ -195,6 +208,27 @@ pub struct Version {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub bytes: u64,
+    /// The SHA-256 of its file, of a page the one of the list of its files: whoever has the same has this version. It
+    /// comes a moment after the version, and stays when our copy goes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+    /// A picture's size, in pixels, as it is to be seen.
+    #[serde(skip)]
+    pub size: Option<(u32, u32)>,
+    /// Which version of its file it is.
+    #[serde(skip)]
+    pub file_version: Option<u32>,
+}
+
+/// A thing to show in the chat (`Results::show`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Showing {
+    /// A result that is there already: it is shown as it is.
+    Result(String),
+    /// A file of the home's folders, by its address.
+    File { address: String, title: Option<String> },
+    /// What a tool gave (talk/given.rs): the file it is held in, its id and its name.
+    Piece { id: String, place: PathBuf, name: String, title: Option<String>, from: Option<String> },
 }
 
 /// A connection's window as it is kept: its page and what it was given.
@@ -239,6 +273,8 @@ struct Coming<'a> {
     title: String,
     content: Content,
     work: &'a Work,
+    /// The working copy it was saved over: the thing is the file the copy is of.
+    copy: Option<Copied>,
 }
 
 /// Who changes a result.
@@ -280,10 +316,14 @@ impl By<'_> {
 pub struct Results {
     db: Arc<Db>,
     events: EventBus,
+    /// What files were (files/mod.rs).
+    history: Arc<History>,
     /// `DATA_DIR/results`; none: rows alone (a station).
     root: Option<PathBuf>,
     files: OnceLock<Arc<dyn TalkFiles>>,
     windows: OnceLock<Arc<dyn Windows>>,
+    /// How much of what was shown in the chat is kept (shown.rs).
+    pub(super) shown_limit: OnceLock<super::shown::ShownLimit>,
     /// The small pictures being taken (result_shots.rs).
     pub(super) shots: Shots,
     /// One change at a time: two calls about one thing never make two results of it.
@@ -292,8 +332,24 @@ pub struct Results {
 
 const COLUMNS: &str =
     "id, kind, title, owner, thread, task, work, made_by, ref, version, seen, created_at, updated_at, \
-                       removed_at";
-const VERSION_COLUMNS: &str = "result, version, at, words, work, task, name, bytes";
+                       removed_at, shown, file";
+const VERSION_COLUMNS: &str = "result, version, at, words, work, task, name, bytes, wide, high, file_version";
+/// The same as they are read: the name and the size of a file's version are the history's, while its bytes are there.
+static VERSION_READ: LazyLock<String> = LazyLock::new(|| {
+    let of_file = |column: &str| {
+        format!(
+            "CASE WHEN v.file_version IS NULL THEN v.{column} ELSE (
+                 SELECT h.{column} FROM talk_results r JOIN file_history_versions h ON h.file = r.file
+                 WHERE r.id = v.result AND h.version = v.file_version AND h.kept IS NOT NULL) END"
+        )
+    };
+    let (name, bytes) = (of_file("name"), of_file("bytes"));
+    format!(
+        "SELECT v.result, v.version, v.at, v.words, v.work, v.task, {name}, COALESCE({bytes}, 0), v.wide, v.high,
+             v.file_version, (SELECT h.hash FROM talk_results r JOIN file_history_versions h ON h.file = r.file
+                 WHERE r.id = v.result AND h.version = v.file_version) FROM talk_result_versions v"
+    )
+});
 
 fn ms(row: &Row, at: usize) -> rusqlite::Result<u64> {
     row.get::<_, i64>(at).map(|value| value.max(0) as u64)
@@ -315,6 +371,8 @@ fn kept_of(row: &Row) -> rusqlite::Result<Kept> {
         created_at: ms(row, 11)?,
         updated_at: ms(row, 12)?,
         removed_at: row.get::<_, Option<i64>>(13)?.map(|at| at.max(0) as u64),
+        shown: row.get(14)?,
+        file: row.get(15)?,
     })
 }
 
@@ -328,6 +386,9 @@ fn version_of(row: &Row) -> rusqlite::Result<Version> {
         task: row.get(5)?,
         name: row.get(6)?,
         bytes: ms(row, 7)?,
+        size: row.get::<_, Option<u32>>(8)?.zip(row.get::<_, Option<u32>>(9)?),
+        file_version: row.get(10)?,
+        hash: row.get(11)?,
     })
 }
 
@@ -345,15 +406,25 @@ pub enum Whose<'a> {
 pub struct Asked {
     /// Of these kinds; empty: any.
     pub kinds: Vec<String>,
+    /// Only what was shown in the chat, or all but that; none: both.
+    pub shown: Option<bool>,
     /// Changed before this moment, ms since the epoch: the next page.
     pub before: Option<u64>,
     pub limit: usize,
 }
 
 impl Results {
-    pub fn new(db: Arc<Db>, events: EventBus, root: Option<PathBuf>) -> Arc<Results> {
-        let (files, windows) = (OnceLock::new(), OnceLock::new());
-        Arc::new(Results { db, events, root, files, windows, shots: Shots::default(), writing: Mutex::new(()) })
+    /// `history`: what files were; its folder has the results' own beside it.
+    pub fn new(db: Arc<Db>, events: EventBus, history: Arc<History>) -> Arc<Results> {
+        let root = history.data().map(|data| data.join("results"));
+        let (files, windows, shown_limit) = (OnceLock::new(), OnceLock::new(), OnceLock::new());
+        let (shots, writing) = (Shots::default(), Mutex::new(()));
+        Arc::new(Results { db, events, history, root, files, windows, shown_limit, shots, writing })
+    }
+
+    /// The history of the files.
+    pub fn history(&self) -> &Arc<History> {
+        &self.history
     }
 
     /// The files' floor: where a made file lies.
@@ -366,13 +437,38 @@ impl Results {
         let _ = self.windows.set(windows);
     }
 
-    fn writing(&self) -> MutexGuard<'_, ()> {
+    pub(super) fn writing(&self) -> MutexGuard<'_, ()> {
         self.writing.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Where a file of this address lies now.
     fn place(&self, address: &str) -> Option<PathBuf> {
         self.files.get()?.file_at(address)
+    }
+
+    /// Where a file of the home's folders lies.
+    pub fn place_of(&self, address: &str) -> Option<PathBuf> {
+        self.place(address).filter(|place| place.is_file())
+    }
+
+    /// Where a file of this address goes: its place, also when nothing lies there now.
+    pub(super) fn goes_to(&self, address: &str) -> Option<PathBuf> {
+        self.place(address).or_else(|| self.files.get()?.place_for(address))
+    }
+
+    pub(super) fn address_at(&self, place: &Path) -> Option<String> {
+        self.files.get()?.address_at(place)
+    }
+
+    /// What a press writes of itself, to the event log.
+    pub(super) fn course(&self) -> &course::CourseLog {
+        self.db.course()
+    }
+
+    /// The versions a file got with no result of them become this result's: what its person had changed there.
+    pub(super) fn found_changed(&self, known: &Kept, place: &Path) {
+        let content = self.copied(parts_of(&known.kind, &known.of.id, place));
+        self.next(known.clone(), content, &By::Hand, None, "version");
     }
 
     // ───────── What a task leaves ─────────
@@ -385,9 +481,20 @@ impl Results {
             made::FILE => self.file_left(work, thing),
             kind => {
                 let of = Of { id: thing.id.clone(), ..Of::default() };
-                self.come(Coming { kind, of, title: thing.title.clone(), content: Content::Nothing, work });
+                self.come(Coming { kind, of, title: thing.title.clone(), content: Content::Nothing, work, copy: None });
             }
         }
+    }
+
+    /// A thing a connection's tool gave to a run, held at `place` till now: the run's as a file it made.
+    pub fn gave(&self, work: &Work, piece: &Piece, place: &Path) {
+        let content = self.copied(vec![(place.to_path_buf(), piece.name.clone())]);
+        if content.name().is_none() {
+            return;
+        }
+        let _one = self.writing();
+        let of = Of { id: format!("given/{}/{}", piece.id, piece.name), from: piece.from.clone(), named: false };
+        self.come(Coming { kind: made::FILE, of, title: stem(&piece.name).into(), content, work, copy: None });
     }
 
     /// The card or the window a run shows now, and the file it names there.
@@ -411,7 +518,14 @@ impl Results {
         };
         let title = card.title.clone().unwrap_or_else(|| work.title.clone());
         let content = if self.root.is_some() { content } else { Content::Nothing };
-        self.come(Coming { kind, of: Of { id: work.id.clone(), from, named: false }, title, content, work });
+        self.come(Coming {
+            kind,
+            of: Of { id: work.id.clone(), from, named: false },
+            title,
+            content,
+            work,
+            copy: None,
+        });
     }
 
     /// A run ended: its files as they are now. What it wrote again after it had named them is in this run's version.
@@ -420,6 +534,92 @@ impl Results {
         for thing in work.made.iter().filter(|thing| thing.kind == made::FILE) {
             self.file_left(work, thing);
         }
+        self.copies_saved(work);
+    }
+
+    /// A working copy a run wrote over and named nowhere is the next version of its file all the same.
+    fn copies_saved(&self, work: &Work) {
+        for copy in self.history.changed_copies(&step_key(work)) {
+            self.saved_over(work, copy, "");
+        }
+    }
+
+    /// Before a run: the files of the folder it comes to are set aside, so what it changes has a version before it.
+    pub fn run_comes(&self, work: &Work, place: &Place) {
+        let Some((folder, address)) = self.files.get().and_then(|files| files.folder_at(place)) else { return };
+        let of = |about: &About| self.get(&about.result).map(|kept| kept.of.id);
+        let meant: Vec<String> = pointed_things(work).filter_map(of).collect();
+        self.history.before(&step_key(work), &address, &folder, &meant);
+    }
+
+    /// A run is over, however it ended: what it changed in its folders is one step of their files' history, those it
+    /// named nowhere too, and its working copies are nobody's.
+    pub fn run_over(&self, work: &Work) {
+        let _one = self.writing();
+        self.copies_saved(work);
+        let key = step_key(work);
+        let kept = |version: Version| self.get(&version.result).filter(|kept| kept.kind == PAGE);
+        let pages = self.of_works(std::slice::from_ref(&work.id)).into_iter().filter_map(kept);
+        let inside = pages.flat_map(|page| self.addresses_of(&page.of.id).into_iter().skip(1)).collect();
+        let label = label(self.thread_of(work).as_ref(), Some(&work.task));
+        self.history.after(&key, &run_step(work, label), &inside);
+        self.history.given_back(&key);
+    }
+
+    /// A file as a run gets it: where it lies in DuoWave's own folders, which its agent sees and changes in place; a
+    /// working copy of one in a folder of the person's own, and of what came to the chat (docs/plans/file-marks.md,
+    /// section 10). None: there is nothing to give.
+    pub fn file_for(&self, work: &Work, known: &Kept) -> Option<PathBuf> {
+        let files = self.files.get().filter(|_| is_file(&known.kind))?;
+        let key = step_key(work);
+        match self.place_of(&known.of.id) {
+            Some(place) if !changed_in_a_copy(&known.of.id) => Some(place),
+            Some(place) => {
+                self.history.lend(&known.of.id, &place, &files.copies_folder()?, Some(&key), self.waits(known))
+            }
+            None => {
+                let version = self.version(&known.id, known.version)?.file_version?;
+                self.history.lend_kept(known.file.as_deref()?, version, &files.copies_folder()?, Some(&key))
+            }
+        }
+    }
+
+    /// The same of a file by its path on this computer; none: it is given as it is.
+    pub fn copy_for(&self, work: &Work, place: &Path) -> Option<PathBuf> {
+        let files = self.files.get()?;
+        let address = files.address_at(place).filter(|address| changed_in_a_copy(address))?;
+        let owner = self.thread_of(work).map_or_else(|| HOUSEHOLD.to_string(), |thread| thread.owner);
+        let file = self.history.of_address(&address);
+        let of_file = "WHERE file = ?1 AND owner = ?2 AND removed_at IS NULL ORDER BY updated_at DESC LIMIT 1";
+        let known = file.and_then(|file| self.rows(of_file, &[&file.id, &owner]).pop());
+        let go_on = known.is_some_and(|known| self.waits(&known));
+        self.history.lend(&address, place, &files.copies_folder()?, Some(&step_key(work)), go_on)
+    }
+
+    /// A task's words as its agent gets them: the files they name (`- <path>`, as `attach::brief_with` writes them) at
+    /// the places it may change them. A file the words are about that lies where no agent looks is named too, under
+    /// `head`.
+    pub fn with_copies(&self, work: &Work, text: &str, head: &str) -> String {
+        let mut lines: Vec<String> = Vec::new();
+        for line in text.lines() {
+            let copy = line.strip_prefix("- ").map(Path::new).filter(|place| place.is_absolute());
+            match copy.and_then(|place| self.copy_for(work, place)) {
+                Some(copy) => lines.push(format!("- {}", copy.display())),
+                None => lines.push(line.to_string()),
+            }
+        }
+        let mut about: Vec<Kept> = pointed_things(work).filter_map(|about| self.get(&about.result)).collect();
+        about.dedup_by(|one, two| one.id == two.id);
+        about.retain(|known| !of_its_own(&known.of.id));
+        let named =
+            about.iter().filter_map(|known| self.file_for(work, known)).map(|copy| format!("- {}", copy.display()));
+        let named: Vec<String> = named.filter(|line| !lines.contains(line)).collect();
+        if !named.is_empty() {
+            lines.push(String::new());
+            lines.push(head.to_string());
+            lines.extend(named);
+        }
+        lines.join("\n")
     }
 
     /// What a run of an older version left (`older.rs`): results of the day it ended, no news for anyone.
@@ -440,10 +640,15 @@ impl Results {
     /// The files of a run that stand at its end as what it made, in a result or inside a page of its own.
     pub fn files_shown(&self, work: &Work) -> Vec<String> {
         let kept = |version: Version| self.get(&version.result).filter(|kept| is_file(&kept.kind));
-        let results = self.of_works(std::slice::from_ref(&work.id)).into_iter().filter_map(kept);
-        let mut shown: Vec<String> = results.map(|kept| kept.of.id).collect();
+        let results: Vec<Kept> = self.of_works(std::slice::from_ref(&work.id)).into_iter().filter_map(kept).collect();
+        let mut shown: Vec<String> = results.iter().map(|kept| kept.of.id.clone()).collect();
+        // A working copy is shown as the file it is of.
+        let of_copy = |address: &str| {
+            let copy = self.place(address).and_then(|place| self.history.copy_at(&place));
+            copy.is_some_and(|copy| results.iter().any(|kept| kept.file.as_deref() == Some(copy.file.as_str())))
+        };
         let files = work.made.iter().filter(|thing| thing.kind == made::FILE).map(|thing| &thing.id);
-        shown.extend(files.filter(|address| self.part_of_a_page(work, address)).cloned());
+        shown.extend(files.filter(|address| self.part_of_a_page(work, address) || of_copy(address)).cloned());
         shown
     }
 
@@ -457,6 +662,9 @@ impl Results {
 
     /// A file a run left: a result when it is one to look at, and not a part of a page.
     fn file_left(&self, work: &Work, thing: &Made) {
+        if let Some(copy) = self.place(&thing.id).and_then(|place| self.history.copy_at(&place)) {
+            return self.saved_over(work, copy, &thing.title);
+        }
         let known = self.of_thing(&thing.id).iter().any(|known| is_file(&known.kind) && known.removed_at.is_none());
         let of_run = || {
             let files = "WHERE work = ?1 AND kind IN ('file', 'page')";
@@ -468,9 +676,37 @@ impl Results {
         }
     }
 
+    /// A run saved over a working copy: what lies there is the next version of the file the copy is of. One it only read
+    /// is no news, unless its agent shows it (`file`).
+    fn saved_over(&self, work: &Work, copy: Copied, title: &str) {
+        let name = copy.path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
+        if !self.history.is(&copy.file, copy.version, &[(copy.path.clone(), name)]) {
+            self.copy_came(work, copy, title);
+        }
+    }
+
+    /// A file of the person's own folder keeps its place, and the version waits for their press. What came to the chat or
+    /// from a tool goes on where the copy lies: what was sent stays as it was sent.
+    fn copy_came(&self, work: &Work, copy: Copied, title: &str) {
+        let Some(mut file) = self.history.file(&copy.file) else { return };
+        if !of_a_person(&file.address) {
+            let here = self.files.get().and_then(|files| files.address_at(&copy.path));
+            file.address = here.unwrap_or(file.address);
+        }
+        let name = name_in(&file.address).to_string();
+        let title = Some(title.trim()).filter(|title| !title.is_empty() && *title != name).unwrap_or(stem(&name));
+        let (title, kind) = (title.to_string(), if is_page(&name) { PAGE } else { made::FILE });
+        let content = self.copied(vec![(copy.path.clone(), name)]);
+        let of = Of { id: file.address, ..Of::default() };
+        self.come(Coming { kind, of, title, content, work, copy: Some(copy) });
+    }
+
     fn file(&self, work: &Work, address: &str, title: &str) {
         let name = name_in(address);
         let (kind, place) = (if is_page(name) { PAGE } else { made::FILE }, self.place(address));
+        if let Some(copy) = place.as_deref().and_then(|place| self.history.copy_at(place)) {
+            return self.copy_came(work, copy, title);
+        }
         let parts = place.as_deref().map(|place| parts_of(kind, address, place)).unwrap_or_default();
         if kind == PAGE {
             self.fold_in(work, name, &parts);
@@ -481,13 +717,12 @@ impl Results {
             _ => place.as_deref().filter(|_| kind == PAGE).and_then(page_title).unwrap_or_else(|| stem(name).into()),
         };
         let of = Of { id: address.to_string(), ..Of::default() };
-        self.come(Coming { kind, of, title, content: self.copied(parts), work });
+        self.come(Coming { kind, of, title, content: self.copied(parts), work, copy: None });
     }
 
-    /// The files' copy, when there is room for it.
+    /// The files as what a version holds; nothing on a station.
     fn copied(&self, parts: Vec<(PathBuf, String)>) -> Content {
-        let bytes: u64 = parts.iter().filter_map(|(part, _)| std::fs::metadata(part).ok()).map(|meta| meta.len()).sum();
-        if parts.is_empty() || self.root.is_none() || bytes > COPY_MAX {
+        if parts.is_empty() || self.root.is_none() {
             return Content::Nothing;
         }
         Content::Files(parts)
@@ -506,7 +741,10 @@ impl Results {
 
     /// What this run left before the page it belongs to is the page's now.
     fn fold_in(&self, work: &Work, page: &str, parts: &[(PathBuf, String)]) {
-        let before = "WHERE work = ?1 AND version = 1 AND kind IN ('file', 'page')";
+        // It has no version somebody else made: only what it was before this run, at most.
+        let before = "WHERE work = ?1 AND kind IN ('file', 'page') AND NOT EXISTS (
+                 SELECT 1 FROM talk_result_versions v
+                 WHERE v.result = talk_results.id AND v.version < talk_results.version AND v.at >= talk_results.created_at)";
         for known in self.rows(before, &[&work.id]) {
             let place = self.place(&known.of.id);
             let inside = place.is_some_and(|place| parts.iter().skip(1).any(|(part, _)| *part == place));
@@ -514,6 +752,143 @@ impl Results {
                 self.erase(&known.id);
             }
         }
+    }
+
+    // ───────── What is shown in the chat ─────────
+
+    /// A thing shown in a chat (docs/plans/show-in-chat.md, section 6): a result that is there already as it is, else a
+    /// new one under «Из чата», kept with its bytes. `made`: whose tool gave it, in the event log. None: it is gone, or
+    /// there is no copy to keep (a station).
+    pub fn show(&self, thread: &Thread, task: Option<&str>, showing: &Showing) -> Option<Kept> {
+        let _one = self.writing();
+        let to_all = |known: &Kept| known.owner == thread.owner || known.owner == HOUSEHOLD;
+        let (id, title, from, content) = match showing {
+            Showing::Result(id) => {
+                let known = self.get(id).filter(|known| known.removed_at.is_none())?;
+                if to_all(&known) {
+                    return Some(known);
+                }
+                // A person's own result shown in a chat others read: a copy of it, theirs to see.
+                let version = self.version(&known.id, known.version)?;
+                let files = self.files_of(&known, &version).filter(|_| is_file(&known.kind))?;
+                // Of a home's folder it keeps its address, and with it the folder's rules: who may see it, and where.
+                let of = match self.place(&known.of.id) {
+                    Some(_) => known.of.id.clone(),
+                    None => format!("shown/{}/{}", known.id, name_in(&known.of.id)),
+                };
+                (of, Some(known.title), known.of.from, self.copied(files))
+            }
+            Showing::File { address, title } => {
+                if let Some(known) = self.of_file(address).filter(to_all) {
+                    return Some(known);
+                }
+                let place = self.place(address).filter(|place| place.is_file())?;
+                let kind = if is_page(name_in(address)) { PAGE } else { made::FILE };
+                (address.clone(), title.clone(), None, self.copied(parts_of(kind, address, &place)))
+            }
+            Showing::Piece { id, place, name, title, from } => {
+                let content = self.copied(vec![(place.clone(), name.clone())]);
+                (format!("given/{id}/{name}"), title.clone(), from.clone(), content)
+            }
+        };
+        if let Some(mut known) = self.of_thing(&id).into_iter().find(to_all) {
+            if known.removed_at.take().is_some() {
+                self.write_row(&known);
+                self.told(&known, &By::Hand, "shown");
+                self.changed(&known);
+            }
+            return Some(known);
+        }
+        // A file too big for a copy is opened from where it lies; what has no place of its own cannot be kept so.
+        content.name().or_else(|| self.place(&id).filter(|_| self.root.is_some()).map(|_| String::new()))?;
+        let name = name_in(&id).to_string();
+        let title = title.map(|title| title.trim().to_string()).filter(|title| !title.is_empty());
+        let now = now_ms();
+        let kept = Kept {
+            id: new_id(),
+            kind: if is_page(&name) { PAGE } else { made::FILE }.into(),
+            title: cut(&title.unwrap_or_else(|| stem(&name).into()), TITLE_CHARS),
+            owner: thread.owner.clone(),
+            thread: Some(thread.id.clone()),
+            task: task.map(str::to_string),
+            work: None,
+            made_by: None,
+            of: Of { id, from, named: false },
+            version: 1,
+            seen: vec![EVERYONE.into()],
+            created_at: now,
+            updated_at: now,
+            removed_at: None,
+            shown: true,
+            file: None,
+        };
+        self.add(kept, content, &By::Hand, None)
+    }
+
+    /// «В результаты» on a shown thing: it stands in «Основное» from now on, and no limit takes it.
+    pub fn keep_shown(&self, id: &str, who: &str) -> Option<Kept> {
+        let _one = self.writing();
+        let mut known = self.get(id).filter(|known| known.removed_at.is_none())?;
+        if known.shown {
+            known.shown = false;
+            self.write_row(&known);
+            self.told(&known, &By::Person(who), "kept");
+            self.changed(&known);
+        }
+        Some(known)
+    }
+
+    /// The place all that was shown takes, in bytes.
+    pub fn shown_bytes(&self) -> u64 {
+        self.shown_sizes().into_iter().map(|(_, bytes)| bytes).sum()
+    }
+
+    /// The shown things with the bytes of their versions, the newest first.
+    fn shown_sizes(&self) -> Vec<(String, u64)> {
+        let read = self.db.with(|c| {
+            let mut asked = c.prepare(
+                "SELECT r.id, SUM(COALESCE(h.bytes, 0)) FROM talk_results r
+                 LEFT JOIN talk_result_versions v ON v.result = r.id
+                 LEFT JOIN file_history_versions h ON h.file = r.file AND h.version = v.file_version
+                     AND h.kept IS NOT NULL
+                 WHERE r.shown = 1 GROUP BY r.id ORDER BY r.updated_at DESC, r.id",
+            )?;
+            let rows = asked.query_map([], |row| Ok((row.get(0)?, ms(row, 1)?)))?;
+            rows.collect::<rusqlite::Result<Vec<(String, u64)>>>()
+        });
+        read.unwrap_or_else(|error| {
+            tracing::warn!(target: "results", "the shown things are not read: {error}");
+            Vec::new()
+        })
+    }
+
+    /// The shown things over `most` bytes, the oldest: they go first. The newest stays, whatever its size.
+    fn over(&self, most: u64) -> Vec<(String, u64)> {
+        let mut taken = 0;
+        let mut over = Vec::new();
+        for (at, (id, bytes)) in self.shown_sizes().into_iter().enumerate() {
+            taken += bytes;
+            if at > 0 && taken > most {
+                over.push((id, bytes));
+            }
+        }
+        over
+    }
+
+    /// How many bytes would go with this limit: said before a smaller one is chosen.
+    pub fn would_go(&self, most: u64) -> u64 {
+        self.over(most).into_iter().map(|(_, bytes)| bytes).sum()
+    }
+
+    /// The shown things kept within `most` bytes. «Основное» is neither counted nor touched. How many went.
+    pub fn keep_within(&self, most: u64) -> usize {
+        let _one = self.writing();
+        let gone: Vec<Kept> = self.over(most).iter().filter_map(|(id, _)| self.get(id)).collect();
+        for kept in &gone {
+            self.erase(&kept.id);
+            self.changed(kept);
+        }
+        gone.len()
     }
 
     // ───────── What a person does with a result ─────────
@@ -559,6 +934,8 @@ impl Results {
             created_at: now,
             updated_at: now,
             removed_at: None,
+            shown: false,
+            file: None,
         };
         self.add(kept, content, &By::Person(who), None)
     }
@@ -571,23 +948,39 @@ impl Results {
     }
 
     /// «Вернуть эту»: an old version becomes the newest. What was newest stays a version, and a file's own place gets
-    /// the old bytes too: the next change begins from what the person sees.
-    pub fn restore(&self, id: &str, version: u32, who: &str) -> Option<Kept> {
-        let _one = self.writing();
-        let known = self.settle(self.get(id)?);
-        if known.version == version {
-            return Some(known);
+    /// the old bytes too: the next change begins from what the person sees. Bytes spoilt on the disk do not come back.
+    pub fn restore(&self, id: &str, version: u32, who: &str) -> Result<Kept, No> {
+        // Read whole for that, so before the store is held.
+        if self.is_spoilt(id, version) {
+            return Err(No::Spoilt);
         }
-        let name = self.version(id, version)?.name?;
-        let parts = in_order(files_below(&self.folder(id, version)?)?, &name);
-        if is_file(&known.kind) {
-            let written = self.place(&known.of.id).is_some_and(|place| write_back(&parts, &place));
-            if !written {
-                tracing::warn!(target: "results", "{id}: version {version} is not written back to {}", known.of.id);
+        let _one = self.writing();
+        let known = self.settle(self.get(id).ok_or(No::Gone)?);
+        if known.version == version {
+            return Ok(known);
+        }
+        let old = self.version(id, version).filter(|old| old.name.is_some()).ok_or(No::Gone)?;
+        let mut parts = self.files_of(&known, &old).ok_or(No::Gone)?;
+        // One that waits for its person's word goes on waiting: the folder is not touched.
+        if is_file(&known.kind) && !self.behind(&known) {
+            let place = self.place(&known.of.id);
+            match place.map(|place| self.history.lay(&parts, &place)) {
+                Some(Ok(laid)) => parts = laid,
+                Some(Err(error)) => {
+                    let place = &known.of.id;
+                    tracing::warn!(target: "results", "{id}: version {version} is not written back to {place}: {error}");
+                }
+                None => {}
             }
         }
         let said = crate::tr!(works::version_brought_back, version = version);
-        self.next(known, Content::Files(parts), &By::Person(who), Some(said), "restored")
+        self.next(known, Content::Files(parts), &By::Person(who), Some(said), "restored").ok_or(No::Gone)
+    }
+
+    fn is_spoilt(&self, id: &str, version: u32) -> bool {
+        let file = self.get(id).and_then(|known| known.file);
+        let held = self.version(id, version).and_then(|version| version.file_version);
+        file.zip(held).is_some_and(|(file, held)| self.history.is_spoilt(&file, held))
     }
 
     pub fn rename(&self, id: &str, title: &str, who: &str) -> Option<Kept> {
@@ -648,16 +1041,20 @@ impl Results {
     }
 
     fn settle(&self, known: Kept) -> Kept {
-        let Some(place) = self.place(&known.of.id).filter(|_| is_file(&known.kind)) else { return known };
+        // While a newer version waits, what lies in the folder is the one before it: its person's press looks at it.
+        let place = self.place(&known.of.id).filter(|_| is_file(&known.kind) && !self.behind(&known));
+        let Some(place) = place else { return known };
         let content = self.copied(parts_of(&known.kind, &known.of.id, &place));
         let Some(last) = self.version(&known.id, known.version).filter(|_| content.name().is_some()) else {
             return known;
         };
-        if last.name.is_none() {
-            self.replace(&last, &content);
+        // Nobody knows what it was: it is what lies there.
+        let seen = last.file_version.and_then(|version| self.history.version(known.file.as_deref()?, version));
+        if last.name.is_none() && !seen.is_some_and(|version| version.is_known()) {
+            self.replace(&known, &last, &content, &By::Hand);
             return known;
         }
-        if self.holds_it(&last, &content) {
+        if self.holds_it(&known, &last, &content) {
             return known;
         }
         self.next(known.clone(), content, &By::Hand, None, "version").unwrap_or(known)
@@ -688,8 +1085,11 @@ impl Results {
                 created_at: now,
                 updated_at: now,
                 removed_at: None,
+                shown: false,
+                file: coming.copy.as_ref().map(|copy| copy.file.clone()),
             };
-            self.add(kept, coming.content, &By::Task(work), words_of(work));
+            let kept = self.add(kept, coming.content, &By::Task(work), words_of(work));
+            self.saved(work, kept.as_ref(), coming.copy.as_ref().map(|copy| copy.path.as_path()));
             return;
         };
         let mut known = before.clone();
@@ -697,15 +1097,34 @@ impl Results {
         if !known.of.named && !title.is_empty() {
             known.title = title;
         }
-        known.of.id = coming.of.id;
+        // What an agent left elsewhere for a file of the person's own folder is that file's next version: it does not
+        // move there. It goes on in the file that was left.
+        let left = match &coming.content {
+            Content::Files(parts)
+                if coming.copy.is_none() && of_a_person(&known.of.id) && known.of.id != coming.of.id =>
+            {
+                parts.first().map(|(place, _)| place.clone())
+            }
+            _ => None,
+        };
+        if left.is_none() {
+            known.of.id = coming.of.id;
+        }
+        let copy = left.or(coming.copy.as_ref().map(|copy| copy.path.clone()));
         known.of.from = coming.of.from.or(known.of.from);
+        // What a task changed is the task's own from now on, not only a thing once shown.
+        known.shown = false;
         let last = self.version(&known.id, known.version);
-        // One run, one version: what it shows again stands in its place.
-        let same_run = last.as_ref().filter(|last| last.work.as_deref() == Some(work.id.as_str()));
+        // One run, one version: what it shows again stands in its place, when nobody has changed the file since.
+        let newest = |last: &Version| {
+            let file = known.file.as_deref().and_then(|file| self.history.file(file));
+            file.is_none_or(|file| last.file_version == Some(file.head))
+        };
+        let same_run = last.as_ref().filter(|last| last.work.as_deref() == Some(work.id.as_str()) && newest(last));
         let unchanged = match (&coming.content, &last) {
             // Nothing to compare: the same run said the same thing again.
             (Content::Nothing, _) => same_run.is_some(),
-            (content, Some(last)) => self.holds_it(last, content),
+            (content, Some(last)) => self.holds_it(&known, last, content),
             (_, None) => false,
         };
         match (unchanged, same_run) {
@@ -716,7 +1135,7 @@ impl Results {
                 }
             }
             (false, Some(last)) => {
-                self.replace(last, &coming.content);
+                self.replace(&known, last, &coming.content, &By::Task(work));
                 (known.updated_at, known.seen, known.removed_at) = (now_ms(), Vec::new(), None);
                 self.write_row(&known);
                 self.indexed(&known.id);
@@ -726,13 +1145,37 @@ impl Results {
                 self.next(known, coming.content, &By::Task(work), words_of(work), "version");
             }
         }
+        self.saved(work, self.get(&before.id).as_ref(), copy.as_deref());
+    }
+
+    /// What a run saved over a working copy is kept: the copy is of that version now, and the run goes on in it.
+    fn saved(&self, work: &Work, kept: Option<&Kept>, copy: Option<&Path>) {
+        let (Some(kept), Some(copy)) = (kept, copy) else { return };
+        let version = self.version(&kept.id, kept.version).and_then(|version| version.file_version);
+        if let (Some(file), Some(version)) = (&kept.file, version) {
+            self.history.copy_is(copy, file, version, Some(&step_key(work)));
+        }
     }
 
     /// The result a thing is, if it is one already. A thing of another person's chat is never this one's version.
     fn same(&self, coming: &Coming, owner: &str) -> Option<Kept> {
         let sort = sort_of(coming.kind);
+        let of_file = |file: &str| {
+            let tail = "WHERE file = ?1 AND owner = ?2 AND kind = ?3 AND removed_at IS NULL ORDER BY updated_at DESC";
+            self.rows(tail, &[&file, &owner, &coming.kind]).into_iter().next()
+        };
+        // A working copy is of its own file, never of another of that name.
+        if let Some(copy) = &coming.copy {
+            return of_file(&copy.file);
+        }
         let known = self.of_thing(&coming.of.id).into_iter().find(|known| sort_of(&known.kind) == sort);
         if let Some(known) = known.filter(|known| known.owner == owner) {
+            return Some(known);
+        }
+        // Its person or an agent gave the file another name, and nothing lies under the old one.
+        let place = self.place(&coming.of.id).filter(|_| is_file(coming.kind));
+        let renamed = place.and_then(|place| self.history.renamed(&place, &|old| self.place(old).is_none()));
+        if let Some(known) = renamed.and_then(|file| of_file(&file.id)) {
             return Some(known);
         }
         if !kept_here(coming.kind) {
@@ -747,24 +1190,23 @@ impl Results {
             _ => known.title.trim().to_lowercase() == title,
         };
         let of_task = self.rows("WHERE task = ?1 AND removed_at IS NULL ORDER BY updated_at DESC", &[&work.task]);
-        of_task
-            .into_iter()
-            .find(|known| earlier(known) && named(known))
-            .or_else(|| self.get(&pointed_at(work)?.result).filter(earlier))
+        of_task.into_iter().find(|known| earlier(known) && named(known)).or_else(|| {
+            // A table made of a photo is a thing of its own: only a picture is the next version of a picture.
+            let alike = |known: &Kept| !is_file(coming.kind) || one_sort(&known.of.id, &coming.of.id);
+            self.get(&pointed_at(work)?.result).filter(earlier).filter(alike)
+        })
     }
 
     /// Whether a version holds this very content.
-    fn holds_it(&self, version: &Version, content: &Content) -> bool {
+    fn holds_it(&self, kept: &Kept, version: &Version, content: &Content) -> bool {
+        if let Content::Files(parts) = content {
+            let held = kept.file.as_deref().zip(version.file_version);
+            return held.is_some_and(|(file, version)| self.history.is(file, version, parts));
+        }
         let folder = self.folder(&version.result, version.version).filter(|_| version.name.is_some());
         let Some(held) = folder.as_deref().and_then(files_below) else { return false };
         match content {
-            Content::Nothing => false,
-            Content::Files(files) => {
-                held.len() == files.len()
-                    && files.iter().all(|(place, name)| {
-                        held.iter().any(|(copy, held_as)| held_as == name && same_bytes(place, copy))
-                    })
-            }
+            Content::Nothing | Content::Files(_) => false,
             Content::Texts(texts) => {
                 held.len() == texts.len()
                     && texts.iter().all(|(name, text)| {
@@ -775,14 +1217,16 @@ impl Results {
         }
     }
 
-    /// A new result with its first version.
-    fn add(&self, kept: Kept, content: Content, by: &By, words: Option<String>) -> Option<Kept> {
-        let version = self.held(&kept, &content, by, words);
+    /// A new result with its first version; of a file that has a history already, with the versions there were.
+    fn add(&self, mut kept: Kept, content: Content, by: &By, words: Option<String>) -> Option<Kept> {
+        kept.version = 0;
+        let what = if kept.shown { "shown" } else { "kept" };
+        let versions = self.held(&mut kept, &content, by, words, what);
         let written = self.db.transaction(|t| {
             t.execute(
                 &format!(
                     "INSERT INTO talk_results ({COLUMNS})
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, NULL)"
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, NULL, ?14, ?15)"
                 ),
                 params![
                     kept.id,
@@ -798,54 +1242,156 @@ impl Results {
                     json!(kept.seen).to_string(),
                     kept.created_at as i64,
                     kept.updated_at as i64,
+                    kept.shown,
+                    kept.file,
                 ],
             )?;
-            insert_version(t, &version)
+            versions.iter().try_for_each(|version| insert_version(t, version))
         });
-        self.written(written, kept, by, "kept")
+        self.written(written, kept, by, what)
     }
 
     /// The next version of a result.
     fn next(&self, mut kept: Kept, content: Content, by: &By, words: Option<String>, what: &str) -> Option<Kept> {
-        kept.version += 1;
+        let before = kept.version;
         (kept.updated_at, kept.seen, kept.removed_at) = (now_ms(), by.seen(), None);
         if let Some(work) = by.work() {
             kept.work = Some(work.id.clone());
         }
-        let version = self.held(&kept, &content, by, words);
+        let versions = self.held(&mut kept, &content, by, words, what);
+        // The file has nothing new.
+        if kept.version == before {
+            return self.get(&kept.id);
+        }
         let written = self.db.transaction(|t| {
             update_row(t, &kept)?;
-            insert_version(t, &version)
+            versions.iter().try_for_each(|version| insert_version(t, version))
         });
         let kept = self.written(written, kept, by, what)?;
         self.trim(&kept);
         Some(kept)
     }
 
-    /// A version with its content written.
-    fn held(&self, kept: &Kept, content: &Content, by: &By, words: Option<String>) -> Version {
-        let name = self.put(&kept.id, kept.version, content);
-        Version {
+    /// The next version with its content written, and before it those its file got with no result of them: what it was
+    /// before a run, what was changed by hand. The result's number is the newest one's.
+    fn held(&self, kept: &mut Kept, content: &Content, by: &By, words: Option<String>, what: &str) -> Vec<Version> {
+        let version = |kept: &Kept| Version {
             result: kept.id.clone(),
             version: kept.version,
             at: kept.updated_at,
-            words,
+            words: words.clone(),
             work: by.work().map(|work| work.id.clone()),
             task: by.work().map(|work| work.task.clone()).or_else(|| kept.task.clone()),
-            bytes: if name.is_some() { self.size(&kept.id, kept.version) } else { 0 },
-            name,
+            name: None,
+            bytes: 0,
+            hash: None,
+            size: None,
+            file_version: None,
+        };
+        if let Content::Files(parts) = content {
+            if let Some(now) = self.keep_file(kept, parts, None, by, words.clone(), what) {
+                kept.file = Some(now.file.clone());
+                let (last, others) = self.known_of(kept, &now.file);
+                let mut missed = self.history.versions(&now.file);
+                missed.retain(|row| row.version > last && row.version <= now.version);
+                missed.retain(|row| row.version == now.version || !others.contains(&row.version));
+                missed.sort_by_key(|row| row.version);
+                let mut all = Vec::new();
+                for row in missed {
+                    kept.version += 1;
+                    let mut mine = version(kept);
+                    if row.version != now.version {
+                        (mine.at, mine.words, mine.work, mine.task) = (row.at, None, None, None);
+                    }
+                    (mine.name, mine.bytes, mine.file_version) = (Some(row.name.clone()), row.bytes, Some(row.version));
+                    let first = self.history.open(&row.file, row.version).and_then(|parts| parts.into_iter().next());
+                    let first = first.or_else(|| parts.first().filter(|_| row.version == now.version).cloned());
+                    mine.size = first.and_then(|(file, _)| preview::size_of(&file));
+                    all.push(mine);
+                }
+                return all;
+            }
         }
+        kept.version += 1;
+        let mut mine = version(kept);
+        if let Content::Texts(_) = content {
+            mine.name = self.put(&kept.id, kept.version, content);
+            mine.bytes = if mine.name.is_some() { self.size(&kept.id, kept.version) } else { 0 };
+        }
+        vec![mine]
+    }
+
+    /// The last version of a file this result has, or a result of another person's does; and those made in somebody
+    /// else's task: what is theirs never becomes a version here.
+    fn known_of(&self, kept: &Kept, file: &str) -> (u32, Vec<u32>) {
+        let last = "SELECT COALESCE(MAX(v.file_version), 0) FROM talk_result_versions v
+             JOIN talk_results r ON r.id = v.result WHERE r.id = ?1 OR (r.file = ?2 AND r.owner != ?3)";
+        let last = self.db.with(|c| c.query_row(last, [&kept.id, file, &kept.owner], |row| row.get(0)));
+        (last.unwrap_or_default(), self.history.made_under_others(file, self.label_of(kept).as_deref()))
+    }
+
+    /// The files of a result go to their history: the next version there, or `over` one of the same run.
+    fn keep_file(
+        &self,
+        kept: &Kept,
+        parts: &[(PathBuf, String)],
+        over: Option<u32>,
+        by: &By,
+        words: Option<String>,
+        what: &str,
+    ) -> Option<files::Kept> {
+        let place = self.place(&kept.of.id);
+        let placed = place.is_some() && place.as_ref() == parts.first().map(|(place, _)| place);
+        let step = self.step(kept, by, words, what);
+        let coming = files::Coming { file: kept.file.as_deref(), address: &kept.of.id, parts, placed, over };
+        self.history.keep(&coming, &step)
+    }
+
+    /// Who changed a result's file, as its history writes it.
+    fn step(&self, kept: &Kept, by: &By, words: Option<String>, what: &str) -> Step {
+        let label = self.label_of(kept);
+        let step = match (by, what) {
+            (By::Task(work), _) => return run_step(work, label).words(words),
+            (_, "restored") => Step::new(files::what::RESTORED, by.who(), How::Said),
+            (_, "shown") => Step::new(files::what::CAME, by.who(), How::Seen),
+            _ => Step::hand(),
+        };
+        step.label(label).words(words)
+    }
+
+    /// Whose history a result's file is a part of: its project's, else its task's, else its chat's.
+    pub(super) fn label_of(&self, kept: &Kept) -> Option<String> {
+        let thread = kept.thread.as_deref().and_then(|id| threads::thread(&self.db, id).ok().flatten());
+        label(thread.as_ref(), kept.task.as_deref())
     }
 
     /// Another content of the same version.
-    fn replace(&self, version: &Version, content: &Content) {
-        let name = self.put(&version.result, version.version, content);
+    fn replace(&self, kept: &Kept, version: &Version, content: &Content, by: &By) {
         self.drop_shot(&version.result, version.version);
-        let bytes = if name.is_some() { self.size(&version.result, version.version) } else { 0 };
+        let (name, bytes, size, file) = match content {
+            Content::Files(parts) => {
+                let over = version.file_version;
+                let now = self.keep_file(kept, parts, over, by, version.words.clone(), "version");
+                let size = parts.first().and_then(|(file, _)| preview::size_of(file));
+                let bytes = now.as_ref().map_or(0, |now| now.bytes);
+                (content.name().filter(|_| now.is_some()), bytes, size, now)
+            }
+            _ => {
+                let name = self.put(&version.result, version.version, content);
+                let bytes = if name.is_some() { self.size(&version.result, version.version) } else { 0 };
+                (name, bytes, None, None)
+            }
+        };
+        let (wide, high) = size.unzip();
+        let file_version = file.as_ref().map(|file| file.version);
         self.write(
-            "UPDATE talk_result_versions SET at = ?3, name = ?4, bytes = ?5 WHERE result = ?1 AND version = ?2",
-            params![version.result, version.version, now_ms() as i64, name, bytes as i64],
+            "UPDATE talk_result_versions SET at = ?3, name = ?4, bytes = ?5, wide = ?6, high = ?7, file_version = ?8
+             WHERE result = ?1 AND version = ?2",
+            params![version.result, version.version, now_ms() as i64, name, bytes as i64, wide, high, file_version],
         );
+        if let Some(file) = file {
+            self.write("UPDATE talk_results SET file = ?2 WHERE id = ?1", params![version.result, file.file]);
+        }
         self.shots.wake();
     }
 
@@ -861,9 +1407,10 @@ impl Results {
         Some(kept)
     }
 
-    /// The oldest versions over the limit go with their copies.
+    /// The oldest versions over the limit go. The bytes of a file's are its history's.
     fn trim(&self, kept: &Kept) {
-        let copied = self.versions(&kept.id).into_iter().filter(|version| version.name.is_some());
+        let copied =
+            self.versions(&kept.id).into_iter().filter(|version| kept.file.is_some() || version.name.is_some());
         for version in copied.skip(VERSIONS) {
             if let Some(folder) = self.folder(&kept.id, version.version) {
                 let _ = std::fs::remove_dir_all(folder);
@@ -883,19 +1430,12 @@ impl Results {
                 std::fs::create_dir_all(&new)?;
             }
             match content {
-                Content::Files(files) => {
-                    for (place, name) in files {
-                        let to = new.join(name);
-                        to.parent().map_or(Ok(()), std::fs::create_dir_all)?;
-                        std::fs::copy(place, &to)?;
-                    }
-                }
                 Content::Texts(texts) => {
                     for (name, text) in texts {
                         std::fs::write(new.join(name), text)?;
                     }
                 }
-                Content::Nothing => {}
+                Content::Nothing | Content::Files(_) => {}
             }
             if folder.exists() {
                 std::fs::remove_dir_all(&folder)?;
@@ -922,12 +1462,34 @@ impl Results {
         self.root.as_deref()
     }
 
-    /// Where a version's copy stands; none on a station. Not a promise that there is one.
-    pub fn folder(&self, id: &str, version: u32) -> Option<PathBuf> {
+    /// Where a version's card, page of a window or text stands; none on a station. Not a promise that there is one: a
+    /// file's versions are in its history.
+    pub(super) fn folder(&self, id: &str, version: u32) -> Option<PathBuf> {
         self.root.as_ref().filter(|_| whole_id(id)).map(|root| root.join(id).join(version.to_string()))
     }
 
     // ───────── Reading ─────────
+
+    /// Each kept card's file, whatever its version: read once, as the hub starts.
+    pub fn each_card(&self, mut read: impl FnMut(&str)) -> std::io::Result<()> {
+        let Some(root) = self.root.as_ref().filter(|root| root.is_dir()) else { return Ok(()) };
+        for result in std::fs::read_dir(root)? {
+            let result = result?.path();
+            if !result.is_dir() {
+                continue;
+            }
+            for version in std::fs::read_dir(&result)? {
+                match std::fs::read_to_string(version?.path().join(CARD_FILE)) {
+                    Ok(card) => read(&card),
+                    // A file's result, a window's, or no version's folder at all.
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotADirectory => {}
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        Ok(())
+    }
 
     fn rows(&self, tail: &str, values: &[&dyn ToSql]) -> Vec<Kept> {
         let read = self.db.with(|c| {
@@ -943,7 +1505,7 @@ impl Results {
 
     fn version_rows(&self, tail: &str, values: &[&dyn ToSql]) -> Vec<Version> {
         let read = self.db.with(|c| {
-            let mut statement = c.prepare(&format!("SELECT {VERSION_COLUMNS} FROM talk_result_versions {tail}"))?;
+            let mut statement = c.prepare(&format!("{} {tail}", *VERSION_READ))?;
             let rows = statement.query_map(values, version_of)?;
             rows.collect::<rusqlite::Result<Vec<Version>>>()
         });
@@ -961,6 +1523,11 @@ impl Results {
     fn of_thing(&self, thing: &str) -> Vec<Kept> {
         let tail = "WHERE json_extract(ref, '$.id') = ?1 ORDER BY removed_at IS NOT NULL, updated_at DESC";
         self.rows(tail, &[&thing])
+    }
+
+    /// The page or the file at an address, if it is a result.
+    pub fn of_file(&self, address: &str) -> Option<Kept> {
+        self.of_thing(address).into_iter().find(|known| is_file(&known.kind) && known.removed_at.is_none())
     }
 
     /// Its versions, the newest first.
@@ -1041,8 +1608,13 @@ impl Results {
         let marks = |count: usize| vec!["?"; count].join(", ");
         let kinds =
             if asked.kinds.is_empty() { String::new() } else { format!("AND kind IN ({})", marks(asked.kinds.len())) };
+        let shown = match asked.shown {
+            None => "",
+            Some(true) => "AND shown = 1",
+            Some(false) => "AND shown = 0",
+        };
         let tail = format!(
-            "WHERE removed_at IS NULL AND updated_at >= ? AND updated_at < ? AND {column} IN ({}) {kinds}
+            "WHERE removed_at IS NULL AND updated_at >= ? AND updated_at < ? AND {column} IN ({}) {kinds} {shown}
              ORDER BY updated_at DESC, id LIMIT ?",
             marks(owners.len())
         );
@@ -1075,12 +1647,29 @@ impl Results {
         is_file(&known.kind) && self.place(&known.of.id).is_some_and(|place| place.is_file())
     }
 
+    /// Whether the newest version of a file waits for its person's word: the folder has the one before it
+    /// (docs/plans/file-marks.md, section 10).
+    pub fn waits(&self, known: &Kept) -> bool {
+        let file = known.file.as_deref().and_then(|file| self.history.file(file));
+        let newest = || self.version(&known.id, known.version)?.file_version;
+        file.is_some_and(|file| newest().is_some_and(|version| self.history.waits(&file, version)))
+    }
+
+    /// Whether the folder has not the newest version of a file, whosever that is.
+    fn behind(&self, known: &Kept) -> bool {
+        known.file.as_deref().and_then(|file| self.history.file(file)).is_some_and(|file| file.is_behind())
+    }
+
     /// The file a version begins with: its copy's, else the file in its own place for the newest one.
     pub fn file_of(&self, known: &Kept, version: &Version) -> Option<PathBuf> {
         if let Some(name) = &version.name {
+            if let Some((file, version)) = known.file.as_deref().zip(version.file_version) {
+                return self.history.open(file, version)?.into_iter().next().map(|(file, _)| file);
+            }
             return self.folder(&known.id, version.version).map(|at| at.join(name)).filter(|file| file.is_file());
         }
-        self.place(&known.of.id).filter(|_| is_file(&known.kind) && version.version == known.version)
+        let newest = is_file(&known.kind) && version.version == known.version && !self.waits(known);
+        self.place(&known.of.id).filter(|_| newest)
     }
 
     /// Every file a version is made of, the one it begins with first, each with its name beside it: a page with its
@@ -1088,6 +1677,9 @@ impl Results {
     pub fn files_of(&self, known: &Kept, version: &Version) -> Option<Vec<(PathBuf, String)>> {
         let first = self.file_of(known, version)?;
         if let Some(name) = &version.name {
+            if let Some((file, version)) = known.file.as_deref().zip(version.file_version) {
+                return self.history.open(file, version);
+            }
             return Some(in_order(files_below(&self.folder(&known.id, version.version)?)?, name));
         }
         Some(parts_of(&known.kind, &known.of.id, &first))
@@ -1117,15 +1709,16 @@ impl Results {
 
     // ───────── Upkeep ─────────
 
-    /// Words went to a task. The first ones about a result kept from the chat begin its task: the result is that task's
-    /// from now on.
+    /// Words went to a task. The first ones about a result kept from the chat, or the first marks on it, begin its task: the
+    /// result is that task's from now on.
     pub fn words_went(&self, work: &Work) {
-        let Some(about) = pointed_at(work) else { return };
         let _one = self.writing();
-        let Some(mut known) = self.get(&about.result).filter(|known| known.task.is_none()) else { return };
-        known.task = Some(work.task.clone());
-        self.write("UPDATE talk_results SET task = ?2 WHERE id = ?1", params![known.id, known.task]);
-        self.changed(&known);
+        for about in pointed_things(work) {
+            let Some(mut known) = self.get(&about.result).filter(|known| known.task.is_none()) else { continue };
+            known.task = Some(work.task.clone());
+            self.write("UPDATE talk_results SET task = ?2 WHERE id = ?1", params![known.id, known.task]);
+            self.changed(&known);
+        }
     }
 
     /// Whose a chat is changed (shared with the home, or a person's own again): its results are whoever's it is.
@@ -1134,7 +1727,7 @@ impl Results {
         self.rows("WHERE thread = ?1", &[&thread.id]).iter().for_each(|kept| self.indexed(&kept.id));
     }
 
-    /// How many results each of these chats has.
+    /// How many results each of these chats has, but what was only shown there.
     pub fn counts(&self, threads: &[String]) -> std::collections::HashMap<String, usize> {
         if threads.is_empty() {
             return Default::default();
@@ -1142,7 +1735,7 @@ impl Results {
         let marks = vec!["?"; threads.len()].join(", ");
         let counted = self.db.with(|c| {
             let mut statement = c.prepare(&format!(
-                "SELECT thread, COUNT(*) FROM talk_results WHERE removed_at IS NULL AND thread IN ({marks})
+                "SELECT thread, COUNT(*) FROM talk_results WHERE removed_at IS NULL AND shown = 0 AND thread IN ({marks})
                  GROUP BY thread"
             ))?;
             let rows = statement.query_map(params_from_iter(threads), |row| {
@@ -1157,7 +1750,13 @@ impl Results {
     pub fn move_task(&self, task: &str, thread: &Thread) {
         let moved = "UPDATE talk_results SET thread = ?2, owner = ?3 WHERE task = ?1";
         self.write(moved, params![task, thread.id, thread.owner]);
-        self.rows("WHERE task = ?1", &[&task]).iter().for_each(|kept| self.indexed(&kept.id));
+        let moved = self.rows("WHERE task = ?1", &[&task]);
+        let files: Vec<String> = moved.iter().filter_map(|kept| kept.file.clone()).collect();
+        if let Some(label) = label(Some(thread), Some(task)) {
+            self.history.relabel(&files, &label);
+            self.history.relabel_all(&format!("task:{task}"), &label);
+        }
+        moved.iter().for_each(|kept| self.indexed(&kept.id));
     }
 
     /// A task's results whose files have other addresses now: the search and the open pages read them again.
@@ -1189,12 +1788,21 @@ impl Results {
 
     /// A deleted task's results and our copies go; a person's files stay. How many went.
     pub fn forget_task(&self, task: &str) -> usize {
-        self.forget("task = ?1", &task)
+        let gone = self.forget("task = ?1", &task);
+        self.history.forget_label(&format!("task:{task}"), &|file| self.has_file(file));
+        gone
     }
 
-    /// What was kept of a chat that is deleted.
+    /// What was kept of a chat that is deleted; of a project, with the history of its files.
     pub fn forget_thread(&self, thread: &str) -> usize {
-        self.forget("thread = ?1", &thread)
+        let gone = self.forget("thread = ?1", &thread);
+        self.history.forget_label(&format!("project:{thread}"), &|file| self.has_file(file));
+        gone
+    }
+
+    /// Whether some result is of this file.
+    fn has_file(&self, file: &str) -> bool {
+        !self.rows("WHERE file = ?1 LIMIT 1", &[&file]).is_empty()
     }
 
     fn forget(&self, which: &str, value: &dyn ToSql) -> usize {
@@ -1207,11 +1815,15 @@ impl Results {
     }
 
     fn erase(&self, id: &str) {
+        let file = self.get(id).and_then(|kept| kept.file);
         self.write("DELETE FROM talk_result_versions WHERE result = ?1", params![id]);
         self.write("DELETE FROM talk_results WHERE id = ?1", params![id]);
         self.indexed(id);
         if let Some(folder) = self.folder(id, 1).as_deref().and_then(Path::parent) {
             let _ = std::fs::remove_dir_all(folder);
+        }
+        if let Some(file) = file.filter(|file| !self.has_file(file)) {
+            self.history.forget(&file);
         }
     }
 
@@ -1233,6 +1845,7 @@ impl Results {
                 let _ = std::fs::remove_dir_all(entry.path());
             }
         }
+        self.history.clean(&|file| self.has_file(file));
     }
 
     /// The chat a run reports in: the one it was asked for in, else the home's.
@@ -1263,10 +1876,14 @@ impl Results {
     fn told(&self, kept: &Kept, by: &By, what: &str) {
         let of = by.work().and_then(|work| work.course.clone()).or_else(course::current);
         let how = if matches!(by, By::Person(_)) { How::Said } else { How::Seen };
+        let mut data = json!({ "result": kept.id, "kind": kept.kind, "version": kept.version, "what": what });
+        if let Some(from) = kept.of.from.as_ref().filter(|_| what == "shown") {
+            data["from"] = json!(from);
+        }
         let event = Event::new(of.unwrap_or_else(|| course::NONE.into()), kinds::RESULT_CHANGE, by.who(), how)
             .work(kept.work.clone().unwrap_or_default())
             .text(kept.title.clone())
-            .data(json!({ "result": kept.id, "kind": kept.kind, "version": kept.version, "what": what }));
+            .data(data);
         self.db.course().write(event);
         self.indexed(&kept.id);
         self.changed(kept);
@@ -1313,7 +1930,7 @@ impl Results {
 fn update_row(c: &Connection, kept: &Kept) -> rusqlite::Result<()> {
     c.execute(
         "UPDATE talk_results SET kind = ?2, title = ?3, work = ?4, ref = ?5, version = ?6, seen = ?7, updated_at = ?8,
-             removed_at = ?9
+             removed_at = ?9, shown = ?10, file = ?11
          WHERE id = ?1",
         params![
             kept.id,
@@ -1325,14 +1942,18 @@ fn update_row(c: &Connection, kept: &Kept) -> rusqlite::Result<()> {
             json!(kept.seen).to_string(),
             kept.updated_at as i64,
             kept.removed_at.map(|at| at as i64),
+            kept.shown,
+            kept.file,
         ],
     )?;
     Ok(())
 }
 
 fn insert_version(c: &Connection, version: &Version) -> rusqlite::Result<()> {
+    let marks = "?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11";
+    let (wide, high) = version.size.unzip();
     c.execute(
-        &format!("INSERT INTO talk_result_versions ({VERSION_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"),
+        &format!("INSERT INTO talk_result_versions ({VERSION_COLUMNS}) VALUES ({marks})"),
         params![
             version.result,
             version.version,
@@ -1342,9 +1963,62 @@ fn insert_version(c: &Connection, version: &Version) -> rusqlite::Result<()> {
             version.task,
             version.name,
             version.bytes as i64,
+            wide,
+            high,
+            version.file_version,
         ],
     )?;
     Ok(())
+}
+
+/// The key of a run's step in the history of files.
+pub fn step_key(work: &Work) -> String {
+    format!("work-{}", work.id)
+}
+
+/// A run as a step of its files' history.
+pub(super) fn run_step(work: &Work, label: Option<String>) -> Step {
+    let who = course::agent(work.system.as_deref().unwrap_or(&work.executor));
+    Step::new(files::what::RUN, who, How::Seen)
+        .key(step_key(work))
+        .label(label)
+        .course(work.course.clone())
+        .words(words_of(work))
+        .data(json!({ "work": work.id, "task": work.task }))
+}
+
+/// Whose history files are a part of, in the results' words.
+pub(super) fn label(thread: Option<&Thread>, task: Option<&str>) -> Option<String> {
+    match (thread, task) {
+        (Some(thread), _) if thread.kind == ThreadKind::Project => Some(format!("project:{}", thread.id)),
+        (_, Some(task)) => Some(format!("task:{task}")),
+        (Some(thread), None) => Some(format!("thread:{}", thread.id)),
+        (None, None) => None,
+    }
+}
+
+/// Whether an address is in a folder of the person's own: an agent changes nothing there, what it made waits for their
+/// press. DuoWave's own folders are the projects, the works' and `Agent`.
+pub fn of_a_person(address: &str) -> bool {
+    let parts: Vec<&str> = address.split('/').collect();
+    matches!(parts.as_slice(), ["files", "home", folder, ..] if *folder != "Agent" && *folder != "Chat")
+}
+
+/// Whether an agent changes a file of this address in a copy: it lies in the home folder and not in the two folders
+/// agents work in, `Agent` and `Projects`.
+fn changed_in_a_copy(address: &str) -> bool {
+    address.strip_prefix("files/home/").is_some_and(|rest| !rest.starts_with("Agent/"))
+}
+
+/// Whether a file lies where the work's agent finds it by its address.
+fn of_its_own(address: &str) -> bool {
+    address.starts_with("files/") && !changed_in_a_copy(address)
+}
+
+/// Whether one file may be the next version of the other: a picture of a picture, a table of a table.
+fn one_sort(one: &str, two: &str) -> bool {
+    let (first, second) = (look_of(one), look_of(two));
+    files::same_sort(name_in(one), name_in(two)) || (first == second && !matches!(first, Look::None | Look::First))
 }
 
 fn new_id() -> String {
@@ -1359,6 +2033,11 @@ fn whole_id(id: &str) -> bool {
 /// What the words of a run pointed at, the last said first.
 pub fn pointed_at(work: &Work) -> Option<&About> {
     work.notes.iter().rev().find_map(|note| note.origin.about.as_ref()).or(work.origin.about.as_ref())
+}
+
+/// Everything the words of a run pointed at.
+fn pointed_things(work: &Work) -> impl Iterator<Item = &About> {
+    work.origin.things().chain(work.notes.iter().flat_map(|note| note.origin.things()))
 }
 
 /// What was asked of a run, the person's own words.
@@ -1499,33 +2178,6 @@ fn files_below(folder: &Path) -> Option<Vec<(PathBuf, String)>> {
 fn in_order(mut files: Vec<(PathBuf, String)>, first: &str) -> Vec<(PathBuf, String)> {
     files.sort_by_key(|(_, name)| name != first);
     files
-}
-
-fn same_bytes(one: &Path, two: &Path) -> bool {
-    let size = |file: &Path| std::fs::metadata(file).ok().map(|meta| meta.len());
-    size(one).is_some()
-        && size(one) == size(two)
-        && std::fs::read(one).ok().zip(std::fs::read(two).ok()).is_some_and(|(one, two)| one == two)
-}
-
-/// An old version's files written back to where the thing lies: each beside its place first, then into it.
-fn write_back(parts: &[(PathBuf, String)], place: &Path) -> bool {
-    let Some(own) = place.parent().and_then(|folder| folder.canonicalize().ok()) else { return false };
-    parts.iter().enumerate().all(|(at, (part, name))| {
-        let to = if at == 0 { place.to_path_buf() } else { own.join(name) };
-        let new = to.with_file_name(format!(".duowave-{}", random_hex(4)));
-        let folder = to.parent().unwrap_or(&own);
-        // A folder of it may have become a link to another place meanwhile: nothing is written through one.
-        let inside = std::fs::create_dir_all(folder).and_then(|()| folder.canonicalize());
-        if !inside.is_ok_and(|folder| folder.starts_with(&own)) {
-            return false;
-        }
-        let written = std::fs::copy(part, &new).and_then(|_| std::fs::rename(&new, &to));
-        if written.is_err() {
-            let _ = std::fs::remove_file(&new);
-        }
-        written.is_ok()
-    })
 }
 
 /// A page's own title.

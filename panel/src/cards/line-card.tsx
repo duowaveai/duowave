@@ -32,6 +32,18 @@ export type ChatPlace = 'inline' | 'under' | 'peek';
 /** A card in the chat is shown, not used: its taps do nothing (a thing's link still opens outside). */
 const noTap: Tap = () => undefined;
 
+/**
+ * The one tap a card under an answer has: `say`, the button's own words as the person's next phrase (docs/plans/
+ * chat-flow.md, section 2). The hub wrote them from what the button reads. An app's and a server's card has none.
+ */
+function sayTap(card: ChatResultCard, onPhrase?: (phrase: string) => void): Tap {
+    if (!onPhrase || card.app || card.from) return noTap;
+    return (fn, input) => {
+        const text = fn === 'say' && isObject(input) && typeof input.text === 'string' ? input.text.trim() : '';
+        if (text) onPhrase(text);
+    };
+}
+
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
 /** Whether a place has anything of the card to draw: a part, or the words a card says when it has none. */
@@ -148,9 +160,10 @@ function Words({ words }: { words: string[] }) {
  * A card under an answer or inside its bubble: the character's own (no line of the hub), an app's or a server's (the
  * hub's line «из «…»» closes it; an app adds «Открыть», and «Поставить на стол» when it was not on the desk). `inline`
  * draws the inline block alone, `under` the card at the answer's width, `peek` the inline parts with no ground of
- * their own. `more`, the chat's «⋯»: at the end of the hub's line, else small at the card's top right.
+ * their own. `more`, the chat's «⋯»: at the end of the hub's line, else small at the card's top right. `onPhrase`: where
+ * its buttons' words go.
  */
-export function ResultLine({ card, place, more }: { card: ChatResultCard; place: ChatPlace; more?: ComponentChildren }) {
+export function ResultLine({ card, place, more, onPhrase }: { card: ChatResultCard; place: ChatPlace; more?: ComponentChildren; onPhrase?: (phrase: string) => void }) {
     const media = useMedia(card.app ?? 'client');
     const [ref, narrow] = useNarrow();
     const { parts, words } = inPlace(plain(card.parts), place);
@@ -159,6 +172,7 @@ export function ResultLine({ card, place, more }: { card: ChatResultCard; place:
     const empty = !drawn && words.length === 0;
     if (empty && !card.title && !card.app) return null;
     const label = card.title || (source ? tr.cards.cardOf(source) : undefined);
+    const tap = sayTap(card, onPhrase);
     const corner = !source && more ? <span class="k-cards-corner">{more}</span> : null;
     let body: ComponentChildren;
     if (place === 'under') {
@@ -166,7 +180,7 @@ export function ResultLine({ card, place, more }: { card: ChatResultCard; place:
             <Card class={`k-cards-under${card.title ? ' has-head' : ''}${corner ? ' has-corner' : ''}`} label={label}>
                 {card.title && <CardHead title={card.title} end={source ? undefined : more} />}
                 {!card.title && corner}
-                {drawn && <CardParts card={parts} tap={noTap} />}
+                {drawn && <CardParts card={parts} tap={tap} />}
                 <Words words={words} />
                 {source && <SourceLine card={card} source={source} more={more} alone={empty} />}
             </Card>
@@ -175,7 +189,7 @@ export function ResultLine({ card, place, more }: { card: ChatResultCard; place:
         body = (
             <div class={place === 'inline' ? `k-cards-inline${corner ? ' has-corner' : ''}` : 'k-cards-peek'} role="group" aria-label={label}>
                 {corner}
-                {drawn && <CardParts card={parts} tap={noTap} density="inline" />}
+                {drawn && <CardParts card={parts} tap={tap} density="inline" />}
                 <Words words={words} />
                 {source && <SourceLine card={card} source={source} more={more} alone={empty} />}
             </div>

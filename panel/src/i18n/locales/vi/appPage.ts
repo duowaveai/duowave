@@ -274,7 +274,7 @@ const words: PartialTranslation<typeof ru> = {
     services: 'Hoạt động với các dịch vụ',
     servicesCount: (n: number) => `${n} ${plural(n, { one: 'dịch vụ', other: 'dịch vụ' })}`,
     servicesNote: 'Mỗi nhóm chỉ cần một dịch vụ. Hãy nhấn vào một dịch vụ để kết nối.',
-    setCalm: 'Bộ này chỉ có văn bản dành cho Agent. Nó không chạy gì và không hỏi khóa API.',
+    setCalm: 'Bộ này chỉ có văn bản dành cho Deevi và Agent. Nó không chạy gì và không hỏi khóa API.',
     setNew: 'Bộ này có mục mới',
     setOn: 'Các Agent biết những kỹ năng này',
     setOff: 'Các kỹ năng của bộ này đang tắt',

@@ -1,22 +1,24 @@
-// One onboarding (docs/plans/simpler-hub.md, decisions 21–28, stage 6f): five steps and «Готово» on every branch, the
-// second step and the content of the others by where the hub lives. No DOM and no texts: scripts/panel-check.ts reads
-// the order.
+// The first steps (docs/plans/onboarding-simple.md): four screens on every branch, the second one by where the hub lives.
+// No DOM and no texts: scripts/panel-check.ts reads the order.
 //
-// - `computer`: the DuoWave app on the hub's own computer. «Доступы» second, «Агент» after «Мышление и голос».
+// - `computer`: the DuoWave app on the hub's own computer. «Агент» second.
 // - `speaker`: a hub on a speaker. «Колонка» second: who answers on it and how to call it.
 // - `server`: everything else (Docker, DuoWave's cloud, a hub opened from a browser elsewhere). «Вход» second.
+//
+// «Пока без входа» leaves out what cannot work without a model: the agent and the first phrase. On this computer
+// dictation takes their place.
 
-import type { MachineView } from '../../api';
+import type { MachineView, PartNow } from '../../api';
 
 export type Branch = 'computer' | 'speaker' | 'server';
 
-export type StepId = 'hi' | 'access' | 'speaker' | 'entry' | 'mind' | 'agent' | 'first' | 'more' | 'done';
+export type StepId = 'hi' | 'agent' | 'speaker' | 'entry' | 'dictation' | 'first' | 'done';
 
-/** The steps of a branch, in order. */
-export function stepsOf(branch: Branch): StepId[] {
-    const second: StepId = branch === 'computer' ? 'access' : branch === 'speaker' ? 'speaker' : 'entry';
-    // This computer has «Агент» after «Мышление и голос» (owner, 19.12): who does the work, its own step.
-    return branch === 'computer' ? ['hi', second, 'mind', 'agent', 'first', 'more', 'done'] : ['hi', second, 'mind', 'first', 'more', 'done'];
+/** The steps of a branch, in order; `later`: went on without a sign-in. */
+export function stepsOf(branch: Branch, later = false): StepId[] {
+    if (branch === 'speaker') return ['hi', 'speaker', 'first', 'done'];
+    if (later) return branch === 'computer' ? ['hi', 'dictation', 'done'] : ['hi', 'entry', 'done'];
+    return branch === 'computer' ? ['hi', 'agent', 'first', 'done'] : ['hi', 'entry', 'first', 'done'];
 }
 
 /**
@@ -30,22 +32,29 @@ export function branchOf(machine: MachineView | null, onStation: boolean, appHer
     return 'server';
 }
 
-/** The steps of the onboarding before the simpler hub, and the new step each of them is part of now. */
+/** Hearing that is not fetched yet because the home's language is still a guess: nothing went wrong, it comes by itself. */
+export const waitsForLanguage = (part: PartNow): boolean => part.state === 'missing' && part.fix === 'language';
+
+/** Hearing and voice worth a word: not what this build has none of, nor what waits for the language. */
+export const partShown = (part: PartNow): boolean => (part.side !== 'none' || part.state !== 'missing') && !waitsForLanguage(part);
+
+/** The steps of the earlier onboardings, and the step each of them is part of now. */
 const FORMER: Record<string, StepId> = {
-    password: 'access',
-    allow: 'access',
     where: 'hi',
-    mic: 'access',
-    ai: 'mind',
-    brain: 'mind',
-    hello: 'first',
-    try: 'first',
+    ai: 'hi',
+    brain: 'hi',
+    mind: 'hi',
+    tools: 'agent',
     character: 'speaker',
     answer: 'speaker',
-    speaker: 'speaker',
-    agent: 'more',
-    tools: 'more',
-    store: 'more',
+    password: 'first',
+    allow: 'first',
+    access: 'first',
+    mic: 'first',
+    hello: 'first',
+    try: 'first',
+    more: 'done',
+    store: 'done',
     status: 'done',
 };
 

@@ -82,12 +82,14 @@ export function metaOf(thought: ChatThought | undefined): MetaView {
 /**
  * The lines whose meta names who thought them: only where that changed since the answer before (the owner's choice of
  * 16.12, «модель — только когда сменилась»). The first answer on the page names nobody; its mark and the «⋯» say it.
+ * An agent is not named at all: the chat does not tell that one does the task (docs/plans/chat-flow.md), which one it is
+ * stands on the task's page. The model's name after it is told only when it is another one than before it.
  */
 export function namedAnswers(lines: readonly Pick<ChatLineView, 'id' | 'thought'>[]): Set<ChatLineView['id']> {
     const named = new Set<ChatLineView['id']>();
     let before: string | null = null;
     for (const line of lines) {
-        if (!line.thought) continue;
+        if (!line.thought || line.thought.by === 'agent') continue;
         const who = metaOf(line.thought).who;
         const key = who ? (who.t === 'name' ? `name:${who.name}` : who.t) : '';
         if (before !== null && key && key !== before) named.add(line.id);
@@ -98,16 +100,22 @@ export function namedAnswers(lines: readonly Pick<ChatLineView, 'id' | 'thought'
 
 // ─── How a phrase came in ───────────────────────────────────────────────────────────────────
 
-/** The said mark at the head of a person's bubble; none for a phrase typed on this computer. */
-export type SaidMark = { t: 'voice'; place?: string } | { t: 'phone' } | { t: 'telegram' };
+/** What a phrase was said to or typed on, and which of the two; `place`: the room of the speaker that heard it. */
+export interface SaidMark {
+    device: 'speaker' | 'computer' | 'phone' | 'telegram';
+    aloud: boolean;
+    place?: string;
+}
 
+/** The said mark at the end of a person's words; none for an old line that does not say where it came from. */
 export function saidOf(line: Pick<ChatLineView, 'who' | 'via' | 'channel' | 'place'>): SaidMark | null {
     if (line.who !== 'person') return null;
-    if (line.channel === 'telegram') return { t: 'telegram' };
+    const aloud = line.via === 'voice';
     // Said or typed into a phone (docs/plans/phone-ear.md, stage 2): the phone's mark, not the microphone's.
-    if (line.channel === 'phone') return { t: 'phone' };
+    if (line.channel === 'telegram' || line.channel === 'phone') return { device: line.channel, aloud };
     // A speaker always hears: an old line of a speaker has no `via` and is still said aloud.
-    if (line.via === 'voice' || line.channel === 'speaker') return { t: 'voice', place: line.place || undefined };
+    if (line.channel === 'speaker') return { device: 'speaker', aloud: true, place: line.place || undefined };
+    if (aloud || (line.channel === 'computer' && line.via === 'text')) return { device: 'computer', aloud };
     return null;
 }
 
@@ -192,6 +200,19 @@ export function columnOf(lines: ChatLineView[], fits: (card: CardOf<'result'>) =
 export function answeredAfter(lines: ChatLineView[], at: number): boolean {
     const next = lines[at + 1];
     return !!next && next.who === 'character';
+}
+
+/**
+ * The line a phrase still being answered stands above: the first one of those sent after it from here, whose answers
+ * came sooner. None: it stands at the end. `sent`: in the order they were sent; `lineOf`: a phrase's own line, once the
+ * hub wrote it.
+ */
+export function standsAbove<T>(item: T, sent: readonly T[], lineOf: (item: T) => number | undefined): number | undefined {
+    for (const later of sent.slice(sent.indexOf(item) + 1)) {
+        const line = lineOf(later);
+        if (line !== undefined) return line;
+    }
+    return undefined;
 }
 
 /** The request whose steps an answer group opens: its answer's, or the card's own. */

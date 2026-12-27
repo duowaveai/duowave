@@ -13,8 +13,10 @@ use super::{reason_words, state_words, Freedom, Item, JudgeMode, Outbox, Outcome
 use crate::core::identity::permissions::{JOURNAL_VIEW, SETTINGS_EDIT};
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
 use crate::settings::definitions::{QuietHours, HOME_ZONE, QUIET_HOURS};
+use crate::skills::own::do_not_disturb_skill;
+use crate::talk::TalkLayer;
 
-crate::route_needs!(Arc<Outbox>);
+crate::route_needs!(Arc<Outbox>, Arc<TalkLayer>);
 
 pub fn routes<S: RouteNeeds>() -> Router<S> {
     Router::new()
@@ -67,10 +69,14 @@ const NUMBERS_DAYS: u64 = 30;
 
 /// `GET /api/v1/outbox/numbers?from=` → the judge's numbers and «Чутьё»'s model steps (numbers.rs). With no journal,
 /// none.
-async fn numbers(caller: Caller, Query(query): Query<NumbersQuery>) -> ApiResult<super::numbers::Numbers> {
+async fn numbers(
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    caller: Caller,
+    Query(query): Query<NumbersQuery>,
+) -> ApiResult<super::numbers::Numbers> {
     caller.permitted(JOURNAL_VIEW)?;
     let from = query.from.unwrap_or_else(|| crate::utils::time::now_ms().saturating_sub(NUMBERS_DAYS * super::DAY_MS));
-    let numbers = match crate::sense::home().journal() {
+    let numbers = match talk.sense().journal() {
         Some(journal) => super::numbers::numbers(journal, from),
         None => super::numbers::Numbers { from, ..Default::default() },
     };
@@ -85,6 +91,8 @@ struct SettingsView {
     freedom: BTreeMap<String, Freedom>,
     /// The home's quiet hours, minutes after midnight: nothing speaks first then, news wait for their end.
     quiet: QuietHours,
+    /// «Не беспокоить»: until when it holds, ms since the epoch; none: off.
+    dnd_until: Option<u64>,
     zone: ZoneView,
 }
 
@@ -102,6 +110,7 @@ fn view(outbox: &Outbox) -> SettingsView {
         judge: outbox.judge_mode(),
         freedom: outbox.settings().get(&AGENT_FREEDOM, None).unwrap_or_default(),
         quiet: outbox.settings().get(&QUIET_HOURS, None).unwrap_or_default(),
+        dnd_until: do_not_disturb_skill::until(),
         zone: ZoneView {
             chosen: outbox.settings().get(&HOME_ZONE, None).filter(|zone| !zone.is_empty()),
             own: crate::dialog::llm::limits::unchosen_zone(),
@@ -123,6 +132,8 @@ struct SettingsChange {
     freedom: Option<Freedom>,
     /// The quiet hours: `{"from": 1380, "to": 480}`; from = to — none.
     quiet: Option<QuietHours>,
+    /// «Не беспокоить», as the words switch it.
+    dnd: Option<bool>,
     /// The home's zone by its IANA name, «Europe/Lisbon»; empty — as on this computer.
     zone: Option<String>,
 }
@@ -146,6 +157,10 @@ async fn set_settings(
             return Err(ApiError::bad_request(crate::tr!(always_on::quiet_hours_time)));
         }
         outbox.settings().set(&QUIET_HOURS, &quiet, caller.actor())?;
+    }
+    if let Some(on) = change.dnd {
+        do_not_disturb_skill::note(on);
+        outbox.look_again();
     }
     if let Some(zone) = change.zone {
         let zone = zone.trim();

@@ -26,6 +26,7 @@ import { useVoiceAction } from '../voice/phrases';
 import { byMode } from '../words';
 import { openOnboarding } from './onboarding';
 import { CodesSection, OutsideSection } from './outside-access';
+import { YesFromSection } from './yes-from';
 import '../kit/areas/set-access.css';
 
 /** The tabs of «Люди и доступ» (docs/plans/simpler-hub.md, decision 39); the address names one: `#/settings/access/<tab>`. */
@@ -78,6 +79,7 @@ export function AccessSections() {
             {tab === 'people' && (
                 <>
                     {can('users.manage') && <People catalog={panel.catalog} />}
+                    {can('users.manage') && <YesFromSection />}
                     {can('users.manage') && <Keys catalog={panel.catalog} />}
                     {can('plugins.manage') && <AppLinks />}
                     {can('audit.view') && <History />}

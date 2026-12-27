@@ -4,6 +4,7 @@
 //!
 //! - [`gesture`]: what the dictation key's presses mean: hold to dictate, two taps or a short press for hands-free,
 //!   Esc and shortcuts cancel;
+//! - [`talk`]: what a modifier alone means as the talk key: a tap is the call, a hold the walkie-talkie;
 //! - [`pieces`]: the sound cut into pieces on pauses, so each is recognized while the person still talks;
 //! - [`joining`]: the recognized pieces joined into one text, with the language pack's commands and filler words;
 //! - [`session`]: one dictation from the first sound to the text, with events for the program's interface;
@@ -26,3 +27,4 @@ pub mod keyboard;
 pub mod pieces;
 pub mod session;
 pub mod sounds;
+pub mod talk;

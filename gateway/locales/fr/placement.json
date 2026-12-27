@@ -73,6 +73,7 @@
   "panel_away_from": "Le tableau de bord hors de la maison est désactivé (PANEL_REMOTE).",
   "only_from_this": "Seulement depuis cet ordinateur.",
   "only_from_home": "Seulement depuis le réseau de la maison.",
+  "only_in_window": "Cela se change seulement à la maison, dans la fenêtre DuoWave.",
   "sign_in_is": "Vous devez vous connecter.",
   "no_right_right": "Droit manquant : {right}.",
   "update_key_can": "La clé de mise à jour ne peut pas être lue ({error})",

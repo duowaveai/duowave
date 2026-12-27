@@ -23,6 +23,7 @@ import { nextRun } from '../time';
 import { ask } from '../ui/confirm';
 import { MoreMenu, type SheetMenuItem } from '../ui/sheet';
 import { TalkLine, useThreads } from './chat';
+import { LiveLine } from './live-line';
 import { Ring, TaskLine, momentOf } from './task-row';
 import { TasksHead, useTasksProject } from './tasks-head';
 import { gatewayNow } from './works';
@@ -173,7 +174,7 @@ function Answer({ item }: { item: Pending | null }) {
     if (!item) return null;
     return (
         <div class="k-tk-heard" role="status">
-            {item.error ? <p>{item.error}</p> : item.answer ? <Words text={item.answer} /> : <p class="k-sub">{tr.chat.thinking}</p>}
+            {item.error ? <p>{item.error}</p> : item.answer ? <Words text={item.answer} /> : <LiveLine doing={item.doing} since={item.at} />}
         </div>
     );
 }
@@ -193,7 +194,7 @@ function NewTimed({ project, onDone }: { project: string | null; onDone: () => v
     const send = () => {
         const words = text.trim();
         if (!words) return;
-        setSent(sendLine(words, { thread }));
+        setSent(sendLine(words, { thread }, { typed: words }));
         setText('');
     };
     return (

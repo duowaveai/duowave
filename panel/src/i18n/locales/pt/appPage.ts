@@ -274,7 +274,7 @@ const words: PartialTranslation<typeof ru> = {
     services: 'Funciona com serviços',
     servicesCount: (n: number) => `${n} ${plural(n, { one: 'serviço', other: 'serviços' })}`,
     servicesNote: 'Basta um serviço de cada grupo. Toque em um para conectar.',
-    setCalm: 'O kit só tem textos para os agentes. Ele não executa nada nem pede chaves.',
+    setCalm: 'O kit só tem textos para a Deevi e os agentes. Ele não executa nada nem pede chaves.',
     setNew: 'O kit tem algo novo',
     setOn: 'Os agentes conhecem estas habilidades',
     setOff: 'As habilidades do kit estão desligadas',

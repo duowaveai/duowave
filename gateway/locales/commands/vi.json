@@ -119,9 +119,7 @@
       "(mở|phát|bật|nghe) (vài |một ít |một vài )?(nhạc|bài hát|bài|bản nhạc|playlist|danh sách phát)( {query})?",
       "(phát|mở) (vài |một ít )?{query}"
     ],
-    "tale": [
-      "(kể( cho tôi| tôi)( nghe)? |đọc( cho tôi)?( nghe)? |phát )(một |câu )?(chuyện cổ tích|truyện cổ tích|chuyện|(câu )?truyện)( (về |xoay quanh )?{topic})?"
-    ],
+    "tale": ["(mở|phát|bật) (một |câu )?(chuyện cổ tích|truyện cổ tích|chuyện|truyện)( (về |xoay quanh )?{topic})?"],
     "audiobook": ["(mở|phát|bật) (cuốn |một )?(sách nói|audiobook)( {query})?"],
     "weather": [
       "(thời tiết|thời tiết hôm nay|thời tiết hiện tại)( {asked})?",
@@ -250,7 +248,7 @@
     "radio": ["mở đài", "mở đài bbc", "mở đài voovietnam"],
     "favorites": ["mở nhạc yêu thích"],
     "music": ["mở nhạc", "mở nhạc trịnh công sơn", "phát một bài của Mỹ Tâm"],
-    "tale": ["kể tôi nghe một chuyện", "đọc chuyện cổ tích về con rồng"],
+    "tale": ["mở truyện cổ tích", "phát truyện cổ tích về con rồng"],
     "audiobook": ["mở sách nói"],
     "weather": ["thời tiết ngày mai thế nào", "trời có mưa không hôm nay", "thời tiết"],
     "news": ["tin tức hôm nay", "tin tức về bóng đá"],
@@ -617,6 +615,8 @@
       "list": "Các lời nhắc: {items}.",
       "item": "{text} {when}",
       "cancelled": "Đã hủy các lời nhắc.",
+      "cancelled_one": "Đã hủy lời nhắc: {text}.",
+      "no_such": "Không có lời nhắc như vậy: {text}.",
       "fired": "Nhắc bạn: {text}."
     },
     "later": {

@@ -334,6 +334,30 @@ impl PluginSkill {
         Value::Object(input)
     }
 
+    /// `outcome`, with the files the answer shows (show.rs): under its line in the chat, or, beside private words, on
+    /// the screen that asked.
+    async fn outcome_shown(
+        &self,
+        plugin: &str,
+        handler: &str,
+        capability: CapabilityName,
+        mut answer: Value,
+        context: &ExecutionContext,
+        time_up: Option<u32>,
+    ) -> Option<Outcome> {
+        let host = self.host.upgrade()?;
+        let shows = host.shows(plugin, &mut answer, context.speaker.as_ref(), !context.aloud).await;
+        let mut outcome = self.outcome(plugin, handler, capability, answer, context, time_up)?;
+        if let Some(private) = &mut outcome.private {
+            private.things = shows.things;
+        }
+        let mut origin = crate::core::origin::Origin::computer(crate::core::origin::Activator::Button);
+        origin.device = context.device_tag.clone();
+        origin.who = context.speaker.as_ref().map(|who| who.name.clone()).filter(|name| !name.is_empty());
+        host.show_under(&origin, &shows.pieces);
+        Some(outcome)
+    }
+
     /// What the plugin's answer does; None when it lets the request go. `time_up`: the answer is to «время вышло»,
     /// the `missed`-th in a row — the conversation keeps its start and its count of silences.
     fn outcome(
@@ -552,7 +576,8 @@ impl PluginSkill {
         let answer = in_trail(context, host.call(&going.plugin, &going.handler, input, CallKind::Voice)).await;
         match answer {
             Ok(answer) => Ok(self
-                .outcome(&going.plugin, &going.handler, going.capability, answer, context, None)
+                .outcome_shown(&going.plugin, &going.handler, going.capability, answer, context, None)
+                .await
                 .unwrap_or_else(|| {
                     self.going().remove(device);
                     Outcome::speech("Хорошо.")
@@ -604,7 +629,8 @@ impl PluginSkill {
         let answer = in_trail(context, host.call(&going.plugin, &handler, Value::Object(input), CallKind::Voice)).await;
         match answer {
             Ok(answer) => Ok(self
-                .outcome(&going.plugin, &handler, going.capability, answer, context, Some(missed))
+                .outcome_shown(&going.plugin, &handler, going.capability, answer, context, Some(missed))
+                .await
                 .unwrap_or_else(|| {
                     self.going().remove(device);
                     Outcome::default()
@@ -629,7 +655,7 @@ impl PluginSkill {
         let answer =
             in_trail(context, host.call(&plugin, &handler, PluginSkill::input(intent, context), CallKind::Voice)).await;
         let failed = match answer {
-            Ok(answer) => match self.outcome(&plugin, &handler, intent.capability, answer, context, None) {
+            Ok(answer) => match self.outcome_shown(&plugin, &handler, intent.capability, answer, context, None).await {
                 Some(outcome) => return Ok(outcome),
                 None => None,
             },
@@ -1443,7 +1469,7 @@ mod tests {
         let letters = quiz.say_as("прочитай письма", |context| context.language = "ru".into()).await;
         assert_eq!(letters.speech.as_deref(), Some("Пароль семь, true"));
         let line = "Ответ приложения «Викторина» личный, он нигде не сохранён.";
-        assert_eq!(letters.private, Some(Private { instead: line.into(), home: false }));
+        assert_eq!(letters.private, Some(Private { instead: line.into(), ..Private::default() }));
         assert!(letters.phrases.is_none(), "no model says them");
         let journal: Vec<String> = quiz.host.journal("quiz").iter().map(|line| line.message.clone()).collect();
         assert!(journal.iter().any(|line| line.contains("private")), "{journal:?}");

@@ -45,6 +45,7 @@ use super::{
     NotReady, Open, Out, PlanEntry, Ready, RunEnd, Session, Step, ToolKind, ToolState, STOP_WAIT,
 };
 use crate::plugins::manifest::AgentCard;
+use crate::works::signin::Signin;
 
 /// The newest version of the protocol this client speaks; it speaks 1 too.
 pub const PROTOCOL: u64 = 2;
@@ -169,7 +170,14 @@ impl Harness for AcpAgent {
             if let Some(need) = self.card.program.min_version.as_deref().and_then(version_in) {
                 if read < need {
                     let not = NotReady::Old { version: shown.clone(), need: version_text(&need) };
-                    return Ready { path, version: Some(shown), signed_in: None, pays: None, not: Some(not) };
+                    return Ready {
+                        path,
+                        version: Some(shown),
+                        signed_in: None,
+                        signed_until: None,
+                        pays: None,
+                        not: Some(not),
+                    };
                 }
             }
             version = Some(shown);
@@ -179,12 +187,17 @@ impl Harness for AcpAgent {
                 path,
                 version,
                 signed_in: None,
+                signed_until: None,
                 pays: None,
                 not: Some(NotReady::Unknown { detail: Some(why) }),
             };
         }
         let signed_in = if self.card.signin.check.is_empty() {
-            None
+            // The card's own sign-in is asked, by the program that signs in.
+            match self.signin() {
+                Some(signin) => signin.said().await.signed_in,
+                None => None,
+            }
         } else {
             let args: Vec<&str> = self.card.signin.check.iter().map(String::as_str).collect();
             match ask(&program, &args, &env).await {
@@ -194,7 +207,17 @@ impl Harness for AcpAgent {
             }
         };
         let not = (signed_in == Some(false)).then(|| NotReady::SignedOut { hint: self.card.signin.hint.clone() });
-        Ready { path, version, signed_in, pays: Some("agent".into()), not }
+        Ready { path, version, signed_in, signed_until: None, pays: Some("agent".into()), not }
+    }
+
+    fn signin(&self) -> Option<Signin> {
+        let own = self.card.signin.own.as_ref()?;
+        // Codex is run through `codex-acp` and signs in by `codex`.
+        let program = match own.program.as_deref().filter(|name| *name != self.card.program.name) {
+            Some(name) => find_program(name)?,
+            None => self.program()?,
+        };
+        Some(Signin { program, open: own.open.clone(), check: own.check.clone() })
     }
 
     async fn open(&self, open: Open) -> Result<Box<dyn Session>, NotOpened> {

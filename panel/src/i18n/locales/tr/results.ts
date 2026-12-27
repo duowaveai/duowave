@@ -1,5 +1,6 @@
 // Turkish: a draft by scripts/i18n/draft-panel.mjs from en/results.ts (a person who checked it writes «// checked» here).
 
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/results';
 
@@ -35,14 +36,27 @@ const words: PartialTranslation<typeof ru> = {
     open: (title: string) => `Aç: “${title}”`,
     fresh: 'Henüz açılmadı',
 
-    sorts: { all: 'Tümü', page: 'Sayfalar', file: 'Dosyalar', plug: 'Bağlantılar', chat: 'Mesajlar', apps: 'Widget’lar' },
+    sorts: { main: 'Ana liste', page: 'Sayfalar', file: 'Dosyalar', plug: 'Bağlantılar', chat: 'Mesajlar', apps: 'Widget’lar', shown: 'Sohbetten' },
     sortsLabel: 'Ne gösterilsin',
     none: 'Burada henüz bir şey yok. Görevlerinizin ürettiği her şey ve sohbetten sakladıklarınız buraya gelir.',
     noneOfSort: 'Bu türden henüz bir şey yok.',
+    noneShown: 'Sohbette gösterilen her şey burada olacak: ekran görüntüleri, fotoğraflar, videolar ve dosyalar.',
+    room: (used: string, most: string) => `${most} alanın ${used} kadarı dolu`,
+    roomTitle: 'Gösterilenler için yer',
+    roomAbout: 'Yer bitince sohbette gösterilenlerin en eskisi önce gider. “Ana liste”ye taşıdıklarınız kalır ve burada sayılmaz.',
+    roomGoes: (size: string) => `Eskilerden ${size} gidecek`,
+    roomLess: (size: string) => `Küçült ve ${size} sil`,
     earlier: 'Daha eskileri göster',
     task: 'Görevden',
 
     keep: 'Sonuçlarda sakla',
+    keepWords: 'Yalnızca yanıtın sözleri',
+    keepShownSub: 'Zamanla gitmesin diye “Ana liste”ye taşı',
+    showPicture: 'Görüntüyü göster',
+    showFile: 'Dosyayı göster',
+    playFilm: (title: string) => `“${title}” oynat`,
+    notHeld: 'Artık saklanmıyor',
+    heldDay: 'Bir gün saklanır ve sonuçlara eklenmez',
     keepSub: 'Sohbet bu günü daralttığında da kalır',
     kept: 'Sonuçlarda',
     keptSub: 'Aç',
@@ -105,10 +119,20 @@ const words: PartialTranslation<typeof ru> = {
     sideWidth: 'Konuşma genişliği',
     changeLabel: (title: string) => `“${title}” içinde ne değişsin`,
     changeEmpty: 'Neyin değişeceğini söyleyin. Değişiklikler buraya yeni sürüm olarak gelir.',
-    pick: 'Yer göster',
-    picking: 'Bir yere basın',
-    unpick: 'Yeri kaldır',
-    spot: 'bu yer',
+    own: {
+        waits: (folder: string, count: number) => (count > 1 ? `“${folder}” klasöründe hâlâ önceki dosyalar var` : `“${folder}” klasöründe hâlâ önceki dosya var`),
+        changed: 'Ne değişti',
+        more: (count: number) => `Ve ${count} ${plural(count, { one: 'değişiklik daha', other: 'değişiklik daha' })}`,
+        put: 'Klasörde değiştir',
+        putAll: (count: number) => `${count} dosyayı değiştir`,
+        beside: 'Yanına koy',
+        besideAll: 'Yeni bir klasöre koy',
+        anyway: 'Yine de değiştir',
+        didPut: (count: number) => (count > 1 ? `Klasörde değiştirildi: ${count}` : 'Klasörde değiştirildi'),
+        didBeside: (name: string) => `Yanında “${name}” var`,
+        back: (count: number) => (count > 1 ? 'Öncekileri geri koy' : 'Öncekini geri koy'),
+        didBack: (count: number) => (count > 1 ? 'Klasörde yine önceki dosyalar var' : 'Klasörde yine önceki dosya var'),
+    },
     gone: 'Bu sonuç artık yok.',
 };
 

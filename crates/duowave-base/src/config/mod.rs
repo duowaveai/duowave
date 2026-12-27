@@ -1301,10 +1301,10 @@ fn build(env: &Env) -> Config {
 
 fn dialog(env: &Env) -> DialogConfig {
     let provider = env.get("DIALOG_PROVIDER").and_then(DialogProvider::parse).unwrap_or(DialogProvider::None);
-    // Haiku while we test (the owner's decision of 01.11): quicker to the first words than Opus.
+    // The owner, 28.12.2026: Sonnet answers, as the panel advises for a key of one's own.
     let model = env.optional("LLM_MODEL").unwrap_or_else(|| {
         if provider == DialogProvider::Anthropic {
-            "claude-haiku-5-5".into()
+            "claude-sonnet-5-6".into()
         } else {
             String::new()
         }
@@ -1965,8 +1965,8 @@ mod tests {
     #[test]
     fn the_model_follows_the_provider_and_the_profiles_follow_the_model() {
         let claude = Config::load(&Env::from_pairs([("DIALOG_PROVIDER", "anthropic")])).unwrap();
-        assert_eq!(claude.dialog.model, "claude-haiku-5-5");
-        assert_eq!(claude.dialog.models.smart, "claude-haiku-5-5");
+        assert_eq!(claude.dialog.model, "claude-sonnet-5-6");
+        assert_eq!(claude.dialog.models.smart, "claude-sonnet-5-6");
         let split = Config::load(&Env::from_pairs([
             ("DIALOG_PROVIDER", "openai"),
             ("LLM_MODEL", "llama"),

@@ -72,7 +72,7 @@ impl Target {
     }
 
     /// Whether `now` has the same element: None when the system cannot tell.
-    fn same(&self, now: &Target) -> Option<bool> {
+    pub fn same(&self, now: &Target) -> Option<bool> {
         system::same(&self.focus, &now.focus)
     }
 }

@@ -4,13 +4,33 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A picture beside private words (docs/plans/show-in-chat.md, section 6a): held in memory for a while, never on the disk
+/// (`talk/given.rs`, `hold_private`). Its id goes to the screen that asked and to nobody else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Thing {
+    /// `g-` and 12 hex digits.
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+    pub wide: u32,
+    pub high: u32,
+    /// The app, for people.
+    pub from: Option<String>,
+    pub at: u64,
+    /// When it goes, ms since the epoch.
+    pub until: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Private {
     /// The line that stands for the words: whose they are, never what they say.
     pub instead: String,
     /// Only a voice of the home may say them: a cloud's would get the text.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub home: bool,
+    /// The pictures the words came with. Nothing writes them down.
+    #[serde(skip)]
+    pub things: Vec<Thing>,
 }
 
 impl Private {
@@ -23,7 +43,7 @@ impl Private {
             serde_json::Value::Object(fields) => fields.get("home") == Some(&serde_json::Value::Bool(true)),
             _ => return None,
         };
-        Some(Private { instead: instead(), home })
+        Some(Private { instead: instead(), home, things: Vec::new() })
     }
 }
 
@@ -43,8 +63,8 @@ mod tests {
     #[test]
     fn an_app_marks_its_words_private_and_may_keep_them_from_the_clouds() {
         let of = |mark: serde_json::Value| Private::of(Some(&mark), || "A letter.".into());
-        assert_eq!(of(json!(true)), Some(Private { instead: "A letter.".into(), home: false }));
-        assert_eq!(of(json!("home")), Some(Private { instead: "A letter.".into(), home: true }));
+        assert_eq!(of(json!(true)), Some(Private { instead: "A letter.".into(), ..Private::default() }));
+        assert_eq!(of(json!("home")), Some(Private { instead: "A letter.".into(), home: true, ..Private::default() }));
         for none in [json!(false), json!(null), json!("yes"), json!(1)] {
             assert_eq!(of(none.clone()), None, "{none}");
         }

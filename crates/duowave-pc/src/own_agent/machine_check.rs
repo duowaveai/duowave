@@ -5,7 +5,7 @@
 //! ```text
 //! agent-box/build.sh light
 //! cargo build -p duowave-pc --features agent-machine --example agent_machine_worker
-//! AGENT_BOX_FILE=agent-box/dist/duowave-agent-box-light-2-x86_64.tar AGENT_MACHINE=krun \\
+//! AGENT_BOX_FILE=agent-box/dist/duowave-agent-box-light-3-x86_64.tar AGENT_MACHINE=krun \\
 //!     AGENT_MACHINE_WORKER=target/debug/examples/agent_machine_worker \\
 //!     cargo test -p duowave-pc --features agent-machine machine_check -- --ignored --nocapture this_computers_machine
 //! ```

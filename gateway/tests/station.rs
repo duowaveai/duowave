@@ -2425,7 +2425,7 @@ async fn a_wish_in_ones_own_words_to_the_station_is_one_work_and_its_yes_puts_it
     station.text_input("works-1", "req-works-1", json!({ "type": "text_input", "text": wish }));
     station.wait_for(response_to("req-works-1"), 8000).await;
     let trip = finished_trip(&env, wish).await;
-    assert_eq!(trip["answer"], "Передаю агенту.", "{trip}");
+    assert_eq!(trip["answer"], "Работаю над этим.", "{trip}");
 
     // The station says «Готово» by itself, as the answer to our push: the draft's line and its question.
     until(10_000, "our push", || !lock(&station.pushes).is_empty()).await;

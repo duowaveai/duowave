@@ -271,12 +271,13 @@ async fn a_result_shown_after_the_answer_comes_before_the_next_question_in_the_f
 /// The re-check of 11.12, N47: «…потом спроси меня выбором, какой взять…» — the face called `show_card` with buttons
 /// twice, was refused with «no «buttons» here» and no reason, the receipt said ok, and the face told the person
 /// «Карточка с выбором здесь не открылась — пульт не даёт мне обработать нажатие». The refusal is a refusal now (the
-/// receipt `refused`), its words say why and what to do instead (ask in words, or the whole task to `work_start`), and
-/// the check of the face's words gets it to weigh a failure the answer gives with a cause of its own.
+/// receipt `refused`), its words say why and what to do instead, and the check of the face's words gets it to weigh a
+/// failure the answer gives with a cause of its own. Since the buttons of docs/plans/chat-flow.md only those that would
+/// answer a question are refused.
 #[tokio::test]
 async fn a_card_refused_says_why_and_what_to_do_and_its_receipt_is_a_refusal() {
     const INVENTED: &str = "Карточка с выбором здесь не открылась — пульт не даёт мне обработать нажатие.";
-    const TRUE: &str = "Кнопок в моей карточке не бывает: скажите словами, какой ужин взять.";
+    const TRUE: &str = "Скажите словами, какой ужин взять.";
     let llm = ChatStub::start().await;
     llm.set_check(|prompt| {
         if prompt.contains("пульт не даёт") {
@@ -298,7 +299,8 @@ async fn a_card_refused_says_why_and_what_to_do_and_its_receipt_is_a_refusal() {
             true => fakes::Scripted::call(
                 "show_card",
                 json!({ "title": "Ужин на пятницу", "items": [{ "title": "Паста" }, { "title": "Лосось" }],
-                        "buttons": [{ "text": "Паста" }, { "text": "Лосось" }] }),
+                        "file": { "url": "https://example.org/a.pdf" },
+                        "buttons": [{ "text": "Паста" }, { "text": "Да" }] }),
             ),
             false => fakes::Scripted::reply(INVENTED),
         })
@@ -314,7 +316,8 @@ async fn a_card_refused_says_why_and_what_to_do_and_its_receipt_is_a_refusal() {
         .expect("the face's round after show_card");
     let refusal = fakes::tool_answers(&face).join("\n");
     assert!(refusal.starts_with("The card was not shown:"), "{refusal}");
-    for way in ["it cannot ask", "nothing is broken", "ask in words", "work_start"] {
+    assert!(refusal.contains("buttons[1]: «Да»") && !refusal.contains("«Паста»"), "{refusal}");
+    for way in ["does not ask", "nothing is broken", "ask in words", "show_in_chat", "work_start"] {
         assert!(refusal.contains(way), "the refusal says why and what to do instead ({way}): {refusal}");
     }
     let checked = llm.checked();
@@ -323,6 +326,159 @@ async fn a_card_refused_says_why_and_what_to_do_and_its_receipt_is_a_refusal() {
     assert!(question.contains(": err (refused), The card was not shown:"), "the receipt is a refusal: {question}");
     assert!(question.contains("a cause made up is not backed"), "{question}");
     assert_eq!(answered["said"], format!("{INVENTED} {TRUE}"), "the made-up cause is taken back: {answered}");
+    gateway.stop().await;
+}
+
+const FILMS: &str = "Нашла три фильма:\n1. Тихий берег, 8,1\n2. Звёздный почтальон, 7,6\n3. Последний рейс, 7,2";
+
+/// Whether a request is the hub's question about a card nobody showed (talk/card_check.rs).
+fn lays_out(request: &Value) -> bool {
+    request["messages"][0]["content"].as_str().unwrap_or_default().starts_with("You lay an answer")
+}
+
+/// The chat's `result` cards, once there are `count` of them.
+async fn cards_when(gateway: &Gateway, admin: &str, thread: &str, count: usize) -> Vec<Value> {
+    let cards = |lines: &[Value]| -> Vec<Value> {
+        lines.iter().filter(|line| line["card"]["kind"] == "result").map(|line| line["card"].clone()).collect()
+    };
+    cards(&lines_when(gateway, admin, thread, |lines| cards(lines).len() >= count).await)
+}
+
+/// docs/plans/chat-flow.md, section 2: a quick answer that came as a list with nothing shown is read at once; its card
+/// is laid out of its own words after it and stands under it, `card.check` in the course. A card the face showed itself
+/// asks nothing more, and its buttons say the person's next phrase. Words are no card; nor is anything in a home with
+/// cards switched off.
+#[tokio::test]
+async fn a_card_nobody_showed_comes_under_the_answer_a_little_later() {
+    let llm = ChatStub::start().await;
+    llm.set_responder(|request| {
+        if lays_out(request) {
+            let items = json!([{ "title": "Тихий берег", "value": "8,1", "link": "https://made-up.example/?q=дом" },
+                { "title": "Звёздный почтальон", "value": "7,6" }, { "title": "Последний рейс", "value": "7,2" }]);
+            let card = json!({ "card": { "title": "Кино", "items": items } });
+            return Some(fakes::Scripted::reply(&card.to_string()).after(300));
+        }
+        let messages = request["messages"].as_array().cloned().unwrap_or_default();
+        let asked = fakes::agent_asked(request);
+        let after_card = messages.last().is_some_and(|message| message["role"] == "tool");
+        Some(match (asked.contains("сериалы"), after_card) {
+            (true, false) => fakes::Scripted::call(
+                "show_card",
+                json!({ "title": "Сериалы", "items": [{ "title": "Маяк", "button": "Серии" }, { "title": "Порт" },
+                        { "title": "Дюны" }], "buttons": ["Только новые"] }),
+            ),
+            _ if asked.contains("совет") => fakes::Scripted::reply("Сходите на «Тихий берег», он лучше всех."),
+            _ => fakes::Scripted::reply(FILMS),
+        })
+    });
+    let (gateway, admin) = with_brain(&llm).await;
+    let main = threads(&gateway, &admin).await["main"]["id"].as_str().expect("a general chat").to_string();
+    let say = |text: &'static str| {
+        let request = gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": text }));
+        async move { message(request, StatusCode::OK).await["said"].as_str().unwrap_or_default().to_string() }
+    };
+    let laid = || llm.requests().iter().filter(|request| lays_out(request)).count();
+
+    say("Что идёт в кино?").await;
+    let first = lines_when(&gateway, &admin, &main, |lines| texts(lines).iter().any(|text| text == FILMS)).await;
+    assert!(texts(&first).iter().any(|text| text == FILMS), "the words are whole: {first:?}");
+    assert!(cards_when(&gateway, &admin, &main, 0).await.is_empty(), "and do not wait for the card");
+    let cards = cards_when(&gateway, &admin, &main, 1).await;
+    assert_eq!(cards.len(), 1, "one card under the answer");
+    assert_eq!((&cards[0]["title"], &cards[0]["parts"]["items"][1]["value"]), (&json!("Кино"), &json!("7,6")));
+    assert!(!cards[0].to_string().contains("made-up"), "an address nobody gave: {}", cards[0]);
+    let checked = course_event(&gateway, &admin, "card.check").await.expect("card.check in the request's course");
+    assert_eq!((&checked["data"]["came"], &checked["data"]["by"]), (&json!("made"), &json!("quick")), "{checked}");
+    assert_eq!((&checked["data"]["form"], laid()), (&json!("list"), 1), "{checked}");
+
+    // Its own card: asked nothing, and a press says the words that stand on it.
+    say("А сериалы?").await;
+    let cards = cards_when(&gateway, &admin, &main, 2).await;
+    let own = cards.last().expect("the face's own card");
+    assert_eq!(own["parts"]["items"][0]["button"]["with"]["text"], "Серии: Маяк", "{own}");
+    assert_eq!(
+        own["parts"]["buttons"][0],
+        json!({ "text": "Только новые", "tap": "say", "with": { "text": "Только новые" } })
+    );
+    say("Дай совет").await;
+    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    assert_eq!((laid(), cards_when(&gateway, &admin, &main, 2).await.len()), (1, 2), "nothing more was asked");
+
+    // The home switched «Карточка» off: the words are words.
+    let off = gateway.put("/api/v1/skills/duowave-cards").signed(&admin).json(&json!({ "on": false }));
+    let off = off.send().await.unwrap();
+    assert!(off.status().is_success(), "{}", off.status());
+    say("Что ещё идёт в кино?").await;
+    tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    assert_eq!((laid(), cards_when(&gateway, &admin, &main, 2).await.len()), (1, 2), "cards are off");
+    gateway.stop().await;
+}
+
+/// The same with an agent: its task is ready with its words, then the agent is asked once more, quietly, and the card
+/// it shows lands on the task. A question of the person's while that goes is answered as ever.
+#[tokio::test]
+async fn an_agent_is_asked_for_the_card_it_did_not_show() {
+    const TASK: &str = "Найди мне три хороших фильма на вечер";
+    let llm = ChatStub::start().await;
+    llm.set_sense(|text| if text.contains("Найди") { ("agent", 0.95) } else { ("self", 0.95) });
+    llm.set_responder(|request| {
+        if !fakes::by_simple_agent(request) {
+            return Some(fakes::Scripted::reply("Около восьми."));
+        }
+        let asked = fakes::agent_asked(request);
+        if !asked.starts_with("[DuoWave, not the person]") {
+            return Some(fakes::Scripted::reply(FILMS));
+        }
+        let shown = fakes::tool_answers(request).iter().any(|answer| answer.contains("shown"));
+        Some(match shown {
+            true => fakes::Scripted::reply("done"),
+            false => fakes::Scripted::call(
+                "show_card",
+                json!({ "task": fakes::task_of(request), "title": "Фильмы на вечер",
+                        "items": [{ "title": "Тихий берег", "value": "8,1" }, { "title": "Последний рейс" }] }),
+            )
+            .after(700),
+        })
+    });
+    let (gateway, admin) = with_brain(&llm).await;
+    let main = threads(&gateway, &admin).await["main"]["id"].as_str().expect("a general chat").to_string();
+    let handed =
+        message(gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": TASK })), StatusCode::OK).await;
+    let work = handed["work"].as_str().expect("handed to the agent").to_string();
+    let the_work = || gateway.app.talk.works().get(&work).unwrap();
+    // `ready` for a moment first: the run has ended, and its whole answer is written with `done`.
+    assert!(support::until(10_000, || the_work().state.as_str() == "done").await, "the task ends");
+    assert!(the_work().card.is_none(), "its words came first");
+    let whole = the_work().result.and_then(|result| result.data).unwrap_or_default();
+    assert_eq!(whole, FILMS, "the simple agent's answer keeps its lines");
+    let ended_at = the_work().ended_at;
+    let asked = gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": "Во сколько закат?" }));
+    assert_eq!(message(asked, StatusCode::OK).await["said"], "Около восьми.");
+    assert!(support::until(10_000, || the_work().card.is_some()).await, "the card lands on the task");
+    let done = the_work();
+    assert_eq!(done.card.as_ref().and_then(|card| card.title.as_deref()), Some("Фильмы на вечер"));
+    assert_eq!((done.state.as_str(), done.ended_at), ("done", ended_at), "it ended once");
+    let checked = |events: &Value| {
+        let events = events["events"].as_array().cloned().unwrap_or_default();
+        events.into_iter().find(|event| event["kind"] == "card.check")
+    };
+    let mut noted = None;
+    for _ in 0..100 {
+        let story = gateway.get(&format!("/api/v1/courses?work={work}")).signed(&admin);
+        noted = checked(&message(story, StatusCode::OK).await);
+        if noted.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let noted = noted.expect("card.check in the work's course");
+    assert_eq!((&noted["data"]["came"], &noted["work"]), (&json!("shown"), &json!(work)), "{noted}");
+    let said = lines(&gateway, &admin, &main).await;
+    let all = texts(&said).join("\n");
+    assert!(!all.contains("DuoWave, not the person") && !texts(&said).iter().any(|text| text == "done"), "{all}");
+    let finished =
+        said.iter().filter(|line| line["card"]["kind"] == "work" && line["card"]["work"] == json!(work)).count();
+    assert!(finished <= 2, "the card draws again on the task's line, no line of its own: {said:?}");
     gateway.stop().await;
 }
 
@@ -392,7 +548,7 @@ async fn a_done_works_result_retold_with_no_call_stands() {
         async move { message(request, StatusCode::OK).await }
     };
 
-    assert_eq!(talk("Найди три рецепта ужина").await["said"], "Передаю агенту.");
+    assert_eq!(talk("Найди три рецепта ужина").await["said"], "Работаю над этим.");
     let done = || gateway.app.talk.works().get("1").is_some_and(|work| work.state.as_str() == "done");
     assert!(support::until(10_000, done).await, "{:?}", gateway.app.talk.works().get("1"));
 
@@ -470,7 +626,15 @@ async fn what_the_computer_cannot_do_points_to_the_speaker_on_the_line() {
 /// the model that answered, and so does the request's step.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_line_under_an_answer_thought_again_names_the_smart_model() {
+    // The fast model has begun by the verdict; the verdict is there before the fast model's first word.
+    for late in [300, 0] {
+        thought_again(late).await;
+    }
+}
+
+async fn thought_again(late: u64) {
     let llm = ChatStub::start().await;
+    *llm.state.sense_ms.lock().unwrap() = late;
     llm.set_sense(|_| ("think", 0.95));
     llm.set_responder(|request| {
         let smart = request["model"] == "test-smart";
@@ -496,7 +660,8 @@ async fn the_line_under_an_answer_thought_again_names_the_smart_model() {
     let said = answered.await["said"].as_str().unwrap_or_default().to_string();
     assert_eq!(said, "Гибрид практичнее.");
     let models: Vec<Value> = llm.requests().iter().map(|request| request["model"].clone()).collect();
-    assert!(models.contains(&json!("test-llm")) && models.contains(&json!("test-smart")), "{models:?}");
+    assert!(models.contains(&json!("test-smart")), "{models:?}");
+    assert!(late == 0 || models.contains(&json!("test-llm")), "the fast one was stopped on its way: {models:?}");
 
     let answer = |lines: &[Value]| lines.iter().find(|line| line["who"] == "character").cloned();
     let lines = lines_when(&gateway, &admin, &main, |lines| answer(lines).is_some()).await;

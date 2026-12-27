@@ -93,7 +93,7 @@
       "(spiel|mach|leg)( (auf|vor))?( (etwas|ein bisschen))? (musik|lieder|ein lied|ein playlist|eine playlist|meine playlist)( {query})?",
       "spiel (ein bisschen )?{query}"
     ],
-    "tale": ["(erzähl|lies|spiel)(e)? (mir )?(ein(e)? )?(märchen|geschichte)( (über|von) {topic})?"],
+    "tale": ["(spiel|spiele) (mir )?(ein |eine |das |die )?(märchen|geschichte)( (über|von) {topic})?"],
     "audiobook": ["(spiel|leg)( (auf|vor))?( (ein |das |mein ))?hörbuch( {query})?"],
     "weather": [
       "(wie|was) ist das wetter( {asked})?",
@@ -232,7 +232,7 @@
     "radio": ["spiel das radio", "spiel radio ndr2", "schalte den sender kiss fm"],
     "favorites": ["spiel meine lieblingslieder"],
     "music": ["spiel etwas musik", "spiel queen", "leg ein lied von adelle auf"],
-    "tale": ["erzähl mir eine geschichte", "lies mir ein märchen über einen drachen"],
+    "tale": ["spiel ein märchen", "spiel mir eine geschichte über einen drachen"],
     "audiobook": ["spiel ein hörbuch"],
     "weather": ["wie ist das wetter morgen", "wird es heute regnen", "wetter"],
     "news": ["was sind die nachrichten", "sag mir die nachrichten über fußball"],
@@ -583,6 +583,8 @@
       "list": "Erinnerungen: {items}.",
       "item": "{when} {text}",
       "cancelled": "Erinnerungen gelöscht.",
+      "cancelled_one": "Erinnerung gelöscht: {text}.",
+      "no_such": "So eine Erinnerung gibt es nicht: {text}.",
       "fired": "Erinnerung: {text}."
     },
     "later": {

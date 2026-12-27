@@ -4,11 +4,13 @@
 //!
 //! - `GET /api/v1/talk/tasks?project=&timer=&before=&limit=` → `{tasks, next?}`; `next` is the next page's `before`.
 //! - `POST /api/v1/talk/tasks {text, thread?, agent?, files?, given?}`, or `{line}` of a chat → `{said, work}`: a new task.
-//! - `GET /api/v1/talk/tasks/{task}` → `{row, runs, results, card}`; `card` is the board's of its last run.
+//! - `GET /api/v1/talk/tasks/{task}` → `{row, runs, results, card, opens?}`; `card` is the board's of its last run,
+//!   `opens` `{work, title}` — the run «Открыть в …» shows, by `/works/<work>/do {action: show}`.
 //! - `POST …/{task}/give {line}`, `POST …/{task}/again` → `{said, work}`.
 //! - `POST …/{task}/move {thread}`, `POST …/{task}/seen`, `POST …/{task}/check {passed}` («Выполнено», or back),
 //!   `PATCH …/{task} {title}` → the row again.
 //! - `DELETE …/{task}` → `{deleted, results}`.
+//! - `GET /api/v1/talk/works/{work}/row` → the row of a run's task: read at `work.doing` (doing.rs), nothing else.
 //! - `GET /api/v1/talk/works/{work}/path` → the path of a screen run, whole (`path.rs`, docs/plans/screen-path.md).
 //!
 //! **Rights**: a task a person does not see reads as not there. Saying something to it needs what saying it in its chat
@@ -29,9 +31,12 @@ use super::routes::typed;
 use super::tasks::{Asked, Page, Run, TaskRow, Tasks, Whole};
 use super::threads::ThreadKind;
 use super::work_tools::Refusal;
+use super::works::Work;
 use super::{Parts, TalkLayer};
+use crate::core::identity::permissions::use_of;
 use crate::core::identity::Principal;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
+use crate::skills::capabilities::CapabilityName;
 
 crate::route_needs!(Parts, Arc<TalkLayer>, Arc<Chat>);
 
@@ -44,6 +49,7 @@ pub fn routes<S: RouteNeeds>() -> Router<S> {
         .route("/api/v1/talk/tasks/{task}/move", post(move_to))
         .route("/api/v1/talk/tasks/{task}/seen", post(seen))
         .route("/api/v1/talk/tasks/{task}/check", post(check))
+        .route("/api/v1/talk/works/{work}/row", get(row))
         .route("/api/v1/talk/works/{work}/path", get(path))
 }
 
@@ -65,6 +71,26 @@ struct Task {
     runs: Vec<Run>,
     results: Vec<ResultView>,
     card: board_routes::Card,
+    /// «Открыть в …» in its head, for whoever may press it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    opens: Option<Opens>,
+}
+
+/// The run of a task its program shows in its own window, and the program's name.
+#[derive(Debug, Serialize)]
+pub(super) struct Opens {
+    pub work: String,
+    pub title: String,
+}
+
+/// The task's session by hand, whatever ran in the task after it; none — its newest run a program opens.
+pub(super) fn opens_of(talk: &TalkLayer, runs: &[Work]) -> Option<Opens> {
+    let of = |run: &Work| {
+        let title = talk.executor(&run.executor)?.opens(run)?;
+        Some(Opens { work: run.id.clone(), title })
+    };
+    let shown = || runs.iter().rev().filter(|run| !run.removed());
+    shown().filter(|run| run.outside).find_map(of).or_else(|| shown().find_map(of))
 }
 
 /// What an act said, and the run it is about.
@@ -119,6 +145,13 @@ async fn list(
     Ok(ok(tasks_of(&talk, &principal)?.page(&asked)))
 }
 
+/// The row of a run's task, as the list has it.
+async fn row(Uses(talk): Uses<Arc<TalkLayer>>, caller: Caller, Path(work): Path<String>) -> ApiResult<TaskRow> {
+    let principal = signed_in(&caller)?;
+    let run = talk.works().get(&work).ok_or_else(no_such_task)?;
+    Ok(ok(whole(&talk, &principal, &run.task)?.row))
+}
+
 /// Whoever reads its task's talk sees a run's path.
 async fn path(
     Uses(talk): Uses<Arc<TalkLayer>>,
@@ -129,7 +162,8 @@ async fn path(
     let principal = signed_in(&caller)?;
     let run = talk.works().get(&work).ok_or_else(no_such_task)?;
     whole(&talk, &principal, &run.task).ok().filter(|whole| whole.row.talk).ok_or_else(no_such_task)?;
-    super::path::whole(&talk, chat.db(), &run).map(ok).map(Ok).ok_or_else(no_such_task)?
+    let path = super::path::whole(&talk, chat.db(), &run).ok_or_else(no_such_task)?;
+    Ok(ok(chat.framed(&principal.id, path)))
 }
 
 async fn one(
@@ -142,9 +176,12 @@ async fn one(
     let mut tasks = tasks_of(&parts.talk, &principal)?;
     let Whole { row, runs, current } = tasks.one(&task).ok_or_else(no_such_task)?;
     let results = if row.talk { tasks.drawn(&tasks.results(&task)) } else { Vec::new() };
+    // As `POST /works/{id}/do` lets them (routes.rs).
+    let may_open = row.talk && caller.permitted(&use_of(CapabilityName::Plugins)).is_ok();
+    let opens = may_open.then(|| opens_of(&parts.talk, &runs)).flatten();
     let runs = tasks.runs(&runs);
     let card = board_routes::card_of_run(&parts, &chat, &caller, &principal, current);
-    Ok(ok(Task { row, runs, results, card }))
+    Ok(ok(Task { row, runs, results, card, opens }))
 }
 
 /// A new task: the words with the chat, the agent and the files chosen for them («Поручить задачу»), or a line of a chat

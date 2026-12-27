@@ -1,0 +1,37 @@
+[package]
+name = "echo-trial"
+description = "A trial of software echo cancellers for the computer's ear (docs/plans/echo-canceller.md): not part of DuoWave, nothing in the workspace depends on it."
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+default-run = "echo-trial"
+
+# A project of its own: the gateway's workspace does not build it, and it does not build the gateway.
+[workspace]
+
+[features]
+# The check by hand (src/bin/by-hand.rs): it plays aloud and opens a microphone.
+by-hand = ["dep:cpal", "dep:duowave-capture"]
+
+[dependencies]
+# The app's own judges, not copies of them: Silero and the voices' model of the hearing core, the sense of a phrase. They do
+# not bring the gateway.
+duowave-hearing = { path = "../../crates/duowave-hearing", features = ["silero", "voices", "echo"] }
+duowave-sense = { path = "../../crates/duowave-sense" }
+# The two candidates, pinned: the numbers in the plan are theirs.
+sonora = "=0.3.0"
+aec3 = "=0.5.0"
+# The check by hand: the app's own microphone, and an output as the app's port on Windows and Linux opens it.
+cpal = { version = "0.18.2", optional = true }
+duowave-capture = { path = "../../crates/duowave-capture", optional = true }
+hound = "3.5.1"
+rustfft = "6.4.1"
+serde_json = "1.0.154"
+
+[[bin]]
+name = "by-hand"
+required-features = ["by-hand"]
+
+[profile.release]
+debug = false

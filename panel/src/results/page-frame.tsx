@@ -9,6 +9,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api, problemOf, type McpWindowView, type ResultPlace } from '../api';
 import { tr, useLanguage } from '../i18n';
 import { KClose, KGlobe } from '../kit/icons';
+import { allOf, isNow, type Layer } from '../marks/kinds/layer';
+import { isPart } from '../marks/model';
 import type { WindowBridge, WindowHost } from '../mcp-view/bridge';
 import { hostContext } from '../mcp-view/view';
 import { useTheme } from '../shell/theme';
@@ -23,14 +25,8 @@ const AGAIN_MS = 4 * 60_000;
 /** Tried again soon after the gateway did not answer. */
 const RETRY_MS = 15_000;
 
-/** A part of a page the person showed: its words, and its path in the page. */
-export interface Spot {
-    text: string;
-    path?: string;
-}
-
 /** What a page says to the panel. */
-type Said = { is: 'asked'; host: string } | { is: 'link'; href: string } | { is: 'place'; text: string; path: string } | { is: 'key'; key: string };
+type Said = { is: 'asked'; host: string } | { is: 'link'; href: string } | { is: 'place'; text: string; path: string } | { is: 'mark'; n: number } | { is: 'key'; key: string };
 
 interface FrameProps {
     id: string;
@@ -38,9 +34,8 @@ interface FrameProps {
     title: string;
     /** A connection's window: it is given the data it was kept with. */
     isWindow?: boolean;
-    /** «Показать место» is on: a press in the page marks a part of it. */
-    picking?: boolean;
-    onSpot?: (spot: Spot) => void;
+    /** The marks on its parts: the page's helper draws their numbers and says which part was pressed. */
+    layer?: Layer;
     /** Escape pressed in the page. */
     onEscape?: () => void;
     /** Drawn small: it is looked at, not used. */
@@ -101,7 +96,7 @@ async function openLink(href: string): Promise<boolean> {
     return yes;
 }
 
-export function PageFrame({ id, version, title, isWindow, picking = false, onSpot, onEscape, small, given }: FrameProps) {
+export function PageFrame({ id, version, title, isWindow, layer, onEscape, small, given }: FrameProps) {
     const t = tr.results;
     const { place, problem } = usePlace(id, version, given);
     const frame = useRef<HTMLIFrameElement>(null);
@@ -109,8 +104,8 @@ export function PageFrame({ id, version, title, isWindow, picking = false, onSpo
     const [heard, setHeard] = useState(false);
     const [height, setHeight] = useState<number | null>(null);
     const src = useBridge(frame, place, !!isWindow, setHeight);
-    const latest = useRef({ onSpot, onEscape });
-    latest.current = { onSpot, onEscape };
+    const latest = useRef({ layer, onEscape });
+    latest.current = { layer, onEscape };
     useEffect(() => setHosts([]), [place?.address]);
     useEffect(() => {
         if (small) return;
@@ -120,19 +115,27 @@ export function PageFrame({ id, version, title, isWindow, picking = false, onSpo
             if (!said || typeof said !== 'object') return;
             if (said.is === 'asked' && typeof said.host === 'string') setHosts((known) => (known.includes(said.host) || known.length >= 6 ? known : [...known, said.host.slice(0, 80)]));
             if (said.is === 'link' && typeof said.href === 'string') void openLink(said.href);
-            if (said.is === 'place' && typeof said.text === 'string') latest.current.onSpot?.({ text: said.text, path: typeof said.path === 'string' ? said.path : undefined });
+            const { layer } = latest.current;
+            if (said.is === 'place' && typeof said.text === 'string') layer?.pick({ text: said.text, path: typeof said.path === 'string' ? said.path : '' });
+            if (said.is === 'mark') {
+                const pressed = layer?.shown.find((mark) => mark.n === said.n && isPart(mark.place));
+                if (pressed) layer?.press(pressed.key);
+            }
             if (said.is === 'key' && said.key === 'Escape') latest.current.onEscape?.();
         };
         window.addEventListener('message', listen);
         return () => window.removeEventListener('message', listen);
     }, [small]);
-    const tellPick = () => {
-        const accent = getComputedStyle(document.documentElement).getPropertyValue('--k-mark-warn').trim();
-        frame.current?.contentWindow?.postMessage({ duowavePick: picking, accent }, '*');
+    const picking = !!layer?.on;
+    const numbers = layer ? allOf(layer).flatMap((mark) => (isPart(mark.place) ? [{ n: mark.n, path: mark.place.path, text: mark.place.text, now: isNow(layer, mark.key) }] : [])) : [];
+    const tellMarks = () => {
+        const to = frame.current?.contentWindow;
+        to?.postMessage({ duowavePick: picking, stay: true }, '*');
+        to?.postMessage({ duowaveMarks: numbers }, '*');
     };
     useEffect(() => {
-        if (src) tellPick();
-    }, [picking, src]);
+        if (src && !isWindow && !small) tellMarks();
+    }, [picking, src, JSON.stringify(numbers), layer?.looked]);
     if (problem && !place)
         return small ? null : (
             <p class="k-rs-cut" role="alert">
@@ -159,7 +162,7 @@ export function PageFrame({ id, version, title, isWindow, picking = false, onSpo
                 sandbox="allow-scripts allow-forms"
                 tabIndex={small ? -1 : undefined}
                 style={isWindow && height !== null && (!small || given) ? { height: `${height}px` } : undefined}
-                onLoad={tellPick}
+                onLoad={() => !isWindow && !small && tellMarks()}
             />
         </>
     );

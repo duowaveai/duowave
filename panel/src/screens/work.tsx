@@ -7,7 +7,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
-import { api, problemOf, type AppTaskLog, type FolderWorkView, type ModelDeal, type TaskRow, type TaskRun, type TaskState, type TaskView, type WorkTaker, type WorkView } from '../api';
+import { api, can, problemOf, type AppTaskLog, type FolderWorkView, type ModelDeal, type TaskRow, type TaskRun, type TaskState, type TaskView, type WorkTaker, type WorkView } from '../api';
 import { Answers, useWorkCard } from '../cards/answers';
 import { answerOf, answerable, answersOf } from '../cards/answers-model';
 import { Words } from '../chat/markdown-view';
@@ -26,6 +26,7 @@ import { ranFor, useSlowTick, whenOf } from '../shell/spans';
 import { ask } from '../ui/confirm';
 import { MoreMenu, type SheetMenuItem } from '../ui/sheet';
 import { AskSheet, sheetCardOf } from './ask-sheet';
+import { OpenSignin } from './connectors';
 import { LeaderMark } from './project-card';
 import { GoButton, HaltButtons, Ring, useTaskActs } from './task-row';
 import { useFolderRuns } from './work-journal';
@@ -206,7 +207,7 @@ function Head({ work, row, runs, state, title, children, onChanged }: HeadProps)
             {work.group === 'asking' && (
                 <div class="k-run-ask">
                     {sheet ? (
-                        <AskSheet card={sheet} />
+                        <AskSheet card={sheet} task={work.task} />
                     ) : (
                         <Card>
                             <p class="k-text">{work.question?.text ?? work.result?.line}</p>
@@ -266,6 +267,7 @@ function useRunActs(work: WorkView, row: TaskRow | undefined, onChanged: () => v
     const acts = useTaskActs(row ?? { id: work.id, work: work.id });
     const [open, setOpen] = useState<'hand' | 'note' | null>(null);
     const [busy, setBusy] = useState(false);
+    const signedOut = useSignedOut(work);
     const [said, setSaid] = useState<{ text: string; failed: boolean } | null>(null);
     const act = (job: () => Promise<{ said: string }>) => {
         setBusy(true);
@@ -288,8 +290,11 @@ function useRunActs(work: WorkView, row: TaskRow | undefined, onChanged: () => v
     const goesOn = folder && ['interrupted', 'stopped', 'unfinished', 'failed'].includes(work.state);
     // Words are said in the task's own talk; a work that has none takes them here, when its executor hears them.
     const hears = !row && ((work.kind === 'app' && (goes(work) || work.group === 'asking')) || folder || (work.kind === 'system' && !!system?.can.tellAfter));
+    // A session of a program, its turn over: more words go on in the same session (docs/plans/agent-sessions.md).
+    const over = !goes(work) && work.group !== 'asking';
+    const sessionGoesOn = work.kind === 'system' && over && !!system?.can.goesOn;
     const items: SheetMenuItem[] = [
-        ...(hears ? [{ label: t.addNote, act: () => setOpen('note') }] : []),
+        ...(hears && !sessionGoesOn ? [{ label: t.addNote, act: () => setOpen('note') }] : []),
         // To another agent or system, any time: the new run gets the brief and what is done. A build is the Workshop's own.
         ...(folder || work.kind === 'system' ? [{ label: t.hand, act: () => setOpen('hand') }] : []),
         ...(system?.can.open ? [{ label: t.openIn(system.title), act: () => act(() => api.workDo(work.id, 'show')) }] : []),
@@ -298,12 +303,17 @@ function useRunActs(work: WorkView, row: TaskRow | undefined, onChanged: () => v
         <>
             {row && <HaltButtons row={row} acts={acts} size={18} />}
             {!row && goes(work) && system?.can.stop !== false && <IconButton label={t.stop} icon={KStop} kind="plain" size={18} disabled={busy} onClick={() => void stop()} />}
+            {sessionGoesOn && (
+                <button type="button" class="k-tk-go is-seen" aria-expanded={open === 'note'} disabled={busy} onClick={() => setOpen(open === 'note' ? null : 'note')}>
+                    {t.goOn}
+                </button>
+            )}
             {goesOn ? (
                 <button type="button" class="k-tk-go is-seen" aria-busy={busy} disabled={busy} onClick={() => act(() => goOn(work, (id) => panel.go('works', id)))}>
                     {t.goOn}
                 </button>
             ) : (
-                row && <GoButton row={row} acts={acts} seen />
+                row && !sessionGoesOn && <GoButton row={row} acts={acts} seen />
             )}
         </>
     );
@@ -311,7 +321,8 @@ function useRunActs(work: WorkView, row: TaskRow | undefined, onChanged: () => v
     const below = (
         <>
             {open === 'hand' && <HandPicker work={work} busy={busy} onPick={(to) => act(() => handTo(work.id, to))} onCancel={() => setOpen(null)} />}
-            {open === 'note' && <NoteForm busy={busy} onSend={(text) => act(() => api.workNotes(work.id, text))} onCancel={() => setOpen(null)} />}
+            {signedOut.needed && work.system && <OpenSignin id={work.system} done={false} onSigned={signedOut.signed} />}
+            {open === 'note' && <NoteForm busy={busy} goesOn={sessionGoesOn} onSend={(text) => act(() => api.workNotes(work.id, text))} onCancel={() => setOpen(null)} />}
             {problem ? (
                 <Note tone="warn">
                     <span role="alert">{problem}</span>
@@ -328,10 +339,29 @@ function useRunActs(work: WorkView, row: TaskRow | undefined, onChanged: () => v
     return { items, buttons, below };
 }
 
-function NoteForm({ busy, onSend, onCancel }: { busy: boolean; onSend: (text: string) => void; onCancel: () => void }) {
+/** A session of a program cut short: whether the program has to be signed in to again (docs/plans/agent-sessions.md). */
+function useSignedOut(work: WorkView): { needed: boolean; signed: () => void } {
+    const [needed, setNeeded] = useState(false);
+    const system = work.kind === 'system' && work.outside && work.state === 'unfinished' ? work.system : undefined;
+    useEffect(() => {
+        setNeeded(false);
+        if (!system || !can('settings.edit')) return;
+        const abort = new AbortController();
+        api.signinNow(system, abort.signal).then(
+            (now) => !abort.signal.aborted && setNeeded(now.needed),
+            () => undefined,
+        );
+        return () => abort.abort();
+    }, [system, work.id]);
+    return { needed, signed: () => setNeeded(false) };
+}
+
+/** Words to a work. `goesOn`: its session's turn is over, and the words begin the next one. */
+function NoteForm({ busy, goesOn = false, onSend, onCancel }: { busy: boolean; goesOn?: boolean; onSend: (text: string) => void; onCancel: () => void }) {
     const t = tr.router;
     const [note, setNote] = useState('');
     const send = () => note.trim() && onSend(note.trim());
+    const asks = goesOn ? t.goOnWith : t.notePlaceholder;
     return (
         <form
             class="k-face-work-note"
@@ -343,8 +373,8 @@ function NoteForm({ busy, onSend, onCancel }: { busy: boolean; onSend: (text: st
             <TextArea
                 rows={2}
                 maxLength={1000}
-                placeholder={t.notePlaceholder}
-                aria-label={t.notePlaceholder}
+                placeholder={asks}
+                aria-label={asks}
                 value={note}
                 autoFocus
                 onInput={(event) => setNote((event.currentTarget as HTMLTextAreaElement).value)}
@@ -357,7 +387,7 @@ function NoteForm({ busy, onSend, onCancel }: { busy: boolean; onSend: (text: st
             />
             <div class="k-card-actions">
                 <Button type="submit" kind="dark" busy={busy} disabled={!note.trim()}>
-                    {t.noteSend}
+                    {goesOn ? t.goOn : t.noteSend}
                 </Button>
                 <Button disabled={busy} onClick={onCancel}>
                     {t.noteCancel}

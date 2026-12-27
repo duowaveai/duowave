@@ -22,6 +22,44 @@ pub async fn run_in_terminal(dir: Option<&str>, program: &Path, args: &[&str]) -
     linux(&line)
 }
 
+/// Brings forward the app whose window or tab this process runs in (macOS). Not which tab: that would ask to control
+/// the other app. False: no such app was found, or it did not open.
+pub async fn bring_forward(pid: u32) -> bool {
+    if !cfg!(target_os = "macos") {
+        return false;
+    }
+    let listed = tokio::process::Command::new("/bin/ps").args(["-axo", "pid=,ppid=,comm="]).output().await;
+    let Ok(listed) = listed else { return false };
+    let Some(app) = app_of(&String::from_utf8_lossy(&listed.stdout), pid) else { return false };
+    let opened = tokio::process::Command::new("/usr/bin/open").arg("-a").arg(app).status().await;
+    opened.is_ok_and(|status| status.success())
+}
+
+/// The app a process belongs to, by `ps`'s lines of `pid ppid path`: the farthest of its parents that lies in an
+/// `.app`. The process itself does not count, it may be in a bundle of its own (Claude Code is).
+fn app_of(processes: &str, pid: u32) -> Option<String> {
+    let mut parents = std::collections::HashMap::new();
+    for line in processes.lines() {
+        let mut words = line.trim_start().splitn(2, char::is_whitespace);
+        let Some(Ok(pid)) = words.next().map(str::parse::<u32>) else { continue };
+        let mut rest = words.next().unwrap_or_default().trim_start().splitn(2, char::is_whitespace);
+        let Some(Ok(parent)) = rest.next().map(str::parse::<u32>) else { continue };
+        parents.insert(pid, (parent, rest.next().unwrap_or_default().trim()));
+    }
+    let (mut at, mut app) = (parents.get(&pid)?.0, None);
+    // Each is taken out as it is passed: a list read while processes changed cannot lead in a circle.
+    while let Some((parent, path)) = parents.remove(&at) {
+        if let Some(end) = path.find(".app/Contents/") {
+            app = Some(path[..end + ".app".len()].to_string());
+        } else if path.rsplit('/').next().is_some_and(|name| name.starts_with("iTermServer")) {
+            // iTerm keeps its shells under a server of its own, outside its bundle.
+            app = Some("iTerm".into());
+        }
+        at = parent;
+    }
+    app
+}
+
 /// The command as a POSIX shell line: into the folder, then the program with its arguments, each quoted.
 fn shell_line(dir: Option<&str>, program: &Path, args: &[&str]) -> String {
     let call = std::iter::once(quoted(&program.to_string_lossy()))
@@ -128,6 +166,30 @@ mod tests {
         assert_eq!(line, "cd '/Users/user/My Site' && /opt/bin/claude --resume abc-123");
         assert_eq!(shell_line(None, Path::new("claude"), &["--resume", "x"]), "claude --resume x");
         assert_eq!(quoted("it's"), r"'it'\''s'");
+    }
+
+    #[test]
+    fn the_app_of_a_session_is_the_farthest_parent_in_a_bundle() {
+        let processes = "    1     0 /sbin/launchd
+  700     1 /Applications/Tabby.app/Contents/MacOS/Tabby
+  701   700 /bin/zsh
+  702   701 claude
+  800     1 /Applications/My Terminal.app/Contents/MacOS/My Terminal
+  801   800 /Applications/My Terminal.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper
+  802   801 /Library/claude.app/Contents/MacOS/claude
+  900     1 /Library/Application Support/iTerm2/iTermServer-3.6.1
+  901   900 /bin/zsh
+  902   901 claude
+  950     1 tmux
+  951   950 /Library/claude.app/Contents/MacOS/claude
+";
+        let app = |pid| app_of(processes, pid);
+        assert_eq!(app(702).as_deref(), Some("/Applications/Tabby.app"));
+        assert_eq!(app(802).as_deref(), Some("/Applications/My Terminal.app"));
+        assert_eq!(app(902).as_deref(), Some("iTerm"));
+        assert_eq!(app(951), None, "in tmux no app is its parent, and its own bundle is not its window");
+        assert_eq!(app(5), None, "gone");
+        assert_eq!(app_of("7 8 a\n8 7 b\n", 7), None, "no circle");
     }
 
     #[test]

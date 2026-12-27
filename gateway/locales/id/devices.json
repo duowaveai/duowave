@@ -26,6 +26,7 @@
   "no_access_to": "Tidak ada akses ke mikrofon. Izinkan untuk DuoWave: «System Settings» → «Privacy & Security» → «Microphone».",
   "there_is_nobody": "Tidak ada yang mendengarkan: «Pendengaran» belum diatur. Pilih di «Pengaturan» → «Mikrofon».",
   "waiting": "Menunggu.",
+  "did_not_catch": "Tidak terdengar jelas.",
   "computer_is_in": "Komputer sedang bicara: cek sebentar lagi.",
   "computer_has_no": "Komputer tidak punya suara sendiri: pilih di «Suara».",
   "checking_whether_i": "Memeriksa apakah saya mendengar diri sendiri. Satu, dua, tiga.",

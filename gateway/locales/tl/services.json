@@ -712,6 +712,7 @@
   "this_does_not_look": "hindi kamukha ng ElevenLabs key ito",
   "this_character_s": "Nagsasalita ngayon ang Boses ng character na ito — pumili muna ng ibang Boses.",
   "this_character_s_voice": "Hindi tumutugma dito ang Boses ng character na ito: walang model nito na gumagana sa machine na ito.",
+  "dictation_sound_is_gone": "Wala na ang tunog na ito, o nire-recognize ito ngayon.",
   "dictation_works_in": "Gumagana ang Dictation sa DuoWave App sa computer.",
   "this_key_cannot": "Hindi pwedeng maging dictation key ang key na ito: {problem}",
   "there_is_no_such_language": "Walang ganitong wika.",
@@ -965,6 +966,8 @@
   "first_turn_your": "I-on muna ang sarili mong mga code: «Mga Setting» → «Mga Tao at Access» → «Sign-in with codes». Kapag wala ito, hindi mabubuksan ang remote na Panel.",
   "role_member_or": "role: member o guest. Hindi binibigyan ng admin rights ang Boses",
   "agent_no_safe": "agent: no, safe o all",
+  "yes_from_none": "{row}: none, but_most o all",
+  "desk_by_voice_bool": "desk_by_voice: true o false",
   "password_is_too": "Masyadong mahaba ang password.",
   "password_at_least": "Ang password — kahit {min} character.",
   "administrator_needs_password": "Kailangan ng administrator ng password: dito sila mag-sign in sa Panel.",
@@ -1048,5 +1051,9 @@
   "linux_firewall_declined": "Nasara ang window ng password. Hindi nagbago ang firewall.",
   "linux_firewall_failed": "Hindi tinanggap ng firewall ang rule: {said}",
   "linux_firewall_no_pkexec": "Hindi nagbukas ang window ng password (pkexec): {error}",
-  "window_not_again": "Hindi mare-refresh ang window na ito: naka-off ang tool nito, may bayad, o nagbabago ng data."
+  "window_not_again": "Hindi mare-refresh ang window na ito: naka-off ang tool nito, may bayad, o nagbabago ng data.",
+  "no_decision_models_here": "Walang Decision Model ang provider na ito.",
+  "too_many_decision_models": "Hanggang {max} Decision Model lang ang pwedeng idagdag gamit ang pangalan.",
+  "decision_did_not_read": "Hindi sumagot ang Model gaya ng mga Decision Model.",
+  "decision_model_writes_no_words": "Decision Model ito: hindi ito nagsusulat ng teksto. Piliin ito sa row na “Decision Model”."
 }

@@ -15,6 +15,7 @@ const fr: PartialTranslation<typeof ru> = {
     toolsSummary: (on: number, total: number) => `Outils activés : ${on} sur ${total}`,
     toolsChanged: (n: number) => `Modifiés : ${n}`,
     instructionsWait: 'Les instructions attendent une approbation',
+    windowsWait: 'Des fenêtres attendent une approbation',
 
     addTitle: 'Ajouter un serveur MCP',
     addAbout: 'Les prêts à l’emploi sont déjà testés. Les vôtres, vous les connectez à vos risques.',
@@ -158,6 +159,10 @@ const fr: PartialTranslation<typeof ru> = {
     windowNotRead: 'Les adresses de la fenêtre seront connues à son ouverture.',
     windowAsked: (list: string) => `La fenêtre demande de nouvelles adresses : ${list}. En attendant, elle fonctionne sans.`,
     windowApprove: 'Autoriser les adresses',
+    windowWaits: 'Cet outil a maintenant une fenêtre. Tant que vous ne l’autorisez pas, l’outil répond en texte.',
+    windowAllow: 'Autoriser la fenêtre',
+    serverWindows: 'Ce serveur a des fenêtres. Avec elles, il change aussi ses outils, c’est pourquoi il répond en texte pour l’instant. Une fois les fenêtres affichées, réactivez les outils modifiés.',
+    serverWindowsShow: 'Afficher les fenêtres',
     tryIt: 'Essayer',
     argsLabel: (title: string) => `Arguments de ${title}`,
     call: 'Appeler',

@@ -712,6 +712,7 @@
   "this_does_not_look": "das sieht nicht nach einem ElevenLabs-Schlüssel aus",
   "this_character_s": "Die Stimme dieser Figur spricht gerade — wählen Sie zuerst eine andere Stimme.",
   "this_character_s_voice": "Die Stimme dieser Figur erklingt hier nicht: Keines ihrer Modelle funktioniert auf diesem Gerät.",
+  "dictation_sound_is_gone": "Dieser Ton ist schon weg oder wird gerade erkannt.",
   "dictation_works_in": "Diktat funktioniert in der DuoWave-App am Computer.",
   "this_key_cannot": "Diese Taste eignet sich nicht als Diktattaste: {problem}",
   "there_is_no_such_language": "Diese Sprache gibt es nicht.",
@@ -965,6 +966,8 @@
   "first_turn_your": "Schalten Sie zuerst Ihre Codes ein: „Einstellungen“ → „Personen und Zugriff“ → „Anmeldung mit Codes“. Ohne sie lässt sich die entfernte Steuerzentrale nicht öffnen.",
   "role_member_or": "role: member oder guest. Über die Stimme gibt es nie Admin-Rechte",
   "agent_no_safe": "agent: no, safe oder all",
+  "yes_from_none": "{row}: none, but_most oder all",
+  "desk_by_voice_bool": "desk_by_voice: true oder false",
   "password_is_too": "Das Passwort ist zu lang.",
   "password_at_least": "Das Passwort — mindestens {min} Zeichen.",
   "administrator_needs_password": "Der Administrator braucht ein Passwort: Er meldet sich damit an der Steuerzentrale an.",
@@ -1048,5 +1051,9 @@
   "linux_firewall_declined": "Das Passwortfenster wurde geschlossen. Die Firewall ist unverändert.",
   "linux_firewall_failed": "Die Firewall hat die Regel nicht übernommen: {said}",
   "linux_firewall_no_pkexec": "Das Passwortfenster (pkexec) hat sich nicht geöffnet: {error}",
-  "window_not_again": "Dieses Fenster lässt sich nicht aktualisieren: Sein Werkzeug ist ausgeschaltet, kostet Geld oder ändert Daten."
+  "window_not_again": "Dieses Fenster lässt sich nicht aktualisieren: Sein Werkzeug ist ausgeschaltet, kostet Geld oder ändert Daten.",
+  "no_decision_models_here": "Dieser Anbieter hat keine Entscheidungsmodelle.",
+  "too_many_decision_models": "Über den Namen sind höchstens {max} Entscheidungsmodelle möglich.",
+  "decision_did_not_read": "Das Modell hat nicht so geantwortet wie ein Entscheidungsmodell.",
+  "decision_model_writes_no_words": "Das ist ein Entscheidungsmodell: Es schreibt keinen Text. Wählen Sie es in der Zeile „Entscheidungsmodell“."
 }

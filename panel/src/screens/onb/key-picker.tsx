@@ -10,14 +10,17 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { api, problemOf } from '../../api';
 import { tr } from '../../i18n';
-import { keyName, readAppVoice, useAppVoice } from '../../voice/app-voice';
+import { readAppVoice, useAppVoice } from '../../voice/app-voice';
 import { dictationKeyLabel, pauseDictationKey, saveDictation, useDictation } from '../../voice/dictation';
 import { defaultKey, keyFromPress, sameKey, type DictationOs } from '../../voice/dictation-model';
 import { keysClash } from '../../voice/key-clash';
 import {
-    DEFAULT_TALK_KEY,
+    SPARE_TALK_KEY,
     keyLabel,
-    keyOf,
+    keyName,
+    loneKey,
+    macKeyboard,
+    recordTalkKey,
     same,
     setChoosingTalkKey,
     setTalkKey,
@@ -27,14 +30,18 @@ import {
 import '../../ui/onb-computer.css';
 import '../../ui/onb-access.css';
 
-/** Готовые сочетания: обычное и два, свободные на Mac из коробки. Любое другое — «Своя». */
-const PRESETS: TalkKey[] = [
-    DEFAULT_TALK_KEY,
+/** Готовые сочетания: обычное и два, свободные на Mac из коробки. */
+const COMBINATIONS: TalkKey[] = [
+    SPARE_TALK_KEY,
     { code: 'Space', alt: true, ctrl: false, meta: false, shift: true },
     { code: 'Space', alt: false, ctrl: false, meta: true, shift: true },
 ];
 
-/** A talk key spelled as the dictation's keys are («Alt+Shift+Space»). */
+/** The talk's keys: on a Mac the right ⌥ first, the usual one (owner, 26.12), and ⌥Пробел is left to dictation (28.12).
+ * Any other is «Своя». */
+const PRESETS: TalkKey[] = macKeyboard() ? [loneKey('AltRight'), COMBINATIONS[1], COMBINATIONS[2]] : COMBINATIONS;
+
+/** A talk key spelled as the dictation's keys are («Alt+Shift+Space»); a modifier alone stays in the settings. */
 function asDictationKey(key: TalkKey): string | null {
     const pressed = keyFromPress({ code: key.code, ctrlKey: key.ctrl, altKey: key.alt, shiftKey: key.shift, metaKey: key.meta });
     return pressed && 'key' in pressed ? pressed.key : null;
@@ -43,7 +50,7 @@ function asDictationKey(key: TalkKey): string | null {
 /** The dictation's ready keys: the talk row's ones in the same order (a greyed key stands under the chosen one), and the
  * dictation's usual key when it is not among them. */
 export function dictationPresets(os: DictationOs): string[] {
-    const keys = PRESETS.map(asDictationKey).filter((key): key is string => !!key);
+    const keys = COMBINATIONS.map(asDictationKey).filter((key): key is string => !!key);
     const usual = defaultKey(os);
     return keys.some((key) => sameKey(key, usual)) ? keys : [...keys, usual];
 }
@@ -116,27 +123,19 @@ export function KeyPicker({ children }: { children?: ComponentChildren }) {
     };
     useEffect(() => {
         if (!waiting) return;
-        setChoosingTalkKey(true);
-        const onKey = (event: KeyboardEvent) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (event.code === 'Escape') return setWaiting(false);
-            const next = keyOf(event);
-            if (!next) return;
-            if ('problem' in next) return setProblem(next.problem);
-            choose(next);
-            setWaiting(false);
-        };
-        window.addEventListener('keydown', onKey, true);
-        return () => {
-            window.removeEventListener('keydown', onKey, true);
-            setChoosingTalkKey(false);
-        };
+        return recordTalkKey({
+            picked: (next) => {
+                choose(next);
+                setWaiting(false);
+            },
+            problem: setProblem,
+            cancel: () => setWaiting(false),
+        });
     }, [waiting]);
     const own = !PRESETS.some((preset) => same(preset, key));
     const taken = everywhere && !!voice?.keyTaken;
     const held = { short: t.atDictation, hint: t.atDictationHint };
-    const note = problem ?? (taken ? tr.voiceInput.keyTaken : waiting ? tr.voiceInput.keyPressSub : t.keyHint);
+    const note = problem ?? (taken ? tr.voiceInput.keyTaken : waiting ? tr.voiceInput.keyPressSub : null);
     return (
         <>
             <div class="oc-key">
@@ -171,9 +170,11 @@ export function KeyPicker({ children }: { children?: ComponentChildren }) {
                 </div>
                 {children}
             </div>
-            <p class={`small oc-keys-note${problem || taken ? ' is-problem' : ''}`} role={problem || taken ? 'alert' : 'status'}>
-                {note}
-            </p>
+            {note && (
+                <p class={`small oc-keys-note${problem || taken ? ' is-problem' : ''}`} role={problem || taken ? 'alert' : 'status'}>
+                    {note}
+                </p>
+            )}
         </>
     );
 }

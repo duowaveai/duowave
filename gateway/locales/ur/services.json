@@ -712,6 +712,7 @@
   "this_does_not_look": "یہ ElevenLabs کلید جیسی نہیں لگتی",
   "this_character_s": "اس کردار کی آواز ابھی بول رہی ہے — پہلے کوئی اور آواز چنیں۔",
   "this_character_s_voice": "اس کردار کی آواز یہاں نہیں سنائی دے گی: اس کا کوئی ماڈل اس مشین پر نہیں چلتا۔",
+  "dictation_sound_is_gone": "یہ آواز اب نہیں ہے یا ابھی پہچانی جا رہی ہے۔",
   "dictation_works_in": "ڈکٹیشن کمپیوٹر پر DuoWave ایپ میں کام کرتی ہے۔",
   "this_key_cannot": "یہ کلید ڈکٹیشن کے لیے نہیں چل سکتی: {problem}",
   "there_is_no_such_language": "ایسی زبان نہیں ہے۔",
@@ -965,6 +966,8 @@
   "first_turn_your": "پہلے اپنے کوڈز آن کریں: «ترتیبات» → «لوگ اور رسائی» → «کوڈز سے سائن ان»۔ ان کے بغیر ریموٹ پینل نہیں کھلے گا۔",
   "role_member_or": "role: member یا guest۔ آواز کبھی ایڈمن کے حقوق نہیں دیتی",
   "agent_no_safe": "agent: no، safe یا all",
+  "yes_from_none": "{row}: none, but_most یا all",
+  "desk_by_voice_bool": "desk_by_voice: true یا false",
   "password_is_too": "پاس ورڈ بہت لمبا ہے۔",
   "password_at_least": "پاس ورڈ — کم از کم {min} حروف۔",
   "administrator_needs_password": "منتظم کو پاس ورڈ چاہیے: وہ اسی سے پینل میں سائن ان کرتا ہے۔",
@@ -1048,5 +1051,9 @@
   "linux_firewall_declined": "پاس ورڈ کی ونڈو بند کر دی گئی۔ فائروال تبدیل نہیں ہوا۔",
   "linux_firewall_failed": "فائروال نے اصول قبول نہیں کیا: {said}",
   "linux_firewall_no_pkexec": "پاس ورڈ کی ونڈو (pkexec) نہیں کھلی: {error}",
-  "window_not_again": "یہ ونڈو تازہ نہیں کی جا سکتی: اس کا ٹول بند ہے، پیسے لیتا ہے یا ڈیٹا بدلتا ہے۔"
+  "window_not_again": "یہ ونڈو تازہ نہیں کی جا سکتی: اس کا ٹول بند ہے، پیسے لیتا ہے یا ڈیٹا بدلتا ہے۔",
+  "no_decision_models_here": "اس فراہم کنندہ کے پاس کوئی فیصلہ ساز ماڈل نہیں ہے۔",
+  "too_many_decision_models": "نام سے {max} سے زیادہ فیصلہ ساز ماڈلز شامل نہیں کیے جا سکتے۔",
+  "decision_did_not_read": "ماڈل نے ویسا جواب نہیں دیا جیسا فیصلہ ساز ماڈلز دیتے ہیں۔",
+  "decision_model_writes_no_words": "یہ فیصلہ ساز ماڈل ہے: یہ متن نہیں لکھتا۔ اسے ”فیصلہ ساز ماڈل“ والی سطر میں چنیں۔"
 }

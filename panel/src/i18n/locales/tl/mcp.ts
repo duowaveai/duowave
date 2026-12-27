@@ -15,6 +15,7 @@ const tl: PartialTranslation<typeof ru> = {
     toolsSummary: (on: number, total: number) => `Mga tool na naka-on: ${on} sa ${total}`,
     toolsChanged: (n: number) => `Nagbago: ${n}`,
     instructionsWait: 'Hinihintay ng instructions ang pag-apruba',
+    windowsWait: 'Naghihintay ng pag-apruba ang mga window',
 
     addTitle: 'Magdagdag ng MCP server',
     addAbout: 'Ang mga ready-made ay sinusubukan na. Ang sarili mo ay ikaw ang masusunding magkonekta.',
@@ -158,6 +159,10 @@ const tl: PartialTranslation<typeof ru> = {
     windowNotRead: 'Malalaman ang mga address ng window kapag nagbukas na ito.',
     windowAsked: (list: string) => `Humihiling ang window ng mga bagong address: ${list}. Hanggang doon, gumagana ito nang wala ang mga iyon.`,
     windowApprove: 'Payagan ang mga address',
+    windowWaits: 'May window na ang tool na ito. Hangga’t hindi mo ito pinapayagan, sumasagot ang tool gamit ang mga salita.',
+    windowAllow: 'Payagan ang window',
+    serverWindows: 'May mga window ang server na ito. Kasama ng mga iyon, nagbabago rin ang mga tool nito, kaya sumasagot muna ito gamit ang mga salita. Kapag ipinakita na ang mga window, i-on ulit ang mga nagbagong tool.',
+    serverWindowsShow: 'Ipakita ang mga window',
     tryIt: 'Subukan',
     argsLabel: (title: string) => `Mga argumento ng ${title}`,
     call: 'Tawagin',

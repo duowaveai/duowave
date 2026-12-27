@@ -179,6 +179,11 @@ const hi: PartialTranslation<typeof ru> = {
     signedInKey: 'हो गया, API कुंजी से भुगतान',
     signedOut: (title: string) => `नहीं हुआ। टर्मिनल में “${title}” खोलें और साइन इन करें।`,
     signInThere: (title: string) => `“${title}” साइन इन खुद जाँचता है। टर्मिनल में उसमें साइन इन करें।`,
+    signedOutShort: 'नहीं हुआ',
+    openSignin: 'साइन इन खोलें',
+    openSigninAgain: 'फिर से साइन इन करें',
+    signinOpened: 'साइन इन घर के कंप्यूटर के टर्मिनल में खुला है। वहीं साइन इन करें। DuoWave न पासवर्ड देखता है, न कोड।',
+    signedUntil: (at: string) => `${at} तक मान्य`,
     signInUnknown: 'जाँचा नहीं जा सकता',
     noKey: 'कुंजी नहीं है। नीचे डालें।',
     factWhy: 'तैयार क्यों नहीं',
@@ -198,18 +203,19 @@ const hi: PartialTranslation<typeof ru> = {
     pathPlaceholder: '/usr/local/bin/claude',
     terms: (title: string) => `“${title}” की शर्तें`,
     byHandTitle: 'टर्मिनल में',
-    byHandAbout:
-        'DuoWave आपके खुद शुरू किए Claude Code सेशन देखता है और “कैसा चल रहा है” का जवाब देता है। Claude Code के लिए DuoWave का प्लगिन बाकी सब जोड़ता है: आवाज़ से इजाज़त के सवाल, टर्न का अंत और काम में जोड़। इसे खुद टर्मिनल में दो कमांड से इंस्टॉल करें। उसी तरह हटा भी सकते हैं।',
+    byHandAbout: (title: string) =>
+        `DuoWave आपके खुद शुरू किए ${title} सेशन देखता है और “कैसा चल रहा है” का जवाब देता है। ${title} के लिए DuoWave का प्लगिन बाकी सब जोड़ता है: आवाज़ से इजाज़त के सवाल, टर्न का अंत और काम में जोड़। इसे खुद टर्मिनल में कमांड से इंस्टॉल करें। उसी तरह हटा भी सकते हैं।`,
     byHandShow: 'कमांड दिखाएँ',
     byHandInstall: 'प्लगिन इंस्टॉल करें',
     byHandRemove: 'प्लगिन हटाएँ',
-    byHandElsewhere: (path: string) => `Claude Code पहले से ${path} फ़ोल्डर का दूसरा DuoWave प्लगिन जानता है। पहले «प्लगिन हटाएँ» कमांड से उसे हटाएँ, फिर यह इंस्टॉल करें।`,
+    byHandElsewhere: (title: string, path: string) => `${title} पहले से ${path} फ़ोल्डर का दूसरा DuoWave प्लगिन जानता है। पहले «प्लगिन हटाएँ» कमांड से उसे हटाएँ, फिर यह इंस्टॉल करें।`,
     byHandOldLine: 'DuoWave प्लगिन को अपडेट करना है',
-    byHandOld: (heard: string, need: string) =>
-        `Claude Code के लिए DuoWave का प्लगिन पुराना है: वर्ज़न ${heard} इंस्टॉल है, ${need} चाहिए। जब तक अपडेट न हो, DuoWave टर्मिनल सेशन के स्टेप नहीं देखता और ख़तरनाक स्टेप को चलने से पहले रोक नहीं सकता।`,
+    byHandOld: (title: string, heard: string, need: string) =>
+        `${title} के लिए DuoWave का प्लगिन पुराना है: वर्ज़न ${heard} इंस्टॉल है, ${need} चाहिए। जब तक अपडेट न हो, DuoWave टर्मिनल सेशन के स्टेप नहीं देखता और ख़तरनाक स्टेप को चलने से पहले रोक नहीं सकता।`,
     byHandUpdate: 'प्लगिन अपडेट करें',
-    byHandUpdated: 'प्लगिन अपडेट हो गया। यह इसके बाद शुरू हुए Claude Code सेशन में काम करेगा।',
+    byHandUpdated: (title: string) => `प्लगिन अपडेट हो गया। यह इसके बाद शुरू हुए ${title} सेशन में काम करेगा।`,
     byHandUpdateByHand: 'यहाँ से अपडेट नहीं हो सका। ये कमांड टर्मिनल में चलाएँ।',
+    byHandInside: (title: string) => `फिर “${title}” खोलें और वहाँ ये कमांड एक-एक करके डालें। प्रोग्राम पूछेगा कि आप प्लगिन पर भरोसा करते हैं या नहीं।`,
     agentsMoved: 'एजेंट और काम की सिस्टम “कनेक्शन” में हैं।',
 };
 

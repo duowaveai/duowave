@@ -87,6 +87,7 @@
   "too_often": "बहुत बार",
   "you_skipped_such": "आप ऐसे मैसेज छोड़ते रहे हैं",
   "sense_decided": "«Sense» ने फ़ैसला किया",
+  "was_not_heard": "सुनाई नहीं दिया, चैट में है",
   "delayed_command_can": "टाली हुई कमांड सिर्फ़ रद्द की जा सकती है।",
   "no_new_decisions": "इवेंट लॉग में कोई नया फ़ैसला नहीं।",
   "sense": "Sense",
@@ -120,5 +121,9 @@
   "no_small_model": "Sense के लिए कोई छोटा मॉडल चुना नहीं गया है।",
   "only_this_computer": "इस कंप्यूटर के बॉट के संदेश सिर्फ़ इसी का घर पढ़ता है।",
   "not_now_why": "अभी नहीं: {why}",
-  "computer_is_asleep": "कंप्यूटर सो रहा है। जागते ही कर दूँगा।"
+  "computer_is_asleep": "कंप्यूटर सो रहा है। जागते ही कर दूँगा।",
+  "not_a_decision_model": "“{model}” फ़ैसला मॉडल नहीं है।",
+  "too_many_candidates": "{max} से ज़्यादा मॉडल की तुलना नहीं की जा सकती।",
+  "no_decision_model": "कोई फ़ैसला मॉडल नहीं चुना गया है।",
+  "decider_has_no_switch": "फ़ैसला मॉडल चेक पास करते ही अपने आप चालू हो जाता है।"
 }

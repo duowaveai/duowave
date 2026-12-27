@@ -5,7 +5,7 @@
 // who calls it and how, with «Отключить»; the computer lists the hubs it calls, with where each call stands and «Забыть».
 // The gateway checks everything: the key is shown from home only, to an admin.
 
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { ApiError, api, ownApi, problemOf } from '../api';
 import type { DialHub, DialKey, DialPath, DialPerson, DialState, Person } from '../api';
@@ -34,9 +34,13 @@ function whoseWords(person: DialPerson): string {
  * «Подключить снаружи» on the hub: the key and its QR while it waits, and the devices that call the hub. On the phone's
  * path (`phone`) the admin first picks whose phone it is (docs/plans/self-host-phone-spec.md, 10.1): the app acts as
  * that person, and the hub keeps them with the phone.
+ *
+ * `simple`: the first steps (owner, 26.12). One person in the home, so nothing to pick: the code is shown at once, with
+ * two lines beside it. «Подробнее» opens the whole window.
  */
-export function DialSheet({ onClose, phone = false }: { onClose: () => void; phone?: boolean }) {
+export function DialSheet({ onClose, phone = false, simple = false }: { onClose: () => void; phone?: boolean; simple?: boolean }) {
     const t = tr.dial;
+    const [more, setMore] = useState(false);
     const [view, setView] = useState<DialKey | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
     const [people, setPeople] = useState<Person[] | null>(null);
@@ -143,9 +147,26 @@ export function DialSheet({ onClose, phone = false }: { onClose: () => void; pho
         setJoined(null);
         void run('arm', () => api.armDial(phone ? whose : undefined));
     };
+    const quick = simple && phone && !more && !failure && (!view || !people || (ready && people.length === 1));
+    // The simple window was opened for the code: it asks for the key by itself, once.
+    const asked = useRef(false);
+    useEffect(() => {
+        if (!quick || !view || !whose || asked.current) return;
+        asked.current = true;
+        if (!view.key) arm();
+    }, [quick, view, whose]);
     // The key's button stands in step 2 (owner 20.12); the window's foot has a button only once a device took the key.
-    const footer =
-        ready && !failure && joined ? (
+    const footer = quick ? (
+        joined ? (
+            <Button kind="dark" onClick={onClose}>
+                {tr.onbHub.more.done}
+            </Button>
+        ) : (
+            <Button kind="ghost" onClick={() => setMore(true)}>
+                {t.phoneMore}
+            </Button>
+        )
+    ) : ready && !failure && joined ? (
             <button class="btn btn-main" disabled={busy !== null || (phone && !whose)} aria-busy={busy === 'arm' || undefined} onClick={arm}>
                 {phone ? t.anotherPhone : t.anotherComputer}
             </button>
@@ -153,10 +174,13 @@ export function DialSheet({ onClose, phone = false }: { onClose: () => void; pho
     return (
         <Sheet
             title={phone ? t.phoneTitle : t.title}
-            wide
+            wide={!quick}
             onClose={onClose}
             footer={footer}
         >
+            {quick ? (
+                <PhoneQuick view={view} shown={shown} joined={joined} expired={expired} busy={busy === 'arm'} error={error} onArm={arm} />
+            ) : (
             <PairBody
                 phone={phone}
                 view={view}
@@ -177,6 +201,7 @@ export function DialSheet({ onClose, phone = false }: { onClose: () => void; pho
                 onArm={arm}
                 onRemove={(id, name) => void remove(id, name)}
             />
+            )}
             {guide && (
                 <OutsideGuide
                     relayOnly
@@ -187,6 +212,46 @@ export function DialSheet({ onClose, phone = false }: { onClose: () => void; pho
                 />
             )}
         </Sheet>
+    );
+}
+
+/** The phone's code and what to do with it, nothing else: the first steps' window. */
+function PhoneQuick({ view, shown, joined, expired, busy, error, onArm }: { view: DialKey | null; shown: boolean; joined: string | null; expired: boolean; busy: boolean; error: string | null; onArm: () => void }) {
+    const t = tr.dial;
+    if (joined) return <State tone="ok">{t.phoneJoined(joined)}</State>;
+    return (
+        <>
+            <div class="k-dial-pair">
+                <div class={`k-dial-qr${shown ? ' is-on' : ''}`}>
+                    {shown && view?.line ? (
+                        <QrImage text={view.line} label={t.qr} size={176} />
+                    ) : expired || error ? (
+                        <Button size="sm" busy={busy} onClick={onArm}>
+                            {t.newKey}
+                        </Button>
+                    ) : (
+                        <span class="k-spinner" role="status" aria-label={t.reading} />
+                    )}
+                </div>
+                <ol class="k-dial-steps">
+                    <li>
+                        <Mark n={1} done={false} />
+                        <span class="k-dial-step-t">{tr.setHome.phoneAppInstall}</span>
+                    </li>
+                    <li>
+                        <Mark n={2} done={false} />
+                        <div class="k-dial-step">
+                            <span class="k-dial-step-t">{t.phoneScanStep}</span>
+                            <span class="k-dial-step-s">
+                                {expired ? t.expired : shown && view?.until ? t.phoneQuickCare(clock(view.until)) : null}
+                            </span>
+                        </div>
+                    </li>
+                </ol>
+            </div>
+            {view && !view.name && <p class="k-sub m-0">{t.phoneQuickHome}</p>}
+            {error && <Note tone="danger">{error}</Note>}
+        </>
     );
 }
 

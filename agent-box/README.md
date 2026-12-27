@@ -79,7 +79,7 @@ Docker runs that image the same way, without Windows. The list every machine mus
 (`crates/duowave-pc/src/own_agent/machine_check.rs`) does so:
 
 ```bash
-AGENT_BOX_FILE="$PWD/agent-box/dist/duowave-agent-box-light-2-aarch64-image.tar" cargo test -p duowave-pc --features pc --lib -- --ignored --nocapture the_image_over_one_pipe
+AGENT_BOX_FILE="$PWD/agent-box/dist/duowave-agent-box-light-3-aarch64-image.tar" cargo test -p duowave-pc --features pc --lib -- --ignored --nocapture the_image_over_one_pipe
 ```
 
 ## As a container

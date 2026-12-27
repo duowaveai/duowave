@@ -712,6 +712,7 @@
   "this_does_not_look": "cela ne ressemble pas à une clé ElevenLabs",
   "this_character_s": "La voix de ce personnage parle en ce moment — choisissez d'abord une autre voix.",
   "this_character_s_voice": "La voix de ce personnage ne sonnera pas ici : aucun de ses modèles ne fonctionne sur cette machine.",
+  "dictation_sound_is_gone": "Ce son n’est plus là, ou il est en cours de reconnaissance.",
   "dictation_works_in": "La dictée fonctionne dans l'application DuoWave sur ordinateur.",
   "this_key_cannot": "Cette touche ne peut pas servir à la dictée : {problem}",
   "there_is_no_such_language": "Cette langue n'existe pas.",
@@ -965,6 +966,8 @@
   "first_turn_your": "Activez d'abord vos codes : « Paramètres » → « Personnes et accès » → « Connexion par codes ». Sans eux, le tableau de bord à distance ne s'ouvre pas.",
   "role_member_or": "role : member ou guest. La voix ne donne jamais les droits admin",
   "agent_no_safe": "agent : no, safe ou all",
+  "yes_from_none": "{row} : none, but_most ou all",
+  "desk_by_voice_bool": "desk_by_voice : true ou false",
   "password_is_too": "Le mot de passe est trop long.",
   "password_at_least": "Le mot de passe — au moins {min} caractères.",
   "administrator_needs_password": "L'administrateur a besoin d'un mot de passe : il se connecte au tableau de bord.",
@@ -1048,5 +1051,9 @@
   "linux_firewall_declined": "La fenêtre de mot de passe a été fermée. Le pare-feu est inchangé.",
   "linux_firewall_failed": "Le pare-feu n'a pas accepté la règle : {said}",
   "linux_firewall_no_pkexec": "La fenêtre de mot de passe (pkexec) ne s'est pas ouverte : {error}",
-  "window_not_again": "Impossible d’actualiser cette fenêtre : son outil est désactivé, payant ou modifie des données."
+  "window_not_again": "Impossible d’actualiser cette fenêtre : son outil est désactivé, payant ou modifie des données.",
+  "no_decision_models_here": "Ce fournisseur n’a aucun modèle de décision.",
+  "too_many_decision_models": "Pas plus de {max} modèles de décision ajoutés par leur nom.",
+  "decision_did_not_read": "Le modèle n’a pas répondu comme le font les modèles de décision.",
+  "decision_model_writes_no_words": "C’est un modèle de décision : il n’écrit pas de texte. Choisissez-le dans la ligne « Modèle de décision »."
 }

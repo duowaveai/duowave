@@ -38,7 +38,7 @@ use serde_json::Value;
 
 use crate::core::identity::permissions::SETTINGS_EDIT;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Provides, RouteState, Uses};
-use crate::settings::definitions::{FIRST_LANGUAGE, LANGUAGE};
+use crate::settings::definitions::{FIRST_LANGUAGE, LANGUAGE, LANGUAGE_GUESSED};
 use crate::settings::SettingsService;
 
 /// The language every package falls back to after the request's and the household's.
@@ -162,8 +162,32 @@ pub fn seed_first(settings: &SettingsService, fresh: bool, named: Option<&str>) 
         Some(named) => (&LANGUAGE, first_language(named)),
         None => (&FIRST_LANGUAGE, FALLBACK.to_string()),
     };
+    if named.is_some_and(|value| !value.trim().is_empty()) {
+        settings.set(&LANGUAGE_GUESSED, &code, None).ok()?;
+    }
     settings.set(definition, &code, None).ok()?;
     Some(code)
+}
+
+/// Whether the household's language is still the system's guess ([`seed_first`]), settled by nobody.
+pub fn guessed(settings: &SettingsService) -> bool {
+    settings.get(&LANGUAGE_GUESSED, None).is_some_and(|guess| Some(guess) == household(settings))
+}
+
+/// The household's language once somebody settled it: what is fetched for a language (the hearing's model) waits for
+/// it. 28.12: a Russian home on an English Mac had the English hearing, 740 MB, before its person saw the first step.
+pub fn settled(settings: &SettingsService) -> Option<String> {
+    household(settings).filter(|_| !guessed(settings))
+}
+
+/// A guessed language is the home's from now on: whoever waits for a settled one hears of it (`LANGUAGE` changed).
+pub fn settle(settings: &SettingsService) {
+    if let (true, Some(code)) = (guessed(settings), household(settings)) {
+        let kept = settings.forget(&LANGUAGE_GUESSED).and_then(|()| settings.set(&LANGUAGE, &code, None));
+        if let Err(error) = kept {
+            tracing::warn!("the home's language is not settled: {}", error.message);
+        }
+    }
 }
 
 /// A system's language as a new home's first: one of DuoWave's (`PRODUCT`), else English. The product's list, not the
@@ -232,14 +256,16 @@ pub fn current(settings: &SettingsService) -> String {
 pub struct LanguageView {
     /// The household's language; none — never set (the panel takes the system's).
     language: Option<String>,
+    /// It is the computer's own, and nobody settled it yet: the first setup sets it, the same one too.
+    guessed: bool,
     /// The languages a home may speak, `ru` and `en` first.
     speech: Vec<packs::Spoken>,
     /// The panel's languages besides its own ru and en: with their words here, or on our server (`panel.rs`).
     panel: Vec<packs::Offered>,
 }
 
-fn language_view(language: Option<String>) -> LanguageView {
-    LanguageView { language, speech: packs::global().spoken(), panel: panel::languages() }
+fn language_view(language: Option<String>, guessed: bool) -> LanguageView {
+    LanguageView { language, guessed, speech: packs::global().spoken(), panel: panel::languages() }
 }
 
 pub fn routes<S: RouteState + Provides<Arc<SettingsService>>>() -> Router<S> {
@@ -247,7 +273,7 @@ pub fn routes<S: RouteState + Provides<Arc<SettingsService>>>() -> Router<S> {
 }
 
 async fn view(Uses(settings): Uses<Arc<SettingsService>>) -> ApiResult<LanguageView> {
-    Ok(ok(language_view(household(&settings))))
+    Ok(ok(language_view(household(&settings), guessed(&settings))))
 }
 
 async fn set(
@@ -260,14 +286,15 @@ async fn set(
         return Err(ApiError::bad_request(crate::tr!(services::language_language_code)));
     };
     let changed = household(&settings).as_deref() != Some(code.as_str());
-    if changed {
+    if changed || guessed(&settings) {
+        settings.forget(&LANGUAGE_GUESSED)?;
         settings.set(&LANGUAGE, &code, caller.actor())?;
     }
     text::remember_household(Some(code.clone()));
     if changed {
         packs::global().wake_refresh();
     }
-    Ok(ok(language_view(Some(code))))
+    Ok(ok(language_view(Some(code), false)))
 }
 
 /// The language of a phrase said to the home (docs/plans/multilingual-speech.md, «The language of a phrase»): the
@@ -397,6 +424,15 @@ mod tests {
         let computer = home();
         assert_eq!(seed_first(&computer, true, Some("pt_BR.UTF-8")).as_deref(), Some("pt"));
         assert_eq!(household(&computer).as_deref(), Some("pt"));
+        assert_eq!((guessed(&computer), settled(&computer)), (true, None), "nobody settled it");
+        settle(&computer);
+        assert_eq!((guessed(&computer), settled(&computer).as_deref()), (false, Some("pt")));
+
+        // Another language, whoever set it, is no guess.
+        let computer = home();
+        seed_first(&computer, true, Some("en-GB"));
+        computer.set(&LANGUAGE, &"ru".to_string(), None).unwrap();
+        assert_eq!(settled(&computer).as_deref(), Some("ru"));
 
         // A home with people from before the languages: Russian, as it always was.
         let old = home();

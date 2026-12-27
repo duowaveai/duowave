@@ -254,6 +254,24 @@ export interface CardButton {
     tap: string;
     with: unknown;
     main: boolean;
+    /** A yes that has to be read first: the question it allows must stand beside it. */
+    read?: boolean;
+}
+
+/** The dangerous question a card asks, by its id: its yes has to be read first. Null: it asks none. */
+export function askedOf(card: ClientCardView['card']): string | null {
+    const raw = (card.buttons as Array<{ with?: { q?: unknown }; read?: boolean }> | undefined) ?? [];
+    const q = raw.find((button) => button.read)?.with?.q;
+    return typeof q === 'string' ? q : null;
+}
+
+/**
+ * The question a yes said now would answer (docs/plans/dangerous-yes.md, «When it counts»): the newest dangerous one the
+ * island showed and nobody folded. It stays on the island while the computer listens, so it is seen as it is answered.
+ */
+export function askedAloud(cards: ClientCardView[], seenAt: (id: string) => number, dotted: (id: string) => boolean, now: number): ClientCardView | null {
+    const open = cards.filter((card) => askedOf(card.card) && !dotted(card.id) && now - seenAt(card.id) < ASK_FOR_MS);
+    return open.reduce<ClientCardView | null>((last, card) => (last && seenAt(last.id) >= seenAt(card.id) ? last : card), null);
 }
 
 /**
@@ -261,12 +279,13 @@ export interface CardButton {
  * рядом с выбором («Не сейчас») его не решает и стоит последней, как в чате (cards/answers.tsx).
  */
 export function cardButtons(card: ClientCardView['card']): { buttons: CardButton[]; moreChoices: boolean; free: boolean } {
-    const raw = (card.buttons as Array<{ text: string; tap: string; with?: unknown }> | undefined) ?? [];
+    const raw = (card.buttons as Array<{ text: string; tap: string; with?: unknown; read?: boolean }> | undefined) ?? [];
     const own: CardButton[] = raw.slice(0, 4).map((button) => ({
         label: button.text,
         tap: button.tap,
         with: button.with ?? {},
         main: button.tap === 'answer' && (button.with as { answer?: string } | undefined)?.answer === 'yes',
+        ...(button.read ? { read: true } : {}),
     }));
     const choice = card.choice as { options: Array<{ id: string; text: string }>; tap: string } | undefined;
     const options = choice?.options ?? [];

@@ -239,12 +239,15 @@ function systemLanguage(
 
 /**
  * The language to keep as the home's when the panel sets it (the first setup, «This computer»): the one chosen on this
- * device; with no choice, the system's when DuoWave speaks it, though its pack has not come yet or its panel is not
- * shown (Urdu), else the panel's own. The panel's English of a first start is not the home's language.
+ * device, also while its pack is on the way; with no choice, the one the home has (`household`); a home with none, the
+ * system's when DuoWave speaks it, though its pack has not come yet or its panel is not shown (Urdu), else the panel's
+ * own. The panel's English of a first start is not the home's language.
+ *
+ * The home's own goes before the window's: on macOS the window names the language the app kept for itself from the last
+ * home, and a new English home on an English Mac became Russian after an old Russian one (25.12).
  */
-export function homeLanguage(): string {
-    if (readChoice()) return language();
-    return systemLanguage() ?? language();
+export function homeLanguage(household?: string | null): string {
+    return readChoice() ?? household ?? systemLanguage() ?? language();
 }
 
 // A choice made in another window of the app (the island over every program, a device's window) reaches this one: the

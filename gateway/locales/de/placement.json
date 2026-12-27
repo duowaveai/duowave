@@ -73,6 +73,7 @@
   "panel_away_from": "Die Steuerzentrale außerhalb des Zuhauses ist ausgeschaltet (PANEL_REMOTE).",
   "only_from_this": "Nur von diesem Computer.",
   "only_from_home": "Nur aus dem Heimnetzwerk.",
+  "only_in_window": "Das lässt sich nur zu Hause im DuoWave-Fenster ändern.",
   "sign_in_is": "Anmelden ist erforderlich.",
   "no_right_right": "Kein Recht: {right}.",
   "update_key_can": "Der Update-Schlüssel lässt sich nicht lesen ({error})",

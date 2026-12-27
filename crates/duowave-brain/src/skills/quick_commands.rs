@@ -328,7 +328,7 @@ mod tests {
         // Recognition glued the words (live, 02.11).
         assert_eq!(quick("Включи радиостудия 21."), exact(Radio, "play", json!({"station": "студия 21"})));
         assert_eq!(quick("включи радиостанцию европа плюс"), exact(Radio, "play", json!({"station": "европа плюс"})));
-        assert_eq!(quick("расскажи сказку про ежика"), exact(Tales, "tell", json!({"topic": "ежика"})));
+        assert_eq!(quick("включи сказку про ежика"), exact(Tales, "tell", json!({"topic": "ежика"})));
         assert_eq!(quick("какая погода завтра"), exact(Weather, "forecast", json!({"when": "завтра"})));
         assert_eq!(quick("Какая сейчас погода?"), exact(Weather, "forecast", json!({"when": "сейчас"})));
         assert_eq!(

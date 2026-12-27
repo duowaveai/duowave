@@ -206,13 +206,15 @@ pub fn brain_parts(
     }));
 }
 
-/// The systems that take works: each with its title and how it plugs in.
+/// The systems that take works: each with its title and how it plugs in. One turned off in «Программы с ИИ» is not
+/// named: an agent would send a person to it.
 fn agents(layer: &Weak<super::TalkLayer>) -> Option<String> {
     let systems = layer.upgrade()?.systems()?;
     let lines: Vec<String> = systems
         .registry()
         .all()
         .iter()
+        .filter(|system| systems.given(&system.id()))
         .map(|system| {
             let about = system.about();
             let names = if about.names.is_empty() { String::new() } else { format!(" ({})", about.names.join(", ")) };
@@ -322,6 +324,32 @@ mod tests {
         let full = passport.brief(Some("apps"), &reader);
         assert!(full.contains("app number 399") || full.ends_with('…'));
         assert!(passport.brief(Some("nothing"), &reader).contains("The parts: now, apps"));
+    }
+
+    /// An agent reads who else takes works here. A program the person turned off takes none, so it is not named.
+    #[tokio::test]
+    async fn a_program_turned_off_is_not_among_the_agents() {
+        use crate::core::events::EventBus;
+        use crate::router::who::{assign, Assign, WorkSystemsSetup, WORK_SYSTEMS};
+        use crate::talk::system::stand_in::StandIn;
+
+        let layer = crate::talk::TalkLayer::new(None, EventBus::new());
+        let systems = crate::talk::systems::Systems::new();
+        systems.add(Arc::new(StandIn::full("bb")));
+        systems.add(Arc::new(StandIn::full("t3")));
+        let executor = crate::talk::systems::SystemExecutor::new(&layer, &systems, false);
+        let settings =
+            Arc::new(crate::settings::SettingsService::new(Arc::new(crate::storage::Db::memory()), EventBus::new()));
+        executor.set_settings(settings.clone());
+        let passport = Passport::new();
+        brain_parts(&passport, &layer, None);
+        let agents = || passport.brief(Some("agents"), &household_principal(Role::Admin, None));
+        assert!(agents().contains("Stand-in bb") && agents().contains("Stand-in t3"), "{}", agents());
+
+        let mut setup = WorkSystemsSetup::default();
+        assign(&mut setup, "bb", &Assign::Off);
+        settings.set(&WORK_SYSTEMS, &setup, None).unwrap();
+        assert!(!agents().contains("Stand-in bb") && agents().contains("Stand-in t3"), "{}", agents());
     }
 
     #[test]

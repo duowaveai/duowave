@@ -87,6 +87,7 @@
   "too_often": "Çok sık",
   "you_skipped_such": "Bu tür iletileri atlamışsınız",
   "sense_decided": "«Sezgi» karar verdi",
+  "was_not_heard": "Duyulmadı, sohbette duruyor",
   "delayed_command_can": "Ertelenmiş bir komut yalnızca iptal edilebilir.",
   "no_new_decisions": "Olay günlüğünde yeni karar yok.",
   "sense": "Sezgi",
@@ -120,5 +121,9 @@
   "no_small_model": "«Sense» için küçük Model seçilmedi.",
   "only_this_computer": "Bu bilgisayarın botunun mesajlarını yalnızca kendi Evi okur.",
   "not_now_why": "şimdi değil: {why}",
-  "computer_is_asleep": "Bilgisayar uyuyor. Uyandığında yapacağım."
+  "computer_is_asleep": "Bilgisayar uyuyor. Uyandığında yapacağım.",
+  "not_a_decision_model": "“{model}” bir karar modeli değil.",
+  "too_many_candidates": "En fazla {max} model karşılaştırılabilir.",
+  "no_decision_model": "Karar modeli seçilmedi.",
+  "decider_has_no_switch": "Karar modeli kontrolü geçince kendiliğinden açılır."
 }

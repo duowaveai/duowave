@@ -13,6 +13,11 @@ local = ["dep:transcribe-cpp"]
 # Silero VAD on ONNX Runtime (a prebuilt library, downloaded at build time). Without it a configured Silero falls back
 # to the energy VAD (vad/vad_engine.rs).
 silero = ["dep:ort"]
+# Whose voice a phrase was said in (voices/): ReDimNet B2 on rten, in pure Rust, its model carried inside the program.
+voices = ["dep:rten", "dep:rten-tensor"]
+# The software echo canceller (echo/): WebRTC's AEC3 in pure Rust, BSD-3-Clause, no C++ to build. Pinned: the numbers in
+# docs/plans/echo-canceller.md are this version's.
+echo = ["dep:sonora"]
 
 [dependencies]
 anyhow.workspace = true
@@ -24,11 +29,15 @@ libc.workspace = true
 minisign-verify.workspace = true
 # Pinned: later release candidates need a newer Rust.
 ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "download-binaries", "tls-rustls", "tracing", "api-27"], optional = true }
+# The voices' model (feature voices). Pinned: a young engine, a new one is taken knowingly.
+rten = { version = "=0.28.0", default-features = false, features = ["onnx_format"], optional = true }
+rten-tensor = { version = "=0.28.0", optional = true }
 # The models come with the program's own client (local/supervisor.rs, LocalAsrOptions::http).
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+sonora = { version = "=0.3.0", optional = true }
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true

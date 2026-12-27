@@ -143,6 +143,7 @@ impl Building {
         &self,
         _characters: &Arc<crate::characters::CharactersService>,
         _settings: &Arc<SettingsService>,
+        _voice: &VoiceService,
     ) {
     }
 

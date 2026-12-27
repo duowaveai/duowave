@@ -1,6 +1,6 @@
 {
   "language": "tr",
-  "version": 17,
+  "version": 19,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -34,7 +34,17 @@
     "asked": " İstenen: {asks}.",
     "ask": "«{text}»",
     "added": "+ ",
-    "ack": ["Tamam.", "Anlaşıldı.", "Peki.", "Olur.", "Tamamdır.", "Not edildi.", "Hallederim."],
+    "ack": ["Tamam.", "Anlaşıldı.", "Peki.", "Not edildi.", "Olur, öyle yaparım.", "Tamam, bunu dikkate alırım."],
+    "ack_more": [
+      "Tamam, bunu da katıyorum, hazır olunca söylerim.", "Anlaşıldı, bir sonraki adımda bunu dikkate alırım.",
+      "Peki, bu adımı bitirip hemen onu da katarım.", "Olur, şu an yaptığım işe bunu da eklerim.",
+      "Tamam, bunu ekliyorum, biraz sonra dönerim."
+    ],
+    "ack_later": [
+      "Şu an başka bir şeye bakıyorum, biraz sonra cevapla dönerim.",
+      "Tamam, bu soruyu da ekliyorum, biraz sonra ona dönerim.", "Buna da bakarım. Cevabı biraz sonra gelir.",
+      "Biraz zaman lazım, buna da az sonra cevap veririm."
+    ],
     "awaiting": "- Yanıt bekliyor [{label}]: {face} «{title}» — {ago} önce hazır oldu, {said}.",
     "unfinished": "- Bitmedi [{label}]: {face} «{title}» — {ago} önce, {said}; sürdürülüp sürdürülmayacağı soruldu.",
     "interrupted": "- Yarıda kesildi [{label}]: {face} «{title}» — {ago} önce DuoWave yeniden başladı; istenince sürdürülebilir.",
@@ -76,7 +86,14 @@
     "say": {
       "started": "Yapıyorum: {title}. Yaklaşık bir dakika. Ekleyecek bir şey var mı?",
       "started_first": "Yapıyorum: {title}. Yaklaşık bir dakika. Yaptığım sırada ayrıntı ekleyebilirsiniz. Ekleyecek bir şey var mı?",
-      "noted": "«{title}» işine ekleyeceğim.",
+      "noted": [
+        "«{title}» işine ekleyeceğim.", "Tamam, bunu «{title}» işinde dikkate alırım.",
+        "Anlaşıldı, bu «{title}» için. Eklerim."
+      ],
+      "noted_later": [
+        "Tamam, bu soruyu «{title}» işine ekliyorum, biraz sonra ona dönerim.",
+        "Bu soru «{title}» için. Cevabı biraz sonra gelir."
+      ],
       "noted_after": "\"{title}\" içine ekleyeceğim. {system} bunu yanıtından sonra okuyacak.",
       "placed": "Plana eklendi: {entry}.",
       "taken_out": "Plandan çıkarıldı: {entry}.",
@@ -88,6 +105,7 @@
       "ready": "{title}: hazır.",
       "nothing": "Şu an yapımında bir iş yok.",
       "stopped": "Durduruldu: {title}.",
+      "stops_next": "Bir sonraki adımda duracak: {title}.",
       "held": "Duraklatıldı: {title}.",
       "held_at": "{title}: duraklatıldı, {total} işten {done} tanesi yapıldı.",
       "cut": "{title}: iş yarıda kesildi.",
@@ -109,10 +127,16 @@
       "not_copied": "Tamam, kopyasız.",
       "gone": "«{title}» artık yok — kaldırılmış. Yeniden yapayım mı?",
       "not_remade": "Tamam, yapmıyorum.",
+      "meant": "Bu «{title}» için mi?",
+      "not_meant": "Tamam, eklemiyorum.",
       "unchanged_line": "{title}: hiçbir şey değişmedi. Ne yapılsın?",
       "desk_later": "Hâlâ yapıyorum — hazır olunca masaya koyarım.",
       "enough": "Bugün sesle yeni şey yapmak için yeter: daha fazlası paneldeki atölyede yapılabilir.",
-      "queued_next": "Şu an başka bir şey yapılıyor — bu ondan sonra başlar: {title}.",
+      "queued_next": [
+        "Önce şu an yaptığımı bitireyim, sonra buna geçerim: {title}.",
+        "Tamam, sıraya aldım: {title}. Yer açılınca başlarım.",
+        "Şu an başka bir işteyim, buna biraz sonra dönerim: {title}."
+      ],
       "queued_in": "{in} sonra başlar: {title}.",
       "waiting": "{title}: sırada, kendi başına başlar.",
       "similar": "«{title}» üzerinde değişiklik mi — yoksa yeniden mi yapalım?",
@@ -189,7 +213,6 @@
       "face": "arka plan işi",
       "fine": "Tamam.",
       "started": "Başlatıldı: {title}. Hazır olunca söylerim.",
-      "queued": "{title}: sırada, başka işler dönüyor. Hazır olunca söylerim.",
       "paid": "Bu çalışma ücretli: {title}. Çalıştırayım mı?",
       "not_run": "Tamam, çalıştırmıyorum.",
       "task_started": "Başlandı: {title}. Hazır olunca söylerim.",
@@ -215,8 +238,7 @@
       "ask_found": "«{folder}» klasörünü kendim buldum. İçinde çalışayım mı?",
       "found_hidden": "Tamam, «{folder}» klasörünü bir daha önermeyeceğim.",
       "started": "«{folder}» klasöründe işe aldım: «{title}». Hazır olunca söylerim.",
-      "queued": "«{title}»: sırada — klasörlerde şu an başka bir iş dönüyor. Hazır olunca söylerim.",
-      "again": "Acentaya devrediyorum: {title}. Bitince söylerim.",
+      "again": "Devam ediyorum: {title}. Hazır olunca söylerim.",
       "reads": "{what} okuyor",
       "edits": "{what} düzenliyor",
       "runs": "{what} çalıştırıyor",
@@ -231,7 +253,7 @@
       "prepares": "çalışma kopyasını hazırlıyor",
       "checks": "kontrol ediyor: {what}",
       "hands": "dalı kaydediyor",
-      "begins": "acentayı başlatıyor",
+      "begins": "işe başlıyor",
       "waits_until": "sınırın yenilenmesini bekliyor: {until}",
       "waits": "sınırın yenilenmesini bekliyor",
       "limit_q_until": "{agent} sınırı {until} zamanına dek doldu: bekleyelim mi, bırakalım mı?",
@@ -287,6 +309,11 @@
       "plan_q": "«{title}» için plan: {plan} Yapayım mı?",
       "plan_go": "Plana göre yapıyorum.",
       "waits_plan": "plana «evet» bekliyor",
+      "signin_q": "{agent} giriş yapmanı istiyor, «{title}» bekliyor. Bilgisayarda girişi açayım mı?",
+      "signin_open": "Girişi bilgisayarda açıyorum. Oradan giriş yap, görev kendiliğinden sürer.",
+      "signin_failed": "Giriş açılmadı. Bilgisayardaki programdan giriş yap.",
+      "signin_waiting": "Bekliyorum. Giriş yapınca görev kendiliğinden sürer.",
+      "waits_signin": "girişi bekliyor",
       "way_review": ["\\b(?:incelemeli|ve incele|ve kontrol et|kontrollü)\\b"],
       "way_plan": ["\\b(?:önce plan|planla|planlı|plan üzerine)\\b"],
       "resume_prompt": "Kaldığın yerden işi sürdür.",
@@ -302,7 +329,7 @@
       "untitled": "İş",
       "commits": ["komit", "commit"],
       "then": ["sonra", "ardından", "peşinden"],
-      "give": ["ver", "verin", "devret", "aktar", "iste"]
+      "give": ["ver", "verin", "devret", "aktar", "iste", "söyle"]
     },
     "rules": {
       "status": [
@@ -462,18 +489,128 @@
       "no_place": "{system}, «{folder}» klasörü için bir projeye sahip değil.",
       "add_or_new": "«{title}» işine ekleyeyim mi, yoksa yeni bir iş mi başlatayım?",
       "given": "{system} sistemine verdim: «{title}». Bitince söylerim.",
-      "handed": "Ajana iletiyorum.",
-      "handed_away": "Ana ajan şu anda kullanılamıyor. Basit ajana iletiyorum.",
-      "handed_at": "{when} ajana ileteceğim.",
+      "handed": "Üzerinde çalışıyorum.",
+      "handed_at": "{when} başlayacağım.",
       "starts_at": "{when} başlayacak",
       "quick": "Kişi {label} için «Hızlı yanıtla»ya bastı: bu cümleyi burada kendin, kısaca ve ajan olmadan yanıtla; bu turda hiçbir iş başlatma.",
       "handback": "Yanıt burada, ajan olmadan.",
       "follows": "«{title}» için {system} sistemine ilettim. Yanıt verince söylerim.",
       "agent_to": "acentaya",
       "agent_admin_only": "Acentaya işi yalnızca evin yöneticisi verebilir.",
+      "off": "{system} kapalı. Ayarlardan açabilirsin.",
+      "off_ask": "{system} kapalı. Ayarlardan açabilirsin. Onsuz yapayım mı?",
+      "off_kept": "Tamam, yapmıyorum.",
       "voice_no_agent": "Acentaya sesle iş verilemez. Panelde, «Kişiler ve erişim» bölümünden izin verebilirsiniz.",
       "voice_no_folder": "Sesle acentaya yalnızca klasörsüz iş verilebilir. Klasörde işe panelde izin verilir.",
       "voice_no_permission": "Bunu acentaya sesle izinleyemem. Panelde bir dokunuş gerekir."
+    },
+    "allow": {
+      "yes": [
+        "evet", "tabii", "tabii ki", "elbette", "olur", "tamam", "tamamdır", "peki", "hadi", "haydi", "pekala",
+        "doğru", "aynen", "kesinlikle", "yap", "yapın", "yapabilirsin", "yapabilirsiniz", "onaylıyorum",
+        "onayla", "onaylayın", "onaylandı", "onay", "izin ver", "izin veriyorum", "izin verin", "izin verildi",
+        "kabul", "kabul ediyorum", "katılıyorum", "neden olmasın", "sorun yok"
+      ],
+      "no": [
+        "hayır", "yok", "olmaz", "asla", "sakın", "değil", "istemiyorum", "reddet", "reddediyorum", "iptal",
+        "iptal et", "dur", "durdur", "vazgeç", "vazgeçtim", "bırak", "yasak", "bekle", "sonra", "şimdi değil",
+        "gerek yok", "yapma", "yapmayın", "etme", "verme", "vermeyin", "ödeme", "ödemeyin", "satın alma",
+        "gönderme", "göndermeyin", "yayınlama", "silme", "silmeyin", "açma", "açmayın", "çalıştırma",
+        "çalıştırmayın", "başlatma", "ekleme", "artırma", "devam etme"
+      ],
+      "beside": [
+        "şey", "o zaman", "öyleyse", "şimdi", "hemen", "lütfen", "bunu", "şunu", "onu", "bu", "şu", "o",
+        "onları", "ona", "bana", "bize", "ben", "sen", "siz", "biz", "teşekkürler", "ve", "bir", "sadece",
+        "bir kere", "bir kez", "artık", "hepsini"
+      ],
+      "money": {
+        "say": "evet, öde",
+        "words": [
+          "öde", "ödeyin", "ödeyelim", "ödeyebilirsin", "ödüyorum", "ödensin", "ödeme yap", "ödeme yapın",
+          "ödemeyi yap", "ödemeyi onayla", "ödemeyi onaylıyorum", "ödemeye izin veriyorum", "satın al",
+          "satın alın", "satın alalım", "satın alıyorum", "alalım", "sipariş et", "sipariş ver", "siparişi ver",
+          "siparişi onayla", "siparişi onaylıyorum", "rezervasyon yap", "rezerve et", "kartla öde",
+          "karttan öde", "faturayı", "faturayı öde", "biletleri al", "siparişi"
+        ]
+      },
+      "delete": {
+        "say": "evet, sil",
+        "words": [
+          "sil", "silin", "silelim", "silebilirsin", "siliyorum", "silinsin", "silmeyi onayla",
+          "silmeyi onaylıyorum", "kaldır", "kaldırın", "kaldıralım", "çöpe at", "at gitsin", "temizle",
+          "temizleyin", "boşalt", "dosyayı", "dosyaları"
+        ]
+      },
+      "outside": {
+        "say": "evet, gönder",
+        "words": [
+          "gönder", "gönderin", "gönderelim", "gönderebilirsin", "gönderiyorum", "gönderilsin",
+          "göndermeyi onaylıyorum", "yolla", "yollayın", "yayınla", "yayınlayın", "yayınlayalım", "paylaş",
+          "paylaşın", "paylaşalım", "cevapla", "yanıtla", "ilet", "iletin", "e-postayı", "mektubu", "mesajı",
+          "gönderiyi"
+        ]
+      },
+      "locks": {
+        "say": "evet, aç",
+        "words": [
+          "aç", "açın", "açalım", "açabilirsin", "açıyorum", "açılsın", "kapıyı aç", "kilidi aç", "kilitle",
+          "kilitleyin", "içeri al", "alarmı kur", "alarmı devre dışı bırakabilirsin", "kapıyı", "kilidi",
+          "garajı", "bahçe kapısını", "alarmı"
+        ]
+      },
+      "camera": {
+        "say": "evet, aç",
+        "words": [
+          "aç", "açın", "açalım", "açabilirsin", "açılsın", "kamerayı aç", "mikrofonu aç", "çalıştır",
+          "etkinleştir", "göster", "gösterin", "kaydet", "kaydedin", "kayda başla", "kaydı başlat",
+          "fotoğraf çek", "çek", "bak", "izle", "kamerayı", "mikrofonu", "kaydı", "videoyu", "fotoğrafı"
+        ]
+      },
+      "access": {
+        "say": "evet, erişime izin ver",
+        "words": [
+          "erişime izin ver", "erişime izin veriyorum", "erişime izin verin", "erişim izni ver", "erişim ver",
+          "erişim verin", "erişim veriyorum", "erişimi aç", "erişimi onayla", "erişimi onaylıyorum",
+          "erişim verilsin", "erişim", "erişimi", "bağla", "bağlayın", "bağlan", "içeri al"
+        ]
+      },
+      "command": {
+        "say": "evet, çalıştır",
+        "words": [
+          "çalıştır", "çalıştırın", "çalıştıralım", "çalıştırabilirsin", "çalıştırıyorum", "çalıştırılsın",
+          "yürüt", "yürütün", "başlat", "başlatın", "komutu", "komutu çalıştır", "betiği"
+        ]
+      },
+      "computer": {
+        "say": "evet, devam et",
+        "words": [
+          "devam et", "devam edin", "devam edelim", "devam edebilirsin", "devam", "sürdür", "çalıştır",
+          "çalıştırın", "yürüt", "başlat", "tıkla", "tıklayın", "bas", "basın", "komutu"
+        ]
+      },
+      "run": {
+        "say": "evet, başlat",
+        "words": [
+          "başlat", "başlatın", "başlatalım", "başlatabilirsin", "başlatıyorum", "başlatılsın", "başla",
+          "başlayın", "çalıştır", "çalıştırın", "öde", "ödeyin", "satın al", "oluştur", "üret", "çiz"
+        ]
+      },
+      "raise": {
+        "say": "evet, ekle",
+        "words": [
+          "ekle", "ekleyin", "ekleyelim", "ekleyeyim", "ekleyebilirsin", "daha ekle", "biraz daha ekle",
+          "üstüne ekle", "para ekle", "bütçe ekle", "bütçeyi artır", "bütçeyi yükselt", "artır", "artırın",
+          "artıralım", "yükselt", "yükseltin", "öde", "ödeyin", "daha", "biraz daha", "bütçe", "bütçeyi", "para"
+        ]
+      },
+      "name_it": "“{say}” deyin veya “İzin ver”e basın.",
+      "on_screen": "Ekranda cevaplayın.",
+      "look": "Soru burada. Bir kez daha söyleyin.",
+      "noise": "Yakında bir ses çalıyor. Sessizlikte yeniden söyleyin veya “İzin ver”e basın.",
+      "must_read": "Komutu görmek gerekir. Ekranda cevaplayın.",
+      "payment": "Hoparlörde sesle ödemeye izin verilemez. Ekranda cevaplayın.",
+      "press": "“İzin ver”e basın: telefon yüzünüzü, parmağınızı veya kodu isteyecek.",
+      "elsewhere": "Buradan izin verilemez. Evde, DuoWave penceresinde cevaplayın."
     },
     "handoff": {
       "task": "İnsanın verdiği haliyle görev:",
@@ -642,6 +779,18 @@
     "brief": "Files attached in the chat (read them whole):",
     "units": ["KB", "MB", ","]
   },
+  "marks": {
+    "page": "s. {n}",
+    "cell": "{cell} hücresi",
+    "cells": "{from}–{to} hücreleri",
+    "sheet": "“{sheet}” sayfası",
+    "doing": "Düzeltmeleri yapıyorum: {count}.",
+    "title": "Düzeltmeler: {title}",
+    "title_several": "Dosyalardaki düzeltmeler: {count}",
+    "ended": "{of} düzeltmeden {count} tanesi yapıldı.",
+    "ended_asks": "Yanıtınızı bekleyen: {count}.",
+    "ended_left": "Yapılmayan: {count}."
+  },
   "screen": {
     "calls": [
       "bilgisayarda",
@@ -687,7 +836,10 @@
     "unavailable": "Ekran kontrolü şu anda kullanılamıyor.",
     "empty": "Ekranda yapılacak bir şey yok: komut boş.",
     "started": "Ekranda yapıyorum.",
-    "queued": "Mevcut komuttan sonra ekranda yapacağım.",
+    "queued": [
+      "Mevcut komuttan sonra ekranda yapacağım.", "Tamam, önce bu komutu bitireyim, sonra sıradakini yaparım.",
+      "Ekrandakini bitirir bitirmez buna geçerim."
+    ],
     "instant_opened": "“{app}” açıldı.",
     "instant_done": "Tamamlandı.",
     "doing": "Şu an: {line}.",

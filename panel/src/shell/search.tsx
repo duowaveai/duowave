@@ -12,7 +12,8 @@ import { devMode } from './dev';
 import type { Place } from './links';
 import { onComputer } from '../voice-input';
 import { byMode } from '../words';
-import { choosingTalkKey, isTalkKey } from '../voice/talk-key';
+import { appHearsKey } from '../voice/app-voice';
+import { choosingTalkKey, isLone, isTalkKey, lonePress, talkKey } from '../voice/talk-key';
 import { TOP_VIA } from '../via';
 import { tr } from '../i18n';
 
@@ -218,21 +219,34 @@ export function SearchPalette({
 }
 
 /**
- * Клавиша «Сказать» в окне пульта (по умолчанию ⌥Пробел, своя — voice/talk-key.ts) — то же, что кнопка
- * (docs/plans/mic-mode.md): начать слушать или закончить фразу.
+ * Клавиша «Сказать» в окне пульта (по умолчанию на Mac правый ⌥, своя — voice/talk-key.ts) — то же, что кнопка
+ * (docs/plans/mic-mode.md): начать слушать или закончить фразу. A modifier alone the app hears in every program is
+ * the app's in this window too; one that typed a letter means nothing (`drop`).
  */
-export function useTalkKey(press: () => void, release: (heldMs: number) => void): void {
-    const latest = useRef({ press, release });
-    latest.current = { press, release };
+export function useTalkKey(press: () => void, release: (heldMs: number) => void, drop: () => void): void {
+    const latest = useRef({ press, release, drop });
+    latest.current = { press, release, drop };
     useEffect(() => {
         let down: { code: string; at: number } | null = null;
+        const lone = lonePress({
+            press: () => latest.current.press(),
+            release: (heldMs) => latest.current.release(heldMs),
+            drop: () => latest.current.drop(),
+        });
         const onKey = (event: KeyboardEvent) => {
-            if (down && event.code === down.code) return event.preventDefault();
-            if (!choosingTalkKey() && isTalkKey(event)) {
-                event.preventDefault();
-                down = { code: event.code, at: performance.now() };
-                latest.current.press();
+            if (lone.isDown()) {
+                if (event.code !== talkKey().code) lone.other();
+                return;
             }
+            if (down && event.code === down.code) return event.preventDefault();
+            if (choosingTalkKey() || !isTalkKey(event)) return;
+            if (isLone(talkKey())) {
+                if (!appHearsKey()) lone.down(performance.now());
+                return;
+            }
+            event.preventDefault();
+            down = { code: event.code, at: performance.now() };
+            latest.current.press();
         };
         const up = () => {
             if (!down) return;
@@ -241,16 +255,25 @@ export function useTalkKey(press: () => void, release: (heldMs: number) => void)
             latest.current.release(held);
         };
         const onUp = (event: KeyboardEvent) => {
+            if (lone.isDown() && event.code === talkKey().code) return lone.up(performance.now());
             if (event.code === down?.code) up();
         };
+        // Another window took the keys: its release will not come here. A modifier alone went to that window's shortcut.
+        const away = () => {
+            lone.other();
+            up();
+        };
+        // ⌥ and a click is a shortcut too.
+        const onPointer = () => lone.other();
         window.addEventListener('keydown', onKey);
         window.addEventListener('keyup', onUp);
-        // Another window took the keys: its release will not come here.
-        window.addEventListener('blur', up);
+        window.addEventListener('blur', away);
+        window.addEventListener('pointerdown', onPointer, true);
         return () => {
             window.removeEventListener('keydown', onKey);
             window.removeEventListener('keyup', onUp);
-            window.removeEventListener('blur', up);
+            window.removeEventListener('blur', away);
+            window.removeEventListener('pointerdown', onPointer, true);
         };
     }, []);
 }

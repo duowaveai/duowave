@@ -152,6 +152,15 @@ impl SpeechRecognizer for HelpersFirst {
         })
     }
 
+    /// This gateway's own engine or a helper at home, whoever is first of them: by itself, it never goes on to a cloud.
+    fn home_ear(&self) -> Option<Arc<dyn SpeechRecognizer>> {
+        let home = |ear: &Ear| match &ear.giver {
+            Giver::Itself => true,
+            Giver::Helper(remote) => remote.reach() == Reach::Home,
+        };
+        self.ears().into_iter().find(home).map(|ear| ear.recognizer)
+    }
+
     fn recognize<'a>(
         &'a self,
         pcm: &'a [i16],
@@ -313,6 +322,9 @@ mod tests {
 
         b.deaf.store(true, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(chain.recognize(&[0; 1600], 16000, &cancel).await.unwrap(), "облако", "then the cloud");
+        // The ear at home alone, for a recording that must not leave it: its failure is a failure.
+        let home = chain.home_ear().unwrap();
+        assert!(home.recognize_heard(&[0; 1600], 16000, Some(""), &cancel).await.is_err());
 
         // Both away, the regulator keeps the clouds out: nothing hears — the request goes to Yandex.
         a.set_away(true);
@@ -321,6 +333,7 @@ mod tests {
         station.helpers.check_all().await;
         assert!(chain.available(), "the cloud still");
         assert_eq!(chain.at_home(), Some(false));
+        assert!(chain.home_ear().is_none(), "nobody at home hears");
         station.helpers.set_away(Away::Home, None).unwrap();
         assert!(!chain.available());
         assert!(chain.recognize(&[0; 1600], 16000, &cancel).await.is_err());

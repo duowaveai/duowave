@@ -117,15 +117,25 @@ pub fn line_of(sheet: &Value) -> String {
     }
 }
 
-/// What a sheet's question says aloud: its line, then «Разрешить?» — or «Ответьте на экране.» for a dangerous one,
-/// whose yes is a tap only; «Открыть?» for a thing that is only opened.
-pub fn voice_of(sheet: &Value, dangerous: bool) -> String {
-    let ask = if dangerous {
-        crate::tr!(works::answer_on_screen)
-    } else if sheet.get("yes").and_then(Value::as_str) == Some("open") {
-        crate::tr!(works::open_it)
-    } else {
-        crate::tr!(works::allow_it)
+/// How a question's yes can be said where it is asked aloud, by the one rule (talk/allow.rs, `said_how`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Aloud {
+    /// «Да» is enough.
+    Yes,
+    /// The act has to be named: the words that say how.
+    Named(String),
+    /// No voice allows it there.
+    OnScreen,
+}
+
+/// What a sheet's question says aloud: its line, then «Разрешить?», how to say its yes, or «Ответьте на экране.»;
+/// «Открыть?» for a thing that is only opened.
+pub fn voice_of(sheet: &Value, aloud: Aloud) -> String {
+    let ask = match aloud {
+        Aloud::OnScreen => crate::tr!(works::answer_on_screen),
+        Aloud::Named(how) => how,
+        Aloud::Yes if sheet.get("yes").and_then(Value::as_str) == Some("open") => crate::tr!(works::open_it),
+        Aloud::Yes => crate::tr!(works::allow_it),
     };
     format!("{}. {ask}", line_of(sheet))
 }
@@ -142,6 +152,7 @@ pub fn line_card(work: &Work, question: &Question) -> Option<Value> {
         "state": state::WAITING,
         "dangerous": question.dangerous,
         "always": sheet.get("always").and_then(Value::as_bool).unwrap_or(false),
+        "q": question.id,
     }))
 }
 
@@ -198,13 +209,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_sheet_is_said_with_its_sum_and_a_dangerous_one_is_answered_on_the_screen() {
+    fn a_sheet_is_said_with_its_sum_and_how_its_yes_can_be_given() {
         let sheet = json!({ "head": "ДиВи хочет оплатить два места", "total": { "label": "Два места", "sum": "24 $" },
             "yes": "allow" });
-        assert_eq!(voice_of(&sheet, false), "ДиВи хочет оплатить два места, 24 $. Разрешить?");
-        assert_eq!(voice_of(&sheet, true), "ДиВи хочет оплатить два места, 24 $. Ответьте на экране.");
+        assert_eq!(voice_of(&sheet, Aloud::Yes), "ДиВи хочет оплатить два места, 24 $. Разрешить?");
+        assert_eq!(voice_of(&sheet, Aloud::OnScreen), "ДиВи хочет оплатить два места, 24 $. Ответьте на экране.");
+        let named = Aloud::Named("Скажите «да, оплати».".into());
+        assert_eq!(voice_of(&sheet, named), "ДиВи хочет оплатить два места, 24 $. Скажите «да, оплати».");
         let letter = json!({ "head": "ДиВи хочет отправить письмо Анне", "yes": "allow" });
-        assert_eq!(voice_of(&letter, false), "ДиВи хочет отправить письмо Анне. Разрешить?");
+        assert_eq!(voice_of(&letter, Aloud::Yes), "ДиВи хочет отправить письмо Анне. Разрешить?");
         assert_eq!(
             outcome(Word::Failed, Some("\nboom\nmore")),
             json!({ "word": "failed", "text": "Не вышло", "error": "boom" })

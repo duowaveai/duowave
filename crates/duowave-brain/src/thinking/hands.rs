@@ -119,7 +119,6 @@ pub const TABLE: &[(&str, &str, bool)] = &[
     ("do_not_disturb", "do_not_disturb", false),
     ("play_radio", "radio", false),
     ("play_music", "music", false),
-    ("tell_tale", "tales", false),
     ("phone_call", "calls", true),
     ("send_voice_message", "calls", true),
     ("recognize_music", "music_recognition", false),
@@ -341,11 +340,15 @@ impl Place {
         let cancel = tokio_util::sync::CancellationToken::new();
         let context = context_on(&self.parts, device, &self.phrase, &self.principal, &cancel);
         let outcome = match skill.execute(intent, &context).await {
+            Ok(outcome) => outcome.whole().await,
+            Err(error) => Err(error),
+        };
+        let outcome = match outcome {
             Ok(outcome) => outcome,
             Err(error) => return Some(ToolOutcome::error(format!("error: {error}"))),
         };
         commands(&self.out, device, &outcome.commands);
-        crate::skills::skill::show_card(device, outcome.card.clone());
+        self.parts.talk.skill_card(device, self.phrase.context.thread.as_deref(), outcome.card.clone());
         if let Some(continuation) = &outcome.continuation {
             let capability = continuation.capability.as_str();
             self.dialogs.follow(&self.phrase.place.device, capability, continuation.ttl_ms);
@@ -511,7 +514,8 @@ pub fn context_on(
     let known = parts.skills.device_context(device);
     crate::skills::skill::ExecutionContext {
         text: phrase.text.clone(),
-        timezone: known.timezone,
+        // Without a station the home's own (26.12: «напомни в 23:30» on a Mac was set by Moscow's clock).
+        timezone: crate::dialog::llm::limits::zone_at(known.timezone),
         device_state: parts.skills.device_state(device).map(|(state, _)| state),
         media_base_url: known.media_base_url,
         cancel: cancel.clone(),
@@ -707,7 +711,7 @@ pub async fn skill_turn(
         card,
         private,
     } = outcome;
-    crate::skills::skill::show_card(&quick.device, card);
+    parts.talk.skill_card(&quick.device, phrase.context.thread.as_deref(), card);
     // Nothing of ours after all: the device's assistant takes it where it can; where it cannot, our words are said.
     if to_yandex && phrase.hands.iter().any(|group| group == ASSISTANT) {
         out.send(What::Handoff { capability: Some(quick.intent.capability.as_str().to_string()), text: None });

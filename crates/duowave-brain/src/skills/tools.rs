@@ -103,6 +103,7 @@ fn tool(name: &str, description: &str, parameters: Value) -> LlmTool {
 const PLAYBACK: &[&str] = &["stop", "pause", "resume", "next", "previous", "replay", "like", "dislike"];
 const TIMER_ACTIONS: &[&str] = &["cancel", "pause", "resume", "status"];
 const ALARM_ACTIONS: &[&str] = &["cancel", "status"];
+const REMINDER_ACTIONS: &[&str] = &["list", "cancel"];
 const DAYS: &[&str] = &["today", "tomorrow", "week"];
 const HOME_ACTIONS: &[&str] = &["on", "off", "set_brightness", "set_temperature", "scene", "state"];
 const CALL_ACTIONS: &[&str] = &["call", "answer", "hangup"];
@@ -282,12 +283,6 @@ pub static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
             question: None,
         },
         ToolSpec {
-            capability: Tales,
-            tool: tool("tell_tale", "Tell or play a fairy tale or an audiobook.", object(json!({"topic": {"type": "string"}}), &[])),
-            to_intent: |input| Ok(intent(Tales, "tell", vec![("topic", text_value(text(input, "topic", false)?.as_deref()))])),
-            question: None,
-        },
-        ToolSpec {
             capability: Games,
             tool: tool(
                 "start_game",
@@ -326,6 +321,26 @@ pub static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
                         ("date", text_value(date.as_deref())),
                     ],
                 ))
+            },
+            question: None,
+        },
+        ToolSpec {
+            capability: Reminders,
+            tool: tool(
+                "manage_reminders",
+                "List the reminders, or cancel one or all.",
+                object(
+                    json!({
+                        "action": {"type": "string", "enum": REMINDER_ACTIONS},
+                        "which": {"type": "string", "description": "The one to cancel: its words or HH:MM. Omit for all."},
+                    }),
+                    &["action"],
+                ),
+            ),
+            to_intent: |input| {
+                let action = one_of(input, "action", REMINDER_ACTIONS)?;
+                let which = input.get("which").and_then(Value::as_str).filter(|_| action == "cancel");
+                Ok(intent(Reminders, action, vec![("which", text_value(which))]))
             },
             question: None,
         },
@@ -648,6 +663,11 @@ mod tests {
         );
         assert_eq!(intent_json("set_alarm", json!({"time": "25:00"})), Err("set_alarm: time must be HH:MM".into()));
         assert_eq!(intent_json("set_alarm", json!({})), Err("set_alarm: time or in_minutes is required".into()));
+        // The reminders are read and cancelled by a tool too (26.12: «какие у меня напоминания?» had none to call).
+        for action in ["list", "cancel"] {
+            let intent = intent_json("manage_reminders", json!({ "action": action })).unwrap();
+            assert_eq!((&intent["capability"], &intent["action"]), (&json!("reminders"), &json!(action)));
+        }
         assert_eq!(
             intent_json("set_alarm", json!({"in_minutes": 3})),
             Ok(json!({"capability": "alarms", "action": "set", "params": {"inSeconds": 180}}))
@@ -724,7 +744,14 @@ mod tests {
         assert!(total <= BUDGET, "{total} characters: {sizes:?}");
     }
 
-    const BUDGET: usize = 6_000;
+    /// 6 000 until the first phrase of a task (`says` of `work_start`, docs/plans/chat-flow.md, section 1): about 25
+    /// tokens more, for words on the matter the moment a task is given. 6 100 until `about` of `work_start` and
+    /// `work_add` (docs/plans/file-marks.md, section 6): about 45 more, so that a file is changed by voice too. 6 280
+    /// until their `files` (docs/plans/chat-attach.md, section 9): about 55 more, so that only a file the task is about
+    /// goes with it. 6 510 until `manage_reminders` (26.12): about 60 more; without it the model had no way to read the
+    /// reminders and told the person there were none. 6 770 until its `which` (28.12): about 25 more, so that one
+    /// reminder is cancelled and not all of them.
+    const BUDGET: usize = 6_880;
 
     /// The computer's own hands come on top of the steady tools, as a station's do (stage 6 of
     /// docs/plans/agent-first-decisions.md): its timers' two tools stay small.

@@ -6,13 +6,13 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { api, problemOf, uploadTalkFile, type FileKindView, type HeldFile } from '../api';
 import { tr } from '../i18n';
+import { framesOf } from '../marks/kinds/shot';
+import { gw } from '../via';
+import { windowKey } from '../window-key';
 import { goPlace } from './state';
 
 /** At most this many files go with one message (the gateway says the same: brain `attach::MOST_FILES`). */
 export const MOST_FILES = 5;
-/** A file is at most 25 MB (brain `attach::MOST_BYTES`). */
-export const MOST_MB = 25;
-const MOST_BYTES = MOST_MB * 1024 * 1024;
 
 export interface Chip {
     key: number;
@@ -29,6 +29,8 @@ export interface Chip {
     /** The answer to «Отдать этот файл модели в облаке?» for a file of a closed home folder. */
     answer?: 'give' | 'keep';
     stop?: AbortController;
+    /** The file itself, when it came from this browser: a phrase given up brings it back (`Taken.again`). */
+    file?: File;
 }
 
 /** What a sent message carries: the ids, the ones given to a model in the cloud, and how the pending line shows them. */
@@ -36,6 +38,8 @@ export interface Taken {
     files: string[];
     given: string[];
     shown: { name: string; size: number; kind: FileKindView; local?: string; id: string }[];
+    /** The files as they were added: the gateway holds one for one phrase, so the next phrase takes them up again. */
+    again?: File[];
 }
 
 const chips = new Map<string, Chip[]>();
@@ -71,20 +75,13 @@ function change(place: string, key: number, apply: (chip: Chip) => Chip): void {
     );
 }
 
-/**
- * Files from the system's window, a paste or a drop in the browser. Returns the line's note when some were not added: a
- * sixth file, a file over 25 MB.
- */
+/** Files from the browser's window, a paste or a drop. Returns the line's note when a sixth file was not added. */
 export function addFiles(place: string, files: File[]): string | null {
     let note: string | null = null;
     const room = MOST_FILES - list(place).length;
     if (files.length > room) note = tr.chat.mostFiles(MOST_FILES);
     const added: Chip[] = [];
     for (const file of files.slice(0, Math.max(room, 0))) {
-        if (file.size > MOST_BYTES) {
-            note = tr.chat.fileTooBig(MOST_MB);
-            continue;
-        }
         const kind = kindByName(file.name);
         added.push({
             key: next++,
@@ -94,6 +91,7 @@ export function addFiles(place: string, files: File[]): string | null {
             local: kind === 'picture' ? URL.createObjectURL(file) : undefined,
             part: 0,
             stop: new AbortController(),
+            file,
         });
         upload(place, added[added.length - 1], file);
     }
@@ -103,6 +101,7 @@ export function addFiles(place: string, files: File[]): string | null {
 
 function upload(place: string, chip: Chip, file: File): void {
     uploadTalkFile(file, (part) => change(place, chip.key, (known) => ({ ...known, part })), chip.stop?.signal)
+        .then((held) => framed(held, file))
         .then((held) => change(place, chip.key, (known) => ({ ...known, part: undefined, stop: undefined, held, kind: held.kind })))
         .catch((error) => {
             if (chip.stop?.signal.aborted) return;
@@ -110,15 +109,83 @@ function upload(place: string, chip: Chip, file: File): void {
         });
 }
 
+/** The frames of a film are made in this time, or it goes without the rest of them. */
+const FRAMES_MS = 20_000;
+
+/**
+ * A film the hub has no way to cut (Windows or Linux with no ffmpeg) is cut here before it goes, so a model that sees
+ * gets the same frames of it (docs/plans/chat-attach.md, section 9). Whatever fails, the film goes.
+ */
+async function framed(held: HeldFile, file?: File): Promise<HeldFile> {
+    if (!held.frames?.length || !(file || held.film)) return held;
+    const over = new AbortController();
+    const timer = window.setTimeout(() => over.abort(), FRAMES_MS);
+    const src = file ? URL.createObjectURL(file) : gw(held.film!);
+    const given: Promise<unknown>[] = [];
+    try {
+        await framesOf(src, held.frames, (at, shot) => given.push(api.giveFrame(held.id, at, shot).catch(() => undefined)), over.signal);
+        await Promise.all(given);
+    } catch {
+        // The model is told that it did not see the film.
+    } finally {
+        window.clearTimeout(timer);
+        if (file) URL.revokeObjectURL(src);
+    }
+    return held;
+}
+
+/** Among the ids of `talk.dropped`: the hub's disk had no room for some of the files (brain `Chat::dropped`). */
+const NO_ROOM = 'no-room';
+
 /** Files the gateway already holds: dropped on the app's window (`talk.dropped`). */
 export async function addDropped(place: string, ids: string[]): Promise<string | null> {
-    const held = await api.heldFiles(ids);
+    const named = ids.filter((id) => id !== NO_ROOM);
+    return addHeld(place, named.length > 0 ? await api.heldFiles(named) : [], named.length < ids.length);
+}
+
+/** Whether the system's own window picks files here: known before the press, asked once. */
+let picks: Promise<void> | null = null;
+let systemPicks = false;
+let picking = false;
+
+/** The «+» will be pressed: the browser lets its window open only within the press itself, so this is asked before. */
+export function readyToPick(): void {
+    if (!windowKey()) return;
+    picks ??= api.filesRoom().then(
+        (room) => void (systemPicks = room.pick),
+        () => void (picks = null),
+    );
+}
+
+/**
+ * The «+»: in the app's window on the hub's own computer the system's window opens and the files are taken by their
+ * paths, of any size and with no upload. Elsewhere `browser` opens the browser's.
+ */
+export async function pickFiles(place: string, browser: () => void): Promise<string | null> {
+    if (!systemPicks) {
+        browser();
+        return null;
+    }
+    // One window at a time: a second press while it stands does nothing.
+    if (picking) return null;
+    picking = true;
+    try {
+        const { held, noRoom } = await api.pickFiles();
+        return addHeld(place, held, noRoom);
+    } finally {
+        picking = false;
+    }
+}
+
+function addHeld(place: string, held: HeldFile[], noRoom: boolean): string | null {
     const room = MOST_FILES - list(place).length;
     const kept = held.slice(0, Math.max(room, 0));
     for (const extra of held.slice(kept.length)) api.forgetHeldFile(extra.id).catch(() => undefined);
-    if (kept.length > 0)
-        set(place, [...list(place), ...kept.map((file) => ({ key: next++, name: file.name, size: file.size, kind: file.kind, held: file }))]);
-    return held.length > kept.length ? tr.chat.mostFiles(MOST_FILES) : null;
+    const taken: Chip[] = kept.map((file) => ({ key: next++, name: file.name, size: file.size, kind: file.kind, held: file, part: file.frames?.length ? 1 : undefined }));
+    if (taken.length > 0) set(place, [...list(place), ...taken]);
+    for (const chip of taken.filter((chip) => chip.part !== undefined)) void framed(chip.held!).then(() => change(place, chip.key, (known) => ({ ...known, part: undefined })));
+    if (held.length > kept.length) return tr.chat.mostFiles(MOST_FILES);
+    return noRoom ? tr.chat.noRoomForFile : null;
 }
 
 function letGo(chip: Chip): void {
@@ -167,6 +234,7 @@ export function takeChips(place: string): Taken {
     return {
         ...going,
         shown: held.map((chip) => ({ name: chip.name, size: chip.size, kind: chip.kind, local: chip.local, id: chip.held!.id })),
+        again: held.flatMap((chip) => (chip.file ? [chip.file] : [])),
     };
 }
 

@@ -373,9 +373,10 @@ impl Watcher {
         Facts { folder, in_a_row }
     }
 
-    /// The rules a step asks about before it runs, where the system lets us hold it (Claude Code's `PreToolUse`):
-    /// the strongest hit of those that ask or stop, its `rule` event written. Failures in a row are not known before
-    /// a step's end: those rules mark at its end.
+    /// The rules a step asks about before it runs, where the system lets us hold it: the strongest hit of those that
+    /// ask or stop, its `rule` event written. Failures in a row are not known before a step's end: those rules mark at
+    /// its end. For the works DuoWave began: a session the person began by hand is held by nothing of ours
+    /// (plugs/sessions/course.rs).
     pub fn before(&self, event: &Event) -> Option<Hit> {
         let facts = self.facts(event, 0);
         let rule = self
@@ -488,7 +489,7 @@ impl Watcher {
 
 impl Watch for Watcher {
     /// Every event before it is stored: quick, never the database's lock. A rule already held before its step
-    /// (`held` in its data: Claude Code's `PreToolUse`) is not marked again at its end.
+    /// (`held` in its data) is not marked again at its end.
     fn seen(&self, event: &Event) {
         if event.kind == kinds::RULE || !self.rules.iter().any(|rule| rule.wants(&event.kind)) {
             return;

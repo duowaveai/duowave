@@ -184,6 +184,7 @@
   "Недорогие модели DeepSeek.": "Modèles DeepSeek peu chers.",
   "Открытые модели на очень быстром железе: первое слово почти сразу.": "Modèles ouverts sur du matériel très rapide : le premier mot arrive presque aussitôt.",
   "Модели Mistral AI.": "Modèles Mistral AI.",
+  "Модели решений Jev. Быстро отвечают на короткий вопрос о фразе, текст не пишут.": "Modèles de décision Jev. Ils répondent vite à une question courte sur une phrase et n’écrivent pas de texte.",
   "Свой, OpenAI-совместимый": "Personnalisé, compatible OpenAI",
   "Любой сервис или сервер с /chat/completions: vLLM, llama.cpp, прокси.": "N'importe quel service ou serveur avec /chat/completions : vLLM, llama.cpp, un proxy.",
   "Свой, Anthropic-совместимый": "Personnalisé, compatible Anthropic",

@@ -7,6 +7,13 @@
 //!   step in shadow picked what the active one did — for `aim`, what was done (docs/plans/continuous-talk-b.md, Б5):
 //!   its words pick little, and the face's work tools wrote the rest.
 //!
+//! - **By model** (`by_model`, stage 0 of docs/plans/sense-decision-models.md): each model on each kind of question,
+//!   on or in shadow — how often it was asked, answered, was unsure, failed, gave an answer that does not read, was
+//!   late, and how long it takes. A model that is on is counted from its own rows: a pick that stood (the question's
+//!   row) and each asking it passed on (its own row beside). Rows before migration 0042 name no model and are not
+//!   counted here. Models tried beside the one in use (stage А5) are compared by the same rows: how often a pick of
+//!   theirs that would have stood was what was done, and how often the person undid it afterwards.
+//!
 //! The rows in shadow changed nothing, so the judge counts only the active ones.
 
 use std::collections::BTreeMap;
@@ -54,13 +61,129 @@ pub struct Step {
     pub answers: u64,
     pub median_ms: Option<u64>,
     pub p95_ms: Option<u64>,
-    /// In shadow: past the deadline, short of its threshold, with no answer.
+    /// In shadow: past the deadline, short of its threshold, with no answer (rows before migration 0042), its model
+    /// failed, an answer that does not read.
     pub late: u64,
     pub unsure: u64,
     pub passed: u64,
+    pub failed: u64,
+    pub unread: u64,
     /// In shadow: the answers beside an active one, and those that picked what it did.
     pub compared: u64,
     pub agreed: u64,
+}
+
+/// A model of «Чутьё» on one kind of question, on or in shadow.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ByModel {
+    /// `<provider>/<model>`.
+    pub model: String,
+    /// The kind asked: `agent`, `act`, `screen`, `line`, `speak`.
+    pub question: String,
+    /// `small` or `model`.
+    pub by: String,
+    pub shadow: bool,
+    /// The times it was asked.
+    pub asked: u64,
+    /// It answered in time with an answer that reads, sure or not.
+    pub answered: u64,
+    /// Its pick stood, or in shadow would have.
+    pub stood: u64,
+    pub unsure: u64,
+    /// Its model was not reached, refused, or was out of its limit.
+    pub failed: u64,
+    /// An answer that does not read.
+    pub unread: u64,
+    pub late: u64,
+    /// Of the askings it answered. For a pick that stood while the model is on it is the question's whole time, with
+    /// the steps before it.
+    pub median_ms: Option<u64>,
+    pub p95_ms: Option<u64>,
+    /// Beside an answer: its picks that would have stood, of questions whose answer is known, and those of them that
+    /// were what was done (for `act`, what the phrase ended as).
+    pub compared: u64,
+    pub agreed: u64,
+    /// Its picks that were what was done and that the person undid afterwards (`UNDONE`): for a model that is on,
+    /// of the picks that stood. A model in shadow would have made the same mistake.
+    pub corrected: u64,
+}
+
+/// The outcomes that say the person undid what was done: a task taken back from the agent, a work stopped right after
+/// a phrase was given to it, «не то», «это надо было сказать».
+const UNDONE: [&str; 6] = ["fast", "cancelled", "stopped_soon", "stopped", "not_that", "should_have_said"];
+
+/// Each model's numbers since `from`, over the kinds the journal keeps: by kind, the ones that are on first, then by
+/// name.
+pub fn by_model(journal: &Journal, from: u64) -> Vec<ByModel> {
+    type Key = (String, bool, String, String);
+    let mut all: BTreeMap<Key, (ByModel, Vec<u64>)> = BTreeMap::new();
+    for kind in Kind::ALL.iter().filter(|kind| kind.journals()) {
+        let rows: Vec<Row> =
+            journal.rows(*kind, COMPUTER_ROWS as usize).into_iter().filter(|row| row.at >= from).collect();
+        // What was done about each question and whether the person undid it, for the askings beside its answer. For
+        // `act` and `aim` it is what the phrase ended as: a phrase nothing was written of is not compared.
+        let done: BTreeMap<String, (Option<String>, bool)> = rows
+            .iter()
+            .filter(|row| !row.shadow)
+            .filter_map(|row| {
+                let about = row.about.clone()?;
+                let undone = row.outcome.as_deref().is_some_and(|outcome| UNDONE.contains(&outcome));
+                if matches!(*kind, Kind::Act | Kind::Aim) {
+                    return Some((about, (Some(row.acted.clone()?), undone)));
+                }
+                Some((about, (row.pick.clone(), undone)))
+            })
+            .collect();
+        for row in rows {
+            let (Some(model), true) = (row.model.clone(), by_model_step(&row)) else { continue };
+            let beside = row.shadow;
+            // The question's row with no pick is nobody's asking: the last step asked has its own row beside it.
+            if !beside && row.pick.is_none() {
+                continue;
+            }
+            let shadow = beside && !row.passed_on;
+            let by = row.by.clone().unwrap_or_default();
+            let key = (row.kind.clone(), shadow, model.clone(), by.clone());
+            let (numbers, times) = all.entry(key).or_insert_with(|| {
+                (ByModel { model, question: row.kind.clone(), by, shadow, ..ByModel::default() }, Vec::new())
+            });
+            numbers.asked += 1;
+            let fate = if beside { row.acted.as_deref() } else { None };
+            match fate {
+                Some("failed") => numbers.failed += 1,
+                Some("unread") => numbers.unread += 1,
+                Some("late") => numbers.late += 1,
+                unsure => {
+                    numbers.answered += 1;
+                    times.extend(row.ms);
+                    if unsure == Some("unsure") {
+                        numbers.unsure += 1;
+                        continue;
+                    }
+                    numbers.stood += 1;
+                    if !beside {
+                        let undone = row.outcome.as_deref().is_some_and(|outcome| UNDONE.contains(&outcome));
+                        numbers.corrected += u64::from(undone);
+                    } else if let Some((did, undone)) = row.about.as_ref().and_then(|about| done.get(about)) {
+                        numbers.compared += 1;
+                        if row.pick.is_some() && row.pick == *did {
+                            numbers.agreed += 1;
+                            numbers.corrected += u64::from(*undone);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    all.into_values()
+        .map(|(mut numbers, mut times)| {
+            times.sort_unstable();
+            numbers.median_ms = rank(&times, 0.5);
+            numbers.p95_ms = rank(&times, 0.95);
+            numbers
+        })
+        .collect()
 }
 
 /// The numbers since `from`.
@@ -93,7 +216,7 @@ fn share(part: u64, of: u64) -> Option<f64> {
 }
 
 /// A step that waits for a model, not the words.
-fn by_model(row: &Row) -> bool {
+fn by_model_step(row: &Row) -> bool {
     matches!(row.by.as_deref(), Some("small" | "model"))
 }
 
@@ -171,7 +294,9 @@ fn steps(kinds: &[&[Row]]) -> Vec<Step> {
                 Some((about, row.pick.as_deref()))
             })
             .collect();
-        for row in rows.iter().filter(|row| by_model(row)) {
+        // A step that is on and passed the question on has a row of its own (`by_model`): here the question's row
+        // already counts that question, as before.
+        for row in rows.iter().filter(|row| by_model_step(row) && !row.passed_on) {
             let by = row.by.clone().unwrap_or_default();
             let key = (row.kind.clone(), lang_key(&row.lang), by.clone(), row.shadow);
             let (step, times) = all.entry(key).or_insert_with(|| {
@@ -195,6 +320,8 @@ fn steps(kinds: &[&[Row]]) -> Vec<Step> {
                 Some("late") => step.late += 1,
                 Some("unsure") => step.unsure += 1,
                 Some("passed") => step.passed += 1,
+                Some("failed") => step.failed += 1,
+                Some("unread") => step.unread += 1,
                 _ => {}
             }
             if let Some(pick) = row.about.as_deref().and_then(|about| active.get(about)) {
@@ -225,7 +352,7 @@ mod tests {
     use crate::utils::time::now_ms;
 
     fn answer(pick: Option<&str>, by: By, ms: u64) -> Answer {
-        Answer { pick: pick.map(str::to_string), p: Vec::new(), by, ms, detail: None }
+        Answer { pick: pick.map(str::to_string), by, ms, ..Answer::default() }
     }
 
     fn asked(journal: &Journal, kind: Kind, about: &str, lang: &str, answer: &Answer, acted: Option<&str>) {
@@ -311,6 +438,7 @@ mod tests {
             by: By::Small,
             ms: 400,
             detail: to.map(|to| serde_json::json!({ "to": to })),
+            ..Answer::default()
         };
         // The words stopped р3; the face added words to р4; the face answered itself; a turn cut short.
         aim(
@@ -336,6 +464,99 @@ mod tests {
         let tried = numbers.steps.iter().find(|step| step.question == "aim" && step.shadow).expect("aim in shadow");
         assert_eq!((tried.by.as_str(), tried.answers), ("small", 4));
         assert_eq!((tried.compared, tried.agreed), (3, 2), "the wrong work is not agreed; t-4 is not compared");
+    }
+
+    /// Stage 0 of docs/plans/sense-decision-models.md: each model's own numbers, a failure told from an unsure
+    /// answer, on and in shadow apart; the question's row with no pick is nobody's asking twice.
+    #[test]
+    fn each_model_has_its_own_numbers() {
+        let journal = Journal::new(Arc::new(Db::memory()), 100);
+        let of = |pick: Option<&str>, by: By, model: &str, ms: u64, why: Option<crate::sense::NoPick>| Answer {
+            pick: pick.map(str::to_string),
+            p: pick.map(|pick| vec![(pick.to_string(), 0.9)]).unwrap_or_default(),
+            by,
+            ms,
+            model: Some(model.into()),
+            why,
+            ..Answer::default()
+        };
+        let (jev, glm) = ("typesafe/jev-1.16.0", "glm/glm-5");
+        let question = |about: &str| Question { about: Some(about.into()), ..Question::new(Kind::Agent, "найди") };
+        use crate::sense::NoPick::{Failed, Late, Unsure};
+        // Jev stood twice; once unsure and once down, and the seat answered; once both gave nothing.
+        journal.write_after(&question("t-1"), "ru", &of(Some("agent"), By::Small, jev, 250, None), &[]);
+        journal.write_after(&question("t-2"), "ru", &of(Some("self"), By::Small, jev, 270, None), &[]);
+        let unsure = [of(Some("agent"), By::Small, jev, 260, Some(Unsure))];
+        journal.write_after(&question("t-3"), "ru", &of(Some("self"), By::Model, glm, 1900, None), &unsure);
+        let down = [of(None, By::Small, jev, 90, Some(Failed))];
+        journal.write_after(&question("t-4"), "ru", &of(Some("agent"), By::Model, glm, 1700, None), &down);
+        let none = [of(None, By::Small, jev, 80, Some(Failed)), of(None, By::Model, glm, 5000, Some(Late))];
+        journal.write_after(&question("t-5"), "ru", &of(None, By::Model, glm, 5080, Some(Late)), &none);
+        // Another model in shadow beside them: one that would have stood, one answer that does not read.
+        journal.write(&question("t-1"), "ru", &of(Some("agent"), By::Small, "ollama/kev", 1600, None), true, None);
+        journal.write(&question("t-2"), "ru", &of(None, By::Small, "ollama/kev", 1500, None), true, Some("unread"));
+        // A row before the migration names no model, and the words never do.
+        journal.write(&question("t-0"), "ru", &answer(Some("self"), By::Model, 900), false, None);
+        journal.write(&question("t-6"), "ru", &answer(Some("self"), By::Words, 0), false, None);
+
+        let all = by_model(&journal, 0);
+        let told: Vec<_> = all.iter().map(|m| (m.model.as_str(), m.by.as_str(), m.shadow, m.asked)).collect();
+        assert_eq!(
+            told,
+            [(glm, "model", false, 3), (jev, "small", false, 5), ("ollama/kev", "small", true, 2)],
+            "the ones that are on first"
+        );
+        let small = &all[1];
+        assert_eq!(
+            (small.answered, small.stood, small.unsure, small.failed, small.unread, small.late),
+            (3, 2, 1, 2, 0, 0)
+        );
+        assert_eq!((small.median_ms, small.question.as_str()), (Some(260), "agent"), "of the askings it answered");
+        let seat = &all[0];
+        assert_eq!((seat.answered, seat.stood, seat.late, seat.median_ms), (2, 2, 1, Some(1700)));
+        let tried = &all[2];
+        assert_eq!((tried.answered, tried.stood, tried.unread, tried.median_ms), (1, 1, 1, Some(1600)));
+        // The older table counts each question once, as before: a step's own row beside is not one of its answers.
+        let steps = numbers(&journal, 0).steps;
+        let active: u64 = steps.iter().filter(|step| step.question == "agent" && !step.shadow).map(|s| s.answers).sum();
+        assert_eq!(active, 6, "t-0 to t-5 by a model, each once");
+        let shadow = steps.iter().find(|step| step.shadow).expect("the model in shadow");
+        assert_eq!((shadow.answers, shadow.unread), (2, 1));
+    }
+
+    /// Stage А5 of docs/plans/sense-decision-models.md: a model tried beside the one in use is compared by what was
+    /// done and by what the person undid afterwards.
+    #[test]
+    fn a_model_tried_beside_is_compared_with_what_was_done_and_what_the_person_undid() {
+        let journal = Journal::new(Arc::new(Db::memory()), 100);
+        let of = |pick: &str, model: &str| Answer {
+            pick: Some(pick.into()),
+            p: vec![(pick.to_string(), 0.9)],
+            by: By::Small,
+            ms: 250,
+            model: Some(model.into()),
+            ..Answer::default()
+        };
+        let (jev, kev) = ("typesafe/jev-1.16.0", "ollama/kev");
+        let question = |about: &str| Question { about: Some(about.into()), ..Question::new(Kind::Agent, "найди") };
+        // Jev is on: three tasks given to the agent, one of them taken back at once; one phrase answered by itself.
+        for about in ["t-1", "t-2", "t-3"] {
+            journal.write_after(&question(about), "ru", &of("agent", jev), &[]);
+        }
+        journal.write_after(&question("t-4"), "ru", &of("self", jev), &[]);
+        assert!(journal.outcome(Kind::Agent, "t-2", "fast"));
+        // Kev beside it: the same on t-1 and t-2, another answer on t-3, unsure on t-4, which is never compared.
+        journal.write(&question("t-1"), "ru", &of("agent", kev), true, None);
+        journal.write(&question("t-2"), "ru", &of("agent", kev), true, None);
+        journal.write(&question("t-3"), "ru", &of("self", kev), true, None);
+        journal.write(&question("t-4"), "ru", &of("agent", kev), true, Some("unsure"));
+
+        let all = by_model(&journal, 0);
+        let on = all.iter().find(|m| m.model == jev).expect("the model in use");
+        assert_eq!((on.stood, on.compared, on.agreed, on.corrected), (4, 0, 0, 1), "one of its picks was undone");
+        let tried = all.iter().find(|m| m.model == kev).expect("the model beside");
+        assert_eq!((tried.stood, tried.unsure), (3, 1));
+        assert_eq!((tried.compared, tried.agreed, tried.corrected), (3, 2, 1), "it would have made the same mistake");
     }
 
     #[test]

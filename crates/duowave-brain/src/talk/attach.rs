@@ -22,7 +22,6 @@ use serde_json::{json, Value};
 use super::pack::{fill, Pack};
 use super::threads::Thread;
 use crate::core::identity::Principal;
-use crate::dialog::llm::LlmPicture;
 use crate::platform::http::ApiError;
 
 /// A folder a work writes its files to, by its name.
@@ -99,8 +98,8 @@ pub struct Stamp {
 
 /// A message carries this many files at most.
 pub const MOST_FILES: usize = 5;
-/// A file at most this big.
-pub const MOST_BYTES: u64 = 25 * 1024 * 1024;
+/// A file may be of any size while this much of the hub's disk stays free after it, in bytes.
+pub const LEFT_FREE: u64 = 1024 * 1024 * 1024;
 /// The model gets at most this many characters of the files' text per message, about 15 pages.
 pub const TEXT_BUDGET: usize = 30_000;
 /// The card kind of a person's line with files.
@@ -117,6 +116,8 @@ pub enum Content {
     Scan,
     /// A picture: it goes to a model that sees pictures (section 8 of the plan), a blind one gets its name.
     Picture,
+    /// A film: a few of its frames go to a model that sees (talk/subject.rs), a blind one gets its name.
+    Film,
     /// Any other file.
     Other,
     /// A text file whose text was not read: why.
@@ -152,7 +153,7 @@ pub struct AttachedFile {
 }
 
 /// A file held for a message not sent yet, as the panel's chip shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Held {
     pub id: String,
@@ -169,21 +170,70 @@ pub struct Held {
     /// Where it lies, when it was dropped from inside the home folder: it is used there, not copied.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<String>,
+    /// The seconds of a film the screen makes frames of (`POST /api/v1/talk/files/<id>/frame?at=`): this computer has
+    /// no way of its own to cut it. Empty for any other file.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<f64>,
+    /// Where the screen plays such a film from: one taken by its path never was in the screen's hands.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub film: Option<String>,
+}
+
+/// How much of a file has come, and the file when that is all of it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Received {
+    pub received: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held: Option<Held>,
+}
+
+/// What became of files taken by their paths.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeldPaths {
+    pub held: Vec<Held>,
+    /// Some were left out: the disk has no room for them.
+    pub no_room: bool,
 }
 
 /// The files' floor: what is held, placed into a chat's folder and read for the model.
 pub trait TalkFiles: Send + Sync {
-    /// A file uploaded by the panel (`POST /api/v1/talk/files`), held under a new id.
-    fn hold(&self, principal: &Principal, name: &str, bytes: &[u8]) -> Result<Held, ApiError>;
-    /// Files dropped on the app's window, by their paths on this computer: the ones the home folder holds stay where
-    /// they lie, the rest are copied. What cannot be held is left out, said in the log.
-    fn hold_paths(&self, paths: &[PathBuf]) -> Vec<Held>;
+    /// A file uploaded whole (`POST /api/v1/talk/files`), received at the place `receiving` gave: held from now on.
+    fn hold(&self, principal: &Principal, name: &str, received: &std::path::Path) -> Result<Held, ApiError>;
+    /// Where the bytes of the next upload go; `hold` takes the file from there.
+    fn receiving(&self) -> Result<PathBuf, ApiError> {
+        Err(ApiError::conflict(crate::tr!(plugins::files_cannot_be)))
+    }
+    /// A file that comes in pieces: its place is made when there is room for all of it. Returns its id.
+    fn begin(&self, _principal: &Principal, _name: &str, _size: u64) -> Result<String, ApiError> {
+        Err(ApiError::conflict(crate::tr!(plugins::files_cannot_be)))
+    }
+    /// The next piece of it, from the byte `at`. A piece sent again takes the place of itself. The last one holds the file.
+    fn piece(&self, _principal: &Principal, _id: &str, _at: u64, _bytes: &[u8]) -> Result<Received, ApiError> {
+        Err(ApiError::conflict(crate::tr!(plugins::files_cannot_be)))
+    }
+    /// The room new files may take on the hub's disk, in bytes; none when the system does not tell.
+    fn room(&self) -> Option<u64> {
+        None
+    }
+    /// Files dropped on the app's window or picked in the system's, by their paths on this computer: the ones the home
+    /// folder holds stay where they lie, the rest are copied; a copy on the same disk takes no room (files/clone.rs).
+    /// What cannot be held is left out, said in the log.
+    fn hold_paths(&self, paths: &[PathBuf]) -> HeldPaths;
     /// The held files of these ids a person may use.
     fn held(&self, principal: &Principal, ids: &[String]) -> Vec<Held>;
+    /// A frame of a held film, made by the screen. Whether it is kept.
+    fn frame(&self, _principal: &Principal, _id: &str, _at: f64, _picture: &[u8]) -> Result<bool, ApiError> {
+        Ok(false)
+    }
     /// A chip's cross: the file leaves the holding place.
     fn forget(&self, principal: &Principal, id: &str) -> Result<(), ApiError>;
     /// A held picture made small, as a JPEG.
     fn preview(&self, principal: &Principal, id: &str) -> Result<Vec<u8>, ApiError>;
+    /// A held file's bytes: a small picture that goes with a mark and is no file of the message (talk/marks.rs).
+    fn held_bytes(&self, _principal: &Principal, _id: &str) -> Result<Vec<u8>, String> {
+        Err("no files' floor".into())
+    }
     /// The held files `ids` of a person's message in `thread`, placed into its folder and read, in the order given.
     /// `given` — the files of a closed home folder the person gave to the model in the cloud (once, for this file).
     fn take(
@@ -206,6 +256,20 @@ pub trait TalkFiles: Send + Sync {
     fn text_at(&self, _file: &std::path::Path) -> Option<String> {
         None
     }
+    /// Whether the model answering the chat may read this file now: its folder is open to a model in the cloud, or none
+    /// of the models that may answer is there.
+    fn may_read(&self, _file: &std::path::Path) -> bool {
+        false
+    }
+    /// Whether this file may go to a cloud at all: its folder's own tick, whoever answers the chat.
+    fn may_leave(&self, _file: &std::path::Path) -> bool {
+        false
+    }
+    /// A film's length and frames for a model that sees: at these seconds, or `most` of them evenly over it when none
+    /// is asked for. Those that cannot be had here are left out.
+    fn film(&self, _file: &std::path::Path, _at: &[f64], _most: usize) -> Film {
+        Film::default()
+    }
     /// The files new in a work's own folder, or with `output` those new or changed in that folder since the work came
     /// there (docs/plans/projects-board.md, decision 10): their addresses and names.
     fn made_in(&self, _work: &str, _output: Option<&Output>) -> Vec<(String, String)> {
@@ -213,6 +277,22 @@ pub trait TalkFiles: Send + Sync {
     }
     /// What a folder holds now, as a work comes to it. None: a folder too big to see whole, or no files' floor.
     fn snapshot(&self, _place: &Place) -> Option<Snapshot> {
+        None
+    }
+    /// The path of a folder a work writes to, and its bus address.
+    fn folder_at(&self, _place: &Place) -> Option<(PathBuf, String)> {
+        None
+    }
+    /// The bus address of a file of the home folder, by its path; none for one that lies elsewhere.
+    fn address_at(&self, _file: &std::path::Path) -> Option<String> {
+        None
+    }
+    /// Where a file of this address goes when nothing lies there now: inside its folder after every link.
+    fn place_for(&self, _address: &str) -> Option<PathBuf> {
+        None
+    }
+    /// Where a work gets its copy of a file it does not change in place (files/lend.rs): a folder every agent sees.
+    fn copies_folder(&self) -> Option<PathBuf> {
         None
     }
     /// A task's files go into its project's folder. Nothing there is written over, and all of them go or none.
@@ -231,6 +311,15 @@ pub trait TalkFiles: Send + Sync {
     fn keep(&self, _principal: &Principal, _address: &str, _remote: bool) -> Result<String, ApiError> {
         Err(ApiError::conflict(crate::tr!(plugins::home_folder_is)))
     }
+}
+
+/// A film as a model sees it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Film {
+    /// How long it plays, when its head says so.
+    pub seconds: Option<f64>,
+    /// JPEGs, each with its second, in order.
+    pub frames: Vec<(f64, Vec<u8>)>,
 }
 
 /// A look at a file a work made, for its sheet.
@@ -259,7 +348,7 @@ pub fn size_words(size: u64, pack: &Pack) -> String {
 }
 
 /// The shares of the text budget: evenly, a short text's unused part to the others.
-fn shares(lengths: &[usize], budget: usize) -> Vec<usize> {
+pub(super) fn shares(lengths: &[usize], budget: usize) -> Vec<usize> {
     let mut shares = vec![0; lengths.len()];
     let mut left: Vec<usize> = (0..lengths.len()).collect();
     let mut budget = budget;
@@ -282,7 +371,7 @@ fn shares(lengths: &[usize], budget: usize) -> Vec<usize> {
 }
 
 /// The model's question: the words, then a block per file. With no words, the files and the ask to say what is in
-/// them. `seen` — the ids of the pictures that go with it to a model that sees (`pictures_of`); every other picture is
+/// them. `seen` — the ids of the pictures that go with it to a model that sees (talk/subject.rs); every other picture is
 /// named as one the model does not see.
 pub fn question(words: &str, files: &[AttachedFile], pack: &Pack, seen: &[String]) -> String {
     let lengths: Vec<usize> = files
@@ -315,9 +404,15 @@ pub fn question(words: &str, files: &[AttachedFile], pack: &Pack, seen: &[String
             Content::Scan => fill(pack.files.scan, &named),
             Content::Picture if seen.contains(&file.id) => fill(pack.files.picture_seen, &named),
             Content::Picture => fill(pack.files.picture, &named),
-            Content::Other => {
+            // Its frames follow, in words of their own (`subject::order`).
+            Content::Film if seen.contains(&file.id) => fill(pack.files.text, &named),
+            Content::Other | Content::Film => {
                 let size = size_words(file.size, pack);
-                fill(pack.files.other, &[named[0], named[1], ("size", &size)])
+                let other = fill(pack.files.other, &[named[0], named[1], ("size", &size)]);
+                match super::subject::sound_of(&file.name) {
+                    true => format!("{other}\n{}", super::subject::SOUND_HEARD),
+                    false => other,
+                }
             }
             Content::Unread(why) => fill(pack.files.unread, &[named[0], named[1], ("why", why)]),
             Content::Withheld => fill(pack.files.withheld, &named),
@@ -330,27 +425,18 @@ pub fn question(words: &str, files: &[AttachedFile], pack: &Pack, seen: &[String
     blocks.join("\n\n")
 }
 
-/// The pictures of a message made small for a model that sees, in the order of the chips, with their ids. A picture
-/// that cannot be opened is left out, said in the log: the model gets its name.
-pub fn pictures_of(files: &[AttachedFile]) -> Vec<(String, LlmPicture)> {
-    files
-        .iter()
-        .filter(|file| file.content == Content::Picture)
-        .filter_map(|file| match crate::utils::preview::for_model(&file.path) {
-            Ok(bytes) => Some((file.id.clone(), LlmPicture::jpeg(bytes))),
-            Err(error) => {
-                tracing::warn!(target: "talk", "a picture of the chat does not go to the model: {error}");
-                None
-            }
-        })
-        .collect()
-}
-
 /// The card of the person's line: the files, without their text.
 pub fn card(files: &[AttachedFile]) -> Value {
     let files: Vec<Value> = files
         .iter()
-        .map(|file| json!({ "name": file.name, "address": file.address, "size": file.size, "kind": file.kind }))
+        .map(|file| {
+            let mut kept = json!({ "name": file.name, "address": file.address, "size": file.size, "kind": file.kind });
+            // Given to the model with this message: it may look at it again later, whatever its folder's tick says.
+            if file.content != Content::Withheld {
+                kept["open"] = json!(true);
+            }
+            kept
+        })
         .collect();
     json!({ "kind": CARD, "files": files })
 }
@@ -396,14 +482,26 @@ pub fn said_of(words: &str, files: &[AttachedFile]) -> String {
 pub struct ChatFile {
     pub name: String,
     pub place: String,
+    /// Its bus address (`AttachedFile::address`).
+    pub address: String,
     pub path: PathBuf,
     /// When it was attached (ms since the epoch).
     pub at: u64,
+    /// The person sent it for the chat's model to have (`Content::Withheld` — not).
+    pub open: bool,
 }
 
 impl ChatFile {
     pub fn of(file: &AttachedFile, at: u64) -> ChatFile {
-        ChatFile { name: file.name.clone(), place: file.place.clone(), path: file.path.clone(), at }
+        let (name, place, address) = (file.name.clone(), file.place.clone(), file.address.clone());
+        ChatFile { name, place, address, path: file.path.clone(), at, open: file.content != Content::Withheld }
+    }
+
+    /// Whether the model means this file: by its name, its place or its address, as the prompt or a tool named it — or
+    /// by an address it made of the place (26.12: «files/Projects/…» for a file of a project).
+    pub fn called(&self, name: &str) -> bool {
+        [&self.name, &self.place, &self.address].into_iter().any(|known| known == name)
+            || name.strip_prefix("files/").is_some_and(|rest| rest == self.place)
     }
 }
 
@@ -429,6 +527,13 @@ pub fn brief_with(brief: &str, files: &[ChatFile], pack: &Pack) -> String {
     text
 }
 
+/// A brief without what `brief_with` put under it, in whatever language it was put.
+pub fn without_files(brief: &str) -> &str {
+    let lines = super::pack::held().into_iter().map(|pack| pack.files.brief);
+    let at = lines.filter_map(|line| brief.find(&format!("\n\n{line}\n- "))).min();
+    &brief[..at.unwrap_or(brief.len())]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -449,35 +554,6 @@ mod tests {
 
     fn ru() -> &'static Pack {
         super::super::pack::of(Lang::Ru)
-    }
-
-    #[test]
-    fn a_picture_for_a_model_that_sees_goes_made_small_and_is_named_as_attached() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("кот.png");
-        let mut bytes = std::io::Cursor::new(Vec::new());
-        image::RgbImage::from_pixel(3000, 1000, image::Rgb([20, 120, 200]))
-            .write_to(&mut bytes, image::ImageFormat::Png)
-            .unwrap();
-        std::fs::write(&path, bytes.into_inner()).unwrap();
-        let mut cat = file("кот.png", "Chat/кот.png", Content::Picture);
-        cat.path = path;
-        let mut broken = file("сломан.jpg", "Chat/сломан.jpg", Content::Picture);
-        broken.path = dir.path().join("нет такого.jpg");
-        let files = [cat, broken, file("смета.csv", "Chat/смета.csv", Content::Text("1".into()))];
-
-        let pictures = pictures_of(&files);
-        assert_eq!(pictures.len(), 1, "a picture that does not open stays a name");
-        let (id, picture) = &pictures[0];
-        assert_eq!(id, "a-кот.png");
-        assert_eq!(picture.media_type, "image/jpeg");
-        let small = image::load_from_memory(&picture.bytes).unwrap();
-        assert_eq!((small.width(), small.height()), (1568, 523));
-
-        let seen: Vec<String> = pictures.iter().map(|(id, _)| id.clone()).collect();
-        let asked = question("Что на картинке?", &files, ru(), &seen);
-        assert!(asked.contains("Файл «кот.png» (Chat/кот.png): это картинка, она приложена к сообщению."));
-        assert!(asked.contains("Файл «сломан.jpg» (Chat/сломан.jpg): это картинка, картинку модель не видит."));
     }
 
     #[test]
@@ -505,6 +581,14 @@ mod tests {
         assert!(asked.contains("Файл «архив.zip» (Chat/архив.zip), 2,1 МБ: его текст не читается."));
         assert!(asked.contains("человек не дал его модели в облаке"));
         assert!(!asked.contains("Скажи коротко"), "with words, nothing is added");
+
+        // A film the model has the frames of: they follow in words of their own.
+        let film = [file("отпуск.mp4", "Chat/отпуск.mp4", Content::Film)];
+        let seen = question("Что это?", &film, ru(), &[film[0].id.clone()]);
+        assert_eq!(seen, "Что это?\n\nФайл «отпуск.mp4» (Chat/отпуск.mp4):");
+        assert!(question("Что это?", &film, ru(), &[]).contains("его текст не читается"));
+        let sound = [file("запись.m4a", "Chat/запись.m4a", Content::Other)];
+        assert!(question("Что это?", &sound, ru(), &[]).contains("`look_at` gives you"));
 
         let only = question("  ", &files[..1], ru(), &[]);
         assert!(only.starts_with("Файл «смета.csv»"));
@@ -541,8 +625,10 @@ mod tests {
         let chat = |name: &str, place: &str| ChatFile {
             name: name.into(),
             place: place.into(),
+            address: format!("files/home/{place}"),
             path: PathBuf::from(format!("/home/user/DuoWave/{place}")),
             at: 1,
+            open: true,
         };
         let files = [chat("смета.csv", "Projects/Ремонт/смета.csv"), chat("кот.jpg", "Chat/кот.jpg")];
         assert_eq!(
@@ -550,11 +636,19 @@ mod tests {
             Some("В этом чате приложены: кот.jpg (Chat/кот.jpg), смета.csv (Projects/Ремонт/смета.csv).")
         );
         assert_eq!(recent_line(&[], ru()), None);
+        // By the place the line says, and by an address made of it.
+        for name in ["кот.jpg", "Chat/кот.jpg", "files/Chat/кот.jpg", "files/home/Chat/кот.jpg"] {
+            assert!(files[1].called(name) && !files[0].called(name), "{name}");
+        }
         assert_eq!(
             brief_with("сравни цены", &files, ru()),
             "сравни цены\n\nFiles attached in the chat (read them whole):\n- /home/user/DuoWave/Projects/Ремонт/смета.csv\n- \
              /home/user/DuoWave/Chat/кот.jpg"
         );
         assert_eq!(brief_with("сравни", &[], ru()), "сравни");
+        // A person sees their own words of it, whatever language DuoWave's line is in.
+        for pack in crate::talk::pack::held() {
+            assert_eq!(crate::talk::works::brief_of_person(&brief_with("сравни цены", &files, pack)), "сравни цены");
+        }
     }
 }

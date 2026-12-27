@@ -8,8 +8,9 @@ import type { AvailabilityView, Placement } from './availability';
 import type { DeskKey } from './shell/desk-repair';
 import type { WidgetSize } from './shell/widgets';
 import type { CardData } from './cards/parts';
+import type { MarkOfResult, MarkSent, MarkView } from './marks/model';
 import { VIA, gw, noteAnswer, ownNow, toOwn } from './via';
-import { language, tr } from './i18n';
+import { homeLanguage, language, tr } from './i18n';
 
 /** Ошибка шлюза: его слова из тела ответа (`message`), а нет их — код ответа. */
 export class ApiError extends Error {
@@ -424,6 +425,11 @@ export async function fetchResultSmall(id: string, version: number, size: number
     return fetchAudio(`${resultPath(id)}/small?${new URLSearchParams({ version: String(version), size: String(size), at: String(at) })}`);
 }
 
+/** The small picture of the place a mark was made at. */
+export async function fetchMarkSmall(line: number, n: number): Promise<Blob> {
+    return fetchAudio(`/api/v1/talk/messages/${line}/marks/${n}/small`);
+}
+
 /** A result's file as it is, of a page its first one alone. */
 export async function fetchResultBytes(id: string, version: number): Promise<Blob> {
     return fetchAudio(`${resultPath(id)}/bytes?${new URLSearchParams({ version: String(version) })}`);
@@ -576,6 +582,11 @@ export interface ProviderPreset {
     usageUrl?: string;
     fields?: Array<{ id: string; title: string; placeholder?: string }>;
     suggested?: { fast: string; smart: string; more?: string[] };
+    /**
+     * Its decision models (docs/plans/sense-decision-models.md): how they are asked, whether the service lists them
+     * itself (`lists`) or a person names them, and `only` when it has no chat models at all (TypeSafe).
+     */
+    decides?: { dialect: 'systemone' | 'decisions'; only?: boolean; lists?: boolean; suggested?: string[] };
     local?: boolean;
     brand?: string;
     order: number;
@@ -670,6 +681,12 @@ export interface ProviderView {
     needsKey: boolean;
     editableUrl: boolean;
     models: string[];
+    /** What the hub advises of this very account: the newest of the advised lines its key has. None from an older hub. */
+    suggested?: { fast: string; smart?: string };
+    /** Its decision models: never offered as the fast, the smart or the backup one. */
+    decisionModels?: string[];
+    /** Those of them a person added by name. */
+    decisionAdded?: string[];
     check: ProviderCheck | null;
     cloud: boolean;
     local: boolean;
@@ -829,6 +846,8 @@ export interface McpTool {
  */
 export interface McpToolWindow {
     uri: string;
+    /** The tool is on, its window came later: words only until the tool is turned on again with it. */
+    waits: boolean;
     /** Страницу прочли: `domains` — то, что она объявляет. */
     read: boolean;
     domains: string[];
@@ -866,6 +885,8 @@ export interface McpServer {
     agents: boolean;
     /** «Приложениям можно»: the home's apps call its tools over the bus (`call:mcp/<id>`), widgets-apps §7. */
     apps: boolean;
+    /** With its windows it changes its tools: words only until «Показывать окна» (`windows: true`). */
+    windowsWait?: boolean;
     cloud: boolean;
     /** It reaches the web: search or a page by its address (agent-first, stage 6). */
     search?: boolean;
@@ -959,6 +980,8 @@ export interface McpServerInput {
     outside?: boolean;
     agents?: boolean;
     apps?: boolean;
+    /** «Показывать окна» of a server that waits for it (`windowsWait`). */
+    windows?: true;
     /** «Свой ключ», only for a server that signs in by OAuth: an object sets it, null takes it away (a change only). */
     ownKey?: McpOwnKey | null;
     /** A find of the open MCP Registry (§3): its name there, with its version, `io.github.owner/server@1.0.0`. */
@@ -1421,6 +1444,17 @@ export interface DictationView {
     microphones: DictationMicrophone[];
     /** Missing from a gateway older than the sound choice. */
     outputs?: DictationOutput[];
+    /** Dictations that were not recognised: their sounds wait here a day, the last first. Missing from an older gateway. */
+    kept?: DictationKept[];
+}
+
+/** A dictation that was not recognised, its sound on this computer's disk. */
+export interface DictationKept {
+    id: string;
+    at: string;
+    seconds: number;
+    /** It is being recognised again now. */
+    busy: boolean;
 }
 
 /** How a dictation ended: where the text went, or why nothing went in. */
@@ -1440,7 +1474,9 @@ export type DictationEnding =
     | 'not_ready'
     | 'no_cloud'
     | 'no_microphone'
-    | 'recognition_failed';
+    | 'recognition_failed'
+    /** Not recognised, and its sound is kept: `kept` of the `done` event names it. */
+    | 'kept';
 
 /** The last dictation, in the gateway's memory until the app restarts. */
 export interface DictationLast {
@@ -1454,12 +1490,16 @@ export interface DictationLast {
 
 /** What the pill hears (`GET /api/v1/dictation/events`, this computer only). `level` is dBFS, about 20 a second. */
 export type DictationEvent =
+    /** The microphone is being opened and gives no sound yet; `listening` comes with its first real sound. */
+    | { type: 'opening'; handsFree: boolean; trying: boolean; microphone: string; fellBack: boolean }
+    /** The dictations before the one shown: how many are still being recognised, and how one has just ended. */
+    | { type: 'queue'; left: number; ending?: DictationEnding }
     | { type: 'listening'; handsFree: boolean; trying: boolean; microphone: string; fellBack: boolean }
     | { type: 'level'; level: number }
     | { type: 'text'; text: string }
     | { type: 'soon'; left: number }
     | { type: 'finishing' }
-    | { type: 'done'; ending: DictationEnding; words: number; seconds: number }
+    | { type: 'done'; ending: DictationEnding; words: number; seconds: number; kept?: string }
     | {
           type: 'tried';
           text: string;
@@ -2340,6 +2380,16 @@ export interface VoiceInputSetting {
 }
 
 /** Событие ответа в разговоре без колонки (`POST /api/v1/talk`): фразы приходят по одной. */
+/**
+ * What is done at this moment, for the live line (docs/plans/phone-tasks/README.md, section 5a): the words are the
+ * panel's own by `kind`; `site` and `name` are the only words of the hub's. A kind we do not know is said plainly.
+ */
+export interface Doing {
+    kind: 'think' | 'search' | 'fetch' | 'read' | 'edit' | 'execute' | 'connection' | 'plan' | 'write' | 'other';
+    site?: string;
+    name?: string;
+}
+
 export type TalkEvent =
     | { type: 'start'; request: string; by: 'home' | 'cloud' }
     /**
@@ -2360,10 +2410,17 @@ export type TalkEvent =
      */
     | { type: 'private'; instead: string; home?: boolean; shown?: boolean }
     /**
+     * Pictures beside those words (docs/plans/show-in-chat.md, section 6a), for this screen alone: held in the hub's
+     * memory until `until`, on no line and in no result.
+     */
+    | { type: 'given'; things: ResultView[]; until: number }
+    /**
      * A tool works: its short name for people in the talk's language (an app's, a connection's, or the language pack's
      * word for one of ours); none when it has none, and the panel says a plain «Смотрю…». Never the tool's id.
      */
     | { type: 'tool'; name?: string }
+    /** What is done now, after `tool`, which says the same in the old way. */
+    | ({ type: 'doing' } & Doing)
     /**
      * Ответ кончился: `work` — работа, которую фраза начала или дополнила; `asks` — ответ спрашивает (вопрос устройства
      * открыт, микрофон слушает ответ); `remind` — вопрос работы, на который не ответили, спрошенный ещё раз; `dropped` —
@@ -2464,12 +2521,16 @@ export interface WorkView {
     };
     /** Вопрос работы: когда спрошен вслух и чем кончился — ответили, отказались, промолчали; напомнили ли. */
     question?: {
+        /** Its id: every answer names it, so an old button answers nothing. */
+        id?: string;
         text: string;
         /** What is asked, alone: `text` says before it who asks. None: `text` names nobody. */
         bare?: string;
         until: number;
+        /** The person may answer it elsewhere first: said aloud only from this moment on (ms). */
+        aloudAt?: number;
         /** `wait` — работу в рабочей папке держит лимит подписки: подождать или остановить. */
-        kind?: 'ready' | 'unfinished' | 'apply' | 'delete' | 'more' | 'wait' | 'budget' | 'permission' | 'plan' | 'hand' | 'cloud' | 'question';
+        kind?: 'ready' | 'unfinished' | 'apply' | 'delete' | 'more' | 'wait' | 'budget' | 'permission' | 'plan' | 'signin' | 'hand' | 'cloud' | 'question';
         askedAt?: number;
         outcome?: 'answered' | 'declined' | 'silent';
         reminded?: boolean;
@@ -2477,7 +2538,7 @@ export interface WorkView {
         offers?: WorkOffer[];
         /** Вопрос системы, который ждёт выбор или слова (docs/plans/onboarding-computer.md, часть I). */
         expects?: { kind: 'yes_no' } | { kind: 'choice'; options: string[] } | { kind: 'free' };
-        /** Его «да» опасно: только кнопкой в пульте. */
+        /** Its yes is dangerous: the work's `gives` says whether this screen gives it. */
         dangerous?: boolean;
         /** The sheet before the action (docs/plans/landing-chat-tasks.md §5). */
         sheet?: Record<string, unknown>;
@@ -2522,6 +2583,8 @@ export interface WorkView {
      * agent's own question): the strip asks it at once with its buttons. Whatever the kind — nothing here names them.
      */
     holds?: boolean;
+    /** Whether this screen gives the yes to its dangerous question. */
+    gives?: GivesYes;
     /** Чем занят агент мастерской: thinking, writing, reading, checking, trying, phrase, docs, journal. */
     doing?: string;
     /** Где фоновое дело, словами его исполнителя: шаг инструмента, проценты и слова задачи приложения. */
@@ -2656,6 +2719,8 @@ export interface SystemCan {
     open: boolean;
     /** Builds apps in the Workshop (stage 5 of docs/plans/widgets-apps.md). */
     build?: boolean;
+    /** Words to a work whose turn is over go on in its own session (docs/plans/agent-sessions.md). */
+    goesOn?: boolean;
 }
 
 /** Система работ (docs/plans/work-systems.md): кто она, что умеет, готова ли. */
@@ -2674,21 +2739,25 @@ export interface WorkSystemView {
 export interface WorkSystemsSetup {
     default?: string;
     folders?: Record<string, string>;
+    /** Выключенные в «Программах с ИИ»: им не уходит ничего, даже по имени. */
+    off?: string[];
 }
 
 /** Как наша система делает работу (docs/plans/work-systems.md, этап 6): с проверкой или с планом; нет — сразу. */
 export type WorkWay = 'review' | 'plan';
 
-/** Ответ на «Что поручать …?»: все работы, работы в её проектах, только когда назову. */
-export type AssignMode = 'all' | 'places' | 'named';
+/** Ответ на «Что поручать …?»: все работы, работы в её проектах, только когда назову, ничего. */
+export type AssignMode = 'all' | 'places' | 'named' | 'off';
 
 /** Плагин DuoWave для Claude Code (works/plugs/plugin.rs): где лежит, чем поставить, чем убрать. */
-export interface ClaudePluginView {
+export interface SessionPluginView {
     dir: string;
     install: string[];
     remove: string[];
     /** Команды, которые обновляют уже поставленный плагин. */
     update: string[];
+    /** What the person does inside the program after the commands: its own words for it (Codex: `/plugins`, `/hooks`). */
+    inside?: string[];
     /** Claude Code уже знает другой «duowave-local»: его папка. */
     elsewhere?: string;
 }
@@ -2747,6 +2816,8 @@ export interface HarnessReady {
     path?: string | null;
     version?: string | null;
     signedIn?: boolean | null;
+    /** Until when the sign-in holds (ms), when the agent says it. */
+    signedUntil?: number;
     pays?: string | null;
     not?: {
         why: 'missing' | 'old' | 'unknown' | 'signed-out' | 'no-key' | 'gone' | string;
@@ -2770,8 +2841,18 @@ export interface HarnessView {
     /** Агент карточки: сама карточка и описание. */
     card?: AgentCard;
     description?: string;
-    /** Claude Code: плагин DuoWave в его сессиях старее того, что пишет шлюз (works/plugs/plugin.rs). */
+    /** It has a sign-in of its own that DuoWave can open in a terminal of the home's computer. */
+    ownSignin?: boolean;
+    /** DuoWave's plugin in its sessions is older than the one the gateway writes (works/plugs/sessions/plugin.rs). */
     pluginOld?: { heard: string; need: string };
+}
+
+/** An agent's own sign-in, as its program says it (works/signin.rs). */
+export interface SigninNow {
+    signedIn?: boolean | null;
+    signedUntil?: number;
+    /** The person has to sign in. */
+    needed: boolean;
 }
 
 export interface ClaudeCodeChange {
@@ -2998,6 +3079,8 @@ export interface TalkTurn {
     task?: string;
     /** The result the words are about. */
     about?: TalkAbout;
+    /** Marks on things, up to 50 (docs/plans/file-marks.md): the words may be none then. */
+    marks?: MarkSent[];
     /** The regular task whose page they were said on. */
     timer?: string;
     /** Пульт на телефоне: фраза в чате подписана «Телефон». */
@@ -3010,6 +3093,8 @@ export interface TalkTurn {
     fresh?: boolean;
     /** Файлы, добавленные у строки (docs/plans/chat-attach.md): их id из `POST /api/v1/talk/files`, до 5. */
     files?: string[];
+    /** Nobody typed it: a card's button, a window of a connection. Such words never allow a dangerous step. */
+    ready?: boolean;
     /** Файлы закрытой папки дома, которые человек отдал модели в облаке: один раз, этот файл. */
     given?: string[];
     /**
@@ -3036,6 +3121,10 @@ export interface HeldFile {
     sees: boolean;
     /** Где он лежит, когда его бросили из папки дома. */
     place?: string;
+    /** A film the hub cannot cut: the seconds the panel makes its frames at, for a model that sees. */
+    frames?: number[];
+    /** Where such a film plays from, when the panel has no file of its own. */
+    film?: string;
 }
 
 /** Файл отправленного сообщения: в чате миниатюрой под словами, нажатие открывает его в «Папках». */
@@ -3051,10 +3140,50 @@ export interface ChatFileView {
  * Файл у строки чата уходит шлюзу (`POST /api/v1/talk/files`, 25 МБ самое большее): XHR, чтобы значок показывал, сколько
  * прошло. `onProgress` — доля от 0 до 1.
  */
-export function uploadTalkFile(file: File, onProgress: (part: number) => void, signal?: AbortSignal): Promise<HeldFile> {
+export async function uploadTalkFile(file: File, onProgress: (part: number) => void, signal?: AbortSignal): Promise<HeldFile> {
+    if (file.size <= WHOLE_FILE) return sendBytes<HeldFile>(`/api/v1/talk/files?${new URLSearchParams({ name: file.name })}`, file, onProgress, signal);
+    // A big one goes in pieces: any way to the hub carries a piece, and one that was lost is sent again alone.
+    const { id, piece } = await post<{ id: string; piece: number }>('/api/v1/talk/files/begin', { name: file.name, size: file.size });
+    try {
+        for (let at = 0; ; ) {
+            const bytes = file.slice(at, at + piece);
+            const from = at;
+            const sent = await again(
+                () => sendBytes<{ received: number; held?: HeldFile }>(`/api/v1/talk/files/${encodeURIComponent(id)}/piece?at=${from}`, bytes, (part) => onProgress((from + part * bytes.size) / file.size), signal),
+                signal,
+            );
+            if (sent.held) return sent.held;
+            at = sent.received;
+        }
+    } catch (error) {
+        del(`/api/v1/talk/files/${encodeURIComponent(id)}`).catch(() => undefined);
+        throw error;
+    }
+}
+
+/** A file up to this size goes whole, in one request: the hub's piece (apps `client::attach::PIECE`). */
+const WHOLE_FILE = 8 * 1024 * 1024;
+
+/** Tried again after the network was away for a moment; a refusal in words is not. */
+async function again<T>(send: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    for (const wait of [1000, 3000, 9000]) {
+        try {
+            return await send();
+        } catch (error) {
+            const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
+            if (refused || signal?.aborted) throw error;
+            await new Promise((resolve) => setTimeout(resolve, wait));
+        }
+    }
+    return send();
+}
+
+/** Bytes sent with the progress of their way there, which `fetch` does not tell. */
+function sendBytes<T>(path: string, bytes: Blob, onProgress: (part: number) => void, signal?: AbortSignal): Promise<T> {
     return new Promise((resolve, reject) => {
+        if (signal?.aborted) return reject(new ApiError(0, ''));
         const request = new XMLHttpRequest();
-        request.open('POST', gw(`/api/v1/talk/files?${new URLSearchParams({ name: file.name })}`));
+        request.open('POST', gw(path));
         for (const [name, value] of Object.entries(authHeaders())) request.setRequestHeader(name, value);
         request.setRequestHeader('Accept', 'application/json');
         request.upload.onprogress = (event) => {
@@ -3063,7 +3192,7 @@ export function uploadTalkFile(file: File, onProgress: (part: number) => void, s
         request.onload = () => {
             if (request.status >= 200 && request.status < 300) {
                 try {
-                    resolve((JSON.parse(request.responseText) as { message: HeldFile }).message);
+                    resolve((JSON.parse(request.responseText) as { message: T }).message);
                 } catch (error) {
                     reject(error);
                 }
@@ -3072,8 +3201,13 @@ export function uploadTalkFile(file: File, onProgress: (part: number) => void, s
             reject(new ApiError(request.status, request.responseText));
         };
         request.onerror = () => reject(new ApiError(0, ''));
-        signal?.addEventListener('abort', () => request.abort());
-        request.send(file);
+        const stop = () => {
+            request.abort();
+            reject(new ApiError(0, ''));
+        };
+        signal?.addEventListener('abort', stop);
+        request.onloadend = () => signal?.removeEventListener('abort', stop);
+        request.send(bytes);
     });
 }
 
@@ -3502,6 +3636,8 @@ export interface VoiceView {
     note?: string;
     heard?: string;
     saying?: string;
+    /** It heard its own words back over its speech: a voice does not cut it until it starts again or the check passes. */
+    hearsItself?: boolean;
     problem?: VoiceProblem;
     language?: string;
     /** Таймеры компьютера, как в `LiveVoice`. */
@@ -3535,9 +3671,20 @@ export interface TalkVoiceView {
     state: VoiceView;
     key: string;
     keyTaken: boolean;
+    /** The app hears the key in every program, the panel's windows too. A gateway before 26.12 has none of the three. */
+    keyEverywhere?: boolean;
+    /** A modifier alone waits for Accessibility (macOS). */
+    keyNeedsAccess?: boolean;
+    /** The combination that works beside it (`Alt+Space`). */
+    keySpare?: string;
     sounds: boolean;
     /** The talk's sounds' loudness, in percent (a gateway before 06.12 has none: full). */
     soundVolume?: number;
+    /** «Метки в звонке» (docs/plans/call-sounds.md): a call's turns are marked with a soft sound. A gateway before 26.12
+     * has none. */
+    marks?: boolean;
+    /** The marks' loudness, in percent. */
+    marksVolume?: number;
     bargeIn: boolean;
     strip: boolean;
     word: boolean;
@@ -3552,7 +3699,7 @@ export interface TalkVoiceView {
     autoEnd?: boolean;
     /** Микрофоны этого компьютера по именам (ухо приложения их знает); пусто — без уха. */
     inputs?: string[];
-    /** Выбранный микрофон; нет — как в системе. С ним компьютер слушает без своего подавления эха. */
+    /** Выбранный микрофон; нет — как в системе. С ним эхо гасит не система, а само приложение (`canceller`). */
     input?: string | null;
     /** This computer's speakers and headphones by name (the app's ear knows them); empty without an ear. */
     outputs?: string[];
@@ -3564,6 +3711,13 @@ export interface TalkVoiceView {
     afterAnswer?: boolean;
     /** «Новости шагов» (docs/plans/continuous-talk-b9.md, step 5): a work's news said outside «Разговор» too; off by default. */
     stepNews?: boolean;
+    /** «Вопросы программ вслух» (docs/architecture/program-sessions.md); none — a gateway that has no such switch. */
+    programQuestions?: boolean;
+    /** «Различать голоса» (docs/plans/voices-apart.md); none — a gateway that does not tell voices apart. */
+    voices?: boolean;
+    /** The app's own echo canceller (docs/plans/echo-canceller.md), where the app has one; `trial` — experimental on this
+     * system, off until switched on; `works` — it is the one at work, the system does not cancel with this microphone. */
+    canceller?: { on: boolean; trial: boolean; works: boolean };
 }
 
 export type KeyActivation = 'hold_or_toggle' | 'push_to_talk' | 'toggle';
@@ -3571,6 +3725,8 @@ export type KeyActivation = 'hold_or_toggle' | 'push_to_talk' | 'toggle';
 export interface TalkVoiceChange {
     sounds?: boolean;
     soundVolume?: number;
+    marks?: boolean;
+    marksVolume?: number;
     bargeIn?: boolean;
     strip?: boolean;
     word?: boolean;
@@ -3584,6 +3740,9 @@ export interface TalkVoiceChange {
     aloud?: boolean;
     afterAnswer?: boolean;
     stepNews?: boolean;
+    programQuestions?: boolean;
+    voices?: boolean;
+    canceller?: boolean;
 }
 
 export interface UnsupportedEntry {
@@ -3683,6 +3842,8 @@ export interface HearingRowView {
     sizeMb: number;
     installed: boolean;
     serving: boolean;
+    /** The language's first model; an older gateway does not say. */
+    first?: boolean;
     /** Точнее для языка дома. */
     better: boolean;
 }
@@ -3929,7 +4090,11 @@ export interface TaskRow {
     check?: 'waits' | 'passed';
     /** What it asks, is at or ended with; the state's own word is the panel's. */
     line?: string;
+    /** What it does at this moment, while it goes: the line's words in place of `line`. */
+    doing?: Doing;
     plan?: { done: number; total: number };
+    /** The marks it was given, while it goes, and how many of them it told of (docs/plans/file-marks.md, section 4). */
+    marks?: { done: number; of: number };
     /** What the order goes by: the start of the run that goes now while it is open, its end after. */
     at: number;
     /** The start of its first run: how long it goes is counted from `at`. */
@@ -4032,6 +4197,8 @@ export interface RunPath {
     end?: string;
     /** The steps of a long run that are not kept. */
     cut?: number;
+    /** The last screenshot of an ended run (docs/plans/show-in-chat.md, section 8). */
+    frame?: ResultView;
 }
 
 /** A task's page: its row, its runs, everything it made, the card of its last run. */
@@ -4040,6 +4207,8 @@ export interface TaskView {
     runs: TaskRun[];
     results: ResultView[];
     card: BoardCard;
+    /** The run its program shows in its own window (a session of Claude Code), and the program; none: nothing to open, or not by this person. */
+    opens?: { work: string; title: string };
 }
 
 /** A task's talk: the lines of the chat and those said inside it, one page, the newest first. */
@@ -4094,6 +4263,9 @@ export interface ResultView {
         /** Where it lies in the home's folders; none: only our copy is there. */
         address?: string;
         there: boolean;
+        /** A picture's own size in pixels, turned as it is seen: its place is held before it comes. */
+        wide?: number;
+        high?: number;
     };
     card?: { title?: string; parts: CardData; text?: string };
     /** `reads`: the server says that the tool only reads, so «Обновить» may call it again. */
@@ -4102,6 +4274,23 @@ export interface ResultView {
     text?: string;
     /** The Workshop's draft, or the skill's file. */
     draft?: string;
+    /** Shown in the chat (docs/plans/show-in-chat.md) and not moved to «Основное»: it stands under «Из чата». */
+    shown?: boolean;
+    /** The person's folder still has the file as it was: this version waits for their press. */
+    waits?: boolean;
+    /** Not kept: only its bytes and words are there, by its `g-…` id, until `until`. */
+    passing?: boolean;
+    until?: number;
+    /** Of an answer an app marked private: on this screen alone. */
+    private?: boolean;
+}
+
+/** The place of what was shown in the chat: bytes now, the most in GB, and what would go with each size. */
+export interface ShownRoomView {
+    bytes: number;
+    gb: number;
+    sizes: Array<{ gb: number; goes: number }>;
+    change: boolean;
 }
 
 export interface ResultPage {
@@ -4110,7 +4299,7 @@ export interface ResultPage {
 }
 
 /** The sorts of «Результаты». */
-export type ResultSort = 'page' | 'file' | 'plug' | 'chat' | 'apps';
+export type ResultSort = 'main' | 'page' | 'file' | 'plug' | 'chat' | 'apps' | 'shown';
 
 /** A version of a result: what was asked for it. `name` none: our copy of it is gone. */
 export interface ResultVersion {
@@ -4121,6 +4310,8 @@ export interface ResultVersion {
     task?: string;
     name?: string;
     bytes: number;
+    /** The SHA-256 of its file, once counted; of a page of several files, of the list of them. */
+    hash?: string;
 }
 
 /** One result opened, at one of its versions. */
@@ -4140,8 +4331,33 @@ export interface ResultOpened {
         restore: boolean;
         /** «Переименовать», «Убрать», «Вернуть»: whoever leads its task or project, or kept it there. */
         change: boolean;
+        /** «Заменить в папке», «Положить рядом», «Вернуть прежний» (docs/plans/file-marks.md, section 10). */
+        put: boolean;
+        beside: boolean;
+        unput: boolean;
+        /** «Отметить»: it takes marks. */
+        mark: boolean;
     };
+    waits?: ResultWaits;
+    /** All that were ever made on it, the oldest first. */
+    marks: MarkOfResult[];
+    /** The number the next one gets. */
+    next: number;
 }
+
+/** A changed file of the person's own folder that waits for their press. `why`: the words why it is not theirs to press. */
+export interface ResultWaits {
+    folder: string;
+    /** What changed, counted by the hub: up to three, and how many more. */
+    rows?: Array<{ was: string; now: string }>;
+    more?: number;
+    /** The other files of its task that wait too. */
+    with?: Array<{ id: string; title: string; version: number }>;
+    why?: string;
+}
+
+/** The result after a press, and where its copy lies. */
+export type ResultPut = ResultView & { put?: { address?: string; name: string } };
 
 /** Words of one look in a document. */
 export interface ReadRun {
@@ -4160,7 +4376,14 @@ export type ReadBlock =
 export type ReadView =
     | { kind: 'text' | 'markdown'; text: string; cut: boolean }
     | { kind: 'document'; blocks: ReadBlock[]; cut: boolean }
-    | { kind: 'table'; sheets: Array<{ name: string; rows: string[][] }>; cut: boolean };
+    | { kind: 'table'; sheets: ReadSheet[]; cut: boolean };
+
+export interface ReadSheet {
+    name: string;
+    rows: string[][];
+    /** The number each row has in the sheet; none: 1, 2, 3… */
+    numbers?: number[];
+}
 
 /** Where a page stands for a while, and what a connection's window is opened with. */
 export interface ResultPlace {
@@ -4390,9 +4613,17 @@ export interface SheetView {
     yes: 'allow' | 'open';
     /** What the hub itself knows of the step, for «Подробнее»: [label, value] rows. */
     facts: Array<[string, string]>;
+    /** The command is longer than `code` holds: the first of `facts` says how much of it is here. */
+    cut?: boolean;
     /** For `yes: open`: the file a work made. `path` is in DuoWave's home folder, `folder` its folder there. */
     file?: { path: string; name: string; folder: string; lines?: string[] };
 }
+
+/**
+ * Whether this screen gives the yes to a dangerous question (docs/plans/dangerous-yes.md): `here`; `app`, the phone's app
+ * around this page, on its own screen; `elsewhere`, at the computer. `unlock` is that app's alone.
+ */
+export type GivesYes = 'here' | 'unlock' | 'app' | 'elsewhere';
 
 export interface ChatSheetCard {
     kind: 'sheet';
@@ -4413,8 +4644,11 @@ export interface ChatSheetCard {
     };
     /** A later line of the work came, or the work ended: drawn as its head and its outcome, a tap unfolds it. */
     folded: boolean;
-    /** A yes only by a tap, never by voice. */
+    /** Its yes is dangerous: the home says where it may be given (`gives`). */
     dangerous: boolean;
+    /** The id of the question behind it: every answer names it. */
+    q?: string;
+    gives?: GivesYes;
     /** «Всегда можно» stands under «Подробнее» (an `outward` tool only): `workReply(work, {choice: 1})`. */
     always: boolean;
     /**
@@ -4498,10 +4732,19 @@ export interface ChatLineView {
     side?: boolean;
     /** The result the words are about. */
     about?: AboutView;
+    /** The marks it carries, each with what became of it; `text` says them in words, `general` what came with them. */
+    marks?: MarkView[];
+    general?: string;
     /** The result this line was kept as («В результаты»). */
     kept?: string;
     /** This quick answer may go to the task's agent instead: «Передать агенту». */
     give?: boolean;
+    /** What the answer shows, at the version that was shown; `text` may be empty then. */
+    results?: ResultView[];
+    /** What a tool gave and the answer did not show: «Показать снимок». */
+    unshown?: { id: string; look: ResultLook };
+    /** A program turned off that the answer told of, while it is off: a button to its settings. */
+    off?: { id: string; title: string };
 }
 
 export interface ChatPageView {
@@ -4559,6 +4802,10 @@ export interface TtsCard {
         refSeconds?: number;
         samples: number;
         engineTitle: string;
+        /** Its model in a few words, advised or the closest to the voice: as where a model is chosen. An older hub says none. */
+        about?: string;
+        recommended?: boolean;
+        bestQuality?: boolean;
         serving: boolean;
         /** Другие модели здесь, под которые его можно переснять из его же записей (без новой записи, ~минута). */
         retake?: Array<{ engine: string; title: string }>;
@@ -4791,6 +5038,8 @@ export interface AgentCard {
     program: { name: string; install?: string; check?: string[]; minVersion?: string };
     acp: { command: string[]; protocol: number };
     signin: { check?: string[]; hint?: string };
+    /** Its sessions a person begins by hand, told by DuoWave's plugin for it (docs/plans/agent-sessions.md). */
+    sessions?: { tongue: string };
     model: { choose: boolean; via: string };
     resume?: string;
     asks?: boolean;
@@ -6569,6 +6818,8 @@ export interface SkillView {
     set?: string;
     /** A kind of answer the agent picks by itself while it is on: page, table, pdf, widget, window. */
     answer?: string;
+    /** The talking assistant uses it too. */
+    talk?: boolean;
 }
 
 /** A «Свой сервер» a set offers (a Claude plugin's `.mcp.json`, §5): an address or a program, never both. */
@@ -6669,6 +6920,8 @@ export interface OutboxSettings {
     freedom: Record<string, AgentFreedom>;
     /** The home's quiet hours, minutes from midnight: nothing but answers is said aloud from `from` to `to`. */
     quiet: QuietHours;
+    /** «Не беспокоить»: until when it holds, ms; null: off; none from an older gateway. */
+    dndUntil?: number | null;
     /** None from an older gateway. */
     zone?: HomeZone;
 }
@@ -6720,8 +6973,39 @@ export interface SenseStepNumbers {
     late: number;
     unsure: number;
     passed: number;
+    /** The model was not reached, and an answer that does not read. A gateway before stage 0 sends neither. */
+    failed?: number;
+    unread?: number;
     compared: number;
     agreed: number;
+}
+
+/**
+ * A model of «Чутьё» on one kind of question, on or in shadow (docs/plans/sense-decision-models.md, stage 0): how often
+ * it was asked, answered, was unsure, failed, gave an answer that does not read, was late, and how long it takes.
+ */
+export interface SenseModelNumbers {
+    /** `<provider>/<model>`. */
+    model: string;
+    question: 'agent' | 'act' | 'screen' | 'line' | 'speak';
+    by: 'small' | 'model';
+    shadow: boolean;
+    asked: number;
+    answered: number;
+    stood: number;
+    unsure: number;
+    failed: number;
+    unread: number;
+    late: number;
+    medianMs: number | null;
+    p95Ms: number | null;
+    /**
+     * Beside an answer: its picks that would have stood, and those that were what was done. `corrected`: its picks that
+     * were what was done and that the person undid afterwards. A gateway before stage А sends none of the three.
+     */
+    compared?: number;
+    agreed?: number;
+    corrected?: number;
 }
 
 /** Проверка малой модели «Чутья» на вопрос «сам или агенту» (docs/plans/agent-first.md, решение 14). */
@@ -6736,6 +7020,43 @@ export interface AgentFirstCheck {
     passed: boolean;
     ms: number;
     at: number;
+    /** A decision model's only: its bar for the kind, one answer's time, how often each phrase was asked. */
+    bar?: number;
+    msMedian?: number;
+    msP95?: number;
+    times?: number;
+}
+
+/** A kind of question a decision model takes: who gets the phrase, a screen command, a phrase while tasks go. */
+export type DeciderKindId = 'agent' | 'screen' | 'act';
+
+/** One way a decision model is asked a kind: its mode that way, its last check asked that way, and its wait. */
+export interface DeciderWay {
+    mode: 'on' | 'shadow' | 'off';
+    check: AgentFirstCheck | null;
+    /** How long it is waited for, ms; none before its first check. */
+    waitMs: number | null;
+}
+
+/**
+ * A decision model on one kind: decides (`on`) or is only compared (`shadow`), and the check and the wait of the way
+ * in use. It is asked a kind two ways, each with a check of its own: alone, and in one reading with the phrase's
+ * other questions. A gateway before the readings sends neither `alone` nor `reading`.
+ */
+export interface DeciderKind extends DeciderWay {
+    kind: DeciderKindId;
+    alone?: DeciderWay;
+    reading?: DeciderWay | null;
+}
+
+/** `GET /api/v1/agent-first/decider`: the decision model of «Чутьё», the row «Модель решений» of «Мозг». */
+export interface DeciderView {
+    model: BrainPick | null;
+    /** Its checks run now. */
+    checking: boolean;
+    /** The home's language, the one it is checked in. */
+    lang: string;
+    kinds: DeciderKind[];
 }
 
 /** «Сам или агенту» (docs/plans/agent-first.md, этап 4): числа за 30 дней, малая модель. */
@@ -6750,10 +7071,18 @@ export interface AgentFirstView {
     small: {
         provider: string;
         model: string;
+        /** A decision model: its kinds go on by their own checks, it has no switch. */
+        decides?: boolean;
         check: AgentFirstCheck | null;
         /** Фразы при задачах (docs/plans/continuous-talk-b.md, Б5): малая модель на `aim` и её проверка. */
         aim: { mode: SenseAimMode; check: AgentFirstCheck | null };
     } | null;
+    /** Each model's own numbers for 30 days. A gateway before stage 0 of sense-decision-models sends none. */
+    models?: SenseModelNumbers[];
+    /** The decision model and its kinds; a gateway before stage А sends none. */
+    decider?: DeciderView;
+    /** The decision models tried beside the one in use, three at most. */
+    candidates?: BrainPick[];
 }
 
 /** Малая модель на `aim`: выключена, в тени, решает. */
@@ -7150,6 +7479,21 @@ export interface HouseholdVoice {
     role: Role;
     restrictions: Person['restrictions'];
     agent?: AgentByVoice;
+}
+
+/** What a row of «Кто может разрешать» lets through: nothing, all but the most dangerous, all. */
+export type YesAllows = 'none' | 'but_most' | 'all';
+
+/** «Кто может разрешать» (docs/plans/dangerous-yes.md): a row for each place but the window at home, which always may. */
+export interface YesFrom {
+    phone: YesAllows;
+    computer_voice: YesAllows;
+    speaker: YesAllows;
+    outside: YesAllows;
+    /** «Ставить приложения голосом». */
+    desk_by_voice: boolean;
+    /** Whether this person may change it here: an admin, at home, in the window. */
+    change: boolean;
 }
 
 export type MemoryEntityKind = 'household' | 'person' | 'pet' | 'room' | 'thing' | 'place' | 'org' | 'character';
@@ -7569,6 +7913,12 @@ export const api = {
     /** Язык дома (docs/plans/i18n.md): его читает код приложений и пульт, где человек не выбрал свой. */
     language: () => get<HouseholdLanguage>('/api/v1/language'),
     setLanguage: (language: string) => put<HouseholdLanguage>('/api/v1/language', { language }),
+    /** The home's language at the first setup: this device's choice, else what the home has (`homeLanguage`). */
+    settleLanguage: async (): Promise<void> => {
+        const { language: household, guessed } = await api.language();
+        const wanted = homeLanguage(household);
+        if (guessed || wanted !== household) await api.setLanguage(wanted);
+    },
     /** «Выход в интернет» (docs/plans/own-server.md): кто ходит напрямую, кто через свой сервер. */
     egress: () => get<EgressView>('/api/v1/egress'),
     setEgress: (change: { on?: boolean; pick?: EgressPick; homeDirect?: boolean; onDownAll?: EgressOnDownAll; mode?: EgressMode; preferred?: string | null }) =>
@@ -7606,6 +7956,11 @@ export const api = {
     voicePanel: (to: { work?: string; place?: string } = {}) => ear<{ state: VoiceView }>('POST', '/api/v1/talk/voice/panel', to),
     /** Страница полосы поверх окон говорит приложению, какого размера пилюля и есть ли что показать. */
     voiceStrip: (fit: StripFit) => ear<StripFit>('POST', '/api/v1/talk/voice/strip', fit),
+    /**
+     * Какой вопрос сейчас виден на этом экране и весь ли он (docs/plans/dangerous-yes.md): согласие голосом на самое
+     * опасное считается, только пока вопрос видно. Повторять каждые несколько секунд, `q: null` — больше не виден.
+     */
+    asksShown: (screen: string, q: string | null, whole: boolean) => ear<Record<string, never>>('POST', '/api/v1/talk/asks', { screen, q, whole }),
     setTalkInput: (input: VoiceInput) => put<VoiceInputSetting>('/api/v1/talk/input', { input }),
     // Колонка
     sessions: () => get<SessionSnapshot[]>('/api/v1/station/sessions'),
@@ -7870,6 +8225,10 @@ export const api = {
     /** The system's Accessibility question, or (`open`, a Mac) its list in System Settings. */
     trustDictation: (open: boolean) => ownCall<DictationView>('POST', '/api/v1/dictation/trust', { open }),
     lastDictation: () => ownCall<DictationLast | null>('GET', '/api/v1/dictation/last'),
+    /** «Распознать ещё раз»: a kept sound is recognised, its text goes to the clipboard. */
+    recognizeKeptDictation: (id: string) =>
+        ownCall<{ waiting: boolean; ending?: DictationEnding }>('POST', `/api/v1/dictation/kept/${encodeURIComponent(id)}/recognize`, {}),
+    deleteKeptDictation: (id: string) => ownCall<DictationView>('DELETE', `/api/v1/dictation/kept/${encodeURIComponent(id)}`),
     copyLastDictation: () => ownCall<{ copied: boolean }>('POST', '/api/v1/dictation/last/copy', {}),
     // Call notes (docs/plans/hearing-core-and-apps.md, stage 3): this computer's own gateway, as dictation. The sound,
     // the transcript and the notes stay on this machine; only the notes' model may be in the cloud.
@@ -8007,6 +8366,8 @@ export const api = {
     removePerson: (id: string) => del<void>(`/api/v1/users/${id}`),
     household: () => get<HouseholdVoice>('/api/v1/household'),
     setHousehold: (value: { role?: Role; agent?: AgentByVoice }) => put<HouseholdVoice>('/api/v1/household', value),
+    yesFrom: () => get<YesFrom>('/api/v1/household/yes'),
+    setYesFrom: (change: Partial<Omit<YesFrom, 'change'>>) => put<YesFrom>('/api/v1/household/yes', change),
     apiKeys: () => get<ApiKey[]>('/api/v1/api-keys'),
     createApiKey: (name: string, grants: string[]) => post<{ key: ApiKey; secret: string }>('/api/v1/api-keys', { name, grants }),
     revokeApiKey: (id: string) => del<void>(`/api/v1/api-keys/${id}`),
@@ -8078,6 +8439,7 @@ export const api = {
     setAgentFreedom: (agent: string, freedom: AgentFreedom) => put<OutboxSettings>('/api/v1/outbox/settings', { agent, freedom }),
     setOutboxJudge: (judge: OutboxJudge) => put<OutboxSettings>('/api/v1/outbox/settings', { judge }),
     setQuietHours: (quiet: QuietHours) => put<OutboxSettings>('/api/v1/outbox/settings', { quiet }),
+    setDoNotDisturb: (dnd: boolean) => put<OutboxSettings>('/api/v1/outbox/settings', { dnd }),
     /** «Europe/Lisbon»; empty: as on the hub itself. */
     setHomeZone: (zone: string) => put<OutboxSettings>('/api/v1/outbox/settings', { zone }),
     agentFirst: (signal?: AbortSignal) => get<AgentFirstView>('/api/v1/agent-first', signal),
@@ -8086,6 +8448,12 @@ export const api = {
     setAgentFirstSmall: (pick: { provider: string; model: string } | null) => put<AgentFirstView>('/api/v1/agent-first/small', pick ?? {}),
     /** Малая модель на фразах при задачах; «on» сначала проверяет её, до минуты, и не прошедшую не включает. */
     setAgentFirstAim: (mode: SenseAimMode) => put<AgentFirstView>('/api/v1/agent-first/aim', { mode }),
+    /** The decision model of «Чутьё» (docs/plans/sense-decision-models.md, stage А): read, chosen or taken away, checked. */
+    decider: (signal?: AbortSignal) => get<DeciderView>('/api/v1/agent-first/decider', signal),
+    setDecider: (pick: BrainPick | null) => put<DeciderView>('/api/v1/agent-first/decider', pick ?? {}),
+    checkDecider: () => post<DeciderView>('/api/v1/agent-first/decider/check'),
+    /** The decision models tried beside the one in use: asked the same questions, their answers only written. */
+    setSenseCandidates: (models: BrainPick[]) => put<AgentFirstView>('/api/v1/agent-first/candidates', { models }),
     senseNumbers: (signal?: AbortSignal) => get<SenseNumbers>('/api/v1/outbox/numbers', signal),
     // The event log of works on a computer (docs/plans/course-and-lessons.md): its export, the watch rules. A station
     // answers 503: the panel shows neither.
@@ -8197,8 +8565,9 @@ export const api = {
     clientNow: (signal?: AbortSignal) => get<ClientNowView>('/api/v1/client/now', signal),
     /** Чат и проекты (docs/plans/own-agent/home-agent.md, этапы 6 и 8). */
     talkThreads: (signal?: AbortSignal) => get<ThreadsView>('/api/v1/talk/threads', signal),
-    talkLines: (thread: string, before?: number, signal?: AbortSignal) =>
-        get<ChatPageView>(`/api/v1/talk/threads/${encodeURIComponent(thread)}/messages${before ? `?before=${before}` : ''}`, signal),
+    /** `about`: the lines about one result alone, and their answers. */
+    talkLines: (thread: string, before?: number, signal?: AbortSignal, about?: string) =>
+        get<ChatPageView>(`/api/v1/talk/threads/${encodeURIComponent(thread)}/messages?${new URLSearchParams({ ...(before ? { before: String(before) } : {}), ...(about ? { about } : {}) })}`, signal),
     createProject: (title: string, shared?: boolean) => post<ThreadView>('/api/v1/talk/threads', shared ? { title, shared } : { title }),
     updateProject: (id: string, change: { title?: string; archived?: boolean; sub?: string; workFolder?: string; shared?: boolean }) =>
         patch<ThreadView>(`/api/v1/talk/threads/${encodeURIComponent(id)}`, change),
@@ -8222,6 +8591,8 @@ export const api = {
     /** «Сделать задачей»: the phrase behind a line of a chat as a task of its own. */
     taskOfLine: (line: number) => post<{ said: string; work: string }>('/api/v1/talk/tasks', { line }),
     taskTalk: (id: string, before?: number, signal?: AbortSignal) => get<TaskTalkView>(`${taskPath(id)}/messages${queryOf({ before })}`, signal),
+    /** The row of a run's task, read again at `work.doing`. */
+    workRow: (work: string, signal?: AbortSignal) => get<TaskRow>(`/api/v1/talk/works/${encodeURIComponent(work)}/row`, signal),
     /** The path of a screen run with its steps. */
     runPath: (work: string, signal?: AbortSignal) => get<RunPath>(`/api/v1/talk/works/${encodeURIComponent(work)}/path`, signal),
     /** «Передать агенту»: the words of a quick answer go to the task's agent. */
@@ -8239,6 +8610,14 @@ export const api = {
     result: (id: string, version?: number, signal?: AbortSignal) => get<ResultOpened>(`${resultPath(id)}${queryOf({ version })}`, signal),
     /** «В результаты»: a line of a chat kept as a result. */
     keepResult: (line: number) => post<ResultView>('/api/v1/talk/results', { line }),
+    /** A file of the home's folders as a result, for marks on it. */
+    resultOf: (address: string) => post<ResultView>('/api/v1/talk/results', { address }),
+    /** «В результаты» of a thing shown in the chat: it stands in «Основное» from now on. */
+    keepShown: (result: string) => post<ResultView>('/api/v1/talk/results', { result }),
+    /** «Показать снимок»: the thing stands under its answer now. */
+    lineShow: (line: number, id: string) => post<ChatLineView>(`/api/v1/talk/messages/${line}/show`, { id }),
+    shownRoom: (signal?: AbortSignal) => get<ShownRoomView>('/api/v1/talk/results/room', signal),
+    setShownRoom: (gb: number) => put<ShownRoomView>('/api/v1/talk/results/room', { gb }),
     resultRename: (id: string, title: string) => patch<ResultView>(resultPath(id), { title }),
     resultRemove: (id: string) => del<ResultView>(resultPath(id)),
     resultBack: (id: string) => post<ResultView>(`${resultPath(id)}/back`),
@@ -8246,6 +8625,10 @@ export const api = {
     /** «Обновить»: the tool of a connection's window is asked again; a fresh answer is a new version. */
     resultRefresh: (id: string) => post<ResultView>(`${resultPath(id)}/refresh`),
     resultRestore: (id: string, version: number) => post<ResultView>(`${resultPath(id)}/restore`, { version }),
+    /** «Заменить в папке», with the others of its task named; `anyway`: over what the person changed there meanwhile. */
+    resultPut: (id: string, version: number, others: string[] = [], anyway = false) => post<ResultPut>(`${resultPath(id)}/put`, { version, with: others, anyway }),
+    resultBeside: (id: string, version: number, others: string[] = []) => post<ResultPut>(`${resultPath(id)}/beside`, { version, with: others }),
+    resultUnput: (id: string) => post<ResultPut>(`${resultPath(id)}/unput`),
     resultText: (id: string, version: number, head: boolean, signal?: AbortSignal) => get<ReadView>(`${resultPath(id)}/text${queryOf({ version, head })}`, signal),
     resultMedia: (id: string, version: number, signal?: AbortSignal) => get<MediaLink>(`${resultPath(id)}/media${queryOf({ version })}`, signal),
     /**
@@ -8267,6 +8650,12 @@ export const api = {
         post<{ answer?: ChatOfferAnswer }>(`/api/v1/talk/offers/${line}`, answer),
     /** Файлы, что ждут отправки, по id: брошенные на окно приложения (`talk.dropped`). */
     heldFiles: (ids: string[]) => get<HeldFile[]>(`/api/v1/talk/files?${new URLSearchParams({ ids: ids.join(',') })}`),
+    /** A frame of a held film the hub cannot cut itself. */
+    giveFrame: (id: string, at: number, shot: Blob) => sendBytes<{ kept: boolean }>(`/api/v1/talk/files/${encodeURIComponent(id)}/frame?at=${at}`, shot, () => undefined),
+    /** Whether the system's window to pick files opens here: the app's window on the hub's own computer. */
+    filesRoom: () => get<{ room: number | null; pick: boolean }>('/api/v1/talk/files/room'),
+    /** That window: the picked files are held by their paths, nothing is uploaded. */
+    pickFiles: () => post<{ held: HeldFile[]; noRoom: boolean }>('/api/v1/talk/files/pick'),
     /** Крестик значка: файл уходит из места ожидания. */
     forgetHeldFile: (id: string) => del<{ removed: string }>(`/api/v1/talk/files/${encodeURIComponent(id)}`),
     /** What the panel shows now, a project, a task, a result, a regular task: the app's ear says its phrases there. */
@@ -8339,6 +8728,9 @@ export const api = {
     removeProvider: (id: string) => del<void>(`/api/v1/brain/providers/${encodeURIComponent(id)}`),
     checkProvider: (id: string, model?: string) => post<ProviderCheck>(`/api/v1/brain/providers/${encodeURIComponent(id)}/check`, model ? { model } : {}),
     providerModels: (id: string) => post<{ models: string[] }>(`/api/v1/brain/providers/${encodeURIComponent(id)}/models`),
+    /** A provider's decision models named by hand, the whole list: a model server tells a decision model from no other. */
+    setDecisionModels: (id: string, models: string[]) =>
+        put<ProviderView>(`/api/v1/brain/providers/${encodeURIComponent(id)}/decision-models`, { models }),
     /**
      * Вход провайдера. DuoWave берёт ещё `invite` — код приглашения (шлюз запомнит его до удачного входа) и `client` —
      * имя устройства для ключа; без них шлюз возьмёт запомненный код и имя компьютера.
@@ -8535,8 +8927,8 @@ export const api = {
         return get<WorkView[]>(`/api/v1/works${text ? `?${text}` : ''}`, signal);
     },
     /** Ответ на вопрос работы кнопкой — тот же, что голосом. Ничего не спрашивает — 409. */
-    workAnswer: (id: string, answer: WorkAnswer, to?: string) =>
-        post<{ said: string }>(`/api/v1/works/${encodeURIComponent(id)}/do`, { action: 'answer', answer, to }),
+    workAnswer: (id: string, answer: WorkAnswer, q?: string) =>
+        post<{ said: string }>(`/api/v1/works/${encodeURIComponent(id)}/do`, { action: 'answer', answer, q }),
     /** «Передать…»: кому можно передать работу сейчас. */
     workTakers: (id: string, signal?: AbortSignal) => get<{ takers: WorkTaker[] }>(`/api/v1/works/${encodeURIComponent(id)}/hand`, signal),
     /** Передать работу системе или агенту: новая работа получает задачу и что уже сделано, эта останавливается. */
@@ -8547,8 +8939,8 @@ export const api = {
     /** «Сохранить в Документы» of a file a work made: a copy goes to Documents, `saved` is its path there. */
     workKeepFile: (id: string, file: string) =>
         post<{ said: string; saved: string; name?: string }>(`/api/v1/works/${encodeURIComponent(id)}/do`, { action: 'keep-file', file }),
-    workReply: (id: string, reply: { choice: number } | { text: string }) =>
-        post<{ said: string }>(`/api/v1/works/${encodeURIComponent(id)}/do`, { action: 'answer', answer: 'choice' in reply ? 'choice' : 'free', ...reply }),
+    workReply: (id: string, reply: { choice: number } | { text: string }, q?: string) =>
+        post<{ said: string }>(`/api/v1/works/${encodeURIComponent(id)}/do`, { action: 'answer', answer: 'choice' in reply ? 'choice' : 'free', ...reply, q }),
     /** Наборы моделей для работ: все, свои и набор дома. */
     workSets: (signal?: AbortSignal) => get<SetsView>('/api/v1/work-sets', signal),
     setWorkSets: (sets: { default?: string; own: ModelSet[] }) => put<SetsView>('/api/v1/work-sets', sets),
@@ -8591,16 +8983,20 @@ export const api = {
         post<{ said: string; work: WorkView }>(`/api/v1/work-folders/${encodeURIComponent(folder)}/start`, work),
     /** Агенты: Claude Code и поставленные карточки — найден ли, версия, вошёл ли. */
     harnesses: (signal?: AbortSignal) => get<{ harnesses: HarnessView[] }>('/api/v1/harnesses', signal),
-    /** Плагин DuoWave для Claude Code: записан заново, с командами поставить и убрать. */
-    claudePlugin: () => get<ClaudePluginView>('/api/v1/work-systems/claude-code/plugin'),
+    /** DuoWave's plugin for a program whose sessions a person begins by hand: written anew, with its commands. */
+    sessionPlugin: (id: string) => get<SessionPluginView>(`/api/v1/work-systems/${encodeURIComponent(id)}/plugin`),
     /** Поставить или убрать плагин: шлюз выполняет обе команды сам (решение 12 плана onboarding-computer). */
-    claudePluginRun: (action: 'install' | 'remove' | 'update') => post<{ done: boolean; output?: string }>(`/api/v1/work-systems/claude-code/plugin/${action}`),
+    sessionPluginRun: (id: string, action: 'install' | 'remove' | 'update') =>
+        post<{ done: boolean; output?: string }>(`/api/v1/work-systems/${encodeURIComponent(id)}/plugin/${action}`),
     /** Системы работ: наша, Claude Code в терминале, bb, T3 Code и системы карточек. */
     workSystems: (signal?: AbortSignal) => get<{ systems: WorkSystemView[] }>('/api/v1/work-systems', signal),
     workSystemsSetup: (signal?: AbortSignal) => get<WorkSystemsSetup>('/api/v1/work-systems/setup', signal),
     setWorkSystemsSetup: (setup: WorkSystemsSetup) => put<WorkSystemsSetup>('/api/v1/work-systems/setup', setup),
     assignWorkSystem: (id: string, mode: AssignMode) =>
         put<WorkSystemsSetup>(`/api/v1/work-systems/${encodeURIComponent(id)}/assign`, { mode }),
+    /** «Открыть вход»: the agent's own sign-in in a terminal of the home's computer. The person signs in there. */
+    signinNow: (id: string, signal?: AbortSignal) => get<SigninNow>(`/api/v1/harnesses/${encodeURIComponent(id)}/signin`, signal),
+    openSignin: (id: string) => post<{ opened: boolean }>(`/api/v1/harnesses/${encodeURIComponent(id)}/signin`),
     setClaudeCode: (change: ClaudeCodeChange) => put<HarnessView>('/api/v1/harnesses/claude-code', change),
     /** Где программа агента карточки; пусто — искать по имени. */
     setAgentPath: (id: string, path: string) => put<HarnessView>(`/api/v1/harnesses/${encodeURIComponent(id)}`, { path }),
@@ -8880,6 +9276,8 @@ export type InstallApi = ReturnType<typeof installApi>;
 /** Язык дома на шлюзе: `null` — не задан (пульт берёт язык системы). */
 export interface HouseholdLanguage {
     language: string | null;
+    /** A new home's language taken from the computer, settled by nobody yet: the first setup sets it, the same too. */
+    guessed?: boolean;
     /** Языки, на которых дом может говорить: ru и en первыми, потом пакеты речи с нашего сервера. */
     speech?: SpeechLanguage[];
 }

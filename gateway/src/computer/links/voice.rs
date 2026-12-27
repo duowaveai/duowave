@@ -18,7 +18,8 @@ use crate::models::{
 };
 use crate::platform::http::ApiError;
 use crate::settings::definitions::VoiceRecipe;
-use crate::speech::tts::own_speech::SpeechRoute;
+use crate::speech::tts::managed::{Kit, ManagedTts};
+use crate::speech::tts::own_speech::{SpeechRoute, StandIn};
 use crate::speech::{voice_service, VoiceService};
 use crate::voice_lab::clone_engines::spec;
 use crate::voice_lab::jobs::JobRunState;
@@ -77,6 +78,49 @@ impl Voice for ShopVoice {
 
     fn cloud_speaks(&self) -> bool {
         self.0.cloud_speaks()
+    }
+}
+
+/// How long the simple voices' server is kept up after it stood in for a cloned one.
+const LENT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// How long a phrase waits for the simple voices' server on its way up.
+const COMES_IN: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Who speaks when a cloned voice is stuck, starting or broken (speech's `StandIn`): a simple voice that is here, like
+/// the one who answers now, and the app's own server for it.
+pub struct SimpleVoice {
+    pub models: Arc<crate::models::ModelsService>,
+    pub voices: Arc<crate::characters::voices::CharacterVoices>,
+    pub characters: std::sync::Weak<crate::characters::CharactersService>,
+    pub server: Option<Arc<ManagedTts>>,
+}
+
+impl StandIn for SimpleVoice {
+    fn voice(&self, text: &str) -> Option<(String, String)> {
+        let character =
+            self.models.chosen_voice().and_then(|chosen| self.characters.upgrade()?.of_voice(&chosen.model_id));
+        let card = self.voices.stand_in(character.as_ref(), Some(text))?;
+        let model = card.split('/').next().unwrap_or(&card);
+        let mut asked = Map::new();
+        asked.insert("modelId".into(), model.into());
+        asked.insert("voiceId".into(), card.as_str().into());
+        let (chosen, _) = self.models.stored_voice(&asked)?;
+        let served = |server: &Arc<ManagedTts>| server.installed_for(Kit::for_engine(&chosen.engine));
+        self.server.as_ref().is_none_or(served).then_some((chosen.engine, chosen.voice))
+    }
+
+    fn wake(&self) {
+        if let Some(server) = &self.server {
+            server.lend(LENT);
+        }
+    }
+
+    fn coming(&self) -> BoxFuture<'static, ()> {
+        match self.server.clone() {
+            Some(server) => server.coming(COMES_IN).boxed(),
+            None => async {}.boxed(),
+        }
     }
 }
 

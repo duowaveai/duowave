@@ -87,6 +87,7 @@
   "too_often": "Zu oft",
   "you_skipped_such": "Sie haben solche Nachrichten übersprungen",
   "sense_decided": "„Sense“ hat entschieden",
+  "was_not_heard": "Wurde nicht gehört, steht im Chat",
   "delayed_command_can": "Einen verzögerten Befehl kann man nur abbrechen.",
   "no_new_decisions": "Keine neuen Entscheidungen im Protokoll.",
   "sense": "Sense",
@@ -120,5 +121,9 @@
   "no_small_model": "Für Sense ist kein kleines Modell gewählt.",
   "only_this_computer": "Die Bot-Nachrichten dieses Computers liest nur sein eigenes Zuhause.",
   "not_now_why": "nicht jetzt: {why}",
-  "computer_is_asleep": "Der Computer schläft. Ich erledige es, wenn er aufwacht."
+  "computer_is_asleep": "Der Computer schläft. Ich erledige es, wenn er aufwacht.",
+  "not_a_decision_model": "„{model}“ ist kein Entscheidungsmodell.",
+  "too_many_candidates": "Es lassen sich höchstens {max} Modelle vergleichen.",
+  "no_decision_model": "Es ist kein Entscheidungsmodell gewählt.",
+  "decider_has_no_switch": "Ein Entscheidungsmodell schaltet sich von selbst ein, sobald es die Prüfung besteht."
 }

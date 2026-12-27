@@ -82,7 +82,8 @@ impl TalkLayer {
             plan.total += 1;
         }
         plan.at = now_ms();
-        let mut question = Question::new(head.clone(), u64::MAX, Kind::Permission);
+        let mut question =
+            Question::new(head.clone(), u64::MAX, Kind::Permission).risky(Some(crate::core::danger::Danger::Outside));
         question.sheet = Some(sheet);
         super::gates::hold(&mut question, Some(&plan), super::gates::PUBLISH, None);
         let Some(changed) = self.works.update(&work.id, |work| {

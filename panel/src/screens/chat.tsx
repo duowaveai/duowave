@@ -24,6 +24,7 @@ import {
     ClientCardView,
     DraftView,
     RequestView,
+    ResultView,
     ShownCardView,
     TaskStep,
     TaskTalkView,
@@ -48,22 +49,26 @@ import { panelMedia } from '../cards/media';
 import { CardMediaContext, CardParts } from '../cards/parts';
 import { ResultLine, TimerLine, fitsInline } from '../cards/line-card';
 import { foundInChat, useSought } from '../chat/focus';
-import { answeredAfter, columnOf, metaOf, namedAnswers, newestWaitingQuestion, requestOf, saidOf, stepLinesOf, type AnswerGroup, type MetaView, type SaidMark, type StepLine } from '../chat/lines';
+import { answeredAfter, columnOf, metaOf, namedAnswers, newestWaitingQuestion, requestOf, saidOf, standsAbove, stepLinesOf, type AnswerGroup, type MetaView, type SaidMark, type StepLine } from '../chat/lines';
 import { whoOf } from '../chat/who';
-import { useOpenResult, useOpenTask, type OpenResult } from '../chat/open';
+import { useMarkFile, useOpenResult, useOpenTask, type OpenResult } from '../chat/open';
 import { intoKeyField, noteTalkChange, noteWorksShown, offerKeyField, onPhone, placeKey, taskLooked, useNarrow, useTalkAt, useTalkVersion } from '../chat/state';
 import { chipsOf, countOf, endsToRead, foldAt, linesAbout, onlyAFile, rowsOf, runsAbout, saidByAgent, type TaskItem, withSteps } from '../chat/task';
 import { workLookOf, workPlacesOf, type WorkBody, type WorkCardView, type WorkLook, type WorkPlace, type WorkSaid } from '../chat/work';
-import { Pending, sendLine, usePending } from '../chat/send';
-import { addDropped, addFiles, answerChip, chipsReady, onDropped, removeChip, takeChips, useChips, waiting, type Chip as FileChipView } from '../chat/attach';
+import { Pending, sendLine, stopAnswer, usePending } from '../chat/send';
+import { addDropped, addFiles, answerChip, chipsReady, onDropped, pickFiles, readyToPick, removeChip, takeChips, useChips, waiting, type Chip as FileChipView } from '../chat/attach';
 import { FileThumb } from '../kit/file-thumb';
 import { locale, tr } from '../i18n';
 import { Aside, Line, LineInput } from '../kit/frame';
-import { KAgent, KCheck, KChevron, KChevronDown, KClock, KClose, KCloud, KCode, KCopy, KDots, KDown, KEdit, KExternal, KHistory, KHome, KList, KMic, KPause, KPhone, KPin, KPlus, KSave, KSend, KStop, KTasks, KWarn, type KIcon, type KIconProps } from '../kit/icons';
+import { KAgent, KCheck, KChevron, KChevronDown, KClock, KClose, KCloud, KCode, KComputer, KCopy, KDots, KDown, KDownload, KEdit, KExternal, KHistory, KHome, KList, KMic, KPause, KPhone, KPin, KPlus, KSave, KSend, KSpeaker, KSpot, KStop, KTasks, KWarn, type KIcon, type KIconProps } from '../kit/icons';
 import { Button, CardActions, CardHead, Card, Chip, IconButton, Note, Stage } from '../kit/parts';
 import { usePoll } from '../poll';
 import { recordingSupport } from '../recorder';
+import { OwnFiles } from '../results/own-file';
 import { AboutChip, ResultChips } from '../results/parts';
+import { saveResult } from '../results/save';
+import { ShownThings, standsLarge, Unshown } from '../results/shown';
+import { GoingMarks, SaidMarks } from '../marks/said';
 import { usePanel } from '../shell/context';
 import { useDevMode } from '../shell/dev';
 import { deskKeyOf, type DeskKey } from '../shell/desk-repair';
@@ -88,12 +93,15 @@ import { CharacterMark } from '../face/mark';
 import { McpView, McpViewGone } from '../mcp-view/view';
 import { PinnedNote, pinToDesk } from './pinned-card';
 import { RunPathCard } from './run-path';
+import { LiveLine } from './live-line';
+import { WaitingMarks, type LineMarks } from './marks';
 import { TaskInChat } from './task-row';
 import { seconds } from './trip';
 import { StepsWindow } from './work-course';
 import '../kit/areas/chat.css';
 import '../kit/areas/tasks.css';
 import '../kit/areas/results.css';
+import '../kit/areas/marks.css';
 // What is left of the old chat stylesheet styles other files (the former shell's places, «Сейчас»): see its header.
 import '../ui/chat.css';
 
@@ -185,12 +193,9 @@ interface TalkPage {
 }
 
 const readPage = (thread: string, task: string | undefined, about?: string, before?: number, signal?: AbortSignal): Promise<TalkPage> =>
-    about && !task
-        ? // A result kept from the chat has no task yet: the first words about it begin one.
-          Promise.resolve({ lines: [], steps: [], more: false, kept: true, project: thread === GENERAL ? undefined : thread })
-        : task
+    task
         ? api.taskTalk(task, before, signal).then((talk) => ({ lines: talk.lines.map(saidByAgent), steps: talk.steps, more: talk.more, kept: talk.kept, project: thread === GENERAL ? undefined : thread, talk }))
-        : api.talkLines(thread, before, signal).then((page) => ({ lines: page.lines, steps: [], more: page.more, kept: page.kept, project: page.thread.kind === 'project' ? thread : undefined }));
+        : api.talkLines(thread, before, signal, about).then((page) => ({ lines: page.lines, steps: [], more: page.more, kept: page.kept, project: page.thread.kind === 'project' ? thread : undefined }));
 
 /** When the last thing an item of the column draws was: the next day's chip compares with it. */
 const lastOf = (item: TaskItem): number => {
@@ -277,16 +282,31 @@ export function Conversation({
                 .catch((error) => !signal.aborted && setProblem(problemOf(error))),
     });
     const waiting = usePending({ thread: page?.project, task });
-    const pending = about ? waiting.filter((item) => item.about?.result === about) : waiting;
+    const pending = about ? waiting.filter((item) => item.about?.result === about || item.marks?.some(({ draft }) => draft.result === about)) : waiting;
     const read = [...older.lines.filter((line) => !page?.lines.some((known) => known.id === line.id)), ...(page?.lines ?? [])];
-    const lines = about ? linesAbout(read, about) : read;
+    // Of a talk with no task the hub has given only what is about it.
+    const lines = about && task ? linesAbout(read, about) : read;
     // Набранное уходит, когда шлюз записал ту же фразу.
     // A phrase sent again by «Ответить быстро» has its line already: it goes when the answer is written.
-    const shown = pending.filter((item) =>
-        item.again
-            ? !lines.some((line) => line.who !== 'person' && line.at >= item.at)
-            : !lines.some((line) => line.who === 'person' && line.text === item.text && line.at >= item.at - 60_000),
-    );
+    const lineOf = (item: Pending) =>
+        lines.find((line) =>
+            item.again
+                ? line.who !== 'person' && line.at >= item.at
+                : line.who === 'person' && (item.marks ? !!line.marks && (line.general ?? '') === item.text : line.text === item.text) && line.at >= item.at - 60_000,
+        );
+    const shown = pending.filter((item) => !lineOf(item));
+    // A phrase whose answer is longer in the making stays above those sent after it, also when they are forgotten here:
+    // `above` their line, one the hub wrote `since` the phrase was sent (the same words may stand higher up already).
+    const places = useRef(new Map<number, { since: number; above?: number }>());
+    for (const item of page ? shown : []) {
+        const place = places.current.get(item.key) ?? { since: Math.max(0, ...lines.map((line) => line.id)) };
+        places.current.set(item.key, place);
+        const written = (later: Pending) => {
+            const line = later.again ? undefined : lineOf(later);
+            return line && line.id > place.since ? line.id : undefined;
+        };
+        if (!item.again) place.above ??= standsAbove(item, pending, written);
+    }
     const loadOlder = () => {
         const first = read[0];
         if (!first) return;
@@ -424,6 +444,27 @@ export function Conversation({
     const cut = unfolded ? 0 : foldable;
     const opened = openedWith.current;
     const fresh = (id: number) => opened !== null && id > opened;
+    const seen = laid.slice(cut);
+    const standing = new Set(seen.flatMap((item) => (item.kind === 'steps' ? [] : [item.line.id])));
+    const placeOf = (item: Pending) => {
+        const line = places.current.get(item.key)?.above;
+        return line !== undefined && standing.has(line) ? line : undefined;
+    };
+    const drawn = (item: Pending) => <PendingLines key={`p${item.key}`} item={item} here={!!about} />;
+    // One list: a phrase that gets its place above a line moves there as it is, and its words do not begin anew.
+    const rows = seen.flatMap((item, at) => {
+        const line = item.kind === 'steps' ? null : item.line;
+        const when = line?.at ?? (item as { at: number }).at;
+        const before = at > 0 ? lastOf(laid[cut + at - 1]) : null;
+        const newDay = dayOf(when) !== (before ? dayOf(before) : null) && line?.card?.kind !== 'day';
+        return [
+            ...shown.filter((one) => line && placeOf(one) === line.id).map(drawn),
+            <Fragment key={line?.id ?? `s${when}`}>
+                {newDay && <DayMark at={when} />}
+                {item.kind === 'steps' ? <Steps steps={item.steps} /> : item.kind === 'answer' ? <Answer group={item} where={where} /> : <Said line={item.line} where={where} answered={answered.has(item.line.id)} />}
+            </Fragment>,
+        ];
+    });
     const column = page && (
         <div class="k-chat-lines is-bubbles" role="log" aria-live="polite" ref={headed ? undefined : content}>
             {more && !cut && (
@@ -436,22 +477,7 @@ export function Conversation({
             {!page.kept && <Note>{t.notKept}</Note>}
             {lines.length === 0 && shown.length === 0 && (empty ?? <EmptyChat />)}
             {foldable > 0 && <Fold open={unfolded} held={more ? null : countOf(laid.slice(0, foldable))} onFold={() => setUnfolded(!unfolded)} />}
-            {laid.slice(cut).map((item, at) => {
-                const line = item.kind === 'steps' ? null : item.line;
-                const when = line?.at ?? (item as { at: number }).at;
-                const before = at > 0 ? lastOf(laid[cut + at - 1]) : null;
-                const newDay = dayOf(when) !== (before ? dayOf(before) : null) && line?.card?.kind !== 'day';
-                return (
-                    <Fragment key={line?.id ?? `s${when}`}>
-                        {newDay && <DayMark at={when} />}
-                        {item.kind === 'steps' ? <Steps steps={item.steps} /> : item.kind === 'answer' ? <Answer group={item} where={where} /> : <Said line={item.line} where={where} answered={answered.has(item.line.id)} />}
-                    </Fragment>
-                );
-            })}
-            {about && page.talk && <TaskAsk talk={page.talk} where={where} />}
-            {shown.map((item) => (
-                <PendingLines key={`p${item.key}`} item={item} here={!!about} />
-            ))}
+            {[...rows, about && page.talk && <TaskAsk key="ask" talk={page.talk} where={where} />, ...shown.filter((item) => placeOf(item) === undefined).map(drawn)]}
         </div>
     );
     return (
@@ -477,7 +503,7 @@ export function Conversation({
             </div>
             {pinned?.card?.kind === 'sheet' && (
                 <div class="k-chat-pinned" data-work={pinned.card.work} data-sheet="">
-                    <AskSheet card={pinned.card} pinned />
+                    <AskSheet card={pinned.card} task={pinned.task} pinned />
                 </div>
             )}
         </FreshLines.Provider>
@@ -519,7 +545,7 @@ function TaskAsk({ talk, where }: { talk: TaskTalkView; where: Where }) {
     if (sheet)
         return (
             <div class="k-tk-ask" data-work={sheet.work} data-sheet="">
-                <AskSheet card={sheet} />
+                <AskSheet card={sheet} task={talk.sheet?.task ?? talk.card.task} />
             </div>
         );
     const card: WorkCardView = { kind: 'work', work: talk.card.from.id, title: talk.card.title, then: 'working', folded: false, card: talk.card, draft: talk.draft, placed: talk.placed };
@@ -586,21 +612,27 @@ function SaidHead({ by }: { by?: string }) {
 }
 
 /**
- * How a phrase came in, as a mark at the end of its words (the owner's choice of 16.12): a microphone, a phone or
- * Telegram's plane, and the room a speaker stands in. The words are for a hover and a screen reader only.
+ * Where a phrase came from, as a small picture at the end of its words (the owner, 28.12): the speaker, the computer or
+ * its microphone, the phone, Telegram's plane. Its words come on hover, and on a phone or a press they open beside it.
  */
 function SaidTag({ said }: { said: SaidMark }) {
     const t = tr.chat;
-    const Icon = said.t === 'phone' ? KPhone : said.t === 'telegram' ? KPlane : KMic;
-    const place = said.t === 'voice' ? said.place : undefined;
-    const words = said.t === 'voice' ? t.saidVoice : said.t === 'phone' ? t.saidPhone : t.saidTelegram;
+    const [open, setOpen] = useState(false);
+    const Icon = said.device === 'speaker' ? KSpeaker : said.device === 'phone' ? KPhone : said.device === 'telegram' ? KPlane : said.aloud ? KMic : KComputer;
+    const words = saidWords(said);
     return (
-        <span class="k-chat-said-tag" title={place ? t.saidVoiceAt(place) : words}>
-            <Icon size={12} />
-            <span class="k-hide">{words}</span>
-            {place && <span>{place}</span>}
-        </span>
+        <button type="button" class="k-chat-said-tag" title={words} aria-label={words} onClick={() => setOpen(!open)}>
+            <Icon size={13} />
+            {open && <span aria-hidden="true">{words}</span>}
+        </button>
     );
+
+    function saidWords({ device, aloud, place }: SaidMark): string {
+        if (device === 'speaker') return place && place !== t.speaker ? t.saidSpeakerAt(place) : t.saidSpeaker;
+        if (device === 'telegram') return t.saidTelegram;
+        if (device === 'phone') return aloud ? t.saidPhone : t.typedPhone;
+        return aloud ? t.saidComputer : t.typedComputer;
+    }
 }
 
 /**
@@ -633,6 +665,7 @@ function Person({
     time,
     went,
     about,
+    marks,
     more,
 }: {
     text: string;
@@ -643,6 +676,8 @@ function Person({
     time?: string;
     went?: ChatLineView['went'];
     about?: ComponentChildren;
+    /** The marks that went with it (marks/said.tsx). */
+    marks?: ComponentChildren;
     more?: MoreView;
 }) {
     const press = (event: MouseEvent) => {
@@ -653,13 +688,15 @@ function Person({
         <div class={`k-chat-msg is-person${pending ? ' is-pending' : ''}`}>
             {more?.button}
             <div class="k-chat-msg-body is-end">
-                {(text || said || by || about) && (
+                {(text || said || by || about || marks) && (
                     <div class="k-chat-bub" onClick={press}>
                         <SaidHead by={by} />
                         {about}
-                        {(text || said) && (
+                        {text && marks && <p class="k-chat-words">{text}</p>}
+                        {marks}
+                        {(marks ? said || went : text || said) && (
                             <p class="k-chat-words">
-                                {text}
+                                {!marks && text}
                                 {said && <SaidTag said={said} />}
                                 {went && <WentTag went={went} />}
                             </p>
@@ -886,6 +923,26 @@ function keepItem(line: ChatLineView, where: Where, say: (words: string) => void
     return { icon: KSave, title: t.keep, sub: sub ?? t.keepSub, run: keep };
 }
 
+/** What is done with a thing the answer shows: kept in «Основное», saved. `named`: there are several. */
+function shownItems(result: ResultView, named: boolean, say: (words: string) => void): MoreItem[] {
+    const t = tr.results;
+    const trouble = (error: unknown) => say(problemOf(error));
+    const sub = named ? result.title : undefined;
+    const items: MoreItem[] = [];
+    const keep = () =>
+        void api
+            .keepShown(result.id)
+            .then(() => {
+                say(t.kept);
+                noteTalkChange('talk.changed');
+            })
+            .catch(trouble);
+    const save = () => void saveResult(result).then((said) => said && say(said)).catch(trouble);
+    if (result.shown) items.push({ icon: KSave, title: t.keep, sub: sub ?? t.keepShownSub, run: keep });
+    if (result.kind === 'file' && result.file?.there) items.push({ icon: KDownload, title: t.save, sub, run: save });
+    return items;
+}
+
 function wordItems(line: ChatLineView, words: string, say: (words: string) => void): MoreItem[] {
     const items: MoreItem[] = [];
     const make = () =>
@@ -1055,7 +1112,7 @@ function Answer({ group, where }: { group: AnswerGroup; where: Where }) {
     // A private answer: the chat has its line, and this page the words while it is open (chat/private.ts).
     const here = alone || group.sheet ? undefined : shownHere(line.request);
     const own = alone ? (line.card?.kind === 'result' ? line.card.text || line.text : line.text) : run?.answer || line.text;
-    const words = group.sheet ? '' : (here ?? own);
+    const words = group.sheet ? '' : (here?.words ?? own);
     // A task of this chat has one row here (docs/plans/task-threads.md, section 3): its other lines say only their own.
     const task = work?.row;
     // A screen run's first line has the run's path in the row's place (docs/plans/screen-path.md).
@@ -1072,7 +1129,8 @@ function Answer({ group, where }: { group: AnswerGroup; where: Where }) {
     // An agent's card that only hands a file over gives way to the file's own chip.
     const filed = !!item?.shown && onlyAFile(item.shown.parts) && made.some((result) => result.kind === 'file' || result.kind === 'page');
     const body = holds?.body ? { ...holds.body, shown: holds.body.shown && !filed } : null;
-    const chips = chipsOf(made, { card: body?.shown, draft: body?.draft ? work?.draft?.id : undefined });
+    const things = group.sheet ? [] : [...(line.results ?? []), ...(here?.things ?? [])];
+    const chips = chipsOf(made.filter((one) => !things.some((thing) => thing.id === one.id)), { card: body?.shown, draft: body?.draft ? work?.draft?.id : undefined });
     const holdsUnder = !!work && !!body && standsUnder(work, body);
     const inline = group.inline?.card?.kind === 'result' ? group.inline.card : undefined;
     const under = group.under.filter((entry) => entry !== line || alone);
@@ -1088,14 +1146,18 @@ function Answer({ group, where }: { group: AnswerGroup; where: Where }) {
     };
     // «Поправить»: the question waits in the line; on a phone it is short, so it fits the field.
     const fix = () => talkBoxes.get(placeKey(placeOf(where)))?.ask(small ? t.fixHintShort : t.fixHint(item?.title ?? work?.title ?? ''));
+    // A card's button says its words here, as if they were typed.
+    const say = (phrase: string) => void sendLine(phrase, placeOf(where));
     const owner = can('plugins.manage') && sessionStore.get()?.role === 'admin';
     const items: MoreItem[] = [];
     if (request) items.push({ icon: KHistory, title: t.workSteps, sub: t.stepsOfAnswerSub, run: () => setSteps(true) });
     else if (workId) items.push({ icon: KHistory, title: t.workSteps, sub: t.workStepsSub, run: all });
     // A card kept is kept by its own line; an answer with no card, by its words.
     const cards = [group.inline, ...group.under].filter((entry): entry is ChatLineView => entry?.card?.kind === 'result');
+    // What is seen comes first: its «В результаты» is the one meant, the words' own stands after it.
+    for (const thing of things) items.push(...shownItems(thing, things.length > 1, setSaid));
     if (cards.length > 0) for (const entry of cards) items.push(keepItem(entry, where, setSaid, cards.length > 1 && entry.card?.kind === 'result' ? entry.card.title : undefined));
-    else if (line.text && !group.sheet) items.push(keepItem(line, where, setSaid));
+    else if (line.text && !group.sheet) items.push(keepItem(line, where, setSaid, things.length > 0 && !line.kept ? tr.results.keepWords : undefined));
     items.push(...wordItems(line, words, setSaid));
     if (workId && can('settings.edit')) items.push({ icon: KAgent, title: t.openWork, run: () => panel.go('works', workId) });
     if (workId && owner) items.push({ icon: KList, title: t.journal, sub: t.journalSub, only: t.forOwner, run: () => panel.openItem('works', workId, 'journal') });
@@ -1116,8 +1178,8 @@ function Answer({ group, where }: { group: AnswerGroup; where: Where }) {
     const metaLine = group.correction ?? line;
     const meta = <Meta line={line} at={metaLine.at} named={where.named?.has(line.id)} onPress={more.open} more={more.button} />;
     const opened = steps && request && <AnswerSteps request={request} onClose={() => setSteps(false)} onAll={all} />;
-    const bubble = !!words || !!inline || !!row || !!task || !!path || chips.length > 0 || (!!work && !!body && hasInside(work, body));
-    const wide = under.length > 0 || holdsUnder || !!opened || !!task || !!path;
+    const bubble = !!words || !!inline || !!row || !!task || !!path || chips.length > 0 || things.length > 0 || !!line.unshown || !!line.off || (!!work && !!body && hasInside(work, body));
+    const wide = under.length > 0 || holdsUnder || !!opened || !!task || !!path || standsLarge(things);
     if (group.sheet && !bubble && !holdsUnder) return <SheetLine line={group.sheet} where={where} alone />;
     return (
         <>
@@ -1126,12 +1188,16 @@ function Answer({ group, where }: { group: AnswerGroup; where: Where }) {
                     <Bubble wide={wide}>
                         {words && <Words text={words} reveal={fresh ? 'new' : undefined} />}
                         {here && <p class="k-chat-only">{t.onlyNow}</p>}
-                        {inline && <ResultLine card={inline} place="inline" />}
+                        {inline && <ResultLine card={inline} place="inline" onPhrase={say} />}
                         {row && rowCard && <WorkRow card={rowCard} look={row} where={where} />}
-                        {path && <RunPathCard line={path} row={task} current={!!work && panel.link.query.task === path.task} onOpen={work ? () => openTask(path.task) : undefined} />}
+                        {path && <RunPathCard line={path} row={task} current={!!work && panel.link.query.task === path.task} onOpen={work ? () => openTask(path.task) : undefined} open={where.openResult} />}
                         {task && !path && <TaskInChat row={task} current={panel.link.query.task === task.id} onOpen={() => openTask(task.id)} />}
                         {work && body && <WorkHolds card={work} body={body} place="inside" where={where} />}
                         <ResultChips results={chips} open={where.openResult} />
+                        <OwnFiles results={chips} />
+                        <ShownThings results={things} open={where.openResult} />
+                        <Unshown line={line} />
+                        {line.off && <OffProgram system={line.off.id} title={line.off.title} />}
                         {!group.correction && meta}
                         {!group.correction && opened}
                     </Bubble>
@@ -1155,7 +1221,7 @@ function Answer({ group, where }: { group: AnswerGroup; where: Where }) {
                     entry.card?.kind === 'timer' ? (
                         <TimerLine key={entry.id} card={entry.card} />
                     ) : entry.card?.kind === 'result' ? (
-                        <ResultLine key={entry.id} card={entry.card} place="under" />
+                        <ResultLine key={entry.id} card={entry.card} place="under" onPhrase={say} />
                     ) : null,
                 )}
                 {pinned && <PinnedNote project={where.project} />}
@@ -1179,7 +1245,20 @@ function SheetLine({ line, where, alone }: { line: ChatLineView; where: Where; a
     return (
         <div class="k-chat-msg is-char is-ask" data-work={line.card.work} data-sheet="">
             {alone ? <CharacterMark size={26} /> : <span class="k-chat-msg-gap" aria-hidden="true" />}
-            <AskSheet card={line.card} />
+            <AskSheet card={line.card} task={line.task} />
+        </div>
+    );
+}
+
+/** «Codex выключен. Включить его можно в настройках.»: the way there, to the program's own window. */
+function OffProgram({ system, title }: { system: string; title: string }) {
+    const panel = usePanel();
+    if (!can('settings.edit')) return null;
+    return (
+        <div class="k-rs-unshown">
+            <Button size="sm" aria-label={tr.chat.offSettingsOf(title)} onClick={() => panel.go('settings', 'connections', `system:${system}`)}>
+                {tr.chat.offSettings}
+            </Button>
         </div>
     );
 }
@@ -1214,15 +1293,24 @@ function Give({ task, line }: { task: string; line: number }) {
 /** A person's saved line, with its «⋯». */
 function PersonLine({ line, where, answered }: { line: ChatLineView; where: Where; answered: boolean }) {
     const [said, say] = useWord();
-    const more = useMore(tr.tasks.moreSaid, wordItems(line, line.text, say));
+    const markFile = useMarkFile(tr.one.generalChat);
+    const files = line.card?.kind === 'files' ? line.card.files : [];
+    // A sent file opens to have places marked on it: from then on the talk is about it.
+    const marks = files.map((file): MoreItem => ({
+        icon: KSpot,
+        title: files.length > 1 ? tr.marks.startOn(file.name) : tr.marks.start,
+        run: () => void markFile(file.address).catch((error) => say(problemOf(error))),
+    }));
+    const more = useMore(tr.tasks.moreSaid, [...marks, ...wordItems(line, line.text, say)]);
     return (
         <>
             <Person
-                text={line.text}
+                text={line.marks ? (line.general ?? '') : line.text}
                 said={saidOf(line)}
                 went={line.went}
                 by={line.by}
-                files={line.card?.kind === 'files' && line.card.files.length > 0 && <SentFiles files={line.card.files} />}
+                files={files.length > 0 && <SentFiles files={files} />}
+                marks={line.marks && <SaidMarks line={line.id} marks={line.marks} open={(mark) => where.openResult(mark.result, mark.version, `${mark.line}.${mark.n}`)} />}
                 time={answered ? undefined : timeOf(line.at)}
                 about={line.about && <AboutChip about={line.about} here={line.about.result === where.about} open={where.openResult} />}
                 more={more}
@@ -1336,19 +1424,21 @@ function SentFiles({ files }: { files: ChatFileView[] }) {
 }
 
 /**
- * Набранная фраза и растущий ответ, пока шлюз их не записал. While no word came, the answer's bubble holds three dots,
- * and the tool it called stands beside them («Смотрю: Погода…»).
+ * Набранная фраза и растущий ответ, пока шлюз их не записал. While no word came, the live line stands in the answer's
+ * place; a search after the first words brings it back under them (docs/plans/chat-flow.md, section 1).
  */
 function PendingLines({ item, here }: { item: Pending; here?: boolean }) {
     const t = tr.chat;
+    const going = item.state === 'going';
     return (
         <>
             {!item.again && (
                 <Person
                     pending
                     text={item.text}
-                    said={onPhone() ? { t: 'phone' } : null}
+                    said={{ device: onPhone() ? 'phone' : 'computer', aloud: false }}
                     about={item.about && <AboutChip about={item.about} here={here} />}
+                    marks={item.marks && <GoingMarks marks={item.marks} />}
                     files={
                         item.files &&
                         item.files.map((file) => (
@@ -1363,24 +1453,19 @@ function PendingLines({ item, here }: { item: Pending; here?: boolean }) {
                     }
                 />
             )}
-            <CharMsg live={item.state === 'going'}>
+            <CharMsg live={going} wide={!!item.things && standsLarge(item.things)}>
                 {item.state === 'failed' ? (
                     <Bubble tone="error">
                         <p class="k-chat-words">{t.failed(item.error ?? '')}</p>
                     </Bubble>
                 ) : item.answer ? (
                     <Bubble>
-                        <Words text={item.answer} live={item.state === 'going'} reveal="stream" />
+                        <Words text={item.answer} live={going && !item.doing} reveal="stream" />
+                        {item.things && <ShownThings results={item.things} open={() => undefined} going />}
                         {item.private?.shown && item.state === 'done' && <p class="k-chat-only">{t.onlyNow}</p>}
                     </Bubble>
-                ) : (
-                    <div class="k-chat-bub is-typing" role="status" aria-label={item.tool ? tr.voice.looking(item.tool.name) : t.typing}>
-                        <i />
-                        <i />
-                        <i />
-                        {item.tool && <span class="k-chat-typing-step">{tr.voice.looking(item.tool.name)}</span>}
-                    </div>
-                )}
+                ) : null}
+                {going && (item.doing || !item.answer) && <LiveLine doing={item.doing} since={item.at} />}
             </CharMsg>
         </>
     );
@@ -1850,7 +1935,8 @@ function ShownCard({ shown, tap, busy, where }: { shown: ShownCardView; tap: (fn
     if (shown.view || shown.text)
         return (
             <>
-                {shown.title && <p class="k-chat-card-title">{shown.title}</p>}
+                {/* An open window has its own head, with the tool and the server. */}
+                {shown.title && !shown.view && <p class="k-chat-card-title">{shown.title}</p>}
                 {shown.view ? (
                     <McpView id={shown.view} text={shown.text} flat onPhrase={(phrase) => sendLine(phrase, placeOf(where))} onSent={() => noteTalkChange('talk.changed')} />
                 ) : (
@@ -2094,6 +2180,7 @@ export function TalkLine({
     words: own,
     over,
     wrap,
+    marks,
     onSent,
 }: {
     thread?: string;
@@ -2107,6 +2194,8 @@ export function TalkLine({
     over?: ComponentChildren;
     /** The words as they go to the chat: a page about one thing names it. Such a line starts no call. */
     wrap?: (words: string) => string;
+    /** The marks of the thing it stands under (screens/marks.tsx). */
+    marks?: LineMarks;
     /** What was sent, by its key in `usePending`. */
     onSent?: (key: number) => void;
 }) {
@@ -2114,8 +2203,10 @@ export function TalkLine({
     const at: TalkAt = { thread, task, about, timer };
     const key = placeKey(at);
     const { here, touch } = useTalkAt(at);
+    const making = usePending({ thread, task }).filter((item) => item.state === 'going' && (!about || item.about?.result === about.result));
     const [text, setText] = useState(() => typed.get(key) ?? '');
-    useEffect(() => void (text ? typed.set(key, text) : typed.delete(key)), [key, text]);
+    const fill = marks?.fill;
+    useEffect(() => void (fill || (text ? typed.set(key, text) : typed.delete(key))), [key, text]);
     const [note, setNote] = useState<string | null>(null);
     const [hint, setHint] = useState<string | null>(null);
     const input = useRef<HTMLTextAreaElement>(null);
@@ -2161,7 +2252,30 @@ export function TalkLine({
         setText(value);
         input.current?.focus();
     };
+    // The words of a mark that is changed take the field; what stood there comes back after.
+    const aside = useRef<string | null>(null);
+    useEffect(() => {
+        if (fill) {
+            aside.current ??= text;
+            setText(fill.text);
+            if (!onPhone()) input.current?.focus();
+        } else if (aside.current !== null) {
+            setText(aside.current);
+            aside.current = null;
+        }
+        setNote(null);
+    }, [fill?.key]);
+    // On a phone the keyboard would cover the place that was just shown.
+    useEffect(() => {
+        if (marks?.place && !onPhone()) input.current?.focus({ preventScroll: true });
+    }, [marks?.place]);
     const add = (files: File[]) => setNote(addFiles(key, files));
+    useEffect(readyToPick, []);
+    const pick = () => {
+        pickFiles(key, () => picker.current?.click())
+            .then(setNote)
+            .catch((error) => setNote(problemOf(error)));
+    };
     useEffect(() => {
         if (!here) return;
         return onDropped((ids) => {
@@ -2190,6 +2304,14 @@ export function TalkLine({
     const ready = (text.trim().length > 0 || held.length > 0) && chipsReady(key);
     const send = (words?: string) => {
         const value = (words ?? text).trim();
+        // While marks are made the words go into their list, and nothing is sent.
+        if (marks?.on) {
+            if (!value) return;
+            const problem = marks.take(value);
+            setNote(problem);
+            if (!problem) setText('');
+            return;
+        }
         if (!ready) {
             if (chips.some(waiting)) setNote(chips.some((chip) => chip.part !== undefined) ? t.filesGoing : t.filesAsk);
             return;
@@ -2203,14 +2325,27 @@ export function TalkLine({
         setText('');
         setHint(null);
         setNote(null);
-        const sent = sendLine(wrap && value ? wrap(value) : value, at, { taken: takeChips(key), named });
+        const sent = sendLine(wrap && value ? wrap(value) : value, at, { taken: takeChips(key), named, typed: value });
         onSent?.(sent);
+    };
+    /** «Стоп»: words that got no answer come back into the field, unless a task had begun by them. */
+    const stop = (item: Pending) => {
+        const back = stopAnswer(item.key);
+        if (!onPhone()) input.current?.focus();
+        if (!back) return;
+        setText(back.text);
+        if (back.files.length > 0) add(back.files);
+        void back.begun.then((begun) => begun && setText((now) => (now === back.text ? '' : now)));
     };
     const cloud = held.some((chip) => chip.held!.cloud);
     const empty = text.trim().length === 0 && held.length === 0;
+    const stopping = useStopping(making[making.length - 1], empty);
+    const clear = () => setText('');
+    const basket = marks ? marks.bar?.(text, clear) : !wrap && !timer && !about && <WaitingMarks at={at} words={text} clear={clear} onSent={onSent} />;
     return (
         <Line
             shape="pill"
+            ringed={marks?.on}
             label={own?.label ?? (title ? t.lineProjectLabel(title) : t.lineLabel)}
             onDropFiles={add}
             onUse={touch}
@@ -2225,8 +2360,9 @@ export function TalkLine({
                 )
             }
             chips={
-                (chips.length > 0 || over) && (
+                (chips.length > 0 || over || basket) && (
                     <>
+                        {basket}
                         {over}
                         {chips.map((chip) => (
                             <FileChip key={chip.key} chip={chip} place={key} />
@@ -2247,7 +2383,7 @@ export function TalkLine({
                 <DictationCard before={text} state={dictation} finishing={finishing} onCancel={dropDictation} onDone={() => void endDictation(false)} onSend={() => void endDictation(true)} />
             ) : (
                 <>
-                    <IconButton label={t.attach} icon={KPlus} kind="plain" onClick={() => picker.current?.click()} />
+                    {marks?.on ? marks.lead : <IconButton label={t.attach} icon={KPlus} kind="plain" onClick={pick} />}
                     <input
                         ref={picker}
                         type="file"
@@ -2262,23 +2398,70 @@ export function TalkLine({
                     <LineInput
                         inputRef={input}
                         value={text}
-                        onInput={setText}
+                        onInput={(value) => {
+                            if (marks?.on && value && !text) marks.typing();
+                            setText(value);
+                        }}
                         onEnter={() => send()}
                         onPasteFiles={add}
-                        placeholder={hint ?? own?.placeholder ?? (title ? t.projectPlaceholder(title) : t.placeholder(assistant()))}
-                        label={own?.label ?? (title ? t.projectMessage(title) : t.message)}
+                        placeholder={marks?.on ? marks.placeholder : hint ?? own?.placeholder ?? (title ? t.projectPlaceholder(title) : t.placeholder(assistant()))}
+                        label={marks?.on ? marks.label : (own?.label ?? (title ? t.projectMessage(title) : t.message))}
                     />
                     {/* While a call goes on its microphone is the only one: the line stays for typing. */}
-                    {!call.on && <LineVoiceButtons empty={empty && !wrap} onDictate={dictate} at={at} />}
-                    {!empty && (
-                        <button type="button" class="k-send" aria-label={t.send} aria-disabled={!ready || undefined} onClick={() => send()}>
-                            <KSend size={18} />
+                    {!call.on && <LineVoiceButtons empty={empty && !wrap && !stopping && !marks?.on} onDictate={dictate} at={at} />}
+                    {stopping ? (
+                        <button type="button" class="k-send is-stop" aria-label={t.stop} title={t.stop} aria-disabled={!stopping.item || undefined} onClick={() => stopping.press(stop)}>
+                            <KStop size={18} />
                         </button>
+                    ) : (
+                        !empty && (
+                            <button type="button" class="k-send" aria-label={marks?.on ? tr.marks.toList : t.send} title={marks?.on ? tr.marks.toList : undefined} aria-disabled={(marks?.on ? !text.trim() : !ready) || undefined} onClick={() => send()}>
+                                {marks?.on ? <KCheck size={18} /> : <KSend size={18} />}
+                            </button>
+                        )
                     )}
                 </>
             )}
         </Line>
     );
+}
+
+/** A press this soon after the buttons changed places was meant for the one before. */
+const SAME_PRESS_MS = 500;
+
+/**
+ * «Стоп» stands where «Отправить» stood while an answer is made and the field is empty. A second quick press on
+ * «Отправить» does not stop the answer it has just asked for, and «Стоп» stays for a moment after the answer, doing
+ * nothing: a press that comes late does not begin a call or send the phrase again.
+ */
+function useStopping(making: Pending | undefined, empty: boolean): { item?: Pending; press: (stop: (item: Pending) => void) => void } | null {
+    const [, draw] = useState(0);
+    const [pressed, setPressed] = useState(0);
+    const last = useRef<{ key: number; until: number } | null>(null);
+    const pressedAt = useRef(0);
+    const key = making?.key;
+    const before = useRef(key);
+    if (before.current !== key) {
+        if (before.current !== undefined && key === undefined) last.current = { key: before.current, until: Date.now() + SAME_PRESS_MS };
+        before.current = key;
+    }
+    const lingers = making === undefined && last.current !== null && Date.now() < last.current.until;
+    useEffect(() => {
+        if (!lingers) return;
+        const timer = window.setTimeout(() => draw((count) => count + 1), SAME_PRESS_MS + 20);
+        return () => window.clearTimeout(timer);
+    }, [lingers]);
+    if (!(making ? empty : lingers && (empty || pressed === last.current?.key))) return null;
+    return {
+        item: making,
+        press: (stop) => {
+            const now = Date.now();
+            if (!making || now - making.at < SAME_PRESS_MS || now - pressedAt.current < SAME_PRESS_MS) return;
+            pressedAt.current = now;
+            setPressed(making.key);
+            stop(making);
+        },
+    };
 }
 
 /** One file over the line: its thumbnail, a cross, and the question for a file of a closed home folder. */

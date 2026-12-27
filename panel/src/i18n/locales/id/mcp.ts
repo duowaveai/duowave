@@ -15,6 +15,7 @@ const id: PartialTranslation<typeof ru> = {
     toolsSummary: (on: number, total: number) => `Alat diaktifkan: ${on} dari ${total}`,
     toolsChanged: (n: number) => `Berubah: ${n}`,
     instructionsWait: 'Instruksinya menunggu persetujuan',
+    windowsWait: 'Jendela menunggu persetujuan',
 
     addTitle: 'Tambah server MCP',
     addAbout: 'Yang sudah jadi sudah diuji. Server buatan sendiri Anda hubungkan dengan pertimbangan Anda sendiri.',
@@ -158,6 +159,10 @@ const id: PartialTranslation<typeof ru> = {
     windowNotRead: 'Alamat jendela akan diketahui saat jendela dibuka.',
     windowAsked: (list: string) => `Jendela meminta alamat baru: ${list}. Selama belum ada, ia bekerja tanpa alamat itu.`,
     windowApprove: 'Izinkan alamat',
+    windowWaits: 'Alat ini sekarang punya jendela. Sebelum Anda mengizinkannya, alat ini menjawab dengan kata-kata.',
+    windowAllow: 'Izinkan jendela',
+    serverWindows: 'Server ini punya jendela. Bersama jendela, alatnya juga berubah, jadi untuk sekarang server menjawab dengan kata-kata. Setelah jendela ditampilkan, nyalakan lagi alat yang berubah.',
+    serverWindowsShow: 'Tampilkan jendela',
     tryIt: 'Coba',
     argsLabel: (title: string) => `Argumen ${title}`,
     call: 'Panggil',

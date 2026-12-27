@@ -963,11 +963,12 @@ mod tests {
                 )?;
                 c.execute(
                     "INSERT INTO requests (id, device, kind, mode, status, started_at, steps, text, answer, tokens, origin)
-                     VALUES ('old-1', 'kitchen', 'voice', 'gateway', 'answered', '2026-11-26T10:00:00.000Z',
+                     VALUES ('old-1', 'kitchen', 'voice', 'gateway', 'answered', ?1,
                              '[{\"phase\":\"think\",\"at\":0,\"ms\":900}]', 'какая погода', 'Солнечно.',
                              '{\"input\":3900,\"output\":42,\"cacheRead\":0,\"cacheWrite\":0,\"rounds\":1,\"model\":\"m\"}',
                              NULL)",
-                    [],
+                    // Of an hour ago: a date written here is pruned once it is older than the journal keeps.
+                    [iso(chrono::Utc::now() - chrono::Duration::hours(1))],
                 )?;
                 Ok(())
             })

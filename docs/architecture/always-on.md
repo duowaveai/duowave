@@ -1,9 +1,15 @@
 # Always-on and the agent's machines: the diagrams
 
-How the home works since 0.25.0: agents that wake by themselves, one inbox, one clock, one outbox, the Dispatcher
-that picks who takes a task, and the agent's own Linux machine on a Mac. The design and its decisions are in
+How the home works since 0.25.0: agents that wake by themselves, one inbox, one clock, one outbox, «Сам или агенту»
+that decides who takes a phrase, and the agent's own Linux machine on a Mac. The design and its decisions are in
 the plan; the machine is in home-agent.md and
 light-box.md; the box files are in [agent-box/](../../agent-box/README.md).
+
+The Dispatcher («Распределитель») these diagrams once drew is gone: agent-first replaced its
+ladder with one question of «Чутьё», and sense-decision-models gave that question
+a decision model and one reading at the door.
+
+How a phrase is heard before it comes here, and whose voice it is: [talk-by-voice.md](talk-by-voice.md).
 
 The diagrams are Mermaid: GitHub, Forgejo and most editors draw them.
 
@@ -25,7 +31,8 @@ flowchart TB
         direction TB
         subgraph live["Live lane"]
             door["The door"] --> thinking["Thinking"]
-            thinking <--> dispatch["Dispatcher"]
+            thinking <--> first["«Сам или агенту»"]
+            first <--> sense["«Чутьё»"]
         end
         subgraph background["Background lane"]
             inbox[("agent_inbox")] --> worker["The worker"]
@@ -48,8 +55,8 @@ flowchart TB
     voice --> door
     chat --> door
     tg --> inbox
-    worker --> dispatch
-    dispatch --> works
+    worker --> first
+    first --> works
     works --> vm
     works --> systems
     vm --> homeline
@@ -70,72 +77,84 @@ flowchart TB
 
 ## 2. The live lane: one phrase, one answer
 
-Thinking starts at once, and the Dispatcher decides on the same phrase beside it (R3). Before Thinking says its
-first words it waits for that decision (`Dispatch::gate`, at most 8 s + 1 s), so a phrase gets one answer.
+Thinking starts at once, and «Сам или агенту» asks «Чутьё» about the same phrase beside it. The face prepares in
+silence: its first word and every tool call wait at one gate (`AgentFirst::gate`, at most 4 s and a little) for that
+answer, so a phrase gets one answer. No answer by then counts as «the face answers». An answer that comes before Thinking
+has a word to say is acted on at once: a task's first phrase does not wait for the quick model.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor P as Person
-    participant D as Door
+    participant D as Door (the switch)
     participant T as Thinking
-    participant R as Dispatcher
-    participant S as Sense (route)
+    participant F as «Сам или агенту»
+    participant S as «Чутьё»
+    participant M as Decision model
     participant W as Works
-    participant O as Outbox
 
     P->>D: “compare three laptops and pick the best”
-    D->>T: the phrase
-    D->>R: the same phrase, beside (marked «deciding»)
-    par Thinking's model starts
-        T->>T: first round of the model
-    and the Dispatcher climbs its ladder
-        R->>R: 1 the address (“agent, …”)
-        R->>R: 2 “Always” words, quick hands
-        R->>S: 3 the model: which card?
-        S-->>R: agent, how «work», sure 0.9
-        R->>R: 4 the policy: careful mode asks
+    D->>D: the place, whose phrase it is, the turn before it stopped
+    D->>T: plan the reading: every question this phrase will be asked (nothing is sent)
+    opt the screen part is on, at the computer
+        D->>S: screen or talk?
+        S->>M: the reading: every planned question in one request
+        M-->>S: a probability for each answer
+        S-->>D: other (sure: the phrase goes on)
     end
-    alt Asked
-        R->>O: “The agent can work on this in the background… Hand it over?” with “Yes”, “No”, “Always”
-        T->>R: gate before the first words
-        R-->>T: Asked
-        T-->>P: nothing of its own: the question is the answer
-        P->>O: “Yes”
-        O->>W: the work starts for the agent
-    else Begun (full mode, or “agent, …” by name)
-        R->>W: start the work for the agent
-        T->>R: gate
-        R-->>T: Begun(work)
+    D->>T: the phrase
+    par the face prepares in silence
+        T->>T: an act on a work? the quick steps, then the model's first round
+    and beside it
+        T->>F: the same phrase
+        F->>S: self, think or agent? to which task?
+        Note over S,M: the question planned at the door: its answer came with the reading's
+        S-->>F: agent, sure 0.93, a new task
+    end
+    T->>F: the gate, before the first word and before any tool
+    alt agent, sure enough
+        F->>W: the work starts for the home's agent
+        F-->>T: handed over
         T-->>P: “Handed to the agent: “…”. I will say when it is done.” and the work's card
-    else Free
-        T->>R: gate
-        R-->>T: Free
+    else think
+        F-->>T: the smart model answers
+        T-->>P: Thinking's answer, on the smart model
+    else self, or nothing sure
+        F-->>T: free
         T-->>P: Thinking's own answer
     end
 ```
 
-The ladder, top first. The first step that knows answers.
+Who answers a question of «Чутьё», in order. The first that is sure answers.
 
 ```mermaid
 flowchart TD
-    phrase["A phrase or a batch of events"] --> a{"1. Names an executor? (“agent, …”, the chat's own agent)"}
-    a -- yes --> pick["The pick"]
-    a -- no --> b{"2. The home's words (“Always”)?"}
-    b -- yes --> pick
-    b -- no --> c{"3. A quick hand of the place? (an app waiting for its key is not one)"}
-    c -- yes --> pick
-    c -- no --> d{"4. Is there an executor besides ours?"}
-    d -- no --> def["Thinking takes it"]
-    d -- yes --> e["Sense route: the Sense seat (the fast model), a small model later"]
-    e --> f{"A watch, a reminder, a rhythm?"}
-    f -- yes --> def
-    f -- no --> pick
-    pick --> pol{"The policy"}
-    pol -- "cheap, sure" --> act["Act"]
-    pol -- "noticeable, careful mode" --> ask["Ask the person"]
-    pol -- "a hint" --> hint["A line for Thinking's next round"]
+    q["A question about a phrase: screen, self or agent, an act on a work"] --> w{"1. The words of the language pack"}
+    w -- "a rule is sure" --> done["The answer"]
+    w -- no --> d{"2. A decision model is chosen and awake?"}
+    d -- no --> seat
+    d -- yes --> r{"3. The phrase has a reading planned at the door, and this kind is taken from readings?"}
+    r -- yes --> one["One request with every question of the phrase. Whoever asks first sends it, the others wait for the same answer"]
+    r -- no --> alone["The model is asked this one question"]
+    one --> sure{"Sure at the kind's bar, in time?"}
+    alone --> sure
+    sure -- yes --> done
+    sure -- "unsure, late, failed" --> seat["4. The seat: the fast model, as before"]
+    seat --> done
 ```
+
+- **What a reading asks.** `screen` when the screen part takes phrases by their meaning; «self, think or agent» with
+  «to which task» when «Сам или агенту» is asked; the act and the work when works act on the device. Beside them, and
+  only written down with the turn's line: what a reply to our open question means, whether the phrase was said to the
+  home at all, and which groups of tools the face would need.
+- **The same question or none.** A part gets a reading's answer only for the question planned at the door, word for
+  word. One that changed since (a work ended meanwhile) is asked alone.
+- **Turned on by numbers.** A kind is taken from readings only after its own check, asked as a reading asks it, passed
+  in the home's language. Until then the reading is asked beside and only written.
+- **A phrase that is an act on a work** («стоп», «добавь завтрак» while a work goes) is done by `aim::turn` with no
+  face: the words first, then the same cascade. «Сам или агенту» is not asked of what the words already decided.
+- **Without a decision model** nothing is planned, and every question goes to the words and the seat. A chat model
+  put on the small step on the developer page is asked in the decision model's place, one question at a time.
 
 ## 3. The background lane: the inbox, the worker, the clock
 
@@ -161,7 +180,7 @@ flowchart TB
     worker["The worker: one turn per key, at most 4 at once (2 on a station), batch of 20"]
     who{"Who answers?"}
     named["The executor the events name / the chat's own"]
-    rd["Dispatcher"]
+    rd["«Сам или агенту» (the Picker)"]
 
     subgraph executors["Executors"]
         th["Thinking (background turn)"]
@@ -213,10 +232,11 @@ flowchart TD
     r1 -- no --> r2{"Asked for a time (“remind me at 7”)?"}
     r2 -- yes --> sendt["Goes at that time"]
     r2 -- no --> r3{"A question?"}
-    r3 -- yes --> sendq["Goes (in quiet hours: chat and phone only)"]
+    r3 -- yes --> sendq["Goes (in quiet hours: chat and phone only, unless the person waits for it)"]
     r3 -- no --> r4{"The agent's freedom: “Only when I ask”, “When it matters” (5 a day), “More often” (10)"}
     r4 -- "not allowed" --> dropped2["Dropped: “Not said. Only when I ask”"]
     r4 -- allowed --> r5{"Quiet hours (23:00–8:00) or “Do not disturb”?"}
+    r5 -- "yes, but asked by voice 10 minutes ago at most" --> r7
     r5 -- yes --> held["Held: “Put off. Quiet hours”. The morning brings one summary per agent. The island shows no “Done” of it either"]
     r5 -- no --> r7{"Fuses per source"}
     r7 -- over --> chatonly["Chat only"]
@@ -229,6 +249,9 @@ flowchart TD
 
 Every item is written down, the held and the dropped with their reason: the agent's sheet shows them in “What the agent
 said by itself”.
+
+What was asked by voice is said where it was asked, at night too, and an item is «sent» aloud only when it sounded to its
+end. The rules and the code: voiced-results.md.
 
 ## 5. The agent's machine on a Mac
 
@@ -327,7 +350,7 @@ sequenceDiagram
     autonumber
     actor P as Person
     participant T as Thinking
-    participant R as Dispatcher
+    participant R as «Сам или агенту»
     participant W as Works
     participant A as Agent (machine)
     participant H as /mcp/home
@@ -337,7 +360,7 @@ sequenceDiagram
 
     P->>T: “agent, set yourself a timer in 2 minutes…”
     P->>R: the same phrase
-    R->>R: the address names the agent
+    R->>R: the words step: the phrase names the agent
     R->>W: work 1 for the agent
     T-->>P: “Handed to the agent: “…”. I will say when it is done.”
     W->>A: the task (vsock 8642)
@@ -364,8 +387,11 @@ sequenceDiagram
 | The inbox and the worker | `crates/duowave-brain/src/inbox/` |
 | The clock and its tools | `crates/duowave-brain/src/clock/` (`tools.rs`, `connector.rs` for Thinking) |
 | The outbox, rules A, the judge | `crates/duowave-brain/src/outbox/` |
-| Dispatcher | `crates/duowave-brain/src/dispatch/` (`ladder.rs`, `policy.rs`, `cards.rs`) |
+| «Сам или агенту» | `crates/duowave-brain/src/first.rs` (`decide`, `gate`, the Picker of the inbox) |
 | Sense | `crates/duowave-sense/`, Thinking's steps in `crates/duowave-brain/src/thinking/sense.rs` |
+| Sense's model steps, the decision model, the checks | `crates/duowave-brain/src/dialog/sense_models.rs`, `sense_decisions.rs`, `llm/decisions.rs` |
+| One reading at the door | `crates/duowave-brain/src/talk/reading.rs`, planned by `thinking/mod.rs` (`OurThinking::plan`), called by `thinking/switch.rs` |
+| An act on a work with no face | `crates/duowave-brain/src/thinking/aim.rs` |
 | The gate in Thinking's turn | `crates/duowave-brain/src/thinking/turn.rs` |
 | The agent's events (timers → works) | `crates/duowave-brain/src/talk/agent_events.rs` |
 | The home line | `crates/duowave-apps/src/mcp/home_line.rs` |

@@ -115,6 +115,9 @@ pub struct Sources<'a> {
     /// «Чутьё»'s word on the phrase being answered, which it left to the face: the face's own, or leaned to the agent
     /// under the bar (the hand check of 11.12, finding 13; the re-check, N43).
     pub judged: Option<super::handover::Judged>,
+    /// What a reading at the door was sure of about the works in the phrase being answered, which «Чутьё» left to the
+    /// face (stage Б5 of docs/plans/sense-decision-models.md).
+    pub read: Option<super::reading::Told>,
     /// «Ответить быстро» gave the phrase being answered back from a work: the work's id, and the line that says so in
     /// the person's language (the hand check of 11.12, finding 14).
     pub quick: Option<(String, String)>,
@@ -610,6 +613,23 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
         };
         lines.push(Line { text, rank: 0 });
     }
+    // What a reading at the door was sure of about the works (stage Б5 of docs/plans/sense-decision-models.md): the
+    // phrase is no act on them, or a new task apart from them. The face still reads the phrase itself.
+    if let Some(read) = sources.read.as_ref().filter(|_| reader == Reader::Face) {
+        let text = match read.act.as_str() {
+            "new" => format!(
+                "- «Чутьё» read the phrase being answered as a new task, apart from the works here (p {:.2}): it adds \
+                 nothing to one of them and stops none.",
+                read.p
+            ),
+            _ => format!(
+                "- «Чутьё» read the phrase being answered as no act on the works here (p {:.2}): it stops, changes \
+                 and goes on with none of them.",
+                read.p
+            ),
+        };
+        lines.push(Line { text, rank: 0 });
+    }
 
     // The device's last phrases and what each began: a work, words added to one, or nothing.
     let phrases: Vec<&(String, u64)> =
@@ -803,11 +823,15 @@ pub fn ids(sources: &Sources) -> Vec<String> {
 /// The works the picture named (`ids`) as their records have them, for the check of the face's words
 /// (thinking/receipts.rs; the hand check of 11.12, finding 10): one line each — its label, title, state and result.
 /// What the face retells of them was done before its turn; what it says against their state is no fact. Empty: none.
-pub fn shown(works: &[Work], ids: &[String], label: &str) -> String {
+/// `step`: where a going one stands, in its system's words («Ждёт вашего ответа в терминале.»).
+pub fn shown(works: &[Work], ids: &[String], label: &str, step: impl Fn(&Work) -> Option<String>) -> String {
     ids.iter()
         .filter_map(|id| works.iter().find(|work| work.id == *id))
         .map(|work| {
             let mut text = format!("- [{label}{}] «{}»: {}", work.id, short(&work.title, TITLE), work.state.as_str());
+            if let Some(line) = step(work).filter(|line| work.going() && !line.trim().is_empty()) {
+                text.push_str(&format!("; now: «{}»", short(&line, SHOWN)));
+            }
             if let Some(result) = work.result.as_ref() {
                 if !result.line.trim().is_empty() {
                     text.push_str(&format!("; result: «{}»", short(&result.line, SHOWN)));
@@ -921,6 +945,7 @@ mod tests {
             speaker: None,
             own: Vec::new(),
             judged: None,
+            read: None,
             quick: None,
             ear: None,
             agents: Vec::new(),
@@ -928,6 +953,27 @@ mod tests {
             within: None,
             inside: Vec::new(),
         }
+    }
+
+    /// Stage Б5 of docs/plans/sense-decision-models.md: what a reading at the door was sure of about the works stands
+    /// in the face's picture, and in nobody else's.
+    #[test]
+    fn the_face_is_told_what_a_reading_was_sure_of_about_the_works() {
+        let now = 1_000_000;
+        let none = |_: &Work| None;
+        let told = |act: &str| super::super::reading::Told {
+            text: "что нового".into(),
+            act: act.into(),
+            p: 0.97,
+            works: Vec::new(),
+        };
+        let home = Sources { read: Some(told("home")), ..sources(COMPUTER, &[], &none, &[], now) };
+        let face = block(Reader::Face, &home);
+        assert!(face.contains("«Чутьё» read the phrase being answered as no act on the works here (p 0.97)"), "{face}");
+        assert!(!block(Reader::Sense, &home).contains("read the phrase being answered"));
+        let new = Sources { read: Some(told("new")), ..sources(COMPUTER, &[], &none, &[], now) };
+        assert!(block(Reader::Face, &new).contains("as a new task, apart from the works here (p 0.97)"));
+        assert!(!block(Reader::Face, &sources(COMPUTER, &[], &none, &[], now)).contains("read the phrase"));
     }
 
     /// The hand check of 11.12, finding 13: «Чутьё» leaned to the agent under the bar and left the phrase to the face.
@@ -1310,10 +1356,13 @@ mod tests {
         assert!(tokens(picture) <= BUDGET, "{} tokens: {picture}", tokens(picture));
         assert!(face.contains("курица с рисом и овощной суп — всё в карточке"), "the hot result whole: {face}");
 
-        let shown = shown(&works, &ids(&sources), "р");
+        // Finding 28 of the hand checks of 26.12: «ждёт разрешения», said of a session that did, was taken for a claim
+        // with no receipt, since the check was not shown where the work stands.
+        let waits = |work: &Work| (work.id == "354").then(|| "Ждёт вашего ответа в терминале.".to_string());
+        let shown = shown(&works, &ids(&sources), "р", waits);
         assert_eq!(
             shown,
-            "- [р354] «Составь список покупок по рецептам»: working\n- [р350] «Claude Code: сайт»: working\n- [р353] \
+            "- [р354] «Составь список покупок по рецептам»: working; now: «Ждёт вашего ответа в терминале.»\n- [р350] «Claude Code: сайт»: working\n- [р353] \
              «Найди три рецепта ужина»: done; result: «Три рецепта ужина: готово. Паста с томатами, курица с рисом и \
              овощной суп — всё в карточке.»"
         );

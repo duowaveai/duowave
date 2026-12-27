@@ -84,7 +84,7 @@ impl Paths {
 
 /// A plain dotted path: `thread.id`, `threads`, `messages.0.text`, `messages.-1.text` (the last); empty — the value
 /// itself.
-fn at<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
+pub(super) fn at<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
     if path.is_empty() {
         return Some(value);
     }
@@ -694,6 +694,8 @@ impl WorkSystem for CommandSystem {
             build: card.bench.is_some() && self.has(&card.start),
             hub: false,
             takes: false,
+            goes_on: false,
+            stops_next: false,
             // «Стоп» ends its work: nothing of it is kept to go on from.
             hold: crate::talk::system::Hold::None,
         }

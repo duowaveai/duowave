@@ -4,7 +4,7 @@
 //! and starts when a place frees (`run_queue`).
 
 use super::layer::TalkLayer;
-use super::pack::{self, fill};
+use super::pack::fill;
 use super::work_tools::Refusal;
 use super::works::{Work, WorkState};
 
@@ -17,17 +17,18 @@ impl TalkLayer {
     /// A new build placed: started now, or in the queue. The words said, and whether it started. `wait` is the two
     /// minutes' wait by voice, when the limits hold it.
     pub(super) fn place_build(&self, work: Work, wait: Option<u64>) -> Result<(Work, String, bool), Refusal> {
-        let say = &pack::of(self.lang(work.device())).work.say;
-        let title = self.works.name_of_task(&work);
+        let lang = self.lang(work.device());
         // Not going until it starts: a new record would hold a place of its own.
         let work = self.works.update(&work.id, |work| work.state = WorkState::Queued).unwrap_or(work);
         if let Some(wait) = wait {
             self.enqueue(&work, Some(wait));
-            return Ok((work, fill(say.queued_in, &[("in", &say.duration(wait)), ("title", &title)]), false));
+            let said = self.said_waiting(&work, Some(wait), lang);
+            return Ok((work, said, false));
         }
         if !self.build_could_start() {
             self.enqueue(&work, None);
-            return Ok((work, fill(say.queued_next, &[("title", &title)]), false));
+            let said = self.said_waiting(&work, None, lang);
+            return Ok((work, said, false));
         }
         let work = self.launch(work)?;
         let said = fill(self.started_words(work.device()), &[("title", &self.works.name_of_task(&work))]);

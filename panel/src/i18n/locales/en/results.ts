@@ -1,6 +1,7 @@
 // Texts of the results (results/*, screens/results.tsx, screens/result-place.tsx; docs/plans/task-threads.md, sections
 // 5–9): what tasks made and what was kept of a chat, their kinds, an opened result with its talk and versions.
 
+import { plural } from '../../format';
 import type { Translation } from '../../types';
 import type ru from '../ru/results';
 
@@ -36,14 +37,27 @@ const en: Translation<typeof ru> = {
     open: (title: string) => `Open “${title}”`,
     fresh: 'Not opened yet',
 
-    sorts: { all: 'All', page: 'Pages', file: 'Files', plug: 'Connections', chat: 'Messages', apps: 'Widgets' },
+    sorts: { main: 'Main', page: 'Pages', file: 'Files', plug: 'Connections', chat: 'Messages', apps: 'Widgets', shown: 'From the chat' },
     sortsLabel: 'What to show',
     none: 'Nothing here yet. Everything your tasks make comes here, and what you keep from the chat.',
     noneOfSort: 'Nothing of this kind yet.',
+    noneShown: 'Everything shown in the chat will be here: screenshots, photos, videos and files.',
+    room: (used: string, most: string) => `${used} of ${most} used`,
+    roomTitle: 'Space for what was shown',
+    roomAbout: 'When the space runs out, the oldest things shown in the chat go first. What you moved to “Main” stays and is not counted here.',
+    roomGoes: (size: string) => `${size} of old things will go`,
+    roomLess: (size: string) => `Reduce and delete ${size}`,
     earlier: 'Show earlier',
     task: 'From the task',
 
     keep: 'Keep in Results',
+    keepWords: 'Only the words of the answer',
+    keepShownSub: 'Move to “Main” so it does not go with time',
+    showPicture: 'Show the screenshot',
+    showFile: 'Show the file',
+    playFilm: (title: string) => `Play “${title}”`,
+    notHeld: 'No longer kept',
+    heldDay: 'Kept for one day and not added to results',
     keepSub: 'It stays even when the chat folds this day',
     kept: 'In Results',
     keptSub: 'Open',
@@ -106,10 +120,20 @@ const en: Translation<typeof ru> = {
     sideWidth: 'Talk width',
     changeLabel: (title: string) => `What to change in “${title}”`,
     changeEmpty: 'Say what to change. Edits come here as a new version.',
-    pick: 'Show a place',
-    picking: 'Press a place',
-    unpick: 'Forget the place',
-    spot: 'this place',
+    own: {
+        waits: (folder: string, count: number) => (count > 1 ? `“${folder}” still has the earlier files` : `“${folder}” still has the earlier file`),
+        changed: 'What changed',
+        more: (count: number) => `And ${count} more ${plural(count, { one: 'change', other: 'changes' })}`,
+        put: 'Replace in the folder',
+        putAll: (count: number) => `Replace all ${count}`,
+        beside: 'Put next to it',
+        besideAll: 'Put in a new folder',
+        anyway: 'Replace anyway',
+        didPut: (count: number) => (count > 1 ? `Replaced in the folder: ${count}` : 'Replaced in the folder'),
+        didBeside: (name: string) => `“${name}” is next to it`,
+        back: (count: number) => (count > 1 ? 'Put the earlier ones back' : 'Put the earlier one back'),
+        didBack: (count: number) => (count > 1 ? 'The folder has the earlier files again' : 'The folder has the earlier file again'),
+    },
     gone: 'This result is gone.',
 };
 

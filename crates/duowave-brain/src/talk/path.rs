@@ -58,6 +58,10 @@ pub struct Path {
     /// The steps of a long run that are not here.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub cut: usize,
+    /// The last screenshot of an ended run (docs/plans/show-in-chat.md, section 8). A line's card keeps the result's id
+    /// and version; who reads the path gets the result as it is now (`Chat::framed`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<Value>,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -413,6 +417,7 @@ fn build(work: &Work, title: String, state: TaskState, now: Option<Now>, events:
             .map(|result| result.line.clone())
             .filter(|end| !end.is_empty()),
         cut,
+        frame: None,
     }
 }
 
@@ -476,8 +481,8 @@ fn kept_on(line: &Message) -> Option<Path> {
 }
 
 /// A run ended: its path stays in the chat's line that tells of it, once for an end: what is told of the run later
-/// comes when the log may have forgotten it. Whether it was written.
-pub fn keep(talk: &TalkLayer, db: &Db, work: &Work) -> bool {
+/// comes when the log may have forgotten it. `frame` puts its last screenshot away for that line. Whether it was written.
+pub fn keep(talk: &TalkLayer, db: &Db, work: &Work, frame: impl FnOnce(&Message) -> Option<Value>) -> bool {
     if work.kind != TOUCH || !work.ended() {
         return false;
     }
@@ -485,8 +490,9 @@ pub fn keep(talk: &TalkLayer, db: &Db, work: &Work) -> bool {
     if kept_on(&line).is_some_and(|kept| kept.ended_at == work.ended_at) {
         return false;
     }
-    let Some(path) = of(talk, db, work) else { return false };
-    let Some(mut card) = line.card.filter(Value::is_object) else { return false };
+    let Some(mut path) = of(talk, db, work) else { return false };
+    let Some(mut card) = line.card.clone().filter(Value::is_object) else { return false };
+    path.frame = frame(&line);
     card[KEPT] = serde_json::to_value(path).unwrap_or_default();
     threads::set_card(db, line.id, &card).unwrap_or(false)
 }
@@ -571,8 +577,17 @@ mod tests {
             again: false,
         };
         let mut work = Work { started_at: 1_000, ended_at: None, ..Works::open(None).create(new) };
-        work.plan =
-            Some(Plan { total: 2, done, entries, sub: None, from: PlanFrom::Tool, at: 0, last: 2, taking: false });
+        work.plan = Some(Plan {
+            total: 2,
+            done,
+            entries,
+            sub: None,
+            from: PlanFrom::Tool,
+            at: 0,
+            last: 2,
+            taking: false,
+            closed: false,
+        });
         work
     }
 

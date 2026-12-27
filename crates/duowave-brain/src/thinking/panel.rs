@@ -37,7 +37,12 @@ pub fn phrase_of(principal: &Principal, turn: &Turn) -> Phrase {
         lang: Some(language.code),
         lang_from: Some(language.source.as_str().to_string()),
         alts: Vec::new(),
-        who: Who { person: Some(principal.id.clone()), name: Some(principal.name.clone()), sure: door::Sure::Known },
+        who: Who {
+            person: Some(principal.id.clone()),
+            name: Some(principal.name.clone()),
+            sure: door::Sure::Known,
+            voice: None,
+        },
         to: To { agent: turn.origin.character.clone(), by: By::Chat, name: turn.origin.name.clone(), part: None },
         place: Place { device: COMPUTER.to_string(), room: None, kind: Kind::Computer, screen: true, speaker: true },
         hands: Vec::new(),
@@ -50,6 +55,7 @@ pub fn phrase_of(principal: &Principal, turn: &Turn) -> Phrase {
             about: turn.origin.about.as_ref().map(|about| serde_json::json!(about)),
             timed: turn.origin.timed.clone(),
             home: turn.origin.home,
+            from: Some(turn.origin.place.as_str()),
             ..Context::default()
         },
         budget: Budget { voice: turn.voice, first_word_ms: None, limit_ms: None },
@@ -67,6 +73,9 @@ pub fn talk(thinking: &std::sync::Arc<OurThinking>, principal: &Principal, turn:
     let mut phrase = phrase_of(principal, turn);
     // The chat is said to the computer: its hands (its timers) as its voice has them.
     phrase.hands = thinking.hands_of(COMPUTER);
+    // A typed phrase passes no switch, so it is planned here, as a said one is at the door (stage Б2 of
+    // docs/plans/sense-decision-models.md): its questions go to the decision model in one request.
+    thinking.plan(&phrase, true, None);
     through(thinking.clone(), phrase, None)
 }
 
@@ -154,6 +163,7 @@ fn through<T: door::Thinking + ?Sized + 'static>(
                     writing.piece(&instead);
                     TalkEvent::Private { instead, home, shown }
                 }
+                What::Given { things, until } => TalkEvent::Given { things, until },
                 // Read on the screen they were typed on, they come as written, and nothing here keeps them.
                 What::Say { aloud: false, written: Some(written), .. } if shown => TalkEvent::Details { written },
                 What::Say { text, written, .. } if private => {
@@ -177,6 +187,7 @@ fn through<T: door::Thinking + ?Sized + 'static>(
                 }
                 // A tool at work, by its name for people or none: the panel says «Смотрю: …» or a plain «Смотрю…».
                 What::Wait { why: WaitWhy::Tool, name, .. } => TalkEvent::Tool { name },
+                What::Doing(doing) => TalkEvent::Doing(doing),
                 What::Work { work: id, .. } => {
                     work = Some(id);
                     continue;
@@ -350,7 +361,7 @@ mod tests {
             let phrase = phrase_of(&principal, &typed(text));
             assert_eq!(phrase.lang.as_deref(), Some(code), "{text}");
             assert!(phrase.lang_from.is_some(), "where it came from is said");
-            let task = crate::first::Task::of_phrase(&phrase, &principal);
+            let task = crate::first::Task::of_phrase(&phrase, &principal, CancellationToken::new());
             assert_eq!(task.lang.as_deref(), Some(code), "«Чутьё»'s question: {text}");
             let turn = crate::talk::thinking::turn_of(&phrase);
             assert_eq!(turn.origin.language.as_deref(), Some(code), "the turn and the works begun from it: {text}");

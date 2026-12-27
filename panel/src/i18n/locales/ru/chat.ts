@@ -77,7 +77,7 @@ export default {
     openFile: (name: string) => `Открыть «${name}» в папках`,
     removeFile: (name: string) => `Убрать «${name}»`,
     mostFiles: (most: number) => `Не больше ${most} файлов за раз.`,
-    fileTooBig: (mb: number) => `Файл больше ${mb} МБ: так его не добавить.`,
+    noRoomForFile: 'На диске хаба нет места для этого файла.',
     filesGoing: 'Файлы ещё загружаются.',
     filesAsk: 'Сначала ответьте про файл из папки дома.',
     filesCloud: 'уйдёт модели в облаке',
@@ -117,6 +117,9 @@ export default {
     fix: 'Поправить',
     fixHint: (title: string) => `Что поправить в «${title}»?`,
     fixHintShort: 'Что поправить?',
+    /** Under «Codex выключен. Включить его можно в настройках.» */
+    offSettings: 'Открыть настройки',
+    offSettingsOf: (title: string) => `Открыть настройки: ${title}`,
     answerByVoice: 'Ответить голосом',
     keyTitle: (title: string) => `Ключ ${title}`,
     // Форма того, чего ждёт вещь (решение владельца 12.12): ключи и обязательные поля разом.
@@ -203,10 +206,13 @@ export default {
 
     // Пузыри (docs/plans/landing-chat-tasks.md, §1): как пришла фраза, кто думал ответ. Видны значки, слова — для
     // подсказки и чтения с экрана (выбор владельца 16.12).
-    saidVoice: 'голосом',
-    saidVoiceAt: (place: string) => `голосом, ${place}`,
-    saidPhone: 'с телефона',
-    saidTelegram: 'из Telegram',
+    saidSpeaker: 'Сказано колонке',
+    saidSpeakerAt: (place: string) => `Сказано колонке «${place}»`,
+    saidComputer: 'Сказано в микрофон компьютера',
+    typedComputer: 'Написано на компьютере',
+    saidPhone: 'Сказано в телефон',
+    typedPhone: 'Написано с телефона',
+    saidTelegram: 'Написано из Telegram',
     // Что стало со словами, сказанными в работу (Б9, шаг 5): значок в конце слов, слова для подсказки.
     wentAccepted: 'принято',
     wentPlaced: 'учтено в плане',

@@ -8,6 +8,7 @@ import { api, problemOf } from '../api';
 import { tr } from '../i18n';
 import type { Recorder } from '../recorder';
 import { recordingSupport } from '../recorder';
+import { type Wave, PILL_IDLE, waveNext } from './dictation-model';
 import { cancelListening, startRecorder } from './mic';
 import { micHeld } from './phrases';
 import { stopAnswer } from './speak';
@@ -37,6 +38,7 @@ interface Run {
     recorder: Recorder | null;
     ended: boolean;
     noise: number[];
+    wave: Wave;
     lastSpeech: number;
     pieceAt: number | null;
     pieces: number;
@@ -74,6 +76,7 @@ export async function startFieldDictation(tell: (state: FieldDictationState) => 
         recorder: null,
         ended: false,
         noise: [],
+        wave: PILL_IDLE.wave,
         lastSpeech: Date.now(),
         pieceAt: null,
         pieces: 0,
@@ -112,7 +115,8 @@ function level(current: Run, db: number): void {
         current.lastSpeech = now;
     }
     if (current.pieceAt !== null && (now - current.lastSpeech >= PAUSE_MS || now - current.pieceAt > PIECE_MAX_MS)) cut(current);
-    show(current, { level: Math.max(0, Math.min(1, (db - FLOOR_DB) / 45)) });
+    current.wave = waveNext(current.wave, db);
+    show(current, { level: current.wave.heard[0] });
 }
 
 /** Cut what was said since the last pause and give it to the hearing, in order; the recording goes on. */

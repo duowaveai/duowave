@@ -1,5 +1,6 @@
 // Ukrainian: a draft by scripts/i18n/draft-panel.mjs from en/results.ts (a person who checked it writes «// checked» here).
 
+import { plural } from '../../format';
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/results';
 
@@ -35,14 +36,27 @@ const words: PartialTranslation<typeof ru> = {
     open: (title: string) => `Відкрити «${title}»`,
     fresh: 'Ще не відкривали',
 
-    sorts: { all: 'Усі', page: 'Сторінки', file: 'Файли', plug: 'Зв\'язки', chat: 'Повідомлення', apps: 'Віджети' },
+    sorts: { main: 'Основне', page: 'Сторінки', file: 'Файли', plug: 'Зв\'язки', chat: 'Повідомлення', apps: 'Віджети', shown: 'З чату' },
     sortsLabel: 'Що показати',
     none: 'Тут поки порожньо. Сюди потрапляє все, що роблять ваші завдання, і те, що ви зберігаєте з чату.',
     noneOfSort: 'Такого поки немає.',
+    noneShown: 'Тут буде все, що показали в чаті: знімки, фото, відео та файли.',
+    room: (used: string, most: string) => `Зайнято ${used} з ${most}`,
+    roomTitle: 'Скільки місця віддати показаному',
+    roomAbout: 'Коли місце закінчується, зникає найдавніше з показаного в чаті. Те, що ви перенесли в «Основне», залишається й тут не рахується.',
+    roomGoes: (size: string) => `Зникне ${size} старого`,
+    roomLess: (size: string) => `Зменшити й видалити ${size}`,
     earlier: 'Показати давніші',
     task: 'Із завдання',
 
     keep: 'Зберегти в результати',
+    keepWords: 'Лише слова відповіді',
+    keepShownSub: 'Перенести в «Основне», щоб не зникло з часом',
+    showPicture: 'Показати знімок',
+    showFile: 'Показати файл',
+    playFilm: (title: string) => `Увімкнути «${title}»`,
+    notHeld: 'Уже не зберігається',
+    heldDay: 'Зберігається один день і до результатів не потрапляє',
     keepSub: 'Залишиться, навіть коли чат згорне цей день',
     kept: 'У результатах',
     keptSub: 'Відкрити',
@@ -105,10 +119,20 @@ const words: PartialTranslation<typeof ru> = {
     sideWidth: 'Ширина розмови',
     changeLabel: (title: string) => `Що змінити в «${title}»`,
     changeEmpty: 'Скажіть, що змінити. Правки з’являться тут новою версією.',
-    pick: 'Показати місце',
-    picking: 'Натисніть на місце',
-    unpick: 'Прибрати місце',
-    spot: 'це місце',
+    own: {
+        waits: (folder: string, count: number) => (count > 1 ? `У папці «${folder}» поки що попередні файли` : `У папці «${folder}» поки що попередній файл`),
+        changed: 'Що змінилося',
+        more: (count: number) => `І ще ${count} ${plural(count, { one: 'правка', few: 'правки', many: 'правок', other: 'правки' })}`,
+        put: 'Замінити в папці',
+        putAll: (count: number) => `Замінити всі ${count}`,
+        beside: 'Покласти поруч',
+        besideAll: 'Покласти в нову папку',
+        anyway: 'Усе одно замінити',
+        didPut: (count: number) => (count > 1 ? `Замінено в папці: ${count}` : 'Замінено в папці'),
+        didBeside: (name: string) => `Поруч лежить «${name}»`,
+        back: (count: number) => (count > 1 ? 'Повернути попередні' : 'Повернути попередній'),
+        didBack: (count: number) => (count > 1 ? 'У папці знову попередні файли' : 'У папці знову попередній файл'),
+    },
     gone: 'Цього результату більше немає.',
 };
 

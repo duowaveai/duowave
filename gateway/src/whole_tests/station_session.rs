@@ -176,10 +176,10 @@ async fn while_thinking_takes_the_station_a_phrase_goes_to_it_plain_and_a_new_on
     let (session, mut outgoing) = session_thinking(&app, door.clone());
     {
         let mut inner = session.lock();
-        session.handle_request(&mut inner, "r-1", &unknown_request(), "расскажи сказку", false);
+        session.handle_request(&mut inner, "r-1", &unknown_request(), "громкость пять", false);
     }
     let phrase = door.phrases.lock().unwrap().first().cloned().expect("the phrase went to Thinking");
-    assert_eq!((phrase.text.as_str(), phrase.place.kind), ("расскажи сказку", Kind::Station));
+    assert_eq!((phrase.text.as_str(), phrase.place.kind), ("громкость пять", Kind::Station));
     assert!(phrase.hands.iter().any(|group| group == "volume"), "the station's hands: {:?}", phrase.hands);
     assert!(!phrase.hands.iter().any(|group| group == "assistant"), "no Yandex on the line: {:?}", phrase.hands);
     // Its words go to the station.
@@ -244,7 +244,7 @@ async fn a_phrase_that_calls_the_computer_goes_through_the_door_even_when_thinki
     assert_eq!(phrase.text, "на компьютере открой почту");
     {
         let mut inner = session.lock();
-        session.handle_request(&mut inner, "r-2", &unknown_request(), "расскажи сказку", false);
+        session.handle_request(&mut inner, "r-2", &unknown_request(), "громкость пять", false);
     }
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(door.phrases.lock().unwrap().len(), 1, "a phrase of its own is not the door's");
@@ -334,6 +334,7 @@ async fn an_activators_word_wakes_the_station_and_its_request_starts_with_the_wo
         title: "Отто".into(),
         heard: vec!["ото".into()],
         character: Some("butler:otto".into()),
+        check: false,
         score: 0.99,
         at_ms: now - 100,
         audio: vec![0; 16 * 2000],
@@ -403,6 +404,7 @@ async fn a_words_request_with_words_makes_its_character_answer() {
         title: "Отто".into(),
         heard: vec!["ото".into()],
         character: Some("butler:otto".into()),
+        check: false,
         score: 0.99,
         at_ms: now - 100,
         audio: vec![0; 16 * 2000],
@@ -439,6 +441,7 @@ async fn a_word_without_a_request_is_asked_once_more_then_given_up() {
         title: "Отто".into(),
         heard: Vec::new(),
         character: None,
+        check: false,
         score: 1.0,
         at_ms: now_ms() as i64,
         audio: Vec::new(),

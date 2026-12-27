@@ -44,6 +44,9 @@ pub mod registry;
 pub mod routes;
 pub mod runtime;
 pub mod schedule;
+/// The block `sessions` of an agent's card (docs/plans/agent-sessions.md).
+pub mod sessions_block;
+pub mod show;
 pub mod skill;
 pub mod speech_words;
 pub mod task_pump;

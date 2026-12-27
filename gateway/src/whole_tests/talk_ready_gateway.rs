@@ -202,6 +202,12 @@ async fn ready_is_said_where_it_was_asked_and_yes_puts_it_on_the_desk() {
     app.talk.works().update(&id, |work| work.said_at = None);
     app.talk.say_on_station(id.clone(), true);
     heard(&station, 3).await;
+    // Asked for, but not said to its end: the outbox hears so, and keeps it for the chat (docs/plans/voiced-results.md).
+    until("kept as not said", || {
+        app.talk.works().get(&id).is_some_and(|work| work.lines.iter().any(|line| line.waits()))
+    })
+    .await;
+    assert!(app.talk.works().get(&id).unwrap().said_at.is_none());
     let talk = || {
         let trip = app.requests.begin_in(
             RequestStart {

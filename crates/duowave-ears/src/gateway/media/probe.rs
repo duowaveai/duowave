@@ -357,7 +357,7 @@ pub fn cover(source: &Path, sniffed: Sniffed, side: u32, kept: &Path) -> Result<
 
 /// The computer's ffmpeg: `FFMPEG`, else on the PATH, else where Homebrew puts it (an app started by the system has
 /// no shell's PATH).
-fn ffmpeg() -> Option<PathBuf> {
+pub(super) fn ffmpeg() -> Option<PathBuf> {
     if let Some(given) = std::env::var_os("FFMPEG").map(PathBuf::from).filter(|path| path.is_file()) {
         return Some(given);
     }
@@ -403,7 +403,7 @@ fn run(command: &mut Command) -> Result<Vec<u8>, String> {
     }
 }
 
-fn by_ffmpeg(ffmpeg: &Path, source: &Path, at: f64, side: u32) -> Result<Vec<u8>, String> {
+pub(super) fn by_ffmpeg(ffmpeg: &Path, source: &Path, at: f64, side: u32) -> Result<Vec<u8>, String> {
     let scale = format!("scale='min({side},iw)':'min({side},ih)':force_original_aspect_ratio=decrease");
     let out = run(crate::utils::process::quiet_std(ffmpeg)
         .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-ss", &format!("{at:.2}"), "-i"])

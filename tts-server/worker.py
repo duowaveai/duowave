@@ -16,6 +16,8 @@ import ctypes
 import json
 import os
 import sys
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -148,6 +150,16 @@ class GigaEdge:
             lib.audiocpp_request_free(request)
 
 
+def end_with_server() -> None:
+    """Ends at once when the server is gone, in the middle of a phrase too: stdin is read only between phrases. On
+    Windows a process keeps its parent's number, so there the phrase is finished first."""
+    server = os.getppid()
+    while os.name != "nt":
+        time.sleep(1)
+        if os.getppid() != server:
+            os._exit(0)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("engine", choices=["pokka", "gigaedge", "supertonic"])
@@ -166,6 +178,7 @@ def main() -> None:
         else:
             GigaEdge.load(args.library)
         return
+    threading.Thread(target=end_with_server, name="server", daemon=True).start()
     # The answers go out by a copy of stdout, and stdout itself becomes the log: a library that prints cannot break them.
     out = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)

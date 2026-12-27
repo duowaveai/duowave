@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::config::DialogProvider;
+use crate::dialog::llm::decisions::Dialect;
 use crate::dialog::llm::{ErrorWords, LlmApi};
 use crate::oauth::{Flow, SignIn, TokenFlow};
 
@@ -39,6 +40,9 @@ const DUOWAVE_SIGN_IN: SignIn = SignIn {
 
 /// The preset of DuoWave's own models.
 pub const DUOWAVE_PRESET: &str = "duowave";
+
+/// The preset of TypeSafe's decision models.
+pub const TYPESAFE_PRESET: &str = "typesafe";
 
 /// ChatGPT's plan through «Sign in with ChatGPT» for open-source and locally hosted apps
 /// (https://developers.openai.com/siwc/token-sharing-open-source): a client registered on the fly at the first sign-in,
@@ -117,6 +121,27 @@ pub struct Suggested {
     pub more: &'static [&'static str],
 }
 
+/// A provider's decision models (docs/plans/sense-decision-models.md, stage А1): models that take a state and closed
+/// questions and give a probability for each answer, asked apart from its chat (dialog/llm/decisions.rs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Decides {
+    /// The way it is asked, and so the path after its address.
+    pub dialect: Dialect,
+    /// It has nothing but decision models: none of its models answers in words, and none is offered as the fast, the
+    /// smart or the backup one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub only: bool,
+    /// Its service lists its decision models itself. Else they are added by their names: Ollama's lists tell a
+    /// decision model from no other (read 24.12.2026).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lists: bool,
+    /// Names to offer beside its list. TypeSafe's list gives the aliases only, and an alias can move to another
+    /// version: a home keeps the versioned name.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    pub suggested: &'static [&'static str],
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderPreset {
@@ -164,6 +189,9 @@ pub struct ProviderPreset {
     /// Runs on this Mac: nothing leaves the house.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub local: bool,
+    /// Its decision models, when it has any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decides: Option<Decides>,
     /// The panel's brand mark (panel/src/brand-icons.ts); none: a generic icon.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub brand: Option<&'static str>,
@@ -194,10 +222,15 @@ const BLANK: ProviderPreset = ProviderPreset {
     suggested: None,
     fast: &[],
     local: false,
+    decides: None,
     brand: None,
     order: 0,
     first_word_ms: None,
 };
+
+/// Decision models asked at `{base}/systemone` and added by their names: a model server at home, an address of one's
+/// own.
+const BY_NAME: Decides = Decides { dialect: Dialect::Systemone, only: false, lists: false, suggested: &[] };
 
 /// The first phrase's wait of the custom providers (`first_word_ms`): a minute. The station is kept waiting meanwhile
 /// (an early response at 10 s, then ANSWER_WAIT_MAX_MS before the answer is deferred).
@@ -239,12 +272,14 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
     ProviderPreset {
         id: "claude",
         title: "Claude",
-        description: "Модели Anthropic: Haiku быстрая, Sonnet и Opus умнее. Лучше всех работают с инструментами.",
+        description:
+            "Модели Anthropic: Sonnet быстрая, Opus умнее, Haiku дешевле. Лучше всех работают с инструментами.",
         kind: ProviderKind::Anthropic,
         base_url: Some("https://api.anthropic.com"),
         key_url: Some("https://console.anthropic.com/settings/keys"),
-        suggested: Some(Suggested { fast: "claude-haiku-5-5", smart: "claude-sonnet-5-5", more: &["claude-opus-5-5"] }),
-        fast: &["claude-haiku-5-5"],
+        // The owner, 28.12.2026: Sonnet answers and reads the phrases, Opus is the smart one, Haiku the cheaper way.
+        suggested: Some(Suggested { fast: "claude-sonnet-5-6", smart: "claude-opus-5-6", more: &["claude-haiku-5-5"] }),
+        fast: &["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"],
         brand: Some("claude"),
         order: 1,
         usage_url: Some("https://console.anthropic.com/settings/billing"),
@@ -256,8 +291,14 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
         description: "Модели GPT напрямую у OpenAI.",
         base_url: Some("https://api.openai.com/v1"),
         key_url: Some("https://platform.openai.com/api-keys"),
+        api: LlmApi::ByModel,
+        suggested: Some(Suggested {
+            fast: "gpt-6.1-terra",
+            smart: "gpt-6.2-sol",
+            more: &["gpt-6-luna", "gpt-6.3-astra"],
+        }),
         // gpt-5-mini and gpt-5-nano are retired (404 «deprecated», 12.2026).
-        fast: &["gpt-5.4-mini", "gpt-5.4-nano", "gpt-4.1-mini", "gpt-4o-mini"],
+        fast: &["gpt-6.1-terra", "gpt-6-luna", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-4.1-mini", "gpt-4o-mini"],
         brand: Some("openai"),
         order: 2,
         usage_url: Some("https://platform.openai.com/usage"),
@@ -283,6 +324,7 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
         base_url: Some("https://openrouter.ai/api/v1"),
         key_url: Some("https://openrouter.ai/keys"),
         sign_in: Some(OPENROUTER_SIGN_IN),
+        decides: Some(Decides { dialect: Dialect::Decisions, only: false, lists: true, suggested: &[] }),
         brand: Some("openrouter"),
         order: 4,
         usage_url: Some("https://openrouter.ai/settings/credits"),
@@ -297,6 +339,7 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
         editable_url: true,
         needs_key: false,
         local: true,
+        decides: Some(BY_NAME),
         brand: Some("ollama"),
         order: 5,
         ..BLANK
@@ -331,7 +374,12 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
         description: "Модели Google через совместимый с OpenAI адрес.",
         base_url: Some("https://generativelanguage.googleapis.com/v1beta/openai"),
         key_url: Some("https://aistudio.google.com/apikey"),
-        fast: &["gemini-2.5-flash", "gemini-2.5-flash-lite"],
+        suggested: Some(Suggested {
+            fast: "gemini-3.8-flash",
+            smart: "gemini-4-carbon",
+            more: &["gemini-3.5-flash-lite"],
+        }),
+        fast: &["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-flash-lite"],
         brand: Some("gemini"),
         order: 8,
         ..BLANK
@@ -342,7 +390,9 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
         description: "Недорогие модели DeepSeek.",
         base_url: Some("https://api.deepseek.com/v1"),
         key_url: Some("https://platform.deepseek.com/api_keys"),
-        fast: &["deepseek-chat"],
+        // deepseek-chat was put out on 24.07.2026.
+        suggested: Some(Suggested { fast: "deepseek-flash", smart: "deepseek-v4-pro", more: &[] }),
+        fast: &["deepseek-flash"],
         brand: Some("deepseek"),
         order: 9,
         ..BLANK
@@ -353,7 +403,9 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
         description: "Открытые модели на очень быстром железе: первое слово почти сразу.",
         base_url: Some("https://api.groq.com/openai/v1"),
         key_url: Some("https://console.groq.com/keys"),
-        fast: &["llama-3.1-8b-instant"],
+        // The Llama models were put out on 16.08.2026.
+        suggested: Some(Suggested { fast: "openai/gpt-oss-20b", smart: "openai/gpt-oss-120b", more: &[] }),
+        fast: &["openai/gpt-oss-20b"],
         brand: Some("groq"),
         order: 10,
         ..BLANK
@@ -364,9 +416,26 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
         description: "Модели Mistral AI.",
         base_url: Some("https://api.mistral.ai/v1"),
         key_url: Some("https://console.mistral.ai/api-keys"),
+        suggested: Some(Suggested { fast: "mistral-small-latest", smart: "mistral-large-4-0", more: &[] }),
         fast: &["mistral-small-latest"],
         brand: Some("mistral"),
         order: 11,
+        ..BLANK
+    },
+    // Decision models only (docs/plans/sense-decision-models.md): asked at `/systemone`, never as a chat. The
+    // versioned names are the ones measured on 24.12.2026.
+    ProviderPreset {
+        id: TYPESAFE_PRESET,
+        title: "TypeSafe",
+        description: "Модели решений Jev. Быстро отвечают на короткий вопрос о фразе, текст не пишут.",
+        base_url: Some("https://api.typesafe.ai/v1"),
+        decides: Some(Decides {
+            dialect: Dialect::Systemone,
+            only: true,
+            lists: true,
+            suggested: &["jev-1.16.0", "jev-1.14.0"],
+        }),
+        order: 12,
         ..BLANK
     },
     ProviderPreset {
@@ -375,7 +444,8 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
         description: "Любой сервис или сервер с /chat/completions: vLLM, llama.cpp, прокси.",
         editable_url: true,
         needs_key: false,
-        order: 12,
+        decides: Some(BY_NAME),
+        order: 13,
         first_word_ms: Some(CUSTOM_FIRST_WORD_MS),
         ..BLANK
     },
@@ -385,7 +455,7 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
         description: "Прокси или свой сервер с API Anthropic.",
         kind: ProviderKind::Anthropic,
         editable_url: true,
-        order: 13,
+        order: 14,
         first_word_ms: Some(CUSTOM_FIRST_WORD_MS),
         ..BLANK
     },
@@ -488,7 +558,7 @@ mod tests {
         assert!(serde_json::to_value(preset_of("custom-anthropic").unwrap()).unwrap().get("baseUrl").is_none());
         assert_eq!(
             suggested_of(preset_of("claude").unwrap()),
-            vec!["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]
+            vec!["claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5"]
         );
     }
 
@@ -510,9 +580,50 @@ mod tests {
             PROVIDER_PRESETS.iter().filter(|preset| preset.fast.is_empty()).map(|p| p.id).collect();
         assert_eq!(
             without,
-            ["duowave", "chatgpt", "openrouter", "ollama", "lmstudio", "custom-openai", "custom-anthropic", "helper"]
+            [
+                "duowave",
+                "chatgpt",
+                "openrouter",
+                "ollama",
+                "lmstudio",
+                "typesafe",
+                "custom-openai",
+                "custom-anthropic",
+                "helper"
+            ]
         );
         assert!(serde_json::to_value(preset_of("openai").unwrap()).unwrap().get("fast").is_none(), "not the panel's");
+    }
+
+    #[test]
+    fn a_preset_says_how_its_decision_models_are_asked_and_found() {
+        let deciding: Vec<(&str, Dialect, bool, bool)> = PROVIDER_PRESETS
+            .iter()
+            .filter_map(|preset| {
+                preset.decides.map(|decides| (preset.id, decides.dialect, decides.only, decides.lists))
+            })
+            .collect();
+        assert_eq!(
+            deciding,
+            [
+                ("openrouter", Dialect::Decisions, false, true),
+                ("ollama", Dialect::Systemone, false, false),
+                ("typesafe", Dialect::Systemone, true, true),
+                ("custom-openai", Dialect::Systemone, false, false),
+            ]
+        );
+        // TypeSafe has no chat models: nothing to suggest as the fast or the smart one, and a key is needed.
+        let typesafe = preset_of(TYPESAFE_PRESET).unwrap();
+        assert!(typesafe.suggested.is_none() && typesafe.fast.is_empty() && typesafe.needs_key);
+        assert_eq!(
+            serde_json::to_value(typesafe).unwrap()["decides"],
+            json!({"dialect": "systemone", "only": true, "lists": true, "suggested": ["jev-1.16.0", "jev-1.14.0"]})
+        );
+        assert_eq!(
+            serde_json::to_value(preset_of("ollama").unwrap()).unwrap()["decides"],
+            json!({"dialect": "systemone"})
+        );
+        assert!(serde_json::to_value(preset_of("claude").unwrap()).unwrap().get("decides").is_none());
     }
 
     #[test]

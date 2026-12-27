@@ -1,6 +1,6 @@
 {
   "language": "de",
-  "version": 17,
+  "version": 19,
   "format": 2,
   "status": "draft",
   "name": "Deevi",
@@ -35,7 +35,22 @@
     "asked": " Gewünscht: {asks}.",
     "ask": "„{text}“",
     "added": "+ ",
-    "ack": ["Gut.", "Alles klar.", "Verstanden.", "Notiert.", "Mach ich.", "In Ordnung.", "Okay."],
+    "ack": [
+      "Gut.", "Alles klar.", "Verstanden.", "Mach ich.", "Okay, das berücksichtige ich.",
+      "In Ordnung, das nehme ich mit auf."
+    ],
+    "ack_more": [
+      "Okay, das nehme ich mit rein und sage Bescheid, wenn es fertig ist.",
+      "Verstanden, das berücksichtige ich beim nächsten Schritt.",
+      "Alles klar, ich mache diesen Schritt fertig und berücksichtige das dann gleich.",
+      "Gut, das kommt zu dem dazu, woran ich gerade arbeite.", "Okay, ich nehme das dazu und melde mich etwas später."
+    ],
+    "ack_later": [
+      "Ich bin gerade an etwas anderem, die Antwort kommt etwas später.",
+      "Okay, ich nehme die Frage mit auf und komme etwas später darauf zurück.",
+      "Das sehe ich mir auch an. Die Antwort kommt etwas später.",
+      "Das braucht einen Moment, ich beantworte es gleich."
+    ],
     "awaiting": "- Wartet auf eine Antwort [{label}]: {face} „{title}“ — seit {ago} fertig, {said}.",
     "unfinished": "- Nicht fertig [{label}]: {face} „{title}“ — vor {ago}, {said}; gefragt, ob es weitergeht.",
     "interrupted": "- Unterbrochen [{label}]: {face} „{title}“ — vor {ago} hat DuoWave neu gestartet; auf Wunsch geht es weiter.",
@@ -77,7 +92,14 @@
     "say": {
       "started": "Ich mache es: {title}. Etwa eine Minute. Soll noch etwas dazu?",
       "started_first": "Ich mache es: {title}. Etwa eine Minute. Du kannst unterwegs Details ergänzen. Soll noch etwas dazu?",
-      "noted": "Ich füge es zu „{title}“ hinzu.",
+      "noted": [
+        "Ich füge es zu „{title}“ hinzu.", "Okay, das nehme ich in „{title}“ auf.",
+        "Verstanden, das gehört zu „{title}“."
+      ],
+      "noted_later": [
+        "Okay, ich nehme die Frage in „{title}“ auf und komme etwas später darauf zurück.",
+        "Das ist eine Frage für „{title}“. Die Antwort kommt etwas später."
+      ],
       "noted_after": "Füge es zu „{title}“ hinzu. {system} liest es nach seiner Antwort.",
       "placed": "Zum Plan hinzugefügt: {entry}.",
       "taken_out": "Aus dem Plan entfernt: {entry}.",
@@ -89,6 +111,7 @@
       "ready": "{title}: fertig.",
       "nothing": "Gerade ist nichts in Arbeit.",
       "stopped": "Gestoppt: {title}.",
+      "stops_next": "Ich halte beim nächsten Schritt an: {title}.",
       "held": "Pausiert: {title}.",
       "held_at": "{title}: pausiert, {done} von {total} erledigt.",
       "cut": "{title}: Die Aufgabe wurde abgebrochen.",
@@ -110,10 +133,16 @@
       "not_copied": "Gut, ohne Kopie.",
       "gone": "„{title}“ ist weg — es wurde entfernt. Noch einmal machen?",
       "not_remade": "Gut, ich mache es nicht.",
+      "meant": "Gehört das zu „{title}“?",
+      "not_meant": "Gut, ich nehme es nicht dazu.",
       "unchanged_line": "{title}: nichts hat sich geändert. Was soll gemacht werden?",
       "desk_later": "Ich mache es noch — es kommt auf den Tisch, sobald es fertig ist.",
       "enough": "Genug neue Sachen per Stimme für heute: mehr geht im Panel, in der Werkstatt.",
-      "queued_next": "Gerade wird etwas anderes gemacht — das hier kommt als Nächstes: {title}.",
+      "queued_next": [
+        "Ich mache erst fertig, woran ich gerade arbeite, dann ist das hier dran: {title}.",
+        "Okay, das steht in der Warteschlange: {title}. Ich fange an, sobald ich frei bin.",
+        "Ich bin gerade mit etwas anderem beschäftigt und komme etwas später darauf zurück: {title}."
+      ],
       "queued_in": "Es beginnt in {in}: {title}.",
       "waiting": "{title}: in der Warteschlange, es beginnt von selbst.",
       "similar": "„{title}“ ändern — oder etwas Neues machen?",
@@ -191,7 +220,6 @@
       "face": "Hintergrundauftrag",
       "fine": "Gut.",
       "started": "Gestartet: {title}. Ich sage Bescheid, wenn es fertig ist.",
-      "queued": "{title}: in der Warteschlange, andere Aufträge laufen gerade. Ich sage Bescheid, wenn es fertig ist.",
       "paid": "Dieser Lauf kostet Geld: {title}. Ausführen?",
       "not_run": "Gut, ich führe ihn nicht aus.",
       "task_started": "Begonnen: {title}. Ich sage Bescheid, wenn es fertig ist.",
@@ -217,8 +245,7 @@
       "ask_found": "Den Ordner „{folder}“ habe ich selbst gefunden. Soll ich darin arbeiten?",
       "found_hidden": "Gut, den Ordner „{folder}“ biete ich nicht mehr an.",
       "started": "In Arbeit im Ordner „{folder}“: „{title}“. Ich sage Bescheid, wenn es fertig ist.",
-      "queued": "„{title}“: in der Warteschlange — in Ordnern läuft gerade eine andere Arbeit. Ich sage Bescheid, wenn es fertig ist.",
-      "again": "Ich übergebe an den Agenten: {title}. Ich sage Bescheid, wenn er fertig ist.",
+      "again": "Ich mache weiter: {title}. Ich sage Bescheid, wenn es fertig ist.",
       "reads": "liest {what}",
       "edits": "ändert {what}",
       "runs": "führt {what} aus",
@@ -233,7 +260,7 @@
       "prepares": "bereitet die Arbeitskopie vor",
       "checks": "prüft: {what}",
       "hands": "sichert den Branch",
-      "begins": "startet den Agenten",
+      "begins": "fängt an",
       "waits_until": "wartet auf das Limit bis {until}",
       "waits": "wartet auf das Limit",
       "limit_q_until": "Das {agent}-Limit ist aufgebraucht bis {until}: warten oder stoppen?",
@@ -289,6 +316,11 @@
       "plan_q": "Der Plan für „{title}“: {plan} Soll ich ihn ausführen?",
       "plan_go": "Ich mache es nach Plan.",
       "waits_plan": "wartet auf ein Ja zum Plan",
+      "signin_q": "{agent} bittet um die Anmeldung, «{title}» wartet. Soll ich die Anmeldung am Computer öffnen?",
+      "signin_open": "Ich öffne die Anmeldung am Computer. Melde dich dort an, dann geht die Aufgabe von selbst weiter.",
+      "signin_failed": "Die Anmeldung ging nicht auf. Melde dich im Programm am Computer an.",
+      "signin_waiting": "Ich warte. Die Aufgabe geht von selbst weiter, sobald du angemeldet bist.",
+      "waits_signin": "wartet auf die Anmeldung",
       "way_review": ["\\b(?:mit einer prüfung|und prüf es|und schau drüber|mit review)\\b"],
       "way_plan": ["\\b(?:erst (?:einen )?plan|mit plan|nach plan|plane erst)\\b"],
       "resume_prompt": "Setze die Arbeit dort fort, wo du aufgehört hast.",
@@ -304,7 +336,7 @@
       "untitled": "Arbeit",
       "commits": ["commit"],
       "then": ["dann", "danach"],
-      "give": ["gib", "gib dem", "frag"]
+      "give": ["gib", "gib dem", "frag", "lass", "bitte", "sag"]
     },
     "rules": {
       "status": [
@@ -467,18 +499,138 @@
       "no_place": "{system} hat kein Projekt für den Ordner „{folder}“.",
       "add_or_new": "Zu „{title}“ hinzufügen oder ein neues starten?",
       "given": "An {system} gegeben: „{title}“. Ich sage Bescheid, wenn es fertig ist.",
-      "handed": "Ich gebe das an den Agenten weiter.",
-      "handed_away": "Der Hauptagent ist gerade nicht erreichbar. Ich gebe das an den einfachen Agenten weiter.",
-      "handed_at": "Ich gebe das {when} an den Agenten weiter.",
+      "handed": "Ich arbeite daran.",
+      "handed_at": "Ich beginne {when}.",
       "starts_at": "Beginnt {when}",
       "quick": "Die Person hat bei {label} „Schnell antworten“ gedrückt: Beantworte diesen Satz hier selbst, kurz und ohne den Agenten; starte in diesem Zug keine Arbeit.",
       "handback": "Die Antwort kommt hier, ohne den Agenten.",
       "follows": "An {system} für „{title}“ weitergegeben. Ich sage Bescheid, wenn es antwortet.",
       "agent_to": "an den Agenten",
       "agent_admin_only": "Nur der Admin des Hauses kann einem Agenten etwas geben.",
+      "off": "{system} ist ausgeschaltet. Einschalten kannst du es in den Einstellungen.",
+      "off_ask": "{system} ist ausgeschaltet. Einschalten kannst du es in den Einstellungen. Soll ich es ohne {system} machen?",
+      "off_kept": "Gut, ich mache es nicht.",
       "voice_no_agent": "Einem Agenten kann per Stimme nichts gegeben werden. Du kannst es im Panel erlauben, unter „Menschen und Zugriff“.",
       "voice_no_folder": "Per Stimme bekommt ein Agent nur eine Aufgabe ohne Ordner. Arbeit in einem Ordner wird im Panel erlaubt.",
       "voice_no_permission": "Das kann einem Agenten per Stimme nicht erlaubt werden. Dafür braucht es ein Tippen im Panel."
+    },
+    "allow": {
+      "yes": [
+        "ja", "jawohl", "jo", "jep", "klar", "na klar", "natürlich", "sicher", "gern", "gerne", "ok", "okay",
+        "gut", "in ordnung", "einverstanden", "bestätigt", "ich bestätige", "bestätige", "bestätigen",
+        "erlaubt", "erlauben", "erlaube", "erlaube es", "ich erlaube es", "genehmigt", "ich genehmige es",
+        "stimmt", "richtig", "genau", "los", "mach", "mach das", "mach es", "mach ruhig", "tu es", "nur zu",
+        "warum nicht", "kein problem"
+      ],
+      "no": [
+        "nein", "ne", "nö", "nicht", "nichts", "kein", "keine", "keinen", "niemals", "nie", "auf keinen fall",
+        "stop", "stopp", "halt", "abbrechen", "abbruch", "brich ab", "verboten", "verbieten", "ablehnen",
+        "lehne ab", "ich lehne ab", "warte", "moment", "später", "jetzt nicht", "nicht jetzt", "lass es",
+        "lass das"
+      ],
+      "beside": [
+        "na", "also", "dann", "jetzt", "bitte", "es", "das", "die", "den", "der", "dem", "ihn", "sie", "ihm",
+        "ihr", "ihnen", "mal", "doch", "ruhig", "schon", "einfach", "sofort", "gleich", "einmal", "ich", "du",
+        "wir", "mir", "uns", "danke", "und", "da", "hier", "dort", "kannst", "können", "darfst", "dürfen",
+        "will", "möchte", "ab", "zu", "an", "auf", "aus", "weg"
+      ],
+      "money": {
+        "say": "ja, bezahlen",
+        "words": [
+          "bezahlen", "bezahle", "bezahl", "bezahl es", "bezahlt", "bezahlen sie", "zahlen", "zahle", "zahl",
+          "zahlung", "zahlung bestätigen", "ich bestätige die zahlung", "zahlung bestätigt", "kaufen", "kaufe",
+          "kauf", "kauf es", "kauf bestätigen", "bestellen", "bestelle", "bestell", "bestell es", "bestellung",
+          "bestellung bestätigen", "buchen", "buche", "buch es", "überweisen", "überweise", "mit karte",
+          "mit der karte", "rechnung", "tickets", "karten"
+        ]
+      },
+      "delete": {
+        "say": "ja, löschen",
+        "words": [
+          "löschen", "lösche", "lösch", "lösch es", "lösch das", "löschen sie", "gelöscht",
+          "ich bestätige das löschen", "entfernen", "entferne", "entfern es", "wegwerfen", "wirf es weg",
+          "wirf weg", "weg damit", "leeren", "leere", "in den papierkorb", "papierkorb", "datei", "dateien"
+        ]
+      },
+      "outside": {
+        "say": "ja, senden",
+        "words": [
+          "senden", "sende", "send", "sende es", "sende sie ab", "senden sie", "absenden", "abschicken",
+          "schicken", "schick", "schicke", "schick es", "schick ab", "schick es ab", "verschicken",
+          "verschicke", "veröffentlichen", "veröffentliche", "posten", "poste", "post es", "teilen", "teile",
+          "teil es", "antworten", "antworte", "einreichen", "mail", "e mail", "brief", "nachricht", "beitrag"
+        ]
+      },
+      "locks": {
+        "say": "ja, öffnen",
+        "words": [
+          "öffnen", "öffne", "öffnen sie", "aufmachen", "mach auf", "mach die tür auf", "aufschließen",
+          "schließ auf", "schließe auf", "entsperren", "entsperre", "schließen", "schließe", "schließ",
+          "zumachen", "mach zu", "abschließen", "schließ ab", "schließe ab", "verriegeln", "verriegle",
+          "einlassen", "lass ihn rein", "lass sie rein", "tür", "türe", "schloss", "tor", "garage", "alarm",
+          "entschärfen", "entschärfe"
+        ]
+      },
+      "camera": {
+        "say": "ja, einschalten",
+        "words": [
+          "einschalten", "schalte ein", "schalt ein", "schalte sie ein", "schalt sie ein", "schalte es ein",
+          "anschalten", "schalte an", "schalt an", "anmachen", "mach an", "mach sie an", "aufnehmen",
+          "nimm auf", "aufnahme", "aufnahme starten", "zeigen", "zeig", "zeige", "zeig es mir", "fotografieren",
+          "fotografiere", "mach ein foto", "kamera", "mikrofon", "video", "foto"
+        ]
+      },
+      "access": {
+        "say": "ja, zugriff erlauben",
+        "words": [
+          "zugriff erlauben", "erlaube zugriff", "erlaube den zugriff", "ich erlaube den zugriff",
+          "zugriff geben", "gib zugriff", "gib ihm zugriff", "zugriff gewähren", "gewähre zugriff",
+          "zugriff freigeben", "zugriff erlaubt", "zugriff", "zugang geben", "zugang erlauben",
+          "erlaube den zugang", "freigeben", "gib frei", "verbinden", "verbinde", "lass ihn rein",
+          "lass es rein"
+        ]
+      },
+      "command": {
+        "say": "ja, ausführen",
+        "words": [
+          "ausführen", "führe aus", "führ aus", "führe es aus", "führ es aus", "führe ihn aus", "ausgeführt",
+          "starten", "starte", "start", "starte es", "laufen lassen", "lass es laufen", "lass laufen", "befehl",
+          "skript"
+        ]
+      },
+      "computer": {
+        "say": "ja, weitermachen",
+        "words": [
+          "weitermachen", "mach weiter", "weiter", "fortfahren", "fahre fort", "fahr fort", "fortsetzen",
+          "setze fort", "ausführen", "führe aus", "führ aus", "führe es aus", "starten", "starte", "klicken",
+          "klick", "klicke", "drücken", "drück", "drücke", "befehl"
+        ]
+      },
+      "run": {
+        "say": "ja, starten",
+        "words": [
+          "starten", "starte", "start", "starte es", "laufen lassen", "lass es laufen", "ausführen",
+          "führe aus", "führ aus", "führe es aus", "beginnen", "beginne", "anfangen", "fang an", "bezahlen",
+          "bezahle", "zahlen", "zahle", "kaufen", "generieren", "generiere", "erzeugen", "erzeuge"
+        ]
+      },
+      "raise": {
+        "say": "ja, mehr budget",
+        "words": [
+          "mehr budget", "mehr", "noch mehr", "mehr geld", "füge hinzu", "hinzufügen", "füge mehr hinzu",
+          "leg dazu", "leg mehr dazu", "lege mehr dazu", "erhöhe", "erhöh", "erhöhen", "erhöhe es",
+          "erhöhe das budget", "budget erhöhen", "aufstocken", "stock auf", "stocke auf", "nachlegen",
+          "bezahlen", "bezahle", "zahlen", "zahle", "budget", "geld"
+        ]
+      },
+      "name_it": "Sagen Sie „{say}“ oder drücken Sie „Erlauben“.",
+      "on_screen": "Antworten Sie auf dem Bildschirm.",
+      "look": "Hier ist die Frage. Sagen Sie es noch einmal.",
+      "noise": "In der Nähe läuft Ton. Sagen Sie es noch einmal, wenn es still ist, oder drücken Sie „Erlauben“.",
+      "must_read": "Einen Befehl muss man sehen. Antworten Sie auf dem Bildschirm.",
+      "payment": "Eine Zahlung lässt sich am Lautsprecher nicht per Stimme erlauben. Antworten Sie auf dem Bildschirm.",
+      "press": "Drücken Sie „Erlauben“: Das Telefon fragt nach Gesicht, Finger oder Code.",
+      "elsewhere": "Von hier aus lässt sich das nicht erlauben. Antworten Sie zu Hause im DuoWave-Fenster."
     },
     "handoff": {
       "task": "Die Aufgabe, wie der Mensch sie gegeben hat:",
@@ -659,6 +811,18 @@
     "brief": "Im Chat angehängte Dateien (lies sie ganz):",
     "units": ["KB", "MB", ","]
   },
+  "marks": {
+    "page": "S. {n}",
+    "cell": "Zelle {cell}",
+    "cells": "Zellen {from}–{to}",
+    "sheet": "Blatt „{sheet}“",
+    "doing": "Ich arbeite die Änderungen ein: {count}.",
+    "title": "Änderungen: {title}",
+    "title_several": "Änderungen in Dateien: {count}",
+    "ended": "{count} von {of} erledigt.",
+    "ended_asks": "Warten auf Ihre Antwort: {count}.",
+    "ended_left": "Nicht erledigt: {count}."
+  },
   "screen": {
     "calls": [
       "am computer",
@@ -713,7 +877,11 @@
     "unavailable": "Die Bildschirmsteuerung ist gerade nicht verfügbar.",
     "empty": "Auf dem Bildschirm gibt es nichts zu tun: der Befehl ist leer.",
     "started": "Ich mache es auf dem Bildschirm.",
-    "queued": "Ich mache es nach dem aktuellen Befehl auf dem Bildschirm.",
+    "queued": [
+      "Ich mache es nach dem aktuellen Befehl auf dem Bildschirm.",
+      "Okay, erst mache ich diesen Befehl fertig, dann den nächsten.",
+      "Ich bin gleich fertig auf dem Bildschirm, dann kommt das dran."
+    ],
     "instant_opened": "„{app}“ geöffnet.",
     "instant_done": "Erledigt.",
     "doing": "Gerade: {line}.",

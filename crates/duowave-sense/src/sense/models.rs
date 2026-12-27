@@ -15,9 +15,21 @@
 //!   corrected (stage 7 of docs/plans/agent-first-decisions.md), at each question.
 //! - **Shadow.** A step in shadow answers beside the active ones and only writes to the journal: how a second model is
 //!   tried beside the one in use. No step starts in shadow (D7, D8).
+//! - **Why there is no answer.** A step that was asked and gave no pick that stands says why (`NoPick`): unsure, late,
+//!   its model failed, or its answer does not read. Each such asking gets a row of its own in the journal with the
+//!   model's name, so a model that is down is told from one that is unsure (stage 0 of
+//!   docs/plans/sense-decision-models.md). A step that was not asked (no model chosen for it, or the question is not
+//!   its) writes nothing.
+//! - **A step's own wait.** A step may say how long it is worth waiting for (`ModelStep::cap_ms`): a decision model
+//!   that answers in a quarter of a second is not waited for half of the deadline when it is down (stage А9 of
+//!   docs/plans/sense-decision-models.md). The next step gets what is left.
+//! - **A model that keeps failing rests.** After `FAILS_IN_A_ROW` failures in a row — not reached, refused, past its
+//!   time — a step leaves its model alone for `REST_MS` and the next step answers meanwhile (`Rests`, stage А6). The
+//!   cascade tells a step that it ran past its time (`ModelStep::late`): the step cannot see that itself.
 //! - **The audio side never waits.** Its kinds keep the synchronous `ask`, which never asks a model step.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -46,18 +58,130 @@ impl Mode {
     }
 }
 
+/// Why a model step that was asked gave no pick that stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoPick {
+    /// Short of its threshold, or a pick that is not among the options.
+    Unsure,
+    /// Past its time.
+    Late,
+    /// Its model was not reached, refused, or is out of its limit.
+    Failed,
+    /// Its model answered, and the answer does not read.
+    Unread,
+}
+
+impl NoPick {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NoPick::Unsure => "unsure",
+            NoPick::Late => "late",
+            NoPick::Failed => "failed",
+            NoPick::Unread => "unread",
+        }
+    }
+}
+
+/// A model step with no answer for a question.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Missed {
+    /// None: it was not asked — no model is chosen for it, or the question is not its. Nothing is written of it.
+    pub why: Option<NoPick>,
+    /// The model asked, `<provider>/<model>`.
+    pub model: Option<String>,
+}
+
+impl Missed {
+    /// Not asked: no model is chosen for the step, or the question is not its.
+    pub fn not_asked() -> Missed {
+        Missed::default()
+    }
+
+    /// Its model was not reached, refused, or is out of its limit.
+    pub fn failed(model: Option<String>) -> Missed {
+        Missed { why: Some(NoPick::Failed), model }
+    }
+
+    /// Its model answered, and the answer does not read.
+    pub fn unread(model: Option<String>) -> Missed {
+        Missed { why: Some(NoPick::Unread), model }
+    }
+}
+
 /// A step that waits for a model.
 #[async_trait]
 pub trait ModelStep: Send + Sync {
     fn by(&self) -> By;
     /// How it runs for this kind now. Read at each question, so a setting changed holds from the next one.
     fn mode(&self, kind: Kind) -> Mode;
-    /// Its answer. None: it passes (no model chosen, no connection, an answer it could not read).
-    async fn ask(&self, question: &Question) -> Option<Answer>;
-    /// How sure its pick must be to stand, for a language (a base code): the code's own unless the step says another.
-    /// Read at each question.
-    fn threshold(&self, lang: &str) -> f32 {
+    /// The model it asks now, `<provider>/<model>`: for the row of an asking that ran past its time, which gave no
+    /// answer to read it from. None: not known.
+    fn model(&self) -> Option<String> {
+        None
+    }
+    /// Its answer, with the model that gave it (`Answer::model`). `Missed`: it has none — not asked, its model failed,
+    /// or an answer that does not read.
+    async fn ask(&self, question: &Question) -> Result<Answer, Missed>;
+    /// How sure its pick must be to stand, for a kind and a language (a base code): the code's own unless the step
+    /// says another. Read at each question.
+    fn threshold(&self, _kind: Kind, lang: &str) -> f32 {
         threshold(self.by(), lang)
+    }
+    /// The longest it is worth waiting for, for a kind, ms: a step that knows how fast its model answers says so, and
+    /// the cascade waits no longer than that, nor than its share of the deadline. None: its share.
+    fn cap_ms(&self, _kind: Kind) -> Option<u64> {
+        None
+    }
+    /// The cascade stopped waiting for it: the asking ran past its time. A step that counts its model's failures
+    /// counts this one.
+    fn late(&self, _kind: Kind) {}
+}
+
+/// After this many failures in a row a model rests.
+pub const FAILS_IN_A_ROW: u32 = 3;
+/// How long a model that keeps failing is left alone, ms.
+pub const REST_MS: u64 = 5 * 60 * 1000;
+
+/// The models that keep failing, each by its name (`<provider>/<model>`): after `FAILS_IN_A_ROW` failures in a row a
+/// model rests for `REST_MS` and is not asked; then it is tried again, and one more failure sends it back to rest. An
+/// answer clears its count. Kept by a step for this start only.
+#[derive(Default)]
+pub struct Rests {
+    state: Mutex<HashMap<String, Rest>>,
+}
+
+#[derive(Default, Clone, Copy)]
+struct Rest {
+    fails: u32,
+    until: Option<Instant>,
+}
+
+impl Rests {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Rest>> {
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Whether the model is left alone at `now`.
+    pub fn resting(&self, model: &str, now: Instant) -> bool {
+        self.lock().get(model).and_then(|rest| rest.until).is_some_and(|until| now < until)
+    }
+
+    /// The model failed at `now`. True when this failure sends it to rest.
+    pub fn failed(&self, model: &str, now: Instant) -> bool {
+        let mut state = self.lock();
+        let rest = state.entry(model.to_string()).or_default();
+        rest.fails = rest.fails.saturating_add(1);
+        if rest.fails < FAILS_IN_A_ROW {
+            return false;
+        }
+        rest.until = Some(now + Duration::from_millis(REST_MS));
+        true
+    }
+
+    /// The model answered.
+    pub fn answered(&self, model: &str) {
+        self.lock().remove(model);
     }
 }
 
@@ -99,6 +223,9 @@ struct Trail {
     late: Vec<By>,
     /// The last answer that was not sure enough: its numbers go with an answer with no pick.
     unsure: Option<Answer>,
+    /// The model steps that were asked and passed the question on, in order: each with its own time, its model and
+    /// why (`Answer::why`). The journal keeps a row of each.
+    passed: Vec<Answer>,
 }
 
 impl Sense {
@@ -127,38 +254,68 @@ impl Sense {
             asked: self.steps.last().map_or(By::Words, |step| step.by()),
             late: Vec::new(),
             unsure: words.clone(),
+            passed: Vec::new(),
         };
         let mut answer = words.filter(|words| words.pick.is_some());
         if answer.is_none() {
             for (at, step) in active.iter().enumerate() {
-                trail.asked = step.by();
                 let left = deadline.saturating_sub(started.elapsed());
+                // No time is left to ask it.
                 if left.is_zero() {
+                    trail.asked = step.by();
                     trail.late.push(step.by());
+                    trail.passed.push(Answer {
+                        by: step.by(),
+                        model: step.model(),
+                        why: Some(NoPick::Late),
+                        ..Answer::default()
+                    });
                     continue;
                 }
                 // A step with another after it gets half of what is left: a model that does not answer (a Mac
-                // asleep, a Турбо away) leaves the next one time to.
-                let given = if at + 1 < active.len() { left / 2 } else { left };
-                match tokio::time::timeout(given, step.ask(question)).await {
-                    Ok(Some(mut found)) => {
+                // asleep, a Турбо away) leaves the next one time to. And never longer than the step says its model
+                // is worth waiting for.
+                let share = if at + 1 < active.len() { left / 2 } else { left };
+                let given = step.cap_ms(question.kind).map_or(share, |cap| share.min(Duration::from_millis(cap)));
+                let asked = Instant::now();
+                let mut passed = match tokio::time::timeout(given, step.ask(question)).await {
+                    Ok(Ok(mut found)) => {
                         found.by = step.by();
-                        if stands(&found, question, step.threshold(&lang)) {
+                        if stands(&found, question, step.threshold(question.kind, &lang)) {
+                            trail.asked = step.by();
                             answer = Some(found);
                             break;
                         }
-                        trail.unsure = Some(found);
+                        trail.unsure = Some(found.clone());
+                        found.why = Some(NoPick::Unsure);
+                        found
                     }
-                    Ok(None) => {}
-                    Err(_) => trail.late.push(step.by()),
-                }
+                    // Not asked: the step has no model, or the question is not its.
+                    Ok(Err(Missed { why: None, .. })) => continue,
+                    Ok(Err(Missed { why, model })) => Answer { model, why, ..Answer::default() },
+                    Err(_) => {
+                        trail.late.push(step.by());
+                        step.late(question.kind);
+                        Answer { model: step.model(), why: Some(NoPick::Late), ..Answer::default() }
+                    }
+                };
+                passed.by = step.by();
+                passed.ms = asked.elapsed().as_millis() as u64;
+                trail.asked = step.by();
+                trail.passed.push(passed);
             }
         }
-        let mut answer = answer.unwrap_or_else(|| Answer {
-            pick: None,
-            p: trail.unsure.take().map(|unsure| unsure.p).unwrap_or_default(),
-            by: trail.asked,
-            ..Answer::default()
+        let mut answer = answer.unwrap_or_else(|| {
+            // Nobody sure: the last step asked says whose the question was and why it has no pick.
+            let last = trail.passed.last();
+            Answer {
+                pick: None,
+                p: trail.unsure.take().map(|unsure| unsure.p).unwrap_or_default(),
+                by: trail.asked,
+                model: last.and_then(|last| last.model.clone()),
+                why: last.and_then(|last| last.why),
+                ..Answer::default()
+            }
         });
         answer.ms = started.elapsed().as_millis() as u64;
         tracing::debug!(
@@ -173,7 +330,7 @@ impl Sense {
         );
         if let Some(journal) = &self.journal {
             if question.kind.journals() || !shadow.is_empty() {
-                journal.write(question, &lang, &answer, false, None);
+                journal.write_after(question, &lang, &answer, &trail.passed);
             }
         }
         answer
@@ -181,27 +338,34 @@ impl Sense {
 }
 
 /// A step in shadow: asked beside the cascade, its answer only written, as it is. `acted` says what would have been
-/// of it: `late` past the deadline, `unsure` short of its threshold, `passed` with no answer, none when it would have
-/// stood.
+/// of it: `failed` when its model gave nothing, `unread` for an answer that does not read, `late` past the deadline,
+/// `unsure` short of its threshold, none when it would have stood. A step that was not asked writes nothing.
 fn beside(step: Arc<dyn ModelStep>, question: Question, lang: String, deadline: Duration, journal: Arc<Journal>) {
     tokio::spawn(async move {
         let started = Instant::now();
-        let found = tokio::time::timeout(Duration::from_millis(SHADOW_MS), step.ask(&question)).await;
+        let told = tokio::time::timeout(Duration::from_millis(SHADOW_MS), step.ask(&question)).await;
         let elapsed = started.elapsed();
-        let found = found.ok().flatten();
-        let mut answer = found.clone().unwrap_or_default();
+        let (mut answer, why) = match told {
+            Ok(Ok(found)) => {
+                let why = if elapsed > deadline {
+                    Some(NoPick::Late)
+                } else if !stands(&found, &question, step.threshold(question.kind, &lang)) {
+                    Some(NoPick::Unsure)
+                } else {
+                    None
+                };
+                (found, why)
+            }
+            Ok(Err(Missed { why: None, .. })) => return,
+            Ok(Err(Missed { why, model })) => (Answer { model, ..Answer::default() }, why),
+            Err(_) => {
+                step.late(question.kind);
+                (Answer { model: step.model(), ..Answer::default() }, Some(NoPick::Late))
+            }
+        };
         answer.by = step.by();
         answer.ms = elapsed.as_millis() as u64;
-        let acted = if elapsed > deadline {
-            Some("late")
-        } else if found.is_none() {
-            Some("passed")
-        } else if !stands(&answer, &question, step.threshold(&lang)) {
-            Some("unsure")
-        } else {
-            None
-        };
-        journal.write(&question, &lang, &answer, true, acted);
+        journal.write(&question, &lang, &answer, true, why.map(NoPick::as_str));
     });
 }
 
@@ -223,6 +387,12 @@ mod tests {
         asked: AtomicUsize,
         /// Its own threshold, when it says one (a tuned one).
         bar: std::sync::Mutex<Option<f32>>,
+        /// What it has in place of an answer, when it has none.
+        missed: std::sync::Mutex<Option<Missed>>,
+        /// The longest it says it is worth waiting for, when it says so.
+        cap: std::sync::Mutex<Option<u64>>,
+        /// How often the cascade told it that it ran past its time.
+        late: AtomicUsize,
     }
 
     fn fake(by: By, modes: &[(Kind, Mode)], pick: &'static str, p: f32, delay_ms: u64) -> Arc<Fake> {
@@ -234,8 +404,14 @@ mod tests {
             delay_ms,
             asked: AtomicUsize::new(0),
             bar: std::sync::Mutex::new(None),
+            missed: std::sync::Mutex::new(None),
+            cap: std::sync::Mutex::new(None),
+            late: AtomicUsize::new(0),
         })
     }
+
+    /// The name the fake's model goes by.
+    const FAKE: &str = "lab/fake-1";
 
     #[async_trait]
     impl ModelStep for Fake {
@@ -247,14 +423,34 @@ mod tests {
             self.modes.iter().find(|(asked, _)| *asked == kind).map_or(Mode::Off, |(_, mode)| *mode)
         }
 
-        async fn ask(&self, _question: &Question) -> Option<Answer> {
-            self.asked.fetch_add(1, Ordering::SeqCst);
-            tokio::time::sleep(Duration::from_millis(self.delay_ms)).await;
-            Some(Answer { pick: Some(self.pick.into()), p: vec![(self.pick.into(), self.p)], ..Answer::default() })
+        fn model(&self) -> Option<String> {
+            Some(FAKE.into())
         }
 
-        fn threshold(&self, lang: &str) -> f32 {
+        async fn ask(&self, _question: &Question) -> Result<Answer, Missed> {
+            if let Some(missed) = self.missed.lock().unwrap().clone() {
+                return Err(missed);
+            }
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(self.delay_ms)).await;
+            Ok(Answer {
+                pick: Some(self.pick.into()),
+                p: vec![(self.pick.into(), self.p)],
+                model: Some(FAKE.into()),
+                ..Answer::default()
+            })
+        }
+
+        fn threshold(&self, _kind: Kind, lang: &str) -> f32 {
             self.bar.lock().unwrap().unwrap_or_else(|| threshold(self.by, lang))
+        }
+
+        fn cap_ms(&self, _kind: Kind) -> Option<u64> {
+            *self.cap.lock().unwrap()
+        }
+
+        fn late(&self, _kind: Kind) {
+            self.late.fetch_add(1, Ordering::SeqCst);
         }
     }
 
@@ -265,6 +461,18 @@ mod tests {
 
         fn set_bar(&self, bar: Option<f32>) {
             *self.bar.lock().unwrap() = bar;
+        }
+
+        fn misses(&self, missed: Option<Missed>) {
+            *self.missed.lock().unwrap() = missed;
+        }
+
+        fn set_cap(&self, cap: Option<u64>) {
+            *self.cap.lock().unwrap() = cap;
+        }
+
+        fn told_late(&self) -> usize {
+            self.late.load(Ordering::SeqCst)
         }
     }
 
@@ -424,6 +632,166 @@ mod tests {
         let shadow = rows.iter().find(|row| row.shadow).unwrap();
         assert_eq!((shadow.pick.as_deref(), shadow.acted.as_deref()), (Some("agent"), Some("late")));
         assert!(shadow.ms.unwrap() >= 300, "{shadow:?}");
+    }
+
+    /// Stage 0 of docs/plans/sense-decision-models.md: a step that is on and passes the question on keeps a row of its
+    /// own with its model and why — unsure, failed, an answer that does not read, late —, and the question's row names
+    /// the model that answered. A step that was not asked keeps none.
+    #[tokio::test]
+    async fn a_step_that_passes_the_question_on_is_written_with_its_model_and_why() {
+        let journal = Arc::new(Journal::new(Arc::new(Db::memory()), 100));
+        let small = fake(By::Small, ON, "agent", 0.4, 5);
+        let seat = fake(By::Model, ON, "self", 0.9, 5);
+        let both = sense(vec![small.clone(), seat.clone()]).with_journal(journal.clone());
+        let fate = |rows: &[crate::sense::journal::Row]| -> Vec<(bool, bool, Option<String>, Option<String>)> {
+            rows.iter().map(|row| (row.shadow, row.passed_on, row.acted.clone(), row.pick.clone())).collect()
+        };
+        // Unsure: its own row beside, with what it leaned to; the seat's answer is the question's.
+        let answer = both.ask_async(&route("найди билеты", "ru")).await;
+        assert_eq!((answer.pick.as_deref(), answer.by, answer.model.as_deref()), (Some("self"), By::Model, Some(FAKE)));
+        assert_eq!(answer.why, None, "a pick stood");
+        let rows = journal.rows(Kind::Agent, 10);
+        assert_eq!(
+            fate(&rows),
+            [(false, false, None, Some("self".into())), (true, true, Some("unsure".into()), Some("agent".into()))]
+        );
+        assert_eq!((rows[1].by.as_deref(), rows[1].model.as_deref()), (Some("small"), Some(FAKE)));
+        assert_eq!(rows[0].model.as_deref(), Some(FAKE), "the question's row names who answered");
+        // The model was not reached: `failed`, with the model the step named.
+        small.misses(Some(Missed::failed(Some("lab/down".into()))));
+        both.ask_async(&route("найди отель", "ru")).await;
+        let rows = journal.rows(Kind::Agent, 2);
+        assert_eq!(fate(&rows), [(false, false, None, Some("self".into())), (true, true, Some("failed".into()), None)]);
+        assert_eq!(rows[1].model.as_deref(), Some("lab/down"));
+        // An answer that does not read.
+        small.misses(Some(Missed::unread(Some(FAKE.into()))));
+        both.ask_async(&route("найди отель", "ru")).await;
+        assert_eq!(journal.rows(Kind::Agent, 2)[1].acted.as_deref(), Some("unread"));
+        // Not asked: no row of its own, and the seat answers as with no small step.
+        small.misses(Some(Missed::not_asked()));
+        let before = journal.count();
+        let answer = both.ask_async(&route("найди отель", "ru")).await;
+        assert_eq!((answer.by, journal.count()), (By::Model, before + 1));
+        // Nobody answered: the question's row has no pick and says whose it was; the event says why.
+        seat.misses(Some(Missed::failed(Some("lab/seat".into()))));
+        small.misses(Some(Missed::failed(Some("lab/down".into()))));
+        let answer = both.ask_async(&route("найди отель", "ru")).await;
+        assert_eq!((answer.pick.clone(), answer.by, answer.why), (None, By::Model, Some(NoPick::Failed)));
+        assert_eq!(answer.model.as_deref(), Some("lab/seat"));
+        let rows = journal.rows(Kind::Agent, 3);
+        assert_eq!(
+            fate(&rows),
+            [
+                (false, false, None, None),
+                (true, true, Some("failed".into()), None),
+                (true, true, Some("failed".into()), None)
+            ]
+        );
+        // What the policy did goes to the question's row, never to a step's.
+        assert!(journal.acted(Kind::Agent, "batch-1", "none"));
+        let rows = journal.rows(Kind::Agent, 3);
+        assert_eq!((rows[0].acted.as_deref(), rows[1].acted.as_deref()), (Some("none"), Some("failed")));
+    }
+
+    /// A step past its time: its row is `late`, with the model the step asks now.
+    #[tokio::test]
+    async fn a_step_past_its_time_is_written_late_with_its_model() {
+        let journal = Arc::new(Journal::new(Arc::new(Db::memory()), 100));
+        let slow = fake(By::Model, ON, "agent", 0.9, 5_000);
+        let asked = sense(vec![slow]).with_journal(journal.clone());
+        let answer = asked.ask_async(&Question { deadline_ms: Some(60), ..route("найди билеты", "ru") }).await;
+        assert_eq!((answer.pick.clone(), answer.why, answer.model.as_deref()), (None, Some(NoPick::Late), Some(FAKE)));
+        let rows = journal.rows(Kind::Agent, 5);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            (rows[1].passed_on, rows[1].acted.as_deref(), rows[1].model.as_deref()),
+            (true, Some("late"), Some(FAKE))
+        );
+    }
+
+    /// Stage А9 of docs/plans/sense-decision-models.md: a step that says how long its model is worth waiting for is
+    /// waited for no longer, the next step gets the rest of the deadline, and the step is told that it ran late.
+    #[tokio::test]
+    async fn a_step_is_waited_for_no_longer_than_it_says_and_is_told_when_it_ran_late() {
+        let journal = Arc::new(Journal::new(Arc::new(Db::memory()), 100));
+        let slow = fake(By::Small, ON, "agent", 0.95, 2_000);
+        let seat = fake(By::Model, ON, "self", 0.9, 5);
+        let both = sense(vec![slow.clone(), seat.clone()]).with_journal(journal.clone());
+        // With no cap it has half of the deadline: the seat answers after a second and a half.
+        slow.set_cap(Some(80));
+        let started = Instant::now();
+        let answer = both.ask_async(&Question { deadline_ms: Some(3_000), ..route("найди билеты", "ru") }).await;
+        assert_eq!((answer.pick.as_deref(), answer.by), (Some("self"), By::Model));
+        assert!(started.elapsed() < Duration::from_millis(900), "the cap, not half of 3 s: {:?}", started.elapsed());
+        assert_eq!((slow.told_late(), seat.told_late()), (1, 0));
+        let rows = journal.rows(Kind::Agent, 5);
+        assert_eq!(
+            (rows[1].passed_on, rows[1].acted.as_deref(), rows[1].by.as_deref()),
+            (true, Some("late"), Some("small"))
+        );
+        // A cap longer than its share changes nothing: the share holds.
+        slow.set_cap(Some(60_000));
+        let started = Instant::now();
+        let answer = both.ask_async(&Question { deadline_ms: Some(300), ..route("найди отель", "ru") }).await;
+        assert_eq!((answer.pick.as_deref(), answer.by), (Some("self"), By::Model));
+        assert!(started.elapsed() < Duration::from_millis(1_000), "{:?}", started.elapsed());
+        assert_eq!(slow.told_late(), 2);
+        // An answer in time is no lateness.
+        let quick = fake(By::Small, ON, "agent", 0.95, 5);
+        quick.set_cap(Some(400));
+        let answer = sense(vec![quick.clone(), seat.clone()]).ask_async(&route("найди билеты", "ru")).await;
+        assert_eq!((answer.by, quick.told_late()), (By::Small, 0));
+    }
+
+    /// Stage А6: three failures in a row send a model to rest, it is tried again when the rest is over, one more
+    /// failure sends it back, and an answer clears the count.
+    #[test]
+    fn a_model_that_keeps_failing_rests_and_is_tried_again() {
+        let rests = Rests::default();
+        let start = Instant::now();
+        let later = |ms: u64| start + Duration::from_millis(ms);
+        assert!(!rests.resting("lab/jev", start));
+        assert!(!rests.failed("lab/jev", start) && !rests.failed("lab/jev", later(10)));
+        assert!(!rests.resting("lab/jev", later(20)), "two failures: still asked");
+        assert!(rests.failed("lab/jev", later(30)), "the third one sends it to rest");
+        assert!(rests.resting("lab/jev", later(40)) && rests.resting("lab/jev", later(30 + REST_MS - 1)));
+        assert!(!rests.resting("lab/other", later(40)), "each model by its own name");
+        // The rest is over: it is tried again, and one failure is enough to rest again.
+        let after = later(30 + REST_MS);
+        assert!(!rests.resting("lab/jev", after));
+        assert!(rests.failed("lab/jev", after) && rests.resting("lab/jev", after + Duration::from_millis(5)));
+        // An answer clears the count: three failures are needed anew.
+        rests.answered("lab/jev");
+        assert!(!rests.resting("lab/jev", after + Duration::from_millis(6)));
+        assert!(!rests.failed("lab/jev", after) && !rests.failed("lab/jev", after));
+        // Two failures, an answer, two failures: never three in a row.
+        rests.answered("lab/jev");
+        assert!(!rests.failed("lab/jev", after) && !rests.failed("lab/jev", after));
+        assert!(!rests.resting("lab/jev", after));
+    }
+
+    /// In shadow: a model that failed is written `failed`, and a step that was not asked writes nothing.
+    #[tokio::test]
+    async fn a_step_in_shadow_tells_a_failure_from_a_pass() {
+        let journal = Arc::new(Journal::new(Arc::new(Db::memory()), 100));
+        let tried = fake(By::Small, &[(Kind::Agent, Mode::Shadow)], "agent", 0.95, 5);
+        let tried_beside = sense(vec![tried.clone()]).with_journal(journal.clone());
+        tried.misses(Some(Missed::failed(Some("lab/down".into()))));
+        tried_beside.ask_async(&route("найди билеты", "ru")).await;
+        let rows = written(&journal, Kind::Agent, 2).await;
+        let shadow = rows.iter().find(|row| row.shadow).unwrap();
+        assert_eq!(
+            (shadow.acted.as_deref(), shadow.model.as_deref(), shadow.passed_on),
+            (Some("failed"), Some("lab/down"), false)
+        );
+        tried.misses(Some(Missed::not_asked()));
+        tried_beside.ask_async(&route("найди отель", "ru")).await;
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert_eq!(
+            journal.rows(Kind::Agent, 10).iter().filter(|row| row.shadow).count(),
+            1,
+            "nothing of a step not asked"
+        );
     }
 
     /// The audio side's kinds keep the synchronous way: a model step on for every kind is never asked by it, and the

@@ -188,6 +188,10 @@ pub trait Executor: Send + Sync {
     fn takes_words(&self, _work: &Work) -> bool {
         true
     }
+    /// Why the work takes none, for the person who said them in its own talk (`WorkSystem::why_no_words`).
+    fn why_no_words(&self, _work: &Work) -> Option<String> {
+        None
+    }
     /// Whether words added to the going work now reach its doer at its next step, or wait for the end of its turn (a
     /// work system's agent that DuoWave cannot reach between its steps, М3 of docs/plans/continuous-talk-b9-fixes.md):
     /// the person's receipt says which. By default at the next step.
@@ -207,6 +211,10 @@ pub trait Executor: Send + Sync {
     fn says(&self, _work: &Work) -> Option<String> {
         None
     }
+    /// What it does at this moment, by its kind (doing.rs): the one line of its task's row. None: it does not tell.
+    fn does(&self, _work: &Work) -> Option<crate::door::Doing> {
+        None
+    }
     /// What the finished thing asks of the person before it goes on the desk.
     fn facts<'a>(&'a self, work: &'a Work) -> BoxFuture<'a, Facts>;
     /// Puts the finished thing where the person said: on the desk (by voice — `by`), to try on, into the drafts,
@@ -218,6 +226,10 @@ pub trait Executor: Send + Sync {
     /// Claude Code begun by hand ends in its own window).
     fn stoppable(&self, _work: &Work) -> bool {
         true
+    }
+    /// Whether its «стоп» is taken only at the work's next step (`Can::stops_next`).
+    fn stops_next(&self, _work: &Work) -> bool {
+        false
     }
     /// Stops the work and waits for the word of whoever runs it: false — nothing to stop there, an error — why it did
     /// not stop, in its words (a work system's refusal, the hand check of 27.11). By default as `stop`.
@@ -238,16 +250,16 @@ pub trait Executor: Send + Sync {
         None
     }
     /// The person answered the question the work's own system asks (a permission): yes or no, by voice or by a tap.
-    fn answer_question(&self, _work: &Work, _yes: bool, _by_voice: bool) -> Result<(), NotAnswered> {
+    fn answer_question(&self, _work: &Work, _yes: bool) -> Result<(), NotAnswered> {
         Err(NotAnswered::Gone)
     }
     /// The person's reply to that question as it is (docs/plans/onboarding-computer.md, part I): an option of a
     /// choice, words. Yes and no go to `answer_question`; an executor whose questions are only yes or no takes nothing
     /// else.
-    fn answer_reply(&self, work: &Work, reply: super::system::Reply, by_voice: bool) -> Result<(), NotAnswered> {
+    fn answer_reply(&self, work: &Work, reply: super::system::Reply) -> Result<(), NotAnswered> {
         match reply {
-            super::system::Reply::Yes => self.answer_question(work, true, by_voice),
-            super::system::Reply::No => self.answer_question(work, false, by_voice),
+            super::system::Reply::Yes => self.answer_question(work, true),
+            super::system::Reply::No => self.answer_question(work, false),
             _ => Err(NotAnswered::Gone),
         }
     }

@@ -93,6 +93,7 @@ const en: Translation<typeof ru> = {
     seatTouch: 'ScreenWave',
     reasonSeat: "the seat's model",
     reasonBackup: 'Backup took over',
+    reasonSight: 'sees pictures, the chosen one does not',
     reasonCommand: 'rule: a command',
     reasonHard: 'rule: a hard phrase',
     reasonShort: 'rule: a short phrase',
@@ -258,6 +259,7 @@ const en: Translation<typeof ru> = {
     assignAll: 'All works',
     assignPlaces: 'Works in its projects',
     assignNamed: 'Only when I name it',
+    assignOff: 'Give it nothing',
     canStart: 'start a work',
     canList: 'list its works',
     canTell: 'take an addition to the task',
@@ -285,6 +287,7 @@ const en: Translation<typeof ru> = {
     wayReview: 'With a review',
     wayPlan: 'With a plan',
     goOn: 'Go on',
+    goOnWith: 'What to do next',
     openIn: (system: string) => `Open in “${system}”`,
     // “Hand over…” (docs/plans/course-and-lessons.md, section 3)
     hand: 'Hand over…',

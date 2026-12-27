@@ -153,6 +153,7 @@ pub(super) fn pack(pack: &'static Pack) -> Result<(), String> {
     ] {
         covers(pack.language, path, forms)?;
     }
+    super::super::allow::checked(pack)?;
     if pack.work.say.needs.one.is_empty() {
         return Err("work.say.needs.one: no line".into());
     }

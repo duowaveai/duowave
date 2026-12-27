@@ -180,7 +180,10 @@ export function OwnVoiceRows({
                 const sub = [card.description?.replace(/\.\s*$/, ''), own?.refSeconds ? t.sampleSeconds(fixed1(own.refSeconds)) : null].filter(Boolean).join(' · ');
                 const note = problems[card.id] ? { error: problems[card.id] } : notes[card.id];
                 const sample = sampleOf?.(card) ?? null;
+                // One character comes on several models: which one to take, and what each is like.
+                const advice = fixed && !!(own?.about || own?.recommended || own?.bestQuality);
                 const under =
+                    advice ||
                     !!voicePill(card) ||
                     (card.state === 'installing' && card.progress !== undefined) ||
                     (!!card.reason && card.state !== 'ready') ||
@@ -223,8 +226,11 @@ export function OwnVoiceRows({
                         {under && (
                         <div class="k-set-voice-under">
                             <Chips>
+                                {fixed && own?.recommended && <Chip tone="ok">{t.recommended}</Chip>}
+                                {fixed && own?.bestQuality && <Chip tone="outline">{t.bestQuality}</Chip>}
                                 <VoiceStateChip voice={card} />
                             </Chips>
+                            {fixed && own?.about && <p class="k-set-voice-note">{own.about}</p>}
                             {card.state === 'installing' && card.progress !== undefined && <Progress value={card.progress} label={t.installing(card.title)} />}
                             {card.reason && card.state !== 'ready' && <p class="k-set-voice-note">{card.reason}</p>}
                             {retakes && (

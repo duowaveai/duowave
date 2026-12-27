@@ -4,6 +4,7 @@ description: Long answers as a page to read (plans, comparisons)
 metadata:
   answer: page
   when: the answer is to be read and is longer than two or three questions with their answers, such as a plan, a comparison, a study, a guide or a report
+  quick: "a page: longer than a few lines to read"
 ---
 
 # A long answer as a page
@@ -96,6 +97,11 @@ person will use: a filter, a calculation, a switch of days. The page must be who
 - With no browser, read the file once more: every file it names is there, every tag is closed.
 - Read the first three sentences as the person: is this the answer?
 
-Then `show_card` with its `file`, and a final answer of one to three sentences: the total and what the person has to
+**You have no computer but DuoWave's `page_save`:** give it the title and the whole HTML, everything in the one text:
+styles, scripts, drawings as inline SVG, no pictures by an address. DuoWave keeps the file and shows it, so no `show_card`.
+To change it: `page_open` for its source, then `page_save` with `edits`. With a computer of your own: write the file, then
+`show_card` with its `file`.
+
+Then a final answer of one to three sentences: the total and what the person has to
 decide. Do not tell the page over in the chat. Asked to change it, change the same file: the person sees the next version
 and can go back.

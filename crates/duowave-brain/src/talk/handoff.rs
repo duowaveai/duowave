@@ -500,7 +500,8 @@ impl TalkLayer {
                     return Some(Taker::Ours(None));
                 }
             }
-            if let Some(id) = systems.said_in(said) {
+            // One turned off in «Программы с ИИ» takes nothing.
+            if let Some(id) = systems.said_in(said).filter(|id| systems.given(id)) {
                 if systems.takes_brief(&id) {
                     return Some(Taker::System(id));
                 }
@@ -885,6 +886,9 @@ impl TalkLayer {
             let name = self.systems().map(|systems| systems.title_of(to)).unwrap_or_else(|| to.to_string());
             Refusal::Said(fill(pack.work.folder.no_system, &[("name", &name)]))
         };
+        if let Some(off) = to.and_then(|to| self.systems()?.off_named(to)) {
+            return Err(self.off_told(&origin, &off));
+        }
         let taker = match to {
             Some(to) => self.taker_named(to).ok_or_else(|| none(to))?,
             None => own.clone(),
@@ -995,7 +999,12 @@ impl TalkLayer {
         };
         let folder = self.work_folder(work);
         self.handed_on(&origin, work, &next, taker, title, "resume", note.len(), folder.as_deref());
-        let words = &pack::of(self.lang_of_origin(&origin)).work.handoff;
+        let lang = self.lang_of_origin(&origin);
+        // Another work goes in the folders, or another run of its task: it goes on after that one.
+        if next.state.queued() {
+            return Ok(Some(self.said_waiting(&next, None, lang)));
+        }
+        let words = &pack::of(lang).work.handoff;
         Ok(Some(fill(words.resumed, &[("system", title), ("title", &work.title)])))
     }
 

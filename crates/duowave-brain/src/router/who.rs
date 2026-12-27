@@ -3,7 +3,7 @@
 //! phrase; the work folder's own system; the home's default; ours (`duowave`). Nothing is guessed from the task's
 //! content.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +20,10 @@ pub struct WorkSystemsSetup {
     pub default: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub folders: BTreeMap<String, String>,
+    /// The programs a person turned off in «Программы с ИИ»: they get no work, not even by their name. None are off
+    /// out of the box.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub off: BTreeSet<String>,
 }
 
 /// Who gets the works: the home's default and the folders' own. Travels with the settings package.
@@ -31,11 +35,13 @@ pub const WORK_SYSTEMS: SettingDefinition<WorkSystemsSetup> = SettingDefinition 
     parse: |value| serde_json::from_value(value.clone()).ok(),
 };
 
-/// The system for a work: the one named, else the folder's, else the home's, else ours.
+/// The system for a work: the one named, else the folder's, else the home's, else ours. One turned off is passed over.
 pub fn who_gets<'a>(setup: &'a WorkSystemsSetup, named: Option<&'a str>, folder: Option<&str>) -> &'a str {
+    let given = |id: &&str| !setup.off.contains(*id);
     named
-        .or_else(|| folder.and_then(|folder| setup.folders.get(folder)).map(String::as_str))
-        .or(setup.default.as_deref())
+        .filter(given)
+        .or_else(|| folder.and_then(|folder| setup.folders.get(folder)).map(String::as_str).filter(given))
+        .or(setup.default.as_deref().filter(given))
         .unwrap_or(DUOWAVE)
 }
 
@@ -48,6 +54,8 @@ pub enum Assign {
     Places(Vec<String>),
     /// «Только когда назову»: the defaults are not its.
     Named,
+    /// Turned off in «Программы с ИИ»: no work at all. Any other answer turns it on again.
+    Off,
 }
 
 impl Assign {
@@ -56,6 +64,7 @@ impl Assign {
             "all" => Some(Assign::All),
             "places" => Some(Assign::Places(folders)),
             "named" => Some(Assign::Named),
+            "off" => Some(Assign::Off),
             _ => None,
         }
     }
@@ -67,6 +76,7 @@ pub fn assign(setup: &mut WorkSystemsSetup, system: &str, assign: &Assign) {
         setup.default = None;
     }
     setup.folders.retain(|_, own| own != system);
+    setup.off.remove(system);
     match assign {
         Assign::All => setup.default = (system != DUOWAVE).then(|| system.to_string()),
         Assign::Places(folders) => {
@@ -75,6 +85,12 @@ pub fn assign(setup: &mut WorkSystemsSetup, system: &str, assign: &Assign) {
             }
         }
         Assign::Named => {}
+        // Ours is the one that always works: it is never off.
+        Assign::Off => {
+            if system != DUOWAVE {
+                setup.off.insert(system.to_string());
+            }
+        }
     }
 }
 
@@ -110,5 +126,23 @@ mod tests {
         assert_eq!(who_gets(&setup, None, Some("blog")), DUOWAVE);
         assign(&mut setup, "t3code", &Assign::Named);
         assert_eq!(setup, WorkSystemsSetup::default());
+    }
+
+    #[test]
+    fn a_program_turned_off_gets_nothing_even_by_its_name() {
+        let mut setup = WorkSystemsSetup::default();
+        assign(&mut setup, "claude-code", &Assign::All);
+        assign(&mut setup, "claude-code", &Assign::Off);
+        assert_eq!(setup.default, None, "its place as the default goes too");
+        assert_eq!(who_gets(&setup, Some("claude-code"), None), DUOWAVE);
+        assert_eq!(who_gets(&setup, Some("codex"), None), "codex", "the others stay");
+        // Kept as a word in the settings, and gone with the next answer.
+        let kept = serde_json::to_value(&setup).unwrap();
+        assert_eq!(kept, serde_json::json!({ "off": ["claude-code"] }));
+        assert_eq!((WORK_SYSTEMS.parse)(&kept), Some(setup.clone()));
+        assign(&mut setup, "claude-code", &Assign::Named);
+        assert_eq!(who_gets(&setup, Some("claude-code"), None), "claude-code");
+        assign(&mut setup, DUOWAVE, &Assign::Off);
+        assert_eq!(setup, WorkSystemsSetup::default(), "ours is never off");
     }
 }

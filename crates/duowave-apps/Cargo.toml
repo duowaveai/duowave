@@ -8,7 +8,7 @@ publish.workspace = true
 
 [features]
 # The gateway's own switches, passed down (gateway/Cargo.toml).
-station = ["yandex-station", "duowave-base/station", "duowave-rights/station", "duowave-voice/station", "duowave-brain/station", "duowave-ears/station"]
+station = ["yandex-station", "duowave-base/station", "duowave-files/station", "duowave-rights/station", "duowave-voice/station", "duowave-brain/station", "duowave-ears/station"]
 yandex-station = ["duowave-ears/yandex-station"]
 # Plugins in WebAssembly (`"runtime": "wasm"`, plugins/wasm.rs): wasmi, an interpreter in pure Rust. In the computer's
 # build; the station's adds it with `--features station,wasm` when one is needed there.
@@ -25,10 +25,13 @@ testing = ["duowave-base/testing", "duowave-rights/testing", "duowave-voice/test
 
 [dependencies]
 duowave-base = { path = "../duowave-base" }
+duowave-files = { path = "../duowave-files" }
 duowave-rights = { path = "../duowave-rights" }
 duowave-voice = { path = "../duowave-voice" }
 duowave-brain = { path = "../duowave-brain" }
 duowave-ears = { path = "../duowave-ears" }
+# A recording cut into pieces at its pauses (capabilities/said.rs), as dictation cuts what a person says.
+duowave-dictation = { path = "../duowave-dictation" }
 anyhow.workspace = true
 async-trait.workspace = true
 axum.workspace = true

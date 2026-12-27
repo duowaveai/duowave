@@ -38,6 +38,8 @@ const vi: PartialTranslation<typeof ru> = {
         later: 'Để sau',
         putOff: 'Đã hoãn',
         unfold: (head: string) => `Mở rộng: ${head}`,
+        /** Where the home lets no such yes: over the web, on a phone it was taken from. */
+        onlyHome: 'Bạn có thể cho phép việc này ở nhà, trong cửa sổ DuoWave.',
         tapOnly: 'Chỉ bằng cách chạm',
         working: 'Đang gửi câu trả lời…',
     },

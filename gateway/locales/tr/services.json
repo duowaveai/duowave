@@ -712,6 +712,7 @@
   "this_does_not_look": "bu ElevenLabs Anahtarına benzemiyor",
   "this_character_s": "Bu karakterin sesi şu an konuşuyor — önce başka bir Ses seçin.",
   "this_character_s_voice": "Bu karakterin sesi burada çalmayacak: Modellerinden hiçbiri bu makinede çalışmıyor.",
+  "dictation_sound_is_gone": "Bu ses artık yok ya da şu anda tanınıyor.",
   "dictation_works_in": "Dikte, bilgisayardaki DuoWave uygulamasında çalışır.",
   "this_key_cannot": "Bu tuş Dikte tuşu olamaz: {problem}",
   "there_is_no_such_language": "Böyle bir dil yok.",
@@ -965,6 +966,8 @@
   "first_turn_your": "Önce kendi kodlarınızı açın: «Ayarlar» → «Kişiler ve erişim» → «Kodlarla giriş». Onlarsız uzak Panel açılmaz.",
   "role_member_or": "role: member veya guest. Sesle yönetici hakları verilmez",
   "agent_no_safe": "agent: no, safe veya all",
+  "yes_from_none": "{row}: none, but_most veya all",
+  "desk_by_voice_bool": "desk_by_voice: true veya false",
   "password_is_too": "Parola çok uzun.",
   "password_at_least": "Parola — en az {min} karakter.",
   "administrator_needs_password": "Yöneticiye parola gerekli: Panel'e onunla girer.",
@@ -1048,5 +1051,9 @@
   "linux_firewall_declined": "Parola penceresi kapatıldı. Güvenlik duvarı değişmedi.",
   "linux_firewall_failed": "Güvenlik duvarı kuralı kabul etmedi: {said}",
   "linux_firewall_no_pkexec": "Parola penceresi (pkexec) açılmadı: {error}",
-  "window_not_again": "Bu pencere yenilenemez: aracı kapalı, ücretli veya verileri değiştiriyor."
+  "window_not_again": "Bu pencere yenilenemez: aracı kapalı, ücretli veya verileri değiştiriyor.",
+  "no_decision_models_here": "Bu sağlayıcıda karar modeli yok.",
+  "too_many_decision_models": "Adıyla en fazla {max} karar modeli eklenebilir.",
+  "decision_did_not_read": "Model, karar modelleri gibi yanıt vermedi.",
+  "decision_model_writes_no_words": "Bu bir karar modeli: metin yazmaz. Onu “Karar modeli” satırından seçin."
 }

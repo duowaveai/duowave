@@ -21,7 +21,7 @@ use super::lookups::news_skill::{FeedSource, NewsFeed, NewsSkill};
 use super::lookups::weather_skill::{PlaceSource, WeatherSkill};
 use super::media::app_playback::{AppPlayState, AppPlayback, ANY_DEVICE, APP_ACTIONS};
 use super::media::favorites::Favorites;
-use super::media::media_skills::{MediaControl, MusicSkill, RadioSkill, TaleWriter, TalesSkill};
+use super::media::media_skills::{MediaControl, MusicSkill, RadioSkill, TalesSkill};
 use super::media::playback::{PlaybackWatch, RETRY_CALLBACK};
 use super::media::player::{MediaPlayer, PlayState, PlayerEvent, MEDIA_CALLBACK, MEDIA_PLAY_ID, STACK_GET_NEXT};
 use super::media::sources::{FolderLibrary, MediaSources, StaticRadioCatalog};
@@ -55,13 +55,11 @@ use crate::settings::SettingsService;
 use crate::storage::{Db, StateStore};
 use crate::utils::time::now_ms;
 
-/// What the skills need of the dialog (src/dialog/dialog.service.ts): whether a model answers, a tale told, a game
+/// What the skills need of the dialog (src/dialog/dialog.service.ts): whether a model answers, a game
 /// hosted.
 pub trait DialogAccess: Send + Sync {
     /// Whether a model answers now: the panel may switch it off and on without a restart.
     fn enabled(&self) -> bool;
-    /// Instructions told phrase by phrase by the smart model (a tale); nothing without a model.
-    fn narrate(&self, instructions: String, cancel: CancellationToken) -> PhraseStream;
     /// A conversation in a role (a game host): its own prompt and its own history under `key`; `fresh` forgets the
     /// history first.
     fn roleplay(
@@ -155,19 +153,6 @@ pub struct RoutesUpdate {
 /// state we do not know counts as playing.
 fn quiet(state: &DeviceState) -> bool {
     state.player.as_ref().is_none_or(|player| matches!(player.state, PlayerState::Idle | PlayerState::Stopped))
-}
-
-/// What the model is asked for a tale: told aloud, a few minutes long.
-/// The narrator's request for a tale, in the language of the phrase that asked for it (a code: `ru`, `de`).
-fn tale_request(topic: Option<&str>, language: &str) -> String {
-    let about = match topic {
-        Some(topic) if !topic.is_empty() => format!(" about {topic}"),
-        _ => String::new(),
-    };
-    format!(
-        "Tell a short, kind children's fairy tale{about}, about three minutes read aloud, with a happy ending. Tell it \
-         in the language with the BCP 47 tag «{language}»."
-    )
 }
 
 fn with_param(intent: &Intent, key: &str, value: Value) -> Intent {
@@ -287,23 +272,11 @@ impl SkillsService {
             let dialog = dialog.clone();
             Arc::new(move || dialog.enabled())
         };
-        let writer: TaleWriter = {
-            let dialog = dialog.clone();
-            Arc::new(move |topic: Option<String>, language: String, cancel| {
-                dialog.narrate(tale_request(topic.as_deref(), &language), cancel)
-            })
-        };
         let favorites = Arc::new(Favorites::new(StateStore::open(db.clone(), "favorites")));
         let mut skills: Vec<Arc<dyn OwnSkill>> = vec![
             Arc::new(RadioSkill::new(media_sources.clone(), player.clone())),
             Arc::new(MusicSkill::new(media_sources.clone(), player.clone(), Some(favorites.clone()))),
-            Arc::new(TalesSkill::new(
-                media_sources.clone(),
-                player.clone(),
-                content.join("tales").join("generated"),
-                Some(writer),
-                Some(model_on.clone()),
-            )),
+            Arc::new(TalesSkill::new(media_sources.clone(), player.clone())),
         ];
         let media = Arc::new(MediaControl::new(player.clone(), Some(favorites)));
         let playback = Arc::new(PlaybackSkill::new());
@@ -1144,9 +1117,6 @@ mod tests {
         fn enabled(&self) -> bool {
             true
         }
-        fn narrate(&self, instructions: String, _cancel: CancellationToken) -> PhraseStream {
-            futures::stream::iter([Ok(instructions)]).boxed()
-        }
         fn roleplay(&self, _key: String, _system: String, text: String, _: CancellationToken, _: bool) -> PhraseStream {
             futures::stream::iter([Ok(format!("ход: {text}"))]).boxed()
         }
@@ -1817,21 +1787,6 @@ mod tests {
             written: None,
         };
         assert_eq!(skills.intent_of(&call).unwrap().params.get("seconds"), Some(&json!(90)));
-        // A tale on the model: its instructions, told as phrases.
-        let tale = Intent {
-            params: json!({"topic": "ежика"}).as_object().cloned().unwrap(),
-            ..Intent::new(CapabilityName::Tales, "tell")
-        };
-        let skill = skills.skill(CapabilityName::Tales).unwrap();
-        let mut context = ExecutionContext::new("kitchen", Utc::now());
-        context.language = "ru".into();
-        let outcome = skill.execute(&tale, &context).await.unwrap();
-        let phrases: Vec<String> = outcome.phrases.unwrap().map(|phrase| phrase.unwrap()).collect().await;
-        assert_eq!(
-            phrases,
-            ["Tell a short, kind children's fairy tale about ежика, about three minutes read aloud, with a happy \
-                 ending. Tell it in the language with the BCP 47 tag «ru»."]
-        );
         assert_eq!(skills.media_base_url(Some("192.168.1.5:3000")).as_deref(), Some("http://192.168.1.5:3000/media"));
     }
 }

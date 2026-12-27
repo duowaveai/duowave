@@ -27,6 +27,21 @@ const words: PartialTranslation<typeof ru> = {
         checked: 'Kumpleto na',
     },
 
+    doing: {
+        think: 'Nag-iisip',
+        search: 'Naghahanap sa internet',
+        fetch: (site: string) => `Binabasa ang ${site}`,
+        page: 'Nagbabasa ng page',
+        read: 'Tinitingnan ang mga file',
+        edit: 'Inihahanda ang file',
+        execute: 'Nagkukuwenta at nagsusuri',
+        connection: (name: string) => `Tinitingnan: ${name}`,
+        plan: 'Gumagawa ng plano',
+        write: 'Isinusulat ang sagot',
+        other: 'Ginagawa na ito',
+        long: 'Kailangan ko ng kaunting oras',
+    },
+
     groups: { waits: 'Kailangan ka', check: 'Handa nang suriin', goes: 'Gumagana', today: 'Natapos ngayong araw' },
     canDo: 'Kaya kong gawin ito',
     list: 'Listahan ng mga task',

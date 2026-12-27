@@ -73,6 +73,7 @@
   "panel_away_from": "El panel fuera de casa está apagado (PANEL_REMOTE).",
   "only_from_this": "Solo desde este ordenador.",
   "only_from_home": "Solo desde la red del hogar.",
+  "only_in_window": "Esto solo se cambia en casa, en la ventana de DuoWave.",
   "sign_in_is": "Hay que iniciar sesión.",
   "no_right_right": "No tienes permiso: {right}.",
   "update_key_can": "No se puede leer la clave de actualizaciones ({error})",

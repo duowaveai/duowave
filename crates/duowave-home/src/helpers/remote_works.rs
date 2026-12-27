@@ -157,6 +157,7 @@ fn reason_of(text: &str) -> Reason {
         "rule:hard" => Reason::RuleHard,
         "rule:short" => Reason::RuleShort,
         "backup" => Reason::Backup,
+        "sight" => Reason::Sight,
         _ => match (text.strip_prefix("table:"), text.strip_prefix("budget:").and_then(Act::parse)) {
             (Some(rule), _) => Reason::Table(rule.to_string()),
             (_, Some(act)) => Reason::Budget(act),
@@ -207,6 +208,10 @@ pub enum LinkEvent {
         #[serde(default)]
         until: Option<u64>,
         agent: String,
+        /// It waits for the agent's sign-in, not for a limit (docs/plans/agent-sessions.md, stage 2). Said as a wait, so
+        /// that an older hub reads it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        signin: bool,
     },
     /// The wait is over.
     Goes,
@@ -283,7 +288,19 @@ pub struct Look {
     pub last: u64,
     pub going: bool,
     pub doing: Option<FolderDoing>,
+    /// What it waits for is the agent's sign-in: `doing` says a wait then, the word an older hub knows.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub signin: bool,
     pub more: bool,
+}
+
+impl Look {
+    /// A look at a work going on or ended, with what it is at in words every version reads.
+    pub fn of(events: Vec<Numbered>, last: u64, going: bool, doing: Option<FolderDoing>, more: bool) -> Look {
+        let signin = doing == Some(FolderDoing::WaitsSignin);
+        let doing = if signin { Some(FolderDoing::Waits(None)) } else { doing };
+        Look { known: true, events, last, going, doing, signin, more }
+    }
 }
 
 /// A work to begin, as the letter `start` carries it: the id the hub chose for it, and the rest of [`FolderStart`].
@@ -523,6 +540,9 @@ struct Follow {
     asked: u64,
     going: bool,
     doing: Option<FolderDoing>,
+    /// It waits for its agent's sign-in there.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    signin: bool,
     ended: bool,
     told: Option<FolderTold>,
     changes: Changes,
@@ -792,7 +812,8 @@ impl RemoteWorks {
                 match numbered.event {
                     LinkEvent::Taken => out.push(PortEvent::Taken { id }),
                     LinkEvent::Model { provider, model } => out.push(PortEvent::Model { id, provider, model }),
-                    LinkEvent::Waits { until, agent } => out.push(PortEvent::Waits { id, until, agent }),
+                    LinkEvent::Waits { agent, signin: true, .. } => out.push(PortEvent::Signin { id, agent }),
+                    LinkEvent::Waits { until, agent, .. } => out.push(PortEvent::Waits { id, until, agent }),
                     LinkEvent::Goes => out.push(PortEvent::Goes { id }),
                     LinkEvent::Budget { budget, scope, spent, step } => {
                         let deal = WorkerDeal {
@@ -823,7 +844,7 @@ impl RemoteWorks {
                 }
             }
             if !follow.ended {
-                (follow.going, follow.doing) = (look.going, look.doing.clone());
+                (follow.going, follow.doing, follow.signin) = (look.going, look.doing.clone(), look.signin);
             }
         });
         if changed.is_none() {
@@ -960,6 +981,9 @@ impl WorksPort for RemoteWorks {
 
     fn doing(&self, id: &str) -> Option<FolderDoing> {
         let follow = self.follow(id).filter(|follow| !follow.ended)?;
+        if follow.signin {
+            return Some(FolderDoing::WaitsSignin);
+        }
         Some(follow.doing.unwrap_or(FolderDoing::Begins))
     }
 
@@ -976,6 +1000,15 @@ impl WorksPort for RemoteWorks {
             return false;
         }
         self.post(id, json!({ "verb": "nudge", "work": id }));
+        true
+    }
+
+    /// Opened on the Турбо itself, where the agent is.
+    fn open_signin(&self, id: &str) -> bool {
+        if !self.follow(id).is_some_and(|follow| !follow.ended) {
+            return false;
+        }
+        self.post(id, json!({ "verb": "signin", "work": id }));
         true
     }
 
@@ -1185,7 +1218,7 @@ mod wire_tests {
         let mut spending = Spending::default();
         wire.add_to(&mut spending);
         assert_eq!((spending.usd_micro, spending.tokens(), spending.unpriced), (1_200_000, 1160, 0));
-        for reason in [Reason::Seat, Reason::Backup, Reason::Table("cheap".into()), Reason::RuleHard] {
+        for reason in [Reason::Seat, Reason::Backup, Reason::Sight, Reason::Table("cheap".into()), Reason::RuleHard] {
             assert_eq!(reason_of(&reason.as_str()), reason);
         }
     }
@@ -1194,7 +1227,7 @@ mod wire_tests {
     fn the_events_read_back_as_they_were_written() {
         let events = [
             LinkEvent::Taken,
-            LinkEvent::Waits { until: Some(5), agent: "Claude Code".into() },
+            LinkEvent::Waits { until: Some(5), agent: "Claude Code".into(), signin: false },
             LinkEvent::Budget {
                 budget: Budget::usd(5.0),
                 scope: Scope::Folder,
@@ -1255,7 +1288,7 @@ mod hub_tests {
                             let after = after.as_u64().unwrap_or(0);
                             let events: Vec<Numbered> = all.iter().filter(|event| event.n > after).cloned().collect();
                             let last = all.last().map_or(0, |event| event.n);
-                            let look = Look { known: true, events, last, going: true, doing: None, more: false };
+                            let look = Look::of(events, last, true, None, false);
                             works.insert(id, json!(look));
                         }
                         json!({ "works": works })

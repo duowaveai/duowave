@@ -712,6 +712,7 @@
   "this_does_not_look": "esto no parece una clave de ElevenLabs",
   "this_character_s": "La voz de este personaje está hablando ahora — elige primero otra voz.",
   "this_character_s_voice": "La voz de este personaje no sonará aquí: ninguno de sus modelos funciona en este equipo.",
+  "dictation_sound_is_gone": "Este sonido ya no está o se está reconociendo ahora.",
   "dictation_works_in": "El dictado funciona en la app de DuoWave en un equipo.",
   "this_key_cannot": "Esta tecla no sirve para el dictado: {problem}",
   "there_is_no_such_language": "Ese idioma no existe.",
@@ -965,6 +966,8 @@
   "first_turn_your": "Primero actívate tus códigos: «Ajustes» → «Personas y acceso» → «Inicio de sesión con códigos». Sin ellos el panel remoto no se abre.",
   "role_member_or": "role: member o guest. La voz nunca recibe permisos de administrador",
   "agent_no_safe": "agent: no, safe o all",
+  "yes_from_none": "{row}: none, but_most o all",
+  "desk_by_voice_bool": "desk_by_voice: true o false",
   "password_is_too": "La contraseña es demasiado larga.",
   "password_at_least": "La contraseña — al menos {min} caracteres.",
   "administrator_needs_password": "El administrador necesita una contraseña: inicia sesión en el panel con ella.",
@@ -1048,5 +1051,9 @@
   "linux_firewall_declined": "Se cerró la ventana de contraseña. El firewall no cambió.",
   "linux_firewall_failed": "El firewall no aceptó la regla: {said}",
   "linux_firewall_no_pkexec": "No se abrió la ventana de contraseña (pkexec): {error}",
-  "window_not_again": "Esta ventana no se puede actualizar: su herramienta está desactivada, cuesta dinero o cambia datos."
+  "window_not_again": "Esta ventana no se puede actualizar: su herramienta está desactivada, cuesta dinero o cambia datos.",
+  "no_decision_models_here": "Este proveedor no tiene modelos de decisión.",
+  "too_many_decision_models": "No se pueden agregar más de {max} modelos de decisión por nombre.",
+  "decision_did_not_read": "El modelo no respondió como lo hacen los modelos de decisión.",
+  "decision_model_writes_no_words": "Este es un modelo de decisión: no escribe texto. Elígelo en la fila «Modelo de decisión»."
 }

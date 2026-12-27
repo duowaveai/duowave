@@ -465,11 +465,13 @@ async fn an_agents_key_speaks_mcp_to_the_home_by_its_grants() {
             "desk_card",
             "task_step",
             "task_plan",
+            "marks_done",
             "task_place",
             "project_start",
             "project_way",
             "show_card",
             "ask_choice",
+            "hear_file",
             "desks_list"
         ]
     );
@@ -500,6 +502,13 @@ async fn an_agents_key_speaks_mcp_to_the_home_by_its_grants() {
     assert!(refused["result"]["content"][0]["text"].as_str().unwrap().starts_with("У этого ключа нет права"));
     let bare = gateway.post("/mcp/home").json(&json!({"jsonrpc": "2.0", "id": 6, "method": "ping"}));
     assert_eq!(status(bare).await, StatusCode::UNAUTHORIZED);
+
+    // A file an agent of another computer sends (agent_hears.rs) goes by its address, with no key; one that nobody gave
+    // is no address. Its size is no reason to refuse it.
+    let sent = gateway.put(&format!("/mcp/sound/{}", "0".repeat(48))).body(vec![0u8; 3 * 1024 * 1024]);
+    let answer = sent.send().await.unwrap();
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+    assert!(answer.text().await.unwrap().starts_with("no such address"));
 }
 
 /// The desktop app's window key (docs/plans/onboarding-computer.md, part K): 64 hex digits, as the app makes it.

@@ -172,7 +172,7 @@ pub struct Made {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     /// The agent-first way (docs/plans/agent-first.md, stage 4): no draft began here, the task went to the home's
-    /// agent. The line to show: «Передаю агенту.»
+    /// agent. The line to show: «Работаю над этим.»
     #[serde(skip_serializing_if = "Option::is_none")]
     pub handed: Option<String>,
 }

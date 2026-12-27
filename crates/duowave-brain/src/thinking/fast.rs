@@ -94,8 +94,10 @@ impl FastStep for Answer {
 
     fn take(&self, ctx: &Ctx<'_>) -> Option<Taken> {
         // A risky hand's «Позвонить маме?»: its «да» runs it, its «нет» lets it go; anything else is a new phrase.
+        // Another's voice (docs/plans/voices-apart.md) does neither: the question waits on for the person's own.
         let heard_on = &ctx.phrase.place.device;
-        if ctx.pending.waiting(heard_on) {
+        let another = ctx.phrase.who.voice == Some(crate::door::Voice::Other);
+        if !another && ctx.pending.waiting(heard_on) {
             let words = super::words::of_phrase(ctx.phrase.lang.as_deref(), &ctx.phrase.text);
             let reply = (ctx.sense)(crate::sense::Kind::Answer, &ctx.turn.text, super::sense::yes_no());
             let reply = match reply.pick.as_deref() {
@@ -123,6 +125,8 @@ impl FastStep for Answer {
         // station's listening it asked for — is the skill's: the quick rules give it to it, not the closed window.
         let station_listened = ctx.phrase.context.answer_to.as_deref() == Some(super::hands::STATION_LISTENS);
         if ctx.skill_dialog.is_some() || station_listened {
+            // Said to the home for certain: so is its language.
+            ctx.parts.talk.works().taken(&ctx.turn.origin.device);
             return None;
         }
         // A station hears for itself: a phrase it listened for, or one typed to it, is a phrase of its own — the closed
@@ -132,6 +136,7 @@ impl FastStep for Answer {
         let in_window = ctx.turn.origin.activator == Activator::Answer;
         let sift = in_window.then(|| window::sift(ctx.parts, &ctx.turn.text, &ctx.turn.origin));
         if station && matches!(sift, Some(window::Sift::Drop | window::Sift::Close | window::Sift::Read)) {
+            ctx.parts.talk.works().taken(&ctx.turn.origin.device);
             return None;
         }
         // The reader decides with the picture, in the brain's turn: before the other steps, as the window's.

@@ -830,6 +830,8 @@ pub struct ChatState {
     pub judged: Arc<Mutex<Vec<Value>>>,
     /// «Чутьё»'s answer by the phrase; none: `self`, sure.
     pub sense: Arc<Mutex<Option<Sense>>>,
+    /// This long before «Чутьё» answers: the face has begun by then.
+    pub sense_ms: Arc<Mutex<u64>>,
     /// The address of its `agent`; none: no `to`.
     pub address: Arc<Mutex<Option<Address>>>,
     /// «Чутьё»'s checks of the face's answers against their receipts, apart from `requests`.
@@ -859,6 +861,10 @@ async fn chat(State(state): State<ChatState>, body: AxumBytes) -> Response {
     if is_sense_agent(&request) {
         lock(&state.judged).push(request.clone());
         let sense = lock(&state.sense).clone();
+        let late = *lock(&state.sense_ms);
+        if late > 0 {
+            sleep(late).await;
+        }
         let (pick, p) = sense.map(|sense| sense(&sense_text(&request))).unwrap_or(("self", 0.95));
         let mut answer = json!({ "pick": pick, "p": p });
         let address = lock(&state.address).clone();

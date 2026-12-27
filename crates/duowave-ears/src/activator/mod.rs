@@ -49,6 +49,8 @@ pub struct Wake {
     pub heard: Vec<String>,
     /// The character the request goes to, as the app's manifest names it.
     pub character: Option<String>,
+    /// The word is heard a second time by the home's recognition, on a computer (`ActivatorSpec::check`).
+    pub check: bool,
     pub score: f64,
     pub at_ms: i64,
     /// The sound from `audio_start_ms` on: 16 kHz mono.
@@ -67,6 +69,13 @@ impl Wake {
         let end = end.min(self.audio.len());
         let start = end.saturating_sub((BEFORE_WORD_MS * SAMPLES_PER_MS) as usize);
         Some((self.audio[start..].to_vec(), end - start))
+    }
+
+    /// The sound up to the word's end, for its second check; None — the word asks none, or came without sound.
+    pub fn checked(&self) -> Option<Vec<i16>> {
+        let end = ((self.at_ms - self.audio_start_ms).max(0) * SAMPLES_PER_MS) as usize;
+        let sound = &self.audio[..end.min(self.audio.len())];
+        (self.check && !sound.is_empty()).then(|| sound.to_vec())
     }
 
     /// The words the command's text loses: the word as said and as recognition may write it.
@@ -210,6 +219,7 @@ pub fn read_wake(app: &str, words: &[ActivatorSpec], input: &Value, now: i64) ->
         title: spec.title.clone(),
         heard: spec.heard.clone(),
         character: spec.character.clone(),
+        check: spec.check,
         score,
         at_ms,
         audio,
@@ -229,6 +239,7 @@ mod tests {
             title: "Отто".into(),
             heard: vec!["ото".into()],
             character: Some("butler:otto".into()),
+            check: true,
         }
     }
 
@@ -248,6 +259,8 @@ mod tests {
         assert_eq!((wake.app.as_str(), wake.title.as_str(), wake.score), ("words", "Отто", 0.97));
         assert_eq!(wake.character.as_deref(), Some("butler:otto"));
         assert_eq!(wake.wake_words(), vec!["отто".to_string(), "ото".to_string()]);
+        assert_eq!(wake.checked().unwrap().len(), 16 * 1800, "up to the word's end");
+        assert_eq!(Wake { check: false, ..wake.clone() }.checked(), None, "a word that asks no check");
         let (preroll, word_end) = wake.preroll().unwrap();
         // 1.5 s before the word's end, then the 0.2 s after it.
         assert_eq!((preroll.len(), word_end), (27_200, 24_000));

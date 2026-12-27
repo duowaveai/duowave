@@ -93,6 +93,7 @@ const es: PartialTranslation<typeof ru> = {
     seatTouch: 'Control de pantalla',
     reasonSeat: 'el modelo del puesto',
     reasonBackup: 'Reserva tomó el relevo',
+    reasonSight: 've imágenes, el elegido no',
     reasonCommand: 'regla: un comando',
     reasonHard: 'regla: una frase difícil',
     reasonShort: 'regla: una frase corta',
@@ -258,6 +259,7 @@ const es: PartialTranslation<typeof ru> = {
     assignAll: 'Todas las tareas',
     assignPlaces: 'Tareas en sus proyectos',
     assignNamed: 'Solo cuando lo nombre',
+    assignOff: 'No darle nada',
     canStart: 'empezar una tarea',
     canList: 'listar sus tareas',
     canTell: 'recibir un añadido a la tarea',
@@ -285,6 +287,7 @@ const es: PartialTranslation<typeof ru> = {
     wayReview: 'Con revisión',
     wayPlan: 'Con un plan',
     goOn: 'Continuar',
+    goOnWith: 'Qué hacer después',
     openIn: (system: string) => `Abrir en «${system}»`,
     // “Hand over…” (docs/plans/course-and-lessons.md, section 3)
     hand: 'Pasar a…',

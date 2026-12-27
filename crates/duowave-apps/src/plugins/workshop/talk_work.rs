@@ -429,6 +429,18 @@ impl Executor for WorkshopExecutor {
         })
     }
 
+    fn does(&self, work: &Work) -> Option<crate::door::Doing> {
+        use crate::door::DoingKind;
+        let kind = match self.status(work)? {
+            Doing::Thinking => DoingKind::Think,
+            Doing::Writing => DoingKind::Edit,
+            Doing::Reading | Doing::Docs | Doing::Journal => DoingKind::Read,
+            Doing::Checking | Doing::Trying | Doing::Phrase => DoingKind::Execute,
+            Doing::Starting => DoingKind::Other,
+        };
+        Some(crate::door::Doing::of(kind))
+    }
+
     /// By the id: on the desk (installed), only a draft, or gone.
     fn presence(&self, target: &str) -> Presence {
         if self.workshop.host().installed(target).is_some() {

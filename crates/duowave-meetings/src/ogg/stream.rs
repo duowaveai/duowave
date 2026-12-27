@@ -214,8 +214,12 @@ pub fn inspect(path: &Path) -> io::Result<Inspected> {
 /// A track's sound decoded back to 16 kHz mono, as far as its pages are whole: for hearing a meeting again, and for
 /// the tests.
 pub fn decode(path: &Path) -> io::Result<Vec<i16>> {
-    let bytes = std::fs::read(path)?;
-    let pages = page::read(&bytes);
+    decode_bytes(&std::fs::read(path)?)
+}
+
+/// [`decode`] of a stream in memory.
+pub fn decode_bytes(bytes: &[u8]) -> io::Result<Vec<i16>> {
+    let pages = page::read(bytes);
     let invalid = |why: String| io::Error::new(io::ErrorKind::InvalidData, why);
     let mut packets = pages.pages.iter().flat_map(|page| page.packets.iter());
     let pre_skip =

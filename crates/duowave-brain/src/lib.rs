@@ -10,6 +10,7 @@
 pub use duowave_base::{config, core, course, locale, operations, platform, secrets, settings, storage, utils};
 pub use duowave_base::{route_needs, tr, ApiError, VERSION};
 pub use duowave_door::door;
+pub use duowave_files::files;
 pub use duowave_search::search;
 pub use duowave_sense::sense;
 pub use duowave_voice::{ear, models, speech, voice_lab};

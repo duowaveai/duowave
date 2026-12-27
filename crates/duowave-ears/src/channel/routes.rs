@@ -3,8 +3,8 @@
 //! - `GET /api/v1/talk/voice` — whether this gateway has the computer's ear (`port`), whether this panel is on this
 //!   computer (`here`), what the channel does, its switches, the key and whether another program holds it, the echo
 //!   check's result, the microphone's access and whether a call holds it.
-//! - `PUT /api/v1/talk/voice` — the switches (`sounds`, `bargeIn`, `strip`, `word`), the sounds' volume
-//!   (`soundVolume`, percent) and the key (`key`); the admin's
+//! - `PUT /api/v1/talk/voice` — the switches (`sounds`, `marks`, `bargeIn`, `strip`, `word`), the volume of
+//!   the sounds and of a call's marks (`soundVolume`, `marksVolume`, percent) and the key (`key`); the admin's
 //!   (`station.mode`), as the choice of «Как говорить».
 //! - `POST /api/v1/talk/voice/press`, `…/release` (`{heldMs}`), `…/stop`, `…/hush` (the pill's «Хватит»: the talk
 //!   stops, the strip stays) — only from this computer (zone `Local`) and with the panel's microphone right
@@ -42,9 +42,11 @@ use super::{State, View, VoiceChannel};
 use crate::core::events::{EventBus, GatewayEvent};
 use crate::core::identity::permissions::{STATION_MODE, STATION_SAY, STATION_VIEW};
 use crate::core::identity::PrincipalKind;
-use crate::ear::port::Access;
+use crate::ear::port::{Access, Canceller, Echo};
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses, Zone};
-use crate::settings::definitions::{EchoCheck, KeyActivation, TalkVoice, DEFAULT_TALK_KEY, TALK_KEY, TALK_VOICE};
+use crate::settings::definitions::{
+    talk_key, EchoCheck, KeyActivation, TalkVoice, LONE_TALK_KEYS, TALK_KEY, TALK_VOICE,
+};
 use crate::settings::SettingsService;
 use crate::skills::SkillsService;
 
@@ -80,16 +82,30 @@ pub struct VoiceView {
     pub key: String,
     /// Another program holds the key: another one is chosen.
     pub key_taken: bool,
+    /// The app hears the key in every program, this computer's panel windows too: they leave it to the app.
+    pub key_everywhere: bool,
+    /// A modifier alone is heard in other programs only with Accessibility (macOS), and it is not allowed yet.
+    pub key_needs_access: bool,
+    /// The second key that works now beside it: ⌥Space, until a key is chosen and while the lone one is not heard.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_spare: Option<&'static str>,
     pub sounds: bool,
     /// The talk's sounds' loudness, in percent.
     pub sound_volume: u8,
+    /// «Метки в звонке» (docs/plans/call-sounds.md): a call's turns are marked with a soft sound.
+    pub marks: bool,
+    /// The marks' loudness, in percent.
+    pub marks_volume: u8,
     pub barge_in: bool,
     pub strip: bool,
     pub word: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub echo: Option<EchoCheck>,
-    /// The system cancels the computer's own sound in the capture.
+    /// The computer's own sound is taken out of the capture, by the system or by the app.
     pub cancels_echo: bool,
+    /// The app's own canceller, where it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub canceller: Option<CancellerView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub access: Option<Access>,
     /// Another program holds the microphone: a call.
@@ -116,6 +132,20 @@ pub struct VoiceView {
     pub after_answer: bool,
     /// «Новости шагов» (docs/plans/continuous-talk-b9.md, step 5): a work's news said outside «Разговор» too.
     pub step_news: bool,
+    /// «Вопросы программ вслух».
+    pub program_questions: bool,
+    /// «Различать голоса» (docs/plans/voices-apart.md): others' words and a TV are kept out of tasks.
+    pub voices: bool,
+}
+
+/// «Подавлять эхо» (docs/plans/echo-canceller.md): the app's canceller, for the microphones where the system has none.
+#[derive(Debug, Serialize)]
+pub struct CancellerView {
+    pub on: bool,
+    /// Off until switched on, and told as experimental.
+    pub trial: bool,
+    /// It is the one at work: the system does not cancel with this microphone.
+    pub works: bool,
 }
 
 fn no_ear() -> ApiError {
@@ -138,21 +168,31 @@ fn note_person(channel: &VoiceChannel, caller: &Caller) {
 
 fn view_of(handle: &VoiceHandle, settings: &SettingsService, caller: &Caller) -> VoiceView {
     let voice: TalkVoice = settings.get(&TALK_VOICE, None).unwrap_or_default();
-    let key = settings.get(&TALK_KEY, None).unwrap_or_else(|| DEFAULT_TALK_KEY.to_string());
+    let key = talk_key(settings);
     match &handle.0 {
         Some(channel) => VoiceView {
             port: true,
             here: caller.zone == Zone::Local,
             state: channel.view(),
             key,
-            key_taken: channel.key_taken(),
+            key_taken: channel.key_heard().taken,
+            key_everywhere: channel.key_heard().everywhere,
+            key_needs_access: channel.key_heard().needs_access,
+            key_spare: channel.key_heard().spare,
             sounds: voice.sounds,
             sound_volume: voice.sound_volume,
+            marks: voice.marks,
+            marks_volume: voice.marks_volume,
             barge_in: voice.barge_in,
             strip: voice.strip,
             word: voice.word,
             echo: voice.echo,
-            cancels_echo: channel.port().cancels_echo(),
+            cancels_echo: channel.port().echo() != Echo::Nobody,
+            canceller: channel.port().canceller().map(|canceller| CancellerView {
+                on: canceller.on(voice.canceller),
+                trial: canceller == Canceller::Trial,
+                works: channel.port().echo() == Echo::Software,
+            }),
             access: Some(channel.port().access()),
             busy: channel.port().mic_busy(),
             word_app: channel.word_app(),
@@ -165,6 +205,8 @@ fn view_of(handle: &VoiceHandle, settings: &SettingsService, caller: &Caller) ->
             aloud: voice.aloud,
             after_answer: voice.after_answer,
             step_news: voice.step_news,
+            program_questions: voice.program_questions,
+            voices: voice.voices,
         },
         None => VoiceView {
             port: false,
@@ -172,13 +214,19 @@ fn view_of(handle: &VoiceHandle, settings: &SettingsService, caller: &Caller) ->
             state: View { state: State::Quiet, ..View::default() },
             key,
             key_taken: false,
+            key_everywhere: false,
+            key_needs_access: false,
+            key_spare: None,
             sounds: voice.sounds,
             sound_volume: voice.sound_volume,
+            marks: voice.marks,
+            marks_volume: voice.marks_volume,
             barge_in: voice.barge_in,
             strip: voice.strip,
             word: voice.word,
             echo: voice.echo,
             cancels_echo: false,
+            canceller: None,
             access: None,
             busy: false,
             word_app: false,
@@ -191,6 +239,8 @@ fn view_of(handle: &VoiceHandle, settings: &SettingsService, caller: &Caller) ->
             aloud: voice.aloud,
             after_answer: voice.after_answer,
             step_news: voice.step_news,
+            program_questions: voice.program_questions,
+            voices: voice.voices,
         },
     }
 }
@@ -214,8 +264,12 @@ async fn view(
     Ok(ok(view))
 }
 
-/// What a key may be called: a modifier or more and a key, `+` between (`Alt+Space`, `Control+Alt+K`).
+/// What a key may be called: a modifier or more and a key, `+` between (`Alt+Space`, `Control+Alt+K`), or a right
+/// modifier alone (`AltRight`).
 pub fn valid_key(key: &str) -> bool {
+    if LONE_TALK_KEYS.contains(&key) {
+        return true;
+    }
     let parts: Vec<&str> = key.split('+').map(str::trim).collect();
     let modifiers = ["Alt", "Option", "Control", "Ctrl", "Shift", "Command", "Cmd", "Super", "CommandOrControl"];
     parts.len() >= 2
@@ -241,6 +295,12 @@ async fn set(
     if let Some(volume) = body.get("soundVolume").and_then(Value::as_u64) {
         voice.sound_volume = volume.min(100) as u8;
     }
+    if let Some(marks) = flag("marks") {
+        voice.marks = marks;
+    }
+    if let Some(volume) = body.get("marksVolume").and_then(Value::as_u64) {
+        voice.marks_volume = volume.min(100) as u8;
+    }
     if let Some(barge_in) = flag("bargeIn") {
         voice.barge_in = barge_in;
     }
@@ -262,6 +322,16 @@ async fn set(
     if let Some(step_news) = flag("stepNews") {
         voice.step_news = step_news;
     }
+    if let Some(program_questions) = flag("programQuestions") {
+        voice.program_questions = program_questions;
+    }
+    if let Some(voices) = flag("voices") {
+        voice.voices = voices;
+    }
+    let canceller_given = flag("canceller").is_some();
+    if let Some(canceller) = flag("canceller") {
+        voice.canceller = Some(canceller);
+    }
     if let Some(activation) = body.get("activation") {
         voice.activation = serde_json::from_value(activation.clone())
             .map_err(|_| ApiError::bad_request(crate::tr!(devices::there_is_no_such)))?;
@@ -276,6 +346,10 @@ async fn set(
     if let Some(output) = body.get("output") {
         voice.output = output.as_str().map(str::trim).filter(|name| !name.is_empty()).map(str::to_string);
     }
+    // The echo check told of the devices as they were.
+    if input_given || output_given || canceller_given {
+        voice.echo = None;
+    }
     settings.set(&TALK_VOICE, &voice, caller.actor())?;
     if let Some(channel) = handle.0.as_ref() {
         if input_given {
@@ -283,6 +357,9 @@ async fn set(
         }
         if output_given {
             channel.port().set_output(voice.output.as_deref());
+        }
+        if let Some(canceller) = channel.port().canceller().filter(|_| canceller_given) {
+            channel.port().set_canceller(canceller.on(voice.canceller));
         }
     }
     if let Some(key) = body.get("key").and_then(Value::as_str).map(str::trim) {
@@ -499,11 +576,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_key_is_a_modifier_and_a_key() {
-        for key in ["Alt+Space", "Control+Alt+K", "CommandOrControl+Shift+1"] {
+    fn a_key_is_a_modifier_and_a_key_or_a_right_modifier_alone() {
+        for key in ["Alt+Space", "Control+Alt+K", "CommandOrControl+Shift+1", "AltRight", "MetaRight", "ControlRight"] {
             assert!(valid_key(key), "{key}");
         }
-        for key in ["Space", "Alt+", "Alt+Shift", "Alt+Пробел", "Alt+Space+X+Y+Z", ""] {
+        for key in ["Space", "Alt", "AltLeft", "ShiftRight", "Alt+", "Alt+Shift", "Alt+Пробел", "Alt+Space+X+Y+Z", ""]
+        {
             assert!(!valid_key(key), "{key}");
         }
     }

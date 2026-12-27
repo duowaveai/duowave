@@ -26,6 +26,7 @@
   "no_access_to": "Sem acesso ao microfone. Permita-o para o DuoWave: «Ajustes do Sistema» → «Privacidade e Segurança» → «Microfone».",
   "there_is_nobody": "Ninguém para ouvir: a «Audição» não está configurada. Ela é escolhida em «Ajustes» → «Microfone».",
   "waiting": "Aguardando.",
+  "did_not_catch": "Não deu para entender.",
   "computer_is_in": "O computador está em uma conversa agora: verifique daqui a pouco.",
   "computer_has_no": "O computador não tem voz própria: escolha uma em «Voz».",
   "checking_whether_i": "Verificando se ouço a mim mesmo. Um, dois, três.",

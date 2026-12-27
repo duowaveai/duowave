@@ -1,0 +1,74 @@
+{
+  "contract": 1,
+  "program": "claude",
+  "tongue": "claude-code",
+  "names": { "ru": ["Claude Code", "клод код", "клод"], "en": ["Claude Code"] },
+  "events": {
+    "SessionStart": "opened",
+    "UserPromptSubmit": "prompt",
+    "PreToolUse": "before",
+    "PostToolUse": "after",
+    "PostToolUseFailure": "after_failed",
+    "PermissionRequest": "asks",
+    "Stop": "turn_end",
+    "StopFailure": "turn_failed",
+    "Interrupt": "interrupted",
+    "SessionEnd": "gone",
+    "Notification": "nothing"
+  },
+  "ownPrompts": ["<"],
+  "asks": { "AskUserQuestion": "choice", "ExitPlanMode": "plan" },
+  "tools": {
+    "Read": "read",
+    "Write": "edit",
+    "Edit": "edit",
+    "MultiEdit": "edit",
+    "NotebookEdit": "edit",
+    "Bash": "execute",
+    "BashOutput": "execute",
+    "KillShell": "execute",
+    "KillBash": "execute",
+    "Glob": "search",
+    "Grep": "search",
+    "LS": "search",
+    "WebFetch": "fetch",
+    "WebSearch": "fetch",
+    "TodoWrite": "think"
+  },
+  "errors": {
+    "limit": ["rate_limit", "billing_error", "quota"],
+    "signin": ["authentication_failed", "oauth_org_not_allowed", "account_on_hold", "verification_required"]
+  },
+  "list": {
+    "run": ["agents", "--json"],
+    "id": "sessionId",
+    "title": "name",
+    "place": "cwd",
+    "state": ["status", "state"],
+    "line": "waitingFor",
+    "at": "startedAt",
+    "short": "id",
+    "kind": "kind",
+    "back": "background",
+    "pid": "pid",
+    "states": {
+      "busy": "working",
+      "working": "working",
+      "waiting": "waits_person",
+      "blocked": "waits_person",
+      "failed": "failed",
+      "stopped": "stopped"
+    }
+  },
+  "goOn": {
+    "run": [
+      "--resume", "{session}", "--bg",
+      "--settings", "{\"worktree\":{\"bgIsolation\":\"none\"}}",
+      "--permission-mode", "{mode}",
+      "{words}"
+    ],
+    "modes": { "bypassPermissions": "default", "": "default" }
+  },
+  "open": { "run": ["--resume", "{session}"], "back": ["attach", "{short}"] },
+  "since": { "Interrupt": "2.1.335" }
+}

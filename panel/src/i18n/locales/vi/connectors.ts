@@ -179,6 +179,11 @@ const vi: PartialTranslation<typeof ru> = {
     signedInKey: 'Xong, trả phí bằng Khóa API',
     signedOut: (title: string) => `Chưa xong. Mở “${title}” trong terminal và đăng nhập.`,
     signInThere: (title: string) => `“${title}” tự kiểm tra việc đăng nhập. Hãy đăng nhập trong terminal.`,
+    signedOutShort: 'Chưa xong',
+    openSignin: 'Mở đăng nhập',
+    openSigninAgain: 'Đăng nhập lại',
+    signinOpened: 'Phần đăng nhập đã mở trong terminal trên máy tính của nhà. Hãy đăng nhập ở đó. DuoWave không thấy mật khẩu lẫn mã.',
+    signedUntil: (at: string) => `Có hiệu lực đến ${at}`,
     signInUnknown: 'Không kiểm tra được',
     noKey: 'Chưa có khóa. Hãy nhập bên dưới.',
     factWhy: 'Vì sao chưa sẵn sàng',
@@ -198,18 +203,19 @@ const vi: PartialTranslation<typeof ru> = {
     pathPlaceholder: '/usr/local/bin/claude',
     terms: (title: string) => `Điều khoản của “${title}”`,
     byHandTitle: 'Trong terminal',
-    byHandAbout:
-        'DuoWave thấy các phiên Claude Code bạn tự khởi chạy và trả lời câu “tiến triển thế nào”. Tiện ích mở rộng của DuoWave cho Claude Code bổ sung phần còn lại: câu hỏi về quyền bằng giọng nói, kết thúc lượt và phần bổ sung cho nhiệm vụ. Tự cài nó bằng hai lệnh trong terminal. Bạn gỡ nó cũng theo cách ấy.',
+    byHandAbout: (title: string) =>
+        `DuoWave thấy các phiên ${title} bạn tự khởi chạy và trả lời câu “tiến triển thế nào”. Tiện ích mở rộng của DuoWave cho ${title} bổ sung phần còn lại: câu hỏi về quyền bằng giọng nói, kết thúc lượt và phần bổ sung cho nhiệm vụ. Tự cài nó bằng lệnh trong terminal. Bạn gỡ nó cũng theo cách ấy.`,
     byHandShow: 'Hiện các lệnh',
     byHandInstall: 'Cài tiện ích mở rộng',
     byHandRemove: 'Gỡ tiện ích mở rộng',
-    byHandElsewhere: (path: string) => `Claude Code đã biết một tiện ích mở rộng khác của DuoWave, từ thư mục ${path}. Hãy gỡ nó trước bằng các lệnh “Gỡ tiện ích mở rộng”, rồi cài tiện ích này.`,
+    byHandElsewhere: (title: string, path: string) => `${title} đã biết một tiện ích mở rộng khác của DuoWave, từ thư mục ${path}. Hãy gỡ nó trước bằng các lệnh “Gỡ tiện ích mở rộng”, rồi cài tiện ích này.`,
     byHandOldLine: 'Tiện ích mở rộng của DuoWave cần được cập nhật',
-    byHandOld: (heard: string, need: string) =>
-        `Tiện ích mở rộng của DuoWave cho Claude Code đã cũ: đang cài phiên bản ${heard}, cần ${need}. Chưa cập nhật thì DuoWave không thấy các bước trong phiên terminal và không thể dừng một bước nguy hiểm trước khi nó chạy.`,
+    byHandOld: (title: string, heard: string, need: string) =>
+        `Tiện ích mở rộng của DuoWave cho ${title} đã cũ: đang cài phiên bản ${heard}, cần ${need}. Chưa cập nhật thì DuoWave không thấy các bước trong phiên terminal và không thể dừng một bước nguy hiểm trước khi nó chạy.`,
     byHandUpdate: 'Cập nhật tiện ích mở rộng',
-    byHandUpdated: 'Tiện ích mở rộng đã được cập nhật. Nó sẽ hoạt động trong các phiên Claude Code khởi chạy sau thời điểm này.',
+    byHandUpdated: (title: string) => `Tiện ích mở rộng đã được cập nhật. Nó sẽ hoạt động trong các phiên ${title} khởi chạy sau thời điểm này.`,
     byHandUpdateByHand: 'Không cập nhật được từ đây. Hãy chạy các lệnh này trong terminal.',
+    byHandInside: (title: string) => `Sau đó mở “${title}” và nhập lần lượt các lệnh này ở đó. Chương trình sẽ hỏi bạn có tin tiện ích mở rộng này không.`,
     agentsMoved: 'Các Agent và hệ thống Công việc nằm trong “Kết nối”.',
 };
 

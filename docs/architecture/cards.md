@@ -32,7 +32,8 @@ What is not built yet is marked «planned» with its stage of that plan.
 |---|---|---|
 | An app | its function returns a card of parts (`bus/cards.rs`) | yes |
 | A built-in skill | `Outcome.card`, parts. The computer's timers have a card of parts the hub makes for «Сейчас» (`timer_card` in `client/mod.rs`) | yes: the timers' card in «Сейчас», `Outcome.card` (weather, timers, alarms, reminders) and the timer in the chat. An alarm's card is `big` and `cap`, its list `rows`: `clocks` is a city's time now, not an alarm |
-| Thinking | `show_card`, parts | yes: the lost `result` line is mended |
+| The quick model | `show_card` under its answer: format 1 with pictures and buttons, or the parts (`mcp/thinking_card.rs`) | yes |
+| The hub, out of an answer's own words | the check of a card nobody showed (`talk/card_check.rs`, below) | yes, on the branch `chat-flow` |
 | An agent | `show_card` on its work: format 1 (`mcp/agent_cards.rs`), and the kit's parts themselves (format 2) | yes, formats 1 and 2 |
 | A tool whose server knows the language | a card in the result's `_meta`, under the key `app.duowave/card` | yes |
 | A tool whose server does not know it | a model reads the result and fills a card, or the server's own window (MCP Apps) | yes |
@@ -46,6 +47,12 @@ What is not built yet is marked «planned» with its stage of that plan.
   (`mcp/link_pictures.rs`, docs/plans/own-agent/result-cards.md, «Pictures and files»).
 - **The hub never guesses a card** from data it does not know. It does not build one from a tool's
   `structuredContent`. A server without our format is answered in words or shows its own window.
+- **It may lay out the words of an answer** (plans/chat-flow.md, section 2). An answer came as
+  a list, a table or a few numbers, and nothing was shown with it: the words go to the person at once, then the hub asks
+  once for a card. An agent is asked itself, quietly, in the same talk. For a quick answer, and for an agent that has none
+  of DuoWave's tools, the quick model puts the answer's own words into the format. A thing the answer does not name or a
+  number it does not have throws the card away. No card came: the words stay. Written down as `card.check`.
+- **The switch** is the skill `duowave-cards` in «Виды ответов». Off: a card only when the person asks for one.
 - **One card an answer.** A model's own `show_card` takes the place of a tool's card.
 - **An agent learns the language** from the agents' skill `duowave-cards` (`skills/duowave-cards/SKILL.md`, on the
   format 1 by examples, format 2 and `sheet`) and from `show_card`'s description, which names the parts with a word
@@ -76,6 +83,11 @@ their one place.
   own HTML is a window (MCP Apps), not a card.
 - **A card's buttons are replies or links.** They never say «Разрешить», «Оплатить» or «Отклонить», in any language
   of the home. Agreeing to a step that matters is asked by the hub alone, in its question.
+- **A button of a card under a quick answer is the person's next phrase:** its tap is `say`, `with.text` is what stands
+  on it, for an item with the item's title. The panel sends it as if it were typed. What an open question would hear as
+  its answer («Да», «Второй», «Продолжай») is refused, so a press never lets an action through.
+- **What may be fetched for a quick card:** a picture or a page whose address a tool of the same turn gave, or a piece a
+  tool gave (`talk/given.rs`, `of_card`). An address the model made up could carry the home's words out.
 
 ## The places
 

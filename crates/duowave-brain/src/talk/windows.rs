@@ -50,6 +50,10 @@ pub const REMEMBERED: u64 = 30 * 60_000;
 /// A line not said in time is said late at most this long after it was meant (ms).
 pub const LATE: u64 = 5 * 60_000;
 
+/// The person who asked by voice waits to hear what came of it this long after their words (ms): said where they asked
+/// at night and under «Не беспокоить» too (docs/plans/voiced-results.md).
+pub const WAITED: u64 = 10 * 60_000;
+
 /// A step's news (`news.rs`) the ear did not say in this long is said no more: the work went on meanwhile.
 pub const NEWS_FRESH: u64 = 30_000;
 
@@ -70,6 +74,13 @@ pub const HOT: u64 = 10 * 60_000;
 
 /// A result said this long ago is still «lately» in the models' picture (ms).
 pub const SAID: u64 = 2 * 60 * 60_000;
+
+/// The thing a talk is about comes before a model that sees with the next phrases this long after it was spoken of
+/// (`subject.rs`), ms.
+pub const SIGHT: u64 = REMEMBERED;
+
+/// After it the thing is only named, this long (ms); then the talk is about nothing.
+pub const SUBJECT: u64 = 2 * 60 * 60_000;
 
 /// A phrase of the device this old is still named in the picture with what it began (ms).
 pub const RECENT_PHRASE: u64 = 10 * 60_000;

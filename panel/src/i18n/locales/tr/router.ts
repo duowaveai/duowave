@@ -93,6 +93,7 @@ const tr: PartialTranslation<typeof ru> = {
     seatTouch: 'Ekran kontrolü',
     reasonSeat: 'koltuğun modeli',
     reasonBackup: 'Yedek devraldı',
+    reasonSight: 'görselleri görüyor, seçilen görmüyor',
     reasonCommand: 'kural: bir komut',
     reasonHard: 'kural: zor bir ifade',
     reasonShort: 'kural: kısa bir ifade',
@@ -258,6 +259,7 @@ const tr: PartialTranslation<typeof ru> = {
     assignAll: 'Tüm işler',
     assignPlaces: 'Projelerindeki işler',
     assignNamed: 'Yalnızca ben adını sayınca',
+    assignOff: 'Hiçbir şey verme',
     canStart: 'iş başlat',
     canList: 'işlerini listele',
     canTell: 'göreve ekleme al',
@@ -285,6 +287,7 @@ const tr: PartialTranslation<typeof ru> = {
     wayReview: 'İncelemeli',
     wayPlan: 'Planlı',
     goOn: 'Devam et',
+    goOnWith: 'Sırada ne yapılsın',
     openIn: (system: string) => `“${system}” içinde aç`,
     // “Hand over…” (docs/plans/course-and-lessons.md, section 3)
     hand: 'Devret…',

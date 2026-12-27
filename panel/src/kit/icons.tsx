@@ -131,6 +131,21 @@ export const KPhone = make(
         <path d="M11 18h2" />
     </>,
 );
+/** A watch with its strap. */
+export const KWatch = make(
+    <>
+        <rect x="6.5" y="7" width="11" height="10" rx="3" />
+        <path d="M9 7l.6-4h4.8l.6 4M9 17l.6 4h4.8l.6-4M12 10v2.2l1.5 1" />
+    </>,
+);
+/** A pendant on its cord: DuoWave's own device, worn. */
+export const KPendant = make(
+    <>
+        <path d="M5 3c.6 4.6 3 7.6 7 8 4-.4 6.4-3.4 7-8" />
+        <circle cx="12" cy="16" r="5" />
+        <circle cx="12" cy="16" r="1.4" />
+    </>,
+);
 /** A walkie-talkie: one phrase, the key held (voice/phrase.ts). */
 export const KWalkie = make(
     <>

@@ -59,7 +59,7 @@
     "radio": ["(play|turn on|put on|start) (the )?radio( station)?( {station})?", "(play|turn on|put on|tune in to|tune into) (?P<station>.+?) radio"],
     "favorites": ["(play|turn on|put on) (my )?(favorites|favourites|favorite songs|favourite songs|favorite music|favourite music|liked songs)"],
     "music": ["(play|turn on|put on) (some )?(music|songs|a song|a track|my playlist|a playlist|the playlist)( {query})?", "play (some )?{query}"],
-    "tale": ["(tell|read|play) (me )?a (fairy |bedtime )?(tale|story)( (about|of) {topic})?"],
+    "tale": ["(play|put on) (me )?(a |the )?(fairy |bedtime )?(tale|story)( (about|of) {topic})?"],
     "audiobook": ["(play|turn on|put on) (an |the |my )?audio ?book( {query})?"],
     "weather": [
       "(what's|what is|how's|how is) the weather( like)?( {asked})?",
@@ -149,7 +149,7 @@
     "radio": ["play the radio", "play bbc radio", "turn on radio station kiss fm"],
     "favorites": ["play my favorites"],
     "music": ["play some music", "play queen", "put on a song by adele"],
-    "tale": ["tell me a story", "read me a fairy tale about a dragon"],
+    "tale": ["play a story", "play me a fairy tale about a dragon"],
     "audiobook": ["play an audiobook"],
     "weather": ["what's the weather tomorrow", "will it rain today", "weather"],
     "news": ["what's the news", "tell me the news about football"],
@@ -343,6 +343,8 @@
       "list": "Reminders: {items}.",
       "item": "{text} {when}",
       "cancelled": "Reminders cancelled.",
+      "cancelled_one": "Reminder cancelled: {text}.",
+      "no_such": "I found no such reminder: {text}.",
       "fired": "Reminder: {text}."
     },
     "later": {

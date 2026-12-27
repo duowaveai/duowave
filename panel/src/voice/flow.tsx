@@ -75,7 +75,10 @@ export function CreationFlow() {
             if (id && ANSWERED_ON.includes(change) && stripNow()?.work === id) return void settle(id);
             // Вопрос, что держит идущую работу (docs/plans/work-systems.md): разрешение системы (этап 3), «Делаю?» плана
             // (этап 6) — на полосе с кнопками ответа сразу, и вслух, где этот пульт говорит.
-            if (id && change === 'asks') return void readWork(id).then((work) => work && askHolding(work));
+            // One the person may be answering elsewhere, in a program's own terminal, is only shown; `aloud` says it is
+            // time to say it (docs/plans/agent-sessions.md).
+            if (id && (change === 'asks' || change === 'aloud'))
+                return void readWork(id).then((work) => work && askHolding(work, change === 'asks' && !!work.question?.aloudAt));
             if (!id || !SAID_ON.includes(change)) return;
             void readWork(id).then((work) => work && announce(work));
         });

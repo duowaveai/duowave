@@ -238,6 +238,71 @@ impl Words {
             .any(|&from| ends.iter().any(|&to| from < to && (from, to) != (0, words.len()) && test(&words[from..to])))
     }
 
+    /// The part of the words that passes `test` once what is let go around it is gone, the longest one: fillers, the
+    /// window's closing words («спасибо», «нет, спасибо») and the assistant's names, in any order («ДиВи, хватит»,
+    /// «хватит, спасибо»). None: no such part.
+    fn beside<'a>(
+        &self,
+        words: &'a [String],
+        names: &[Vec<String>],
+        test: impl Fn(&[String]) -> bool,
+    ) -> Option<&'a [String]> {
+        let n = words.len();
+        let entries = || self.filler.iter().chain(&self.close);
+        let mut starts = vec![0];
+        let mut at = 0;
+        while at < starts.len() {
+            let left = &words[starts[at]..];
+            let mut next: Vec<usize> =
+                entries().filter(|entry| left.starts_with(entry)).map(|entry| starts[at] + entry.len()).collect();
+            next.extend(
+                (1..=left.len().min(NAME_WORDS)).filter(|&len| named(names, &left[..len])).map(|len| starts[at] + len),
+            );
+            next.retain(|from| !starts.contains(from));
+            next.dedup();
+            starts.extend(next);
+            at += 1;
+        }
+        let mut ends = vec![n];
+        let mut at = 0;
+        while at < ends.len() {
+            let left = &words[..ends[at]];
+            let mut next: Vec<usize> =
+                entries().filter(|entry| left.ends_with(entry)).map(|entry| left.len() - entry.len()).collect();
+            next.extend(
+                (1..=left.len().min(NAME_WORDS))
+                    .filter(|&len| named(names, &left[left.len() - len..]))
+                    .map(|len| left.len() - len),
+            );
+            next.retain(|to| !ends.contains(to));
+            next.dedup();
+            ends.extend(next);
+            at += 1;
+        }
+        starts
+            .iter()
+            .flat_map(|&from| ends.iter().filter(move |&&to| from < to).map(move |&to| &words[from..to]))
+            .filter(|part| test(part))
+            .max_by_key(|part| part.len())
+    }
+
+    /// What a phrase said over our voice asks of it (docs/architecture/talk-by-voice.md): a stop, with nothing beside it
+    /// but the assistant's name, a thanks or fillers, or «подожди». None: it says something more, or something else.
+    pub fn hush(&self, text: &str, names: &[String]) -> Option<Hush> {
+        let words = self.split(text);
+        let names: Vec<Vec<String>> =
+            names.iter().map(|name| self.split(name)).filter(|name| !name.is_empty()).collect();
+        let stops = |part: &[String]| {
+            Words::chain(&self.stop, part)
+                || Words::chain_with(&self.stop, &self.cancel, part)
+                || Words::chain_with(&self.stop, &self.quiet, part)
+        };
+        if let Some(stop) = self.beside(&words, &names, stops) {
+            return Some(Hush::Stop(stop.join(" ")));
+        }
+        self.beside(&words, &names, |part| Words::chain_with(&self.stop, &self.wait, part)).map(|_| Hush::Wait)
+    }
+
     /// Whether the whole phrase, fillers around it let go, is one of `entries` — words of another pack (the talk's
     /// `talk.begin`, docs/plans/continuous-talk-b.md, Б2), normalized as these lists are.
     pub fn says_one_of(&self, entries: &[&str], text: &str) -> bool {
@@ -354,6 +419,17 @@ impl Words {
         self.bare(&self.split(text), |words| Words::chain(&self.stop, words))
     }
 
+    /// Several sentences, the last of them wholly a stop: «Нормально. Стоп.», «That's fine. Stop, please.» — a person
+    /// answered our question and wants no more (28.12: such a phrase went to the model, and it talked on). In one
+    /// sentence a stop is a word like any other: «поставь будильник на стоп».
+    pub fn ends_with_stop(&self, text: &str) -> bool {
+        let sentences: Vec<&str> = text
+            .split(['.', '!', '?', '…', '。', '！', '？', '।', '؟', '۔', '\n'])
+            .filter(|sentence| sentence.chars().any(char::is_alphanumeric))
+            .collect();
+        matches!(sentences.as_slice(), [_, .., last] if self.stops(last))
+    }
+
     /// The whole phrase ends the work, not only holds it (Б9): «отмени», «стоп, отмени задачу», «cancel it» — stop and
     /// cancel words one after another, a cancel among them.
     pub fn cancels(&self, text: &str) -> bool {
@@ -415,6 +491,41 @@ impl Words {
     }
 }
 
+/// What a phrase said over our voice asks of it (`Words::hush`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Hush {
+    /// A stop: its own words, without the name and the thanks beside them.
+    Stop(String),
+    /// «Подожди», «дай подумать»: our voice stops, and nothing else is asked.
+    Wait,
+}
+
+/// A name takes this many heard words at most: «Ди Ви», «Эй Ди Ви».
+const NAME_WORDS: usize = 3;
+/// A name at least this long is known with one letter heard wrong («Дэви»).
+const NAME_ROUGH: usize = 4;
+
+/// Whether the words heard are one of the names: «Слух» writes a name as it likes, in two words or with a letter wrong.
+fn named(names: &[Vec<String>], heard: &[String]) -> bool {
+    let heard: Vec<char> = heard.concat().chars().collect();
+    names.iter().any(|name| {
+        let name: Vec<char> = name.concat().chars().collect();
+        name == heard || name.len() >= NAME_ROUGH && one_letter_off(&name, &heard)
+    })
+}
+
+/// Whether one letter changed, left out or put in makes the one word the other.
+fn one_letter_off(one: &[char], other: &[char]) -> bool {
+    let same = one.iter().zip(other).take_while(|(a, b)| a == b).count();
+    let (one, other) = (&one[same..], &other[same..]);
+    match one.len().abs_diff(other.len()) {
+        0 => one.get(1..) == other.get(1..),
+        1 if one.len() > other.len() => one[1..] == *other,
+        1 => other[1..] == *one,
+        _ => false,
+    }
+}
+
 /// The most words a listener's nod has: a longer phrase says something.
 const LISTENS_MAX: usize = 6;
 
@@ -463,6 +574,22 @@ mod tests {
                 assert!(!list.is_empty(), "{code}: {name} is empty");
             }
         }
+    }
+
+    #[test]
+    fn a_stop_said_after_an_answer_of_another_sentence_is_a_stop() {
+        let ru = of("ru");
+        for said in ["Нормально. Стоп.", "Да, спасибо! Хватит.", "Понятно… ну всё, стоп"]
+        {
+            assert_eq!(ru.ends_with_stop(said), said != "Понятно… ну всё, стоп" || ru.stops("ну всё, стоп"), "{said}");
+        }
+        for said in ["Стоп.", "Поставь на стоп", "Стоп. А что с погодой?", "Расскажи про кнопку. Где на ней стоп", ""]
+        {
+            assert!(!ru.ends_with_stop(said), "{said}");
+        }
+        assert!(of("en").ends_with_stop("That's fine. Stop, please."));
+        let hi = Words::read(r#"{"steer": {"stop": ["रुको"]}}"#).unwrap();
+        assert!(hi.ends_with_stop("ठीक है। रुको।"), "a drafted pack, with its own full stop");
     }
 
     /// A listener's nod over an answer lets it go on: the key words in any order with fillers, a few of them. A word
@@ -519,6 +646,71 @@ mod tests {
         let en = of("en");
         assert!(en.stops("Stop.") && en.asks_status("how long will it take"));
         assert_eq!(en.after_next("After that, open Notes").as_deref(), Some("open Notes"));
+    }
+
+    /// A stop over our voice (docs/architecture/talk-by-voice.md, «Speaking over the answer»): with the assistant's name,
+    /// as «Слух» writes it, or a thanks beside it, its own words come back; «подожди» is a wish of its own; «всё» and
+    /// a thanks alone are none.
+    #[test]
+    fn a_stop_over_the_answer_may_have_a_name_and_a_thanks_beside_it() {
+        let ru = of("ru");
+        let names: Vec<String> = ["ДиВи", "Эй ДиВи", "Рик"].map(str::to_string).to_vec();
+        let hush = |text: &str| ru.hush(text, &names);
+        let stop = |words: &str| Some(Hush::Stop(words.to_string()));
+        assert_eq!(hush("Хватит!"), stop("хватит"));
+        for said in [
+            "ДиВи, хватит",
+            "Ди Ви, хватит.",
+            "Дэви хватит",
+            "эй, ДиВи, хватит",
+            "хватит, спасибо",
+            "ДиВи, хватит, спасибо!",
+        ] {
+            assert_eq!(hush(said), stop("хватит"), "{said}");
+        }
+        assert_eq!(hush("Рик, ну хватит уже, спасибо"), stop("хватит"));
+        assert_eq!(hush("Рика хватит"), None, "a short name is known as it is");
+        for said in ["Подожди", "ну подожди", "ДиВи, подожди, пожалуйста", "дай подумать"]
+        {
+            assert_eq!(hush(said), Some(Hush::Wait), "{said}");
+        }
+        for said in
+            ["всё", "ДиВи, всё", "спасибо", "нет", "ДиВи", "ДиВи, спасибо", "хватит ли молока", "подожди, а луна", ""]
+        {
+            assert_eq!(hush(said), None, "{said}");
+        }
+        assert_eq!(of("en").hush("Deevi, stop it, thanks", &["Deevi".to_string()]), stop("stop it"));
+    }
+
+    /// Every word of every language's pack: a stop, a cancel and «quiet» stop our voice, alone and with the name and a
+    /// thanks beside them, and every «wait» is one, or a stop.
+    #[test]
+    fn every_stop_and_wait_of_every_pack_is_one_over_our_voice() {
+        let dir = format!("{}/../../gateway/locales/sense", env!("CARGO_MANIFEST_DIR"));
+        let (mut packs, mut wrong) = (0, Vec::new());
+        for file in std::fs::read_dir(dir).unwrap() {
+            let path = file.unwrap().path();
+            let words = Words::read(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let lang = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let names = ["Deevi".to_string()];
+            packs += 1;
+            assert!(!words.stop.is_empty() && !words.wait.is_empty(), "{lang}");
+            for entry in words.stop.iter().chain(&words.cancel).chain(&words.quiet) {
+                let entry = entry.join(" ");
+                let mut said = vec![entry.clone(), format!("Deevi, {entry}"), format!("{entry}, Deevi")];
+                said.extend(words.close.first().map(|thanks| format!("{entry}, {}", thanks.join(" "))));
+                let not = said.into_iter().filter(|said| !matches!(words.hush(said, &names), Some(Hush::Stop(_))));
+                wrong.extend(not.map(|said| format!("{lang}: «{said}»")));
+            }
+            for entry in &words.wait {
+                let entry = entry.join(" ");
+                if words.hush(&entry, &names).is_none() {
+                    wrong.push(format!("{lang}: «{entry}», a wait"));
+                }
+            }
+        }
+        assert_eq!(packs, 14);
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 
     /// Fillers around a stop or a status are let go, as a long sound is read as its short one (docs/plans/

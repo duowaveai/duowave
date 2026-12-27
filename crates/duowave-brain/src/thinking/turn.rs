@@ -15,7 +15,7 @@ use crate::core::identity::Principal;
 use crate::core::requests::{Place, RequestHandle, RequestKind, RequestPhase, RequestStart, RequestStatus};
 use crate::dialog::{DialogContext, TalkKey};
 use crate::door::{Expects, Failure, Kind, Outcome, Phrase, WaitWhy};
-use crate::talk::reader::Verdict;
+use crate::talk::reader::{Act, Read, Verdict};
 use crate::talk::{Brain, Parts, TalkEvent, Turn, Via, Why, NO_MODEL};
 
 use super::card;
@@ -130,6 +130,7 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
     let told = turn.origin.told(&turn.text);
     if turn.fresh {
         parts.dialog.forget(&key);
+        parts.talk.subject_over(&key);
     }
     let brain = Brain::of(parts);
     let started = Instant::now();
@@ -139,6 +140,7 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
     let aloud = crate::dialog::Aloud::of(turn.screen, &turn.text);
     let context = DialogContext {
         spoken: true,
+        phrase: Some(turn.origin.clone()),
         channel: channel(phrase.place.kind),
         // The answer in the phrase's language, by name.
         language: turn.origin.language.clone(),
@@ -187,7 +189,7 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
                 _ = cancel.cancelled() => {
                     return Ended { outcome: Outcome::Other, said: out.said(), work: None, error: None };
                 }
-                gated = parts.talk.beside(&device) => gated,
+                gated = parts.talk.beside(&turn.origin) => gated,
             };
             beside = Some(gated);
         }
@@ -215,6 +217,17 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
         Some(crate::talk::Beside::Think) => again = true,
         _ => {}
     }
+    // «Это к «…»?» where nobody can tell whose voice it was (docs/plans/voices-apart.md): shown, not said, and nothing
+    // listens for the answer. Asked of the person's own voice, it is said as any answer.
+    if let Some(Verdict::Asked { said, aloud: false }) = &verdict {
+        trip.answered(said);
+        trip.finish_unclaimed(RequestStatus::Answered, None);
+        out.show(said);
+        return end_of_answer(parts, out, said.clone(), None, false, None);
+    }
+    if let Some(Verdict::Asked { said, .. }) = verdict {
+        verdict = Some(Verdict::Did(Read { said, listen: true, act: Act::Add }));
+    }
     if let Some(Verdict::Did(read)) = verdict.take() {
         trip.step(RequestPhase::Tool, Some(Place::Own), Some("talk:read"));
         record.with(|line| line.fast = Some("window".into()));
@@ -222,24 +235,40 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
         trip.answered(&read.said);
         trip.finish_unclaimed(RequestStatus::Answered, None);
         out.say(&read.said);
-        let work = parts.talk.touched_since(&device, since);
+        let work = parts.talk.touched_since(&turn.origin, since);
         let (asks, remind) = crate::talk::closing(parts, &device, &read.said, turn.voice, false);
         return end_of_answer(parts, out, read.said, work, asks, remind);
     }
 
     // A phrase about the works is read first: the layer does and says it (reader.rs). The window's is read already; a
-    // phrase «Ответить быстро» gave back is the face's own, with no works (the hand check of 11.12, finding 14).
-    let quick = parts.talk.quick_on(&device);
+    // phrase «Ответить быстро» gave back is the face's own, with no works (the hand check of 11.12, finding 14). Works
+    // a reading at the door was sure the phrase does nothing to are not read for again (stage Б3 of
+    // docs/plans/sense-decision-models.md).
+    let quick = parts.talk.quick_on(turn.origin.lane());
+    // A program turned off in «Программы с ИИ» is asked to do a task: said so before anyone takes it, and the person
+    // decides (talk/turned_off.rs).
+    if let Some(said) = (!quick).then(|| parts.talk.asks_without(&origin, &turn.text)).flatten() {
+        parts.dialog.remember(&key, &told, &said, crate::dialog::AnsweredBy::Skill, None);
+        trip.step(RequestPhase::Tool, Some(Place::Own), Some("talk:off"));
+        record.with(|line| line.fast = Some("off".into()));
+        speaking(parts, &trip, turn.voice);
+        trip.answered(&said);
+        trip.finish_unclaimed(RequestStatus::Answered, None);
+        out.say(&said);
+        let (asks, remind) = crate::talk::closing(parts, &device, &said, turn.voice, false);
+        return end_of_answer(parts, out, said, None, asks, remind);
+    }
+    let apart = parts.talk.read_apart(&turn.origin, &turn.text);
     let reader = settings
         .fast
         .runs("reader", phrase.place.kind)
         .then(|| parts.talk.reader())
         .flatten()
-        .filter(|reader| !window && !quick && reader.wants(&device, &turn.text));
+        .filter(|reader| !window && !quick && reader.wants_but(&device, &turn.text, &apart));
     // «Чутьё» on the same phrase (docs/plans/agent-first.md, §3): with the task handed to the agent, its line is the
     // answer; `think`: the face answers on the smart model, once.
     let reader = match reader {
-        Some(reader) => match parts.talk.beside(&device).await {
+        Some(reader) => match parts.talk.beside(&turn.origin).await {
             crate::talk::Beside::Handed { work, said } => {
                 return begun_end(parts, &trip, out, turn.voice, said, work, (&key, &told))
             }
@@ -269,7 +298,7 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
             trip.answered(&read.said);
             trip.finish_unclaimed(RequestStatus::Answered, None);
             out.say(&read.said);
-            let work = parts.talk.touched_since(&device, since);
+            let work = parts.talk.touched_since(&turn.origin, since);
             let (asks, remind) = crate::talk::closing(parts, &device, &read.said, turn.voice, false);
             return end_of_answer(parts, out, read.said, work, asks, remind);
         }
@@ -280,14 +309,16 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
     let shown = parts.talk.shown(&key.of, &device);
     // The face's round, again on the smart model when «Чутьё» says `think` (docs/plans/agent-first.md, §3).
     let ended = 'turn: loop {
-        // The tools' talk events (a tool at work) are said as `wait`.
+        // The tools' talk events (a tool at work) are said as `wait`, and what they do as `doing`.
         let (tool_events, mut tool_heard) = mpsc::unbounded_channel::<TalkEvent>();
         let waits = {
             let out = out.clone();
             tokio::spawn(async move {
                 while let Some(event) = tool_heard.recv().await {
-                    if let TalkEvent::Tool { name } = event {
-                        out.tool(name);
+                    match event {
+                        TalkEvent::Tool { name } => out.tool(name),
+                        TalkEvent::Doing(doing) => out.doing(doing),
+                        _ => {}
                     }
                 }
             })
@@ -368,7 +399,7 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
             toolbox.run = gated(
                 toolbox.run.clone(),
                 parts.talk.clone(),
-                device.clone(),
+                turn.origin.clone(),
                 answering.clone(),
                 stopped.clone(),
                 again,
@@ -403,10 +434,12 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
                 slow: steered.slow,
                 slow_ms: steered.slow_ms,
                 ran: Some(std::sync::Arc::new(move |called: &[crate::dialog::Called]| {
-                    if let Some(private) = called.iter().find_map(|call| call.private.as_ref()) {
+                    for private in called.iter().filter_map(|call| call.private.as_ref()) {
                         if unkept.set(private.instead.clone()).is_ok() {
                             trip.private(&private.instead);
                             out.private(private, shown);
+                        } else {
+                            out.given(private, shown);
                         }
                     }
                     if let Some(asks) = called.iter().rev().find_map(|call| call.asks.as_ref()) {
@@ -428,11 +461,33 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
         let mut said: Vec<String> = Vec::new();
         let mut writing = crate::dialog::Writing::new(Some(written));
         let mut gated = false;
+        // «Чутьё»'s answer that came before the face's first word is acted on at once: a face that thinks for long would
+        // leave the screen at «Думаю» with the task already going.
+        let decided = parts.talk.beside(&turn.origin);
+        tokio::pin!(decided);
         let ended = loop {
             let next = tokio::select! {
                 _ = cancel.cancelled() => {
                     trip.finish_unclaimed(RequestStatus::Cancelled, None);
                     break Ended { outcome: Outcome::Other, said: kept(&said), work: None, error: None };
+                }
+                verdict = &mut decided, if !gated => {
+                    gated = true;
+                    match verdict {
+                        crate::talk::Beside::Handed { work, said } => {
+                            answering.cancel();
+                            break begun_end(parts, &trip, out, turn.voice, said, work, (&key, &told));
+                        }
+                        // Nothing was said or done yet, as at the first word below.
+                        crate::talk::Beside::Think if !again => {
+                            answering.cancel();
+                            again = true;
+                            waits.abort();
+                            context = smart(parts, &trip, context, station, &turn.text);
+                            continue 'turn;
+                        }
+                        crate::talk::Beside::Think | crate::talk::Beside::Free => continue,
+                    }
                 }
                 next = phrases.next() => next,
             };
@@ -457,7 +512,7 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
                     // §3).
                     if !gated {
                         gated = true;
-                        match first_word_gate(parts, out, &device, turn.voice).await {
+                        match first_word_gate(parts, out, &turn.origin, turn.voice).await {
                             crate::talk::Beside::Handed { work, said } => {
                                 answering.cancel();
                                 break begun_end(parts, &trip, out, turn.voice, said, work, (&key, &told));
@@ -504,12 +559,14 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
                     // then. A claim no call backs is taken back right after the answer, once. A turn that handed its
                     // words to a work (started one, or added to one) is not checked. Nor is a private one: the check
                     // writes down what it reads.
-                    let checked = unkept.get().is_none() && parts.talk.touched_since(&device, since).is_none();
+                    let checked = unkept.get().is_none() && parts.talk.touched_since(&turn.origin, since).is_none();
+                    let mut showed = false;
                     if !said.is_empty() && checked {
                         // The answer as the chat has it: the voice's own lines («Подробности в чате.») are DuoWave's, no
                         // claim of the face, and what they speak of is here (fix 36 of
                         // docs/plans/continuous-talk-b9-fixes.md).
                         let answer = writing.text().to_string();
+                        let request = trip.id();
                         let check = super::receipts::after(
                             &receipts,
                             super::receipts::Answered {
@@ -518,6 +575,7 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
                                 context: &context,
                                 phrase: &turn.text,
                                 answer: &answer,
+                                request: &request,
                                 shown: &shown,
                                 lang: &lang,
                                 origin: &origin,
@@ -527,10 +585,12 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
                             },
                         );
                         // Cut while the answer is said: it stands as it was, with nothing after it.
-                        let taken_back = tokio::select! {
-                            _ = cancel.cancelled() => None,
-                            words = check => words,
+                        let after = tokio::select! {
+                            _ = cancel.cancelled() => super::receipts::After::default(),
+                            after = check => after,
                         };
+                        showed = after.showed;
+                        let taken_back = after.take_back;
                         if let Some(words) = taken_back.filter(|_| !cancel.is_cancelled()) {
                             let piece = writing.piece(&words);
                             tell(out, &mut said, &words, piece);
@@ -545,11 +605,11 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
                     // and did nothing the person meets (a device's act, a work) is asked once more, with no tools and
                     // the turn's receipts, to say what happened; else the pack's failure words are said, as when an
                     // answer broke off.
-                    let answered_otherwise = out.acted() || parts.talk.touched_since(&device, since).is_some();
+                    let answered_otherwise = out.acted() || parts.talk.touched_since(&turn.origin, since).is_some();
                     if said.is_empty() && !answered_otherwise && !cancel.is_cancelled() {
                         // Its sentence is the turn's first word: it waits for «Чутьё» as any first word does.
                         if !gated {
-                            match first_word_gate(parts, out, &device, turn.voice).await {
+                            match first_word_gate(parts, out, &turn.origin, turn.voice).await {
                                 crate::talk::Beside::Handed { work, said } => {
                                     break begun_end(parts, &trip, out, turn.voice, said, work, (&key, &told));
                                 }
@@ -609,7 +669,14 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
                     }
                     let status = if said.is_empty() { RequestStatus::Silent } else { RequestStatus::Answered };
                     trip.finish_unclaimed(status, None);
-                    let work = parts.talk.touched_since(&device, since);
+                    let work = parts.talk.touched_since(&turn.origin, since);
+                    // The words are whole. A list, a table or numbers with nothing shown beside them: its card is made
+                    // now and comes under them (docs/plans/chat-flow.md, section 2). A speaker's answer has no screen,
+                    // and a private one is written nowhere.
+                    let words_only = !said.is_empty() && !station && !showed && checked && work.is_none();
+                    if words_only && !cancel.is_cancelled() {
+                        card_later(parts, principal, turn, &receipts.calls(), writing.text(), trip.id());
+                    }
                     // A work's line («Делаю: … Что-то ещё добавить?») is the layer's question, not the brain's. Nor is a
                     // private answer's, whose words the device's picture would keep, and an app's own question.
                     let brain = work.is_none() && unkept.get().is_none() && dialogs.asked(&device).is_none();
@@ -654,10 +721,41 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
     ended
 }
 
+/// The card of a quick answer nobody showed one for, made after the turn. Not when a call of the turn showed something:
+/// a card, a thing, a window.
+fn card_later(
+    parts: &Parts,
+    principal: &Principal,
+    turn: &Turn,
+    calls: &[crate::dialog::Called],
+    answer: &str,
+    request: String,
+) {
+    use crate::talk::{card_check, given};
+    let Some(cards) = parts.talk.cards().filter(|_| card_check::form(answer).is_some()) else { return };
+    let shown = |call: &crate::dialog::Called| {
+        call.windowed || (call.failed.is_none() && [given::SHOW, given::CARD_TOOL].contains(&call.name.as_str()))
+    };
+    if calls.iter().any(shown) {
+        return;
+    }
+    let quick = card_check::Quick {
+        phrase: turn.text.clone(),
+        answer: answer.to_string(),
+        heard: calls.iter().map(|call| call.result.as_str()).collect::<Vec<_>>().join("\n"),
+        request,
+        owner: crate::talk::chat::owner_of(principal),
+        device: turn.origin.device.clone(),
+        course: crate::course::current(),
+    };
+    let talk = parts.talk.clone();
+    tokio::spawn(async move { cards.after_quick(&talk, quick).await });
+}
+
 /// Thinking's first word waits at the gate. A spoken phrase whose wait passes 1 s gets the
 /// door's `wait` (a short sound or light on a speaker: the phrase was taken, docs/plans/agent-first.md, decision 13).
-async fn first_word_gate(parts: &Parts, out: &Out, device: &str, voice: bool) -> crate::talk::Beside {
-    let gate = parts.talk.beside(device);
+async fn first_word_gate(parts: &Parts, out: &Out, origin: &crate::talk::Origin, voice: bool) -> crate::talk::Beside {
+    let gate = parts.talk.beside(origin);
     if !voice {
         return gate.await;
     }
@@ -689,16 +787,16 @@ fn smart(parts: &Parts, trip: &RequestHandle, context: DialogContext, station: b
 fn gated(
     run: crate::dialog::ToolRun,
     talk: std::sync::Arc<crate::talk::TalkLayer>,
-    device: String,
+    origin: crate::talk::Origin,
     answering: CancellationToken,
     stopped: std::sync::Arc<std::sync::Mutex<Option<crate::talk::Beside>>>,
     again: bool,
 ) -> crate::dialog::ToolRun {
     std::sync::Arc::new(move |call, cancel| {
-        let (run, talk, device, answering, stopped) =
-            (run.clone(), talk.clone(), device.clone(), answering.clone(), stopped.clone());
+        let (run, talk, origin, answering, stopped) =
+            (run.clone(), talk.clone(), origin.clone(), answering.clone(), stopped.clone());
         Box::pin(async move {
-            match talk.beside(&device).await {
+            match talk.beside(&origin).await {
                 crate::talk::Beside::Free => run(call, cancel).await,
                 // Already on the smart model: `think` holds nothing more.
                 crate::talk::Beside::Think if again => run(call, cancel).await,

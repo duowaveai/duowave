@@ -374,6 +374,19 @@ export function ConnectionsList({ mine = false, agents: onlyAgents = false }: { 
             onHarness={tools.set}
         />
     );
+    // The windows of the servers' tools (docs/plans/chat-flow.md, section 3): one switch for all servers, once there is a
+    // server.
+    const serversWindows = mcp && mcp.servers.length > 0 && (
+        <Section label={tr.mcp.windowsTitle} group>
+            <McpWindowsRow
+                on={mcp.windows}
+                onChanged={(on) => {
+                    setMcp((view) => view && { ...view, windows: on });
+                    rereadMcp();
+                }}
+            />
+        </Section>
+    );
     if (onlyAgents) {
         // «Агенты» of «Дом» (docs/plans/simpler-hub.md, stage 4): the agents and AI tools at work, adding one, and «Агент».
         const tools = items.filter((item) => item.connected && item.group === 'tools');
@@ -403,30 +416,33 @@ export function ConnectionsList({ mine = false, agents: onlyAgents = false }: { 
     if (mine) {
         const connected = items.filter((item) => item.connected);
         return (
-            <Section title={tr.hub.mineConnections} group>
-                {!loaded ? (
-                    <SkeletonRows rows={2} icon label={t.reading} />
-                ) : connected.length === 0 ? (
-                    <Row title={tr.hub.connectionsNone} />
-                ) : (
-                    connected.map(row)
-                )}
-                {mayManage && (
-                    <Row
-                        icon={
-                            <Tile>
-                                <KPlus size={16} />
-                            </Tile>
-                        }
-                        title={tr.hub.connectionsAdd}
-                        sub={tr.hub.connectionsAddSub}
-                        onClick={() => openCube('catalog', undefined, { shelf: 'connections' })}
-                    />
-                )}
-                {connectorsError && <Note tone="danger">{connectorsError}</Note>}
-                {mcpError && <Note tone="danger">{mcpError}</Note>}
-                {windows}
-            </Section>
+            <>
+                <Section title={tr.hub.mineConnections} group>
+                    {!loaded ? (
+                        <SkeletonRows rows={2} icon label={t.reading} />
+                    ) : connected.length === 0 ? (
+                        <Row title={tr.hub.connectionsNone} />
+                    ) : (
+                        connected.map(row)
+                    )}
+                    {mayManage && (
+                        <Row
+                            icon={
+                                <Tile>
+                                    <KPlus size={16} />
+                                </Tile>
+                            }
+                            title={tr.hub.connectionsAdd}
+                            sub={tr.hub.connectionsAddSub}
+                            onClick={() => openCube('catalog', undefined, { shelf: 'connections' })}
+                        />
+                    )}
+                    {connectorsError && <Note tone="danger">{connectorsError}</Note>}
+                    {mcpError && <Note tone="danger">{mcpError}</Note>}
+                    {windows}
+                </Section>
+                {serversWindows}
+            </>
         );
     }
 
@@ -472,18 +488,7 @@ export function ConnectionsList({ mine = false, agents: onlyAgents = false }: { 
                             {visible.map(row)}
                         </Section>
                     )}
-                    {/* The windows of the servers' tools: one switch for all servers, once there is a server. */}
-                    {mcp && mcp.servers.length > 0 && (!words || plain(`${tr.mcp.windowsTitle} ${tr.mcp.windowsSub}`).includes(words)) && (
-                        <Section label={tr.mcp.windowsTitle} group>
-                            <McpWindowsRow
-                                on={mcp.windows}
-                                onChanged={(on) => {
-                                    setMcp((view) => view && { ...view, windows: on });
-                                    rereadMcp();
-                                }}
-                            />
-                        </Section>
-                    )}
+                    {(!words || plain(`${tr.mcp.windowsTitle} ${tr.mcp.windowsSub}`).includes(words)) && serversWindows}
                 </>
             ) : (
                 <>
@@ -588,16 +593,17 @@ function Windows({
             : ['connector', open];
     const server = kind === 'mcp' ? (mcp?.servers.find((entry) => entry.id === id) ?? (added?.id === id ? added : undefined)) : undefined;
     const preset = kind === 'preset' ? mcp?.presets.find((entry) => entry.id === id) : undefined;
-    const harness = kind === 'tool' ? harnesses?.find((entry) => entry.id === id) : undefined;
     const link = kind === 'agent' ? links?.find((entry) => entry.id === id) : undefined;
     const system = kind === 'system' ? systems.systems?.find((entry) => entry.id === id) : undefined;
+    // «Открыть настройки» of the chat names a program as a system; Claude Code and a card's agent have a tool's window.
+    const harness = kind === 'tool' || (kind === 'system' && !system) ? harnesses?.find((entry) => entry.id === id) : undefined;
     // Read, and the thing is not there (removed, or a wrong address): no window.
     const gone =
         (kind === 'mcp' && mcp !== null && !server) ||
         (kind === 'preset' && mcp !== null && !preset) ||
         (kind === 'tool' && harnesses !== null && !harness) ||
         (kind === 'agent' && links !== null && !link) ||
-        (kind === 'system' && systems.systems !== null && !system) ||
+        (kind === 'system' && systems.systems !== null && harnesses !== null && !system && !harness) ||
         (kind === 'connector' && connectors !== null && !connectors.some((view) => view.manifest.id === id));
     useEffect(() => {
         if (gone) onOpen(null);
@@ -626,6 +632,8 @@ function Windows({
         return (
             <HarnessWindow
                 harness={harness}
+                setup={systems.setup}
+                onAssigned={systems.setSetup}
                 onClose={close}
                 onChanged={(fresh) => {
                     onHarness(fresh);

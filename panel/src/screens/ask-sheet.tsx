@@ -7,14 +7,16 @@
 // unfolds it. On a wide window it stands in the talk, on a narrow one the newest waiting sheet is pinned above the line
 // (screens/chat.tsx).
 
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 
 import { ChatSheetCard, WorkView, api, problemOf } from '../api';
 import { openHomeFile } from '../cards/file-part';
 import { PeekParts } from '../cards/line-card';
+import { useSheetShown } from '../chat/asks-shown';
 import { outcomeOf, type OutcomeView } from '../chat/lines';
 import { noteTalkChange } from '../chat/state';
 import { tr } from '../i18n';
+import { openTaskInApp } from '../phone-app';
 import { KCart, KCheck, KCommand, KFile, KFolder, KLetter, KShieldCheck, KTicket, KTrip, type KIcon } from '../kit/icons';
 
 const ICONS: Record<NonNullable<ChatSheetCard['sheet']['icon']>, KIcon> = {
@@ -41,6 +43,8 @@ export function sheetCardOf(work: WorkView, question: NonNullable<WorkView['ques
         sheet: { ...raw, head: raw.head, yes: raw.yes === 'open' ? 'open' : 'allow', facts: Array.isArray(raw.facts) ? raw.facts : [] },
         folded: false,
         dangerous: !!question.dangerous,
+        q: question.id,
+        gives: work.gives,
         always: !!raw.always,
         later: !question.laterAt,
         asks: true,
@@ -51,11 +55,17 @@ export function sheetCardOf(work: WorkView, question: NonNullable<WorkView['ques
 export const askLine = (question: NonNullable<WorkView['question']>): string =>
     typeof question.sheet?.head === 'string' ? question.sheet.head : (question.bare ?? question.text);
 
-export function AskSheet({ card, pinned }: { card: ChatSheetCard; pinned?: boolean }) {
+/** A command of more lines or signs than this is folded: its beginning stands there, the rest opens in place. */
+const LONG_LINES = 12;
+const LONG_SIGNS = 900;
+
+/** `task`: whose sheet it is. The phone's app opens it when this page cannot give the yes itself. */
+export function AskSheet({ card, task, pinned }: { card: ChatSheetCard; task?: string; pinned?: boolean }) {
     const t = tr.ask.sheet;
     const sheet = card.sheet;
     const [details, setDetails] = useState(false);
     const [unfolded, setUnfolded] = useState(false);
+    const [whole, setWhole] = useState(false);
     const [busy, setBusy] = useState(false);
     const [done, setDone] = useState<Done | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
@@ -63,6 +73,12 @@ export function AskSheet({ card, pinned }: { card: ChatSheetCard; pinned?: boole
     const waiting = card.state === 'waiting' && !done;
     const folded = card.folded && !unfolded;
     const outcome = done ?? capsuleOf(outcomeOf(card));
+    const long = !!sheet.code && (sheet.code.length > LONG_SIGNS || sheet.code.split('\n').length > LONG_LINES);
+    // A yes by voice to the most dangerous counts only while the question is seen whole (docs/plans/dangerous-yes.md).
+    const place = useRef<HTMLElement>(null);
+    useSheetShown(place, waiting && !folded && card.dangerous ? (card.q ?? null) : null, !sheet.cut && (!long || whole));
+    // Where the home lets no such yes: it is said, and «Отклонить» stands alone. A page in the phone's app opens it there.
+    const elsewhere = card.gives === 'elsewhere' || card.gives === 'unlock' || (card.gives === 'app' && !task);
 
     const answer = (send: () => Promise<unknown>, after: Done) => {
         setBusy(true);
@@ -73,14 +89,21 @@ export function AskSheet({ card, pinned }: { card: ChatSheetCard; pinned?: boole
                 setDetails(false);
                 noteTalkChange('talk.changed');
             })
-            .catch((error) => setProblem(problemOf(error)))
+            .catch((error) => {
+                setProblem(problemOf(error));
+                // Another question may stand there by now, or the home lets no such yes from here any more.
+                noteTalkChange('talk.changed');
+            })
             .finally(() => setBusy(false));
     };
-    const allow = () => answer(() => api.workAnswer(card.work, 'yes'), { tone: 'ok', text: t.allowed });
-    const decline = () => answer(() => api.workAnswer(card.work, 'no'), { tone: 'no', text: t.declined });
-    const always = () => answer(() => api.workReply(card.work, { choice: 1 }), { tone: 'ok', text: t.allowed });
+    const allow = () => {
+        if (card.gives === 'app' && openTaskInApp(task)) return;
+        answer(() => api.workAnswer(card.work, 'yes', card.q), { tone: 'ok', text: t.allowed });
+    };
+    const decline = () => answer(() => api.workAnswer(card.work, 'no', card.q), { tone: 'no', text: t.declined });
+    const always = () => answer(() => api.workReply(card.work, { choice: 1 }, card.q), { tone: 'ok', text: t.allowed });
     // «Не сейчас» (docs/plans/projects-board.md, §4): the question stays, the work pauses if it can.
-    const later = () => answer(() => api.workAnswer(card.work, 'later'), { tone: 'quiet', text: t.putOff });
+    const later = () => answer(() => api.workAnswer(card.work, 'later', card.q), { tone: 'quiet', text: t.putOff });
     const file = sheet.file;
     const open = () => {
         if (!file) return;
@@ -88,7 +111,7 @@ export function AskSheet({ card, pinned }: { card: ChatSheetCard; pinned?: boole
         // As a card's file opens (cards/file-part.tsx): the computer's own program, or a picture in the viewer. Then the
         // yes tells the hub it was opened: the capsule says «Открыто», as the card's file does (one file view).
         openHomeFile(file.path, sheet.head)
-            .then((word) => answer(() => api.workAnswer(card.work, 'yes').catch(() => undefined), { tone: 'ok', text: word ?? tr.cards.fileOpened }))
+            .then((word) => answer(() => api.workAnswer(card.work, 'yes', card.q).catch(() => undefined), { tone: 'ok', text: word ?? tr.cards.fileOpened }))
             .catch((error: unknown) => setProblem(error instanceof Error ? error.message : problemOf(error)));
     };
     const keep = () => {
@@ -112,7 +135,7 @@ export function AskSheet({ card, pinned }: { card: ChatSheetCard; pinned?: boole
         </>
     );
     return (
-        <section class={`k-ask${folded ? ' is-folded' : ''}${pinned ? ' is-pinned' : ''}`} role="group" aria-label={sheet.head}>
+        <section ref={place} class={`k-ask${folded ? ' is-folded' : ''}${pinned ? ' is-pinned' : ''}`} role="group" aria-label={sheet.head}>
             {folded ? (
                 <button type="button" class="k-ask-head is-button" aria-expanded="false" aria-label={t.unfold(sheet.head)} onClick={() => setUnfolded(true)}>
                     {head}
@@ -123,7 +146,16 @@ export function AskSheet({ card, pinned }: { card: ChatSheetCard; pinned?: boole
             {!folded && (
                 <>
                     {sheet.code ? (
-                        <pre class="k-ask-code">{sheet.code}</pre>
+                        <>
+                            <pre class={`k-ask-code${long && !whole ? ' is-cut' : ''}${whole ? ' is-whole' : ''}`}>{sheet.code}</pre>
+                            {long && (
+                                <button type="button" class="k-ask-more" aria-expanded={whole} onClick={() => setWhole(!whole)}>
+                                    {whole ? tr.run.fold : tr.run.whole}
+                                </button>
+                            )}
+                            {/* Even here it is not all: its length stands over the buttons, not under «Подробнее». */}
+                            {sheet.cut && waiting && sheet.facts[0] && <p class="k-small k-ask-cut">{sheet.facts[0].join(': ')}</p>}
+                        </>
                     ) : file?.lines?.length ? (
                         <div class="k-ask-peek is-lines">
                             {file.lines.slice(0, 4).map((line, at) => (
@@ -180,7 +212,7 @@ export function AskSheet({ card, pinned }: { card: ChatSheetCard; pinned?: boole
                                     ))}
                                 </dl>
                             )}
-                            {card.always && (
+                            {card.always && !elsewhere && card.gives !== 'app' && (
                                 <button type="button" class="k-ask-always" disabled={busy} onClick={always} title={t.alwaysNote}>
                                     {t.always}
                                 </button>
@@ -200,14 +232,19 @@ export function AskSheet({ card, pinned }: { card: ChatSheetCard; pinned?: boole
                         </button>
                     </div>
                 ) : (
-                    <div class="k-ask-actions">
-                        <button type="button" class="k-ask-btn" disabled={busy} onClick={decline}>
-                            {t.decline}
-                        </button>
-                        <button type="button" class="k-ask-btn is-yes" disabled={busy} onClick={allow}>
-                            {t.allow}
-                        </button>
-                    </div>
+                    <>
+                        {elsewhere && <p class="k-small k-ask-home">{t.onlyHome}</p>}
+                        <div class="k-ask-actions">
+                            <button type="button" class="k-ask-btn" disabled={busy} onClick={decline}>
+                                {t.decline}
+                            </button>
+                            {!elsewhere && (
+                                <button type="button" class="k-ask-btn is-yes" disabled={busy} onClick={allow}>
+                                    {t.allow}
+                                </button>
+                            )}
+                        </div>
+                    </>
                 )
             ) : (
                 outcome && (

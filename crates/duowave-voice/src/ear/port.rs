@@ -1,6 +1,6 @@
 //! An ear's audio port (docs/plans/audio-interface-3.md, «К2», «К3»; reconciliation 26.11, point 2): what a device's
 //! own sound gives the gateway's voice channel — the capture, 16 kHz mono in frames; playing a sound with «played to
-//! the end»; pausing and going on; whether the system cancels our own sound in the capture; whether another program
+//! the end»; pausing and going on; who cancels our own sound in the capture; whether another program
 //! holds the microphone; a notification on its screen. The channel (crates/duowave-ears/src/channel) knows nothing
 //! more of the device: the Mac app is the first port, Windows, Linux, a phone and a box of our own come later without
 //! touching the channel.
@@ -11,6 +11,7 @@
 use std::sync::{Arc, OnceLock};
 
 use futures::future::BoxFuture;
+use serde::Serialize;
 use tokio::sync::mpsc;
 
 /// The capture's rate: what «Слух» takes.
@@ -20,13 +21,41 @@ pub const RATE: u32 = 16_000;
 pub type Frames = mpsc::UnboundedReceiver<Vec<i16>>;
 
 /// Whether the person let the app hear them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Access {
     Granted,
     Denied,
     /// Not asked yet: the first capture asks.
     Unknown,
+}
+
+/// Who takes the device's own sound out of its microphone (docs/plans/echo-canceller.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Echo {
+    /// Nobody: a voice cannot cut the answer.
+    Nobody,
+    /// The system's own voice processing, the phone's.
+    System,
+    /// The app's canceller (`duowave_hearing::echo`).
+    Software,
+}
+
+/// How far a port's software canceller is trusted: what it does when the person has chosen nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Canceller {
+    /// On until switched off.
+    Working,
+    /// On trial: off until switched on, and the panel says so.
+    Trial,
+}
+
+impl Canceller {
+    /// Whether it works, by what the person chose.
+    pub fn on(self, chosen: Option<bool>) -> bool {
+        chosen.unwrap_or(self == Canceller::Working)
+    }
 }
 
 /// A device's sound, as its app gives it.
@@ -44,10 +73,25 @@ pub trait AudioPort: Send + Sync {
     fn resume(&self);
     /// What plays stops, and every `play` waiting returns false.
     fn stop_playing(&self);
-    /// The system cancels our own sound in the capture (voice processing is there).
-    fn cancels_echo(&self) -> bool;
+    /// Who takes our own sound out of the capture.
+    fn echo(&self) -> Echo;
+    /// The software canceller this port has, and how far it is trusted; None — it has none.
+    fn canceller(&self) -> Option<Canceller> {
+        None
+    }
+    /// The software canceller works where the system does not cancel, or stays out of it.
+    fn set_canceller(&self, _on: bool) {}
+    /// By how much the software canceller made the last answer's sound quieter in the capture, dB.
+    fn echo_taken(&self) -> Option<i32> {
+        None
+    }
     /// Another program uses the microphone now: a call.
     fn mic_busy(&self) -> bool;
+    /// Whether another program plays a sound now, on any output: a film may say «да» (docs/plans/dangerous-yes.md).
+    /// None — this computer cannot tell.
+    fn others_sound(&self) -> Option<bool> {
+        None
+    }
     fn access(&self) -> Access;
     /// A notification in the screen's corner; tapping it opens the panel.
     fn notify(&self, title: &str, body: &str);
@@ -97,12 +141,16 @@ pub mod fake {
     struct State {
         capture: Option<mpsc::UnboundedSender<Vec<i16>>>,
         voice: Option<bool>,
+        /// The engine's voice processing, as the last capture left it.
+        processing: bool,
         played: Vec<(Vec<i16>, u32)>,
         notified: Vec<(String, String)>,
         paused: bool,
         stops: u64,
         busy: bool,
-        no_echo: bool,
+        echo: Option<Echo>,
+        canceller: Option<Canceller>,
+        canceller_on: Option<bool>,
     }
 
     pub struct FakePort {
@@ -154,7 +202,21 @@ pub mod fake {
         }
 
         pub fn set_no_echo_cancelling(&self) {
-            self.state().no_echo = true;
+            self.set_echo(Echo::Nobody);
+        }
+
+        pub fn set_echo(&self, echo: Echo) {
+            self.state().echo = Some(echo);
+        }
+
+        /// The port has a software canceller, from now on.
+        pub fn give_canceller(&self, canceller: Canceller) {
+            self.state().canceller = Some(canceller);
+        }
+
+        /// What the port was last told about its canceller.
+        pub fn canceller_on(&self) -> Option<bool> {
+            self.state().canceller_on
         }
     }
 
@@ -164,6 +226,11 @@ pub mod fake {
             let mut state = self.state();
             state.capture = Some(sender);
             state.voice = Some(voice);
+            // As the Mac's engine does: the voice processing switched under a sound ends it.
+            if std::mem::replace(&mut state.processing, voice) != voice {
+                state.stops += 1;
+                self.stopped.send_replace(state.stops);
+            }
             Ok(receiver)
         }
 
@@ -205,8 +272,20 @@ pub mod fake {
             self.stopped.send_replace(stops);
         }
 
-        fn cancels_echo(&self) -> bool {
-            !self.state().no_echo
+        fn echo(&self) -> Echo {
+            self.state().echo.unwrap_or(Echo::System)
+        }
+
+        fn canceller(&self) -> Option<Canceller> {
+            self.state().canceller
+        }
+
+        fn set_canceller(&self, on: bool) {
+            self.state().canceller_on = Some(on);
+        }
+
+        fn echo_taken(&self) -> Option<i32> {
+            (self.echo() == Echo::Software).then_some(20)
         }
 
         fn mic_busy(&self) -> bool {

@@ -351,7 +351,7 @@ export function PhoneLine() {
         return (
             <Section title={t.phoneTitle} group>
                 <div class="k-set-home-connect-box">
-                    <FirstPassword onDone={reread} />
+                    <FirstPassword onDone={reread} lead={tr.auth.firstPasswordLead} />
                 </div>
             </Section>
         );

@@ -122,6 +122,15 @@ omnivoice-server/models/
 !crates/duowave-dictation/sounds/marimba_stop.wav
 !panel/src/voice/sounds/marimba_start.mp3
 !panel/src/voice/sounds/marimba_stop.mp3
+# A call's sounds, made from nothing by scripts/dev/call-sounds.py.
+!crates/duowave-dictation/sounds/call_start.wav
+!crates/duowave-dictation/sounds/call_end.wav
+!crates/duowave-dictation/sounds/call_heard.wav
+!crates/duowave-dictation/sounds/call_yours.wav
+!panel/src/voice/sounds/call_start.mp3
+!panel/src/voice/sounds/call_end.mp3
+!panel/src/voice/sounds/call_heard.mp3
+!panel/src/voice/sounds/call_yours.mp3
 
 # Keys and certificates anywhere, not only in /certs
 *.pem

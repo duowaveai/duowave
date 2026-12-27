@@ -63,7 +63,14 @@ struct Asked {
     spoken: bool,
 }
 
-fn asked_of(parts: &crate::talk::Parts, phrase: &crate::door::Phrase, turn: &crate::talk::Turn) -> Option<Asked> {
+/// `cut`: whether the phrase cut the answer before it, when the caller knows it before the phrase is marked (a reading
+/// planned at the door); None — as the phrase's mark says.
+fn asked_of(
+    parts: &crate::talk::Parts,
+    phrase: &crate::door::Phrase,
+    turn: &crate::talk::Turn,
+    cut: Option<bool>,
+) -> Option<Asked> {
     let typed = turn.origin.via == Via::Text;
     let spoken = turn.origin.via == Via::Voice && matches!(phrase.place.kind, Place::Computer | Place::Phone);
     if !(typed || spoken) || phrase.context.answer_to.is_some() {
@@ -72,7 +79,8 @@ fn asked_of(parts: &crate::talk::Parts, phrase: &crate::door::Phrase, turn: &cra
     let device = turn.origin.device.as_str();
     // Said over our voice, a stop quiets it. Over a turn stopped before its first word (the ear's join, Б1) no voice
     // was cut: «стоп… стоп» is a stop of the work.
-    let over = phrase.context.over.is_some() && parts.talk.asked.mark_of(device, &turn.text).cut;
+    let cut = cut.unwrap_or_else(|| parts.talk.asked.mark_of(device, &turn.text).cut);
+    let over = phrase.context.over.is_some() && cut;
     let moment = parts.talk.moment(&turn.origin, over, false);
     if moment.works.is_empty() {
         return None;
@@ -86,14 +94,65 @@ fn asked_of(parts: &crate::talk::Parts, phrase: &crate::door::Phrase, turn: &cra
     Some(Asked { question, moment, spoken })
 }
 
+/// The question `act` will be asked of a phrase in its turn, made at the door for a reading (stage Б2 of
+/// docs/plans/sense-decision-models.md), with whether the phrase cut the answer before it. The turn asks this very
+/// one while the device's moment is the same for an act (`at_door`); a moment that changed meanwhile is asked alone.
+pub fn planned(
+    parts: &crate::talk::Parts,
+    phrase: &crate::door::Phrase,
+    turn: &crate::talk::Turn,
+    cut: bool,
+) -> Option<crate::sense::Question> {
+    asked_of(parts, phrase, turn, Some(cut)).map(|asked| asked.question)
+}
+
+/// A moment without what moves while nothing happens to the works: how long ago each was talked about, counted in
+/// seconds, and the line of what it does now.
+fn steady(moment: &crate::sense::Moment) -> crate::sense::Moment {
+    let mut steady = moment.clone();
+    for work in &mut steady.works {
+        work.ago = None;
+        work.line = None;
+    }
+    steady
+}
+
+/// The question of `act` the turn asks: the one planned at the door for this phrase, as it stands there, while the
+/// device's moment is the same for an act — the same works with the same labels in the same states, the same voice
+/// and question open — and the same acts can be done; else the turn's own. Asked as it was planned, its answer comes
+/// with the reading's (talk/reading.rs); it is read against the moment as it is now, which has the same works.
+fn at_door(
+    readings: &crate::talk::reading::Readings,
+    lane: &str,
+    own: crate::sense::Question,
+    moment: &crate::sense::Moment,
+) -> crate::sense::Question {
+    let planned = readings.planned(lane, Kind::Act, &own.text).filter(|planned| {
+        planned.lang == own.lang
+            && planned.options == own.options
+            && act::typed(planned) == act::typed(&own)
+            && steady(&act::moment_of(planned)) == steady(moment)
+    });
+    match planned {
+        Some(planned) => crate::sense::Question { about: own.about, deadline_ms: own.deadline_ms, ..planned },
+        None => own,
+    }
+}
+
 /// The reflexes first (М1 of docs/plans/continuous-talk-b9-fixes.md): what «Чутьё»'s words alone read in the phrase,
 /// before anyone else is asked. An act on a work, «какую?» of several, or a phrase let go (a sound, a nod, our voice
 /// stopped) is decided here and by nobody else: «сам или агенту» is not asked of it (the recheck of 21.12, fix 14:
 /// «Продолжай.» resumed a held work by the words while «Чутьё»'s `agent` began a new work with it), and a stop is
 /// read before the router (fix 15). None — the words do not decide it, and the cascade, the router and the face go on.
-pub fn reflex(parts: &crate::talk::Parts, phrase: &crate::door::Phrase, turn: &crate::talk::Turn) -> Option<Choice> {
-    let asked = asked_of(parts, phrase, turn)?;
-    let answer = crate::sense::home().ask(&asked.question);
+/// `cut`: as for `planned`.
+pub fn reflex(
+    parts: &crate::talk::Parts,
+    phrase: &crate::door::Phrase,
+    turn: &crate::talk::Turn,
+    cut: Option<bool>,
+) -> Option<Choice> {
+    let asked = asked_of(parts, phrase, turn, cut)?;
+    let answer = parts.talk.sense().ask(&asked.question);
     match act::read(&answer, &asked.moment) {
         choice @ (Choice::Which(..) | Choice::Do(Act::Empty | Act::Nod | Act::Quiet | Act::NotUs, _)) => Some(choice),
         Choice::Do(what, Some(id)) if what.on_work() => Some(Choice::Do(what, Some(id))),
@@ -139,9 +198,10 @@ pub async fn turn(
     stopped: &tokio_util::sync::CancellationToken,
 ) -> Option<Ended> {
     let (parts, phrase, turn) = (ctx.parts, ctx.phrase, ctx.turn);
-    let Asked { question, moment, spoken } = asked_of(parts, phrase, turn)?;
-    let device = turn.origin.device.as_str();
-    let sense = crate::sense::home();
+    let Asked { question, moment, spoken } = asked_of(parts, phrase, turn, None)?;
+    let (device, lane) = (turn.origin.device.as_str(), turn.origin.lane());
+    let question = at_door(parts.talk.readings(), lane, question, &moment);
+    let sense = parts.talk.sense();
     let answer = sense.ask_async(&question).await;
     record.with(|line| line.sense.push(super::sense::sensed(Kind::Act, &answer)));
     let acted = |what: &str| {
@@ -163,12 +223,12 @@ pub async fn turn(
         Choice::Do(what, Some(id)) if what.on_work() => {
             let id = focused(parts, device, &turn.origin, &turn.text, what, id);
             let Some(work) = parts.talk.works.get(&id) else {
-                parts.talk.aim_passed(device, &phrase.turn);
+                parts.talk.aim_passed(lane, &phrase.turn);
                 return None;
             };
             // One phrase, one act: «Чутьё»'s `agent` handed it over already — the face says its line.
-            if !parts.talk.claim(device, &phrase.turn, "act") {
-                parts.talk.aim_passed(device, &phrase.turn);
+            if !parts.talk.claim(lane, &phrase.turn, "act") {
+                parts.talk.aim_passed(lane, &phrase.turn);
                 return None;
             }
             let origin = turn.origin.clone().of(ctx.principal);
@@ -197,7 +257,7 @@ pub async fn turn(
             let work = parts.talk.works.get(&id).unwrap_or(work);
             let label = parts.talk.label_of(device, &work);
             let asked_before = parts.talk.asked.open(device).is_some();
-            parts.talk.aim_by_words(device, &phrase.turn);
+            parts.talk.aim_by_words(lane, &phrase.turn);
             let since = crate::utils::time::now_ms();
             let line = match parts.talk.apply(&origin, what, &work, &turn.text, by).await {
                 Ok(line) => line,
@@ -220,14 +280,14 @@ pub async fn turn(
         // talked about last first — never a model's own pick, never passed on for another reader to choose (М1, fix 15
         // of the recheck of 21.12). The answer does the act to the work chosen.
         Choice::Which(what, ids) => {
-            if !parts.talk.claim(device, &phrase.turn, "act") {
-                parts.talk.aim_passed(device, &phrase.turn);
+            if !parts.talk.claim(lane, &phrase.turn, "act") {
+                parts.talk.aim_passed(lane, &phrase.turn);
                 return None;
             }
             // The row of the act journal is this phrase's, asked (`aim_asked`), never the face's `home`.
-            parts.talk.aim_by_words(device, &phrase.turn);
-            let Some(line) = parts.talk.ask_which(device, &ids, what, &turn.text) else {
-                parts.talk.aim_passed(device, &phrase.turn);
+            parts.talk.aim_by_words(lane, &phrase.turn);
+            let Some(line) = parts.talk.ask_which(&turn.origin, &ids, what, &turn.text) else {
+                parts.talk.aim_passed(lane, &phrase.turn);
                 return None;
             };
             let origin = turn.origin.clone().of(ctx.principal);
@@ -243,8 +303,21 @@ pub async fn turn(
             Some(Ended { outcome, said: line, work: None, error: None })
         }
         // A new task, the face's own, nothing sure: the face reads it.
-        _ => {
-            parts.talk.aim_passed(device, &phrase.turn);
+        choice => {
+            // What a reading at the door was sure of stands in the face's picture (stage Б5 of
+            // docs/plans/sense-decision-models.md): no act on the works, or a new task apart from them.
+            let read =
+                answer.model.as_deref().is_some_and(|model| model.ends_with(crate::dialog::sense_models::READING));
+            if let (Choice::Do(what @ (Act::Home | Act::New), None), true) = (&choice, read) {
+                let told = crate::talk::reading::Told {
+                    text: turn.text.trim().to_string(),
+                    act: what.as_str().to_string(),
+                    p: answer.sureness().unwrap_or(0.0),
+                    works: moment.works.iter().map(|work| work.id.clone()).collect(),
+                };
+                parts.talk.readings().tell(lane, told);
+            }
+            parts.talk.aim_passed(lane, &phrase.turn);
             None
         }
     }
@@ -424,6 +497,80 @@ mod tests {
         });
         let talk = crate::sense::words::of(lang).says_one_of(crate::talk::pack::of(lang).talk.begin, text);
         (pick, talk)
+    }
+
+    /// The act's question at the door and in the turn (stage Б2 of docs/plans/sense-decision-models.md): the turn asks
+    /// the one planned at the door, as it stands there, while only the clock moved — how long ago a work was talked
+    /// about, the line of what it does now —, so that its answer comes with the reading's; what the journal's row is
+    /// about and how long the turn waits stay the turn's own. A work that ended or was held meanwhile, another phrase,
+    /// other acts possible, a phrase typed in place of said: the turn asks its own question, alone.
+    #[test]
+    fn the_turn_asks_the_act_question_planned_at_the_door_while_the_moment_is_the_same() {
+        use crate::dialog::sense_decisions::Asking;
+        use crate::sense::act;
+        use crate::talk::reading::{Planned, Readings};
+        let work = |now: Now, ago: u64, line: &str| WorkNow {
+            id: "w-1".into(),
+            label: "р3".into(),
+            title: "Отели в Лиссабоне".into(),
+            now,
+            holds: true,
+            takes: true,
+            line: Some(line.into()),
+            step: None,
+            steps: Vec::new(),
+            near: true,
+            ago: Some(ago),
+        };
+        let moment = |now: Now, ago: u64, line: &str| Moment { works: vec![work(now, ago, line)], ..Moment::default() };
+        let asked = |text: &str, moment: &Moment, typed: bool, about: &str| {
+            let mut question = act::question(text, Some("ru"), moment, typed);
+            question.device = Some("computer".into());
+            question.about = Some(about.into());
+            question.deadline_ms = Some(super::DEADLINE_MS);
+            question
+        };
+        let door = moment(Now::Going, 4, "Ищет отели");
+        let planned = asked("добавь завтрак", &door, false, "door");
+        let readings = Readings::default();
+        let reading = readings.plan(Planned {
+            turn: "t1".into(),
+            lane: "computer".into(),
+            text: "добавь завтрак".into(),
+            questions: vec![planned.clone()],
+            asking: Asking { state: Vec::new(), questions: Vec::new() },
+        });
+
+        // Two seconds later, with another line of what the work does: the door's question, word for word, with the
+        // turn's own row and wait. The reading answers it.
+        let later = moment(Now::Going, 6, "Сравнивает цены");
+        let own = asked("добавь завтрак", &later, false, "turn");
+        assert_ne!(own.state, planned.state, "the clock moved the turn's own question");
+        let taken = super::at_door(&readings, "computer", own.clone(), &later);
+        assert_eq!(taken.state, planned.state);
+        assert_eq!((taken.about.as_deref(), taken.deadline_ms), (Some("turn"), Some(super::DEADLINE_MS)));
+        assert!(reading.covers(&taken) && readings.of(&taken).is_some());
+        assert!(readings.of(&own).is_none(), "its own question would have been asked alone");
+
+        // The work was held meanwhile: other acts can be done, the turn's own question is asked.
+        let held = moment(Now::Held, 6, "Ищет отели");
+        let own = asked("добавь завтрак", &held, false, "turn");
+        assert_eq!(super::at_door(&readings, "computer", own.clone(), &held), own);
+        // Our voice began to sound meanwhile.
+        let sounding = Moment { speaking: true, ..moment(Now::Going, 6, "Ищет отели") };
+        let own = asked("добавь завтрак", &sounding, false, "turn");
+        assert_eq!(super::at_door(&readings, "computer", own.clone(), &sounding), own);
+        // Typed in place of said, another phrase, another lane: another device's, or one written beside it.
+        let own = asked("добавь завтрак", &later, true, "turn");
+        assert_eq!(super::at_door(&readings, "computer", own.clone(), &later), own);
+        let own = asked("добавь ужин", &later, false, "turn");
+        assert_eq!(super::at_door(&readings, "computer", own.clone(), &later), own);
+        let own = asked("добавь завтрак", &later, false, "turn");
+        assert_eq!(super::at_door(&readings, "kitchen", own.clone(), &later), own);
+        assert_eq!(super::at_door(&readings, "t-2", own.clone(), &later), own);
+        // The device's next phrase takes the reading's place.
+        readings.drop_of("computer");
+        assert_eq!(super::at_door(&readings, "computer", own.clone(), &later), own);
     }
 
     /// The bar of Б8 for every act (Б9, step 3): the words are never wrong — a phrase they take is taken as its right

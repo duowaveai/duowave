@@ -70,6 +70,8 @@ export function reasonWord(reason: string): string {
             return tr.router.reasonSeat;
         case 'backup':
             return tr.router.reasonBackup;
+        case 'sight':
+            return tr.router.reasonSight;
         case 'rule:command':
             return tr.router.reasonCommand;
         case 'rule:hard':

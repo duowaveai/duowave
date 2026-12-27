@@ -20,7 +20,7 @@ use std::sync::Once;
 
 use crate::locale::packs::{self, Kind, Parsed, Spec};
 use crate::memory::text::Lang;
-use leak::{words, Leak};
+use leak::{words, Leak, Ways};
 
 /// The highest talk pack format this build reads. Format 2 (docs/plans/agent-first.md, stage 5): the hand-over's
 /// lines, the workshop's door and old build words gone; a format 1 pack still reads (`leak::RETIRED`, `leak::ADDED`).
@@ -54,6 +54,8 @@ words! {
         pub chat: &'static ChatWords,
         /// The files attached at the chat's line, as the model's question carries them (talk/attach.rs).
         pub files: &'static FileWords,
+        /// Marks on files and results: how a place is said, and what became of them (talk/marks.rs).
+        pub marks: &'static MarkWords,
         /// «Управление экраном» (docs/plans/touch.md, touch-voice.md): what a command for it begins with, and what it says.
         pub screen: &'static ScreenWords,
         /// «Разговор» asked for in words (docs/plans/continuous-talk-b.md, Б2).
@@ -104,6 +106,28 @@ words! {
         pub brief: &'static str,
         /// A size's units and the mark of its fraction: («КБ», «МБ», ',').
         pub units: (&'static str, &'static str, char),
+    }
+
+    /// Marks on files and results (talk/marks.rs, docs/plans/file-marks.md).
+    pub struct MarkWords {
+        /// The place as people read it, beside its number: a page of a document. `{n}`.
+        pub page: &'static str,
+        /// A cell of a table: `{cell}` («B4»).
+        pub cell: &'static str,
+        /// Cells from one corner to the other: `{from}`, `{to}`.
+        pub cells: &'static str,
+        /// A sheet of a workbook: `{sheet}`.
+        pub sheet: &'static str,
+        /// The marks went to the agent and it is at them. `{count}`.
+        pub doing: &'static str,
+        /// The name of marks sent with no words of the person's own: on one thing, `{title}`, and on several, `{count}`.
+        pub title: &'static str,
+        pub title_several: &'static str,
+        /// How a run with many marks ended: `{count}` done of `{of}`, then those that wait for an answer and those not
+        /// done.
+        pub ended: &'static str,
+        pub ended_asks: &'static str,
+        pub ended_left: &'static str,
     }
 
     /// «Управление экраном» (`touch` in the code, docs/plans/touch.md and touch-voice.md): the words a command for the
@@ -176,8 +200,8 @@ words! {
         pub empty: &'static str,
         /// Said when a command begins: short, without the command again (it stays in the work's card).
         pub started: &'static str,
-        /// Said when a command waits behind the one that acts.
-        pub queued: &'static str,
+        /// Said when a command waits behind the one that acts: without the command again, as `started`.
+        pub queued: Ways,
         /// Said when an instant command opened an app, at once and with no work (fix 12 of
         /// docs/plans/continuous-talk-b9-fixes.md): `{app}`. None: a pack made before it, and nothing is said.
         pub instant_opened: Option<&'static str>,
@@ -519,9 +543,15 @@ words! {
         /// Before a note among the asks: «+ кнопка произношения».
         pub added: &'static str,
         /// Said at once when a phrase went into a work (docs/plans/continuous-talk-b9.md, step 5; the screen's since
-        /// А3): «Хорошо.», «Принято.», «Учту.», one at a time, never the same twice in a row (the owner's word of
-        /// 18.12: «Хорошо» every time grates). Neutral and short; impersonal, as every line of the pack.
+        /// А3): «Хорошо, учту.», one at a time, never the same twice in a row (talk/taken.rs). Short, and right for a
+        /// wish and a correction alike; impersonal, as every line of the pack.
         pub ack: &'static [&'static str],
+        /// More ways of it for a work that ends with an answer, not a command on the screen: «Понятно, учту это на
+        /// следующем шаге.» None: the pack has only `ack`.
+        pub ack_more: Option<&'static [&'static str]>,
+        /// The same for a question, whose answer comes later, with the work's: «Сейчас думаю над другим, вернусь с
+        /// ответом чуть позже.» (the owner's word of 25.12). None: the pack has only `ack`.
+        pub ack_later: Option<&'static [&'static str]>,
         /// `{label} {face} {title} {ago} {said}`: ready, its question not answered yet.
         pub awaiting: &'static str,
         /// `{label} {face} {title} {ago} {said}`: not finished, «Продолжить?» not answered.
@@ -562,6 +592,8 @@ words! {
         pub rules: RuleWords,
         /// The work systems' phrases (docs/plans/work-systems.md, stage 3): Claude Code run by hand, bb, T3 Code.
         pub system: SystemWords,
+        /// A «да» in words to a dangerous question (talk/allow.rs).
+        pub allow: AllowWords,
         /// A handoff (docs/plans/course-and-lessons.md, section 3): the brief's parts and what is said around it.
         pub handoff: HandoffWords,
         /// A thing's build (talk/builds.rs).
@@ -653,6 +685,51 @@ words! {
         pub lessons: &'static str,
     }
 
+    /// A «да» in words to a dangerous question (docs/plans/dangerous-yes.md, talk/allow.rs). The words are compared as
+    /// the rules read a phrase (lower case, «ё» as «е», no punctuation), and an entry may be several words. A phrase is
+    /// read only when it is made of these words whole.
+    pub struct AllowWords {
+        /// Agreement that names nothing: «да», «давай», «угу», «подтверждаю».
+        pub yes: &'static [&'static str],
+        /// A refusal, and the word that turns a verb into one: «нет», «не», «отмена».
+        pub no: &'static [&'static str],
+        /// What stands beside and changes nothing: «ну», «пожалуйста», «это», «заказ».
+        pub beside: &'static [&'static str],
+        /// The act's own verbs, in the forms people say, for each kind there is.
+        pub money: ActWords,
+        pub delete: ActWords,
+        pub outside: ActWords,
+        pub locks: ActWords,
+        pub camera: ActWords,
+        pub access: ActWords,
+        pub command: ActWords,
+        pub computer: ActWords,
+        /// A paid run of a tool, and a work's budget raised: money too, named by words of their own.
+        pub run: ActWords,
+        pub raise: ActWords,
+        /// The act has to be named: `{say}` is that act's phrase.
+        pub name_it: &'static str,
+        /// No voice may allow it here: the question is answered on the screen.
+        pub on_screen: &'static str,
+        /// The question was not on the screen and is shown now.
+        pub look: &'static str,
+        /// Something sounds beside, so the yes was not taken.
+        pub noise: &'static str,
+        /// A command at a speaker, and a payment there.
+        pub must_read: &'static str,
+        pub payment: &'static str,
+        /// Typed on a phone to what the phone asks for the face, the finger or its code: the button does it.
+        pub press: &'static str,
+        /// Typed where it may not be allowed: from outside the home, or a phrase nobody typed.
+        pub elsewhere: &'static str,
+    }
+
+    /// One kind of act in words: what to say to allow it («да, оплати»), and the words that name it.
+    pub struct ActWords {
+        pub say: &'static str,
+        pub words: &'static [&'static str],
+    }
+
     /// The work systems' phrases: `{system}` is the system's title, `{title}` the work's.
     pub struct SystemWords {
         /// In the block «Сейчас» (docs/plans/works-context.md, the index): a system's work as `{system}`, its marks in
@@ -669,7 +746,7 @@ words! {
         pub denied: &'static str,
         /// A choice or words passed on to the system.
         pub answered: &'static str,
-        /// A dangerous one is approved only by a tap (D3).
+        /// An answer its executor takes from the buttons only.
         pub tap_only: &'static str,
         pub admin_only: &'static str,
         pub gone: &'static str,
@@ -691,12 +768,10 @@ words! {
         /// A task given to an agent of its own, with no folder (docs/plans/own-agent/first-version.md): `{system}`,
         /// `{title}`.
         pub given: &'static str,
-        /// The hand-over (docs/plans/agent-first.md, §3): the phrase went to the home's agent. No gender.
+        /// The first phrase about a task when no model named its matter (docs/plans/chat-flow.md, decision 1): it is
+        /// being done, by whom is not said. No gender.
         pub handed: &'static str,
-        /// The hand-over past the first agent, away (§6): the simple agent or the next takes it. No gender.
-        pub handed_away: &'static str,
-        /// The hand-over of a task with a time (docs/plans/agent-first-decisions.md, stage 2): it waits, and goes to
-        /// the agent then. `{when}`: «в 18:52», the command packs' `clock.today_at`. No gender.
+        /// The same of a task with a time (docs/plans/agent-first-decisions.md, stage 2): it waits, and begins then. `{when}`: «в 18:52», the command packs' `clock.today_at`. No gender.
         pub handed_at: &'static str,
         /// A waiting work's card: `{when}`.
         pub starts_at: &'static str,
@@ -714,6 +789,13 @@ words! {
         pub agent_to: &'static str,
         /// Only the home's admin gives an agent a task.
         pub agent_admin_only: &'static str,
+        /// `{system}`: a program turned off in «Программы с ИИ» was asked to do something (turned_off.rs), and it is
+        /// turned on in the settings.
+        pub off: &'static str,
+        /// The same with «Сделать без него?».
+        pub off_ask: &'static str,
+        /// «Нет» to it. No gender.
+        pub off_kept: &'static str,
         /// The household's voice, the admin's setting «Поручать агенту» at «Нельзя» (docs/plans/improvements.md, item
         /// 1).
         pub voice_no_agent: &'static str,
@@ -731,8 +813,6 @@ words! {
         pub fine: &'static str,
         /// `{title}`: a background tool's call began.
         pub started: &'static str,
-        /// `{title}`: it waits for a place (three go on).
-        pub queued: &'static str,
         /// `{title}`: a paid run, asked first.
         pub paid: &'static str,
         /// «Нет» to the paid run.
@@ -785,8 +865,6 @@ words! {
         pub found_hidden: &'static str,
         /// `{title} {folder}`: it began.
         pub started: &'static str,
-        /// `{title} {folder}`: it waits for its turn (one work in folders at a time).
-        pub queued: &'static str,
         /// `{title}`: words after its end went to the agent in the same session.
         pub again: &'static str,
         /// What it is at, from its journal: `{what}` — a file or a command.
@@ -898,6 +976,14 @@ words! {
         pub plan_go: &'static str,
         /// What it is at while the plan waits for «да».
         pub waits_plan: &'static str,
+        /// `{agent} {title}`: the agent is not signed in, the work waits; «Открыть вход?».
+        pub signin_q: &'static str,
+        /// «Да» to it: the sign-in opened on the work's computer. It did not open. «Нет»: the work waits.
+        pub signin_open: &'static str,
+        pub signin_failed: &'static str,
+        pub signin_waiting: &'static str,
+        /// What it is at meanwhile.
+        pub waits_signin: &'static str,
         /// The words of a phrase that choose a way: «с проверкой», «сначала план».
         pub way_review: &'static [&'static str],
         pub way_plan: &'static [&'static str],
@@ -1043,9 +1129,12 @@ words! {
         /// `{title}`: the same, the first time a day on a device — with how to add on the way, in the owner's words
         /// (docs/plans/audio-interface.md, «Доводка после проверки руками 14.11», 6).
         pub started_first: &'static str,
-        /// `{title}`: words were added to the work going on — the line names that work, never echoes the words (the
+        /// `{title}`: words were added to a work, and several go — the line names the work, never echoes the words (the
         /// hand check of 11.12, finding 18: «Добавлю: добавь молоко.»).
-        pub noted: &'static str,
+        pub noted: Ways,
+        /// `{title}`: the same for a question, whose answer comes later: «Добавлю этот вопрос в «Отели» и вернусь к нему
+        /// чуть позже.» None: the pack has only `noted`.
+        pub noted_later: Option<Ways>,
         /// `{title} {system}`: the same, when the work's doer reads words only after its turn ends (an agent DuoWave
         /// cannot reach between its steps, М3 of docs/plans/continuous-talk-b9-fixes.md): the line says they wait.
         pub noted_after: &'static str,
@@ -1072,6 +1161,8 @@ words! {
         pub nothing: &'static str,
         /// `{title}`: stopped.
         pub stopped: &'static str,
+        /// `{title}`: it stops at its next step; what runs now goes to its end.
+        pub stops_next: &'static str,
         /// `{title}`: a work is held (docs/plans/continuous-talk-b9-fixes.md, layer 1): nothing more happens until
         /// «продолжай», and a hold not taken back ends by itself. Said on the hold and asked about a held work.
         pub held: &'static str,
@@ -1113,14 +1204,18 @@ words! {
         pub gone: &'static str,
         /// «Сделать заново?» — no.
         pub not_remade: &'static str,
+        /// «Это к «{title}»?»: words not surely said for the work (docs/plans/voices-apart.md).
+        pub meant: &'static str,
+        /// The answer to it was no.
+        pub not_meant: &'static str,
         /// `{title}`: a run ended without changing the thing — not «готово».
         pub unchanged_line: &'static str,
         /// «На стол» while the thing is being made: it goes there once it is ready.
         pub desk_later: &'static str,
         /// The limit of a day: ten new things by voice.
         pub enough: &'static str,
-        /// `{title}`: two go on already — this one waits in the queue and starts next.
-        pub queued_next: &'static str,
+        /// `{title}`: the places are taken — this work waits in the queue and starts next, whatever its kind.
+        pub queued_next: Ways,
         /// `{in} {title}`: a new one by voice once in two minutes — this one starts by itself in so long.
         pub queued_in: &'static str,
         /// `{title}`: how a work in the queue goes.
@@ -1200,8 +1295,8 @@ words! {
         pub not_deleted: &'static str,
         /// The wish of a run that finishes what the last one left: «доделай и проверь».
         pub finish_brief: &'static str,
-        /// The constant phrases kept ahead in the household's own voice (src/speech/tts/phrase_cache.rs): a layer's
-        /// line that begins with one says it at once.
+        /// Constant phrases kept ahead in the household's own voice (`Pack::ahead`): a layer's line that begins with
+        /// one says it at once.
         pub kept_ahead: &'static [&'static str],
         /// A duration aloud.
         pub units: SpokenUnits,
@@ -1335,6 +1430,16 @@ fn added_words(object: &mut serde_json::Map<String, serde_json::Value>) -> Resul
         }
     }
     Ok(())
+}
+
+impl Pack {
+    /// The lines kept ahead in the household's own voice (src/speech/tts/phrase_cache.rs), so each is heard at once:
+    /// the pack's `kept_ahead`, and those that answer words and commands taken in (talk/taken.rs).
+    pub fn ahead(&self) -> Vec<&'static str> {
+        let work = self.work;
+        let (more, later) = (work.ack_more.unwrap_or_default(), work.ack_later.unwrap_or_default());
+        [work.say.kept_ahead, work.ack, more, later, self.screen.queued.0].concat()
+    }
 }
 
 impl Forms {
@@ -1794,7 +1899,6 @@ mod tests {
                 ("days", work.days, &["n"]),
                 ("say.started", work.say.started, &["title"]),
                 ("say.started_first", work.say.started_first, &["title"]),
-                ("say.noted", work.say.noted, &["title"]),
                 ("say.noted_after", work.say.noted_after, &["system", "title"]),
                 ("say.placed", work.say.placed, &["entry"]),
                 ("say.taken_out", work.say.taken_out, &["entry"]),
@@ -1802,6 +1906,7 @@ mod tests {
                 ("say.step_done", work.say.step_done, &["entry"]),
                 ("say.again", work.say.again, &["title", "version"]),
                 ("say.similar", work.say.similar, &["title"]),
+                ("say.meant", work.say.meant, &["title"]),
                 ("say.which", work.say.which, &["list"]),
                 ("say.built_in", work.say.built_in, &["title"]),
                 ("say.failed", work.say.failed, &["why"]),
@@ -1811,7 +1916,6 @@ mod tests {
                 ("say.cut_line", work.say.cut_line, &["title"]),
                 ("say.overthought_line", work.say.overthought_line, &["title"]),
                 ("say.unchanged_line", work.say.unchanged_line, &["title"]),
-                ("say.queued_next", work.say.queued_next, &["title"]),
                 ("say.gone", work.say.gone, &["title"]),
                 ("say.queued_in", work.say.queued_in, &["in", "title"]),
                 ("say.waiting", work.say.waiting, &["title"]),
@@ -1827,6 +1931,7 @@ mod tests {
                 ("say.ready", work.say.ready, &["title"]),
                 ("say.remind", work.say.remind, &["ask", "title"]),
                 ("say.stopped", work.say.stopped, &["title"]),
+                ("say.stops_next", work.say.stops_next, &["title"]),
                 ("say.held", work.say.held, &["title"]),
                 ("say.held_at", work.say.held_at, &["done", "title", "total"]),
                 ("say.cut", work.say.cut, &["title"]),
@@ -1837,6 +1942,8 @@ mod tests {
                 ("system.handed_at", work.system.handed_at, &["when"]),
                 ("say.can", work.say.can, &["what"]),
                 ("system.starts_at", work.system.starts_at, &["when"]),
+                ("system.off", work.system.off, &["system"]),
+                ("system.off_ask", work.system.off_ask, &["system"]),
                 ("handoff.files", work.handoff.files, &["files", "n"]),
                 ("handoff.folded", work.handoff.folded, &["counts"]),
                 ("handoff.edits", work.handoff.edits, &["files", "n"]),
@@ -1952,7 +2059,8 @@ mod tests {
         }
         let system = older["work"]["system"].as_object_mut().unwrap();
         system.remove("handed");
-        system.remove("handed_away");
+        // Drafted before the person was no longer told which agent does it.
+        system.insert("handed_away".into(), "The main agent is away.".into());
         let pack: &'static Pack = Box::leak(Box::new(read(&older).unwrap_or_else(|error| panic!("{error}"))));
         check::pack(pack).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(pack.work.system.handed, of(Lang::En).work.system.handed);
@@ -2042,6 +2150,35 @@ mod tests {
         assert_eq!(taken.work.say.extra_what, "Apa yang mau ditambahkan?");
     }
 
+    /// A kept pack of before 25.12 has one way of each line that has several now, a queue's line of its own for folders
+    /// and for the background, and no lines for a question: it is taken whole, with nothing in English.
+    #[test]
+    fn a_pack_with_one_way_of_a_line_is_taken_as_it_is() {
+        let mut older: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../../gateway/locales/talk/id.json")).expect("id is JSON");
+        older["work"]["say"]["noted"] = "Akan kutambahkan ke «{title}».".into();
+        older["work"]["say"]["queued_next"] = "Ini menyusul: {title}.".into();
+        older["screen"]["queued"] = "Saya kerjakan setelah ini.".into();
+        older["work"]["folder"]["queued"] = "{title}: dalam antrean.".into();
+        older["work"]["background"]["queued"] = "{title}: dalam antrean.".into();
+        older["work"]["say"].as_object_mut().expect("say").remove("noted_later");
+        for key in ["ack_more", "ack_later"] {
+            older["work"].as_object_mut().expect("work").remove(key);
+        }
+        let (pack, unfit) = Pack::fitted(&older.to_string()).unwrap_or_else(|error| panic!("{error}"));
+        assert!(unfit.is_empty(), "{unfit:?}");
+        assert_eq!(pack.work.say.noted, Ways(&["Akan kutambahkan ke «{title}»."]));
+        assert_eq!(pack.work.say.queued_next, Ways(&["Ini menyusul: {title}."]));
+        assert_eq!(pack.screen.queued, Ways(&["Saya kerjakan setelah ini."]));
+        assert!(pack.work.say.noted_later.is_none() && pack.work.ack_later.is_none() && pack.work.ack_more.is_none());
+
+        let mut empty = older;
+        empty["work"]["say"]["noted"] = serde_json::json!([]);
+        let (pack, unfit) = Pack::fitted(&empty.to_string()).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(pack.work.say.noted, of("en").work.say.noted, "no way at all: the English ones");
+        assert_eq!(unfit.len(), 1, "{unfit:?}");
+    }
+
     /// The third start of 11.12: the kept packs of bn, id, tl and tr were refused whole for `work: build: missing`,
     /// a part the talk took after they were made. A kept pack that lacks a line takes the English words for it; a
     /// plural form a language leaves out stays out; a pack file's check still fails.
@@ -2061,7 +2198,7 @@ mod tests {
         assert_eq!(unfit.len(), 2, "only what the shape needs: {unfit:?}");
         let en = of("en");
         assert_eq!(pack.work.say.extra_what, en.work.say.extra_what);
-        assert_eq!(pack.work.say.noted, "Akan kutambahkan ke «{title}».", "the rest is its own");
+        assert!(pack.work.say.noted.0[0].starts_with("Akan kutambahkan"), "the rest is its own");
         let pack: &'static Pack = Box::leak(Box::new(pack));
         check::pack(pack).unwrap_or_else(|error| panic!("{error}"));
 
