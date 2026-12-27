@@ -215,7 +215,9 @@ fn take(
     }
     let machine = |copy: &Path| {
         let inside = copy.strip_prefix(&files.places().home).ok()?;
-        Some(format!("{MACHINE_HOME}/{}", inside.to_string_lossy()))
+        // Its machine is Linux: on Windows the hub's own path has backslashes.
+        let parts: Vec<_> = inside.components().map(|part| part.as_os_str().to_string_lossy()).collect();
+        Some(format!("{MACHINE_HOME}/{}", parts.join("/")))
     };
     let mut lines = vec![format!("{} files of {}, copies to change in place:", wanted.len(), found.named)];
     for (name, _) in wanted {

@@ -42,6 +42,8 @@ const LETTERS_BY_WORD: usize = 5_000;
 const HEARS: Duration = Duration::from_secs(240);
 /// It hears this long at least, whatever is left of it.
 const HEARS_LEAST: Duration = Duration::from_secs(5);
+/// Of a refused file, at most this much is read before the answer.
+const REFUSED_READ: usize = 16 * 1024 * 1024;
 /// The biggest file sent: nine hours of plain sound.
 const SENT_MOST: u64 = 1024 * 1024 * 1024;
 /// The files one agent has here at once.
@@ -207,7 +209,10 @@ impl Sounds {
 
     /// Takes what comes to an address. An error is in words for the agent, with whether the address stands.
     pub async fn take(self: &Arc<Self>, token: &str, body: axum::body::Body) -> Result<String, (u16, String)> {
-        let file = self.begin(token).ok_or((404, "no such address, or its file is here already".to_string()))?;
+        let Some(file) = self.begin(token) else {
+            let_through(body).await;
+            return Err((404, "no such address, or its file is here already".to_string()));
+        };
         let came = write_down(&file, body).await;
         if came.is_err() {
             let _ = tokio::fs::remove_file(&file).await;
@@ -223,6 +228,21 @@ impl Sounds {
         });
         Ok(format!("Taken, {bytes} bytes. Now call {HEAR} with file: {name}. It is here for an hour.\n"))
     }
+}
+
+/// Reads a refused file to its end, a small one: a sender cut off in the middle of it sees a broken connection, not why
+/// it was refused (Windows drops the answer with the connection).
+async fn let_through(body: axum::body::Body) {
+    let reading = async {
+        let (mut bytes, mut body) = (0, body.into_data_stream());
+        while let Some(Ok(piece)) = body.next().await {
+            bytes += piece.len();
+            if bytes > REFUSED_READ {
+                break;
+            }
+        }
+    };
+    let _ = tokio::time::timeout(Duration::from_secs(5), reading).await;
 }
 
 async fn write_down(file: &Path, body: axum::body::Body) -> Result<u64, (u16, String)> {

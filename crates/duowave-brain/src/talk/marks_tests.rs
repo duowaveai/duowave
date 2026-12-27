@@ -126,7 +126,8 @@ async fn marks_go_to_the_agent_of_the_task_and_what_became_of_them_comes_back() 
     let next = bench.talk.works().in_task(&first.task).pop().unwrap();
     assert_ne!(next.id, first.id, "a new run of the same task");
     let next = bench.begun(&next.id).await;
-    let brief = bench.one.tasks().pop().unwrap();
+    // The hub's own paths: with backslashes on Windows.
+    let brief = bench.one.tasks().pop().unwrap().replace('\\', "/");
     for piece in [
         "Для Reels\n\nMarks on “Ролик”, version 1 of 1:\n1. 0:06, point 50 × 30 % from the left and the top: Сюда название\n- ",
         "/1.jpg\n2. 0:28–0:34: Вырежи, тут дрожит\n3. И сделай тише\n",

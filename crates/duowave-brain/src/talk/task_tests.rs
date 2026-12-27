@@ -539,7 +539,9 @@ async fn a_line_of_the_chat_becomes_a_task() {
     let start = bench.start(&bench.one, 1).await;
     assert!(start.task.starts_with("собери смету поездки"), "{}", start.task);
     let copy = bench.dir.path().join("files/home/Agent/Chat/смета.csv");
-    assert!(start.task.contains(&copy.display().to_string()), "its own file, as a copy to change: {}", start.task);
+    let slashed = |text: &str| text.replace('\\', "/");
+    let named = slashed(&start.task).contains(&slashed(&copy.to_string_lossy()));
+    assert!(named, "its own file, as a copy to change: {}", start.task);
     assert_eq!(std::fs::read_to_string(&copy).unwrap(), "билеты,300");
     assert_eq!(
         start.memory.before.unwrap(),

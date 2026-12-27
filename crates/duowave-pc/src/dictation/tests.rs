@@ -114,6 +114,18 @@ async fn sounds_become(folder: &std::path::Path, count: usize) {
     assert!(waited.await.unwrap(), "{count} sounds in the folder");
 }
 
+/// Waits in real time for the end of the one sound here: its thread writes the last pages after the stop.
+async fn sound_is_whole(folder: &std::path::Path) {
+    let path = std::fs::read_dir(folder).unwrap().next().unwrap().unwrap().path();
+    let waited = tokio::task::spawn_blocking(move || {
+        (0..500).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            duowave_meetings::ogg::stream::inspect(&path).is_ok_and(|sound| sound.ended)
+        })
+    });
+    assert!(waited.await.unwrap(), "the sound's last pages");
+}
+
 impl Rig {
     /// A dictation by the key held, from the press to the release.
     async fn dictate(&self) {
@@ -568,6 +580,7 @@ async fn a_dictation_cut_by_the_gateways_stop_is_there_at_the_next_start() {
     cut.service.shutdown();
     assert_eq!(ending(&cut.until_end().await), Ending::Cancelled);
     sounds_become(dir.path(), 1).await;
+    sound_is_whole(dir.path()).await;
 
     let next = rig(&[]);
     next.service.keep_in(dir.path().to_path_buf());

@@ -1772,12 +1772,17 @@ fn home_as_named(home: &Path, theirs: Option<&str>) -> String {
 /// A task's lines that are a file of the home folder (`- /Users/…/DuoWave/Projects/Ремонт/смета.csv`, as a work's
 /// brief lists the chat's files) at the machine's places: `Projects` and `Agent` are shared with it as they are. A file
 /// of another folder comes as a copy in `Agent/Chat` already (the owner's choice on 03.12.2026; talk/results.rs,
-/// `with_copies`), and one that is not is left as it is.
+/// `with_copies`), and one that is not is left as it is. On Windows the hub writes them with backslashes, its machine is
+/// Linux all the same.
 pub fn task_in_machine(task: &str, home: &Path) -> String {
-    let home_text = home.to_string_lossy().trim_end_matches('/').to_string();
+    let home = home.to_string_lossy();
+    let windows = home.contains('\\');
+    let slashed = |path: &str| if windows { path.replace('\\', "/") } else { path.to_string() };
+    let home_text = slashed(&home).trim_end_matches('/').to_string();
     task.lines()
         .map(|line| {
-            let rest = line.strip_prefix("- ").and_then(|path| path.strip_prefix(&home_text)?.strip_prefix('/'));
+            let path = line.strip_prefix("- ").map(slashed);
+            let rest = path.as_deref().and_then(|path| path.strip_prefix(&home_text)?.strip_prefix('/'));
             let shared = |rest: &&str| {
                 SHARED_FOLDERS
                     .iter()
@@ -1999,6 +2004,14 @@ mod tests {
             task_in_machine(task, Path::new("/u/DuoWave/")),
             "сравни\n\nFiles attached in the chat (read them whole):\n- /opt/data/DuoWave/Projects/Ремонт/смета.csv\n- \
              /opt/data/DuoWave/Agent/Chat/кот (2).jpg\n- /u/DuoWave/Chat/кот.jpg\n- /elsewhere/x.txt"
+        );
+        // A hub on Windows: its machine is Linux all the same. Words that are no file of the home stay as written.
+        assert_eq!(
+            task_in_machine(
+                "- C:\\Users\\u\\DuoWave\\Agent\\Chat\\кот.jpg\n- C:\\Users\\u\\DuoWave/Projects/Ремонт\\смета.csv\n- D:\\x.txt",
+                Path::new("C:\\Users\\u\\DuoWave")
+            ),
+            "- /opt/data/DuoWave/Agent/Chat/кот.jpg\n- /opt/data/DuoWave/Projects/Ремонт/смета.csv\n- D:\\x.txt"
         );
     }
 

@@ -95,6 +95,8 @@ What a gateway user can see, release by release. The format follows
   If none of them sees, the agent says so and does not guess.
 - **DuoWave knows better which models see pictures.** OpenRouter, Mistral, Ollama and LM Studio say it themselves. Many new
   models counted as blind.
+- **On Windows the agent finds the files you give it.** A file added to a task was named to it by its Windows path, which its
+  machine does not have.
 - **"Give me this video" gives the video.** A file you sent to the chat comes back by its name. A list of all your folders
   came instead.
 - **A task begins with words about it.** "Looking at which synthesizers you can buy now" in place of "Passing this to the
