@@ -2221,7 +2221,7 @@ check('talk_key_and_dictation_key_never_share', () => {
 // nothing else count, as crates/duowave-dictation/src/talk.rs has it for every program.
 check('the_right_option_alone_is_a_tap_a_hold_or_nothing', () => {
     expect(isLone(usualTalkKey(true)) && usualTalkKey(false) === SPARE_TALK_KEY, 'the usual key on a Mac and elsewhere');
-    const definitions = readFileSync(join(process.cwd(), '..', 'crates/duowave-base/src/settings/definitions.rs'), 'utf8');
+    const definitions = readFileSync(new URL('../../crates/duowave-base/src/settings/definitions.rs', import.meta.url), 'utf8');
     for (const name of ['AltRight', 'MetaRight', 'ControlRight'])
         expect(isLone(loneKey(name)) && new RegExp(`LONE_TALK_KEYS.*"${name}"`).test(definitions), `${name} on both sides`);
     for (const name of ['AltRight', 'Alt+Space', 'Control+Alt+K', 'Shift+Command+1', 'Alt+F5']) {
