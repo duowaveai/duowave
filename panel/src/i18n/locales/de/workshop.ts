@@ -161,7 +161,7 @@ const de: PartialTranslation<typeof ru> = {
     smartProfileWith: (model: string, title: string) => `Smart-Profil: ${model} · ${title}`,
     smartProfile: 'Das schlaue Modell aus den Einstellungen',
     ownModel: 'Eigenes Modell',
-    addProviderFirst: 'Fügen Sie zuerst ein KI-Konto unter „Einstellungen“ → „Modell“ hinzu.',
+    addProviderFirst: 'Fügen Sie zuerst unter „Einstellungen“ → „Denken“ ein KI-Konto hinzu.',
     providerAndModel: 'Ein KI-Konto aus den Einstellungen und sein Modell',
     provider: 'Anbieter',
     model: 'Modell',

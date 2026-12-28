@@ -4,7 +4,7 @@ import type ru from '../ru/firstRun';
 
 const tl: PartialTranslation<typeof ru> = {
     title: (name: string) => `Tumatakbo na ang DuoWave sa Speaker na “${name}”`,
-    about: 'Sinasagot ng Speaker ang sarili nito, kahit natutulog ang computer. Matutulungan ito ng computer na ito habang naka-on: kikilalanin ang pananalita, sasabihin ang mga sagot, kukuha ng mabibigat na gawain, mag-iingat ng backup ng mga setting. Maari mong ilipat ang DuoWave sa computer sa ibang pagkakataon: “Mga Setting” → “Speaker”.',
+    about: 'Sinasagot ng Speaker ang sarili nito, kahit natutulog ang computer. Matutulungan ito ng computer na ito habang naka-on: kikilalanin ang pananalita, sasabihin ang mga sagot, kukuha ng mabibigat na gawain, mag-iingat ng backup ng mga setting. Maari mong ilipat ang DuoWave sa computer sa ibang pagkakataon: “Mga Setting” → “Mga Device” → “Aling device ang pangunahin”.',
     help: 'Computer bilang Turbo ng Speaker',
     moreStations: (names: string) => `Iba pang Speaker na may DuoWave: ${names}.`,
 };

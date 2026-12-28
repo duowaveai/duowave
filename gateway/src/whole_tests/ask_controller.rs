@@ -197,7 +197,7 @@ async fn wants_a_question_and_a_model() {
             .err()
             .unwrap();
     assert_eq!(none.status, StatusCode::CONFLICT);
-    assert_eq!(none.message, "Модель не выбрана: добавьте её в «Настройки» → «Модель».");
+    assert_eq!(none.message, "Модель не выбрана: добавьте её в «Настройки» → «Мышление».");
     let guest = Caller::local(app.clone(), Some(user_principal("g", "Гость", Role::Guest, None)));
     let refused =
         ask(Uses::of(&app), Uses::of(&app), Uses::of(&app), guest, question(json!({ "question": "Ты здесь?" })))

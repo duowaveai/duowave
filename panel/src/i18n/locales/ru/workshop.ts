@@ -165,7 +165,7 @@ export default {
     smartProfileWith: (model: string, title: string) => `Умный профиль: ${model} · ${title}`,
     smartProfile: 'Умная модель из настроек',
     ownModel: 'Своя модель',
-    addProviderFirst: 'Сначала добавьте аккаунт ИИ в «Настройки» → «Модель».',
+    addProviderFirst: 'Сначала добавьте аккаунт ИИ в «Настройки» → «Мышление».',
     providerAndModel: 'Аккаунт ИИ из настроек и его модель',
     provider: 'Провайдер',
     model: 'Модель',

@@ -1,106 +1,25 @@
-// «Персонаж» (docs/plans/one-interface.md, stage 6; `#/settings/character`): who answers, its manner (ready chips and
-// «Тонкая настройка» with the regulators), its word, and the way to all characters. Not drawn on the canvas: built
-// from the kit by the shape of the drawn settings pages. The model, the voice and the memory are pages of their own
-// now («Модель», «Голос и слух», «Память»). The former shell (a Турбо's own panel) keeps the section `character` with
-// its deeper places: `CharacterSection` below shows this page and leads to them.
+// «ДиВи» (docs/plans/settings-simple.md; `#/settings/persona`): who answers, its manner (ready chips; the regulators are in
+// the fold), its voice, its word, and the way to all characters.
 
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { ApiError, CatalogView, CharactersView, api, can, installApi, problemOf } from '../api';
 import { tr } from '../i18n';
 import { calledBy } from '../magicplace/called';
-import { Back } from '../kit/frame';
-import { KCharacter, KDown, KMemory, KMic, KModel, KWave } from '../kit/icons';
-import { Button, Note, Row, RowGroup, Section, SkeletonRows, Tile, Toggle } from '../kit/parts';
-import { useLinkedItem, usePanel, useSectionTab } from '../shell/context';
+import { KWave } from '../kit/icons';
+import { More } from '../kit/more';
+import { Button, Chip, Note, Row, RowGroup, Section, SkeletonRows, Tile, Toggle } from '../kit/parts';
+import { usePanel } from '../shell/context';
 import { readAppVoice, useAppVoice } from '../voice/app-voice';
 import { useOnComputer } from '../voice-input';
-import { BrainTab } from './brain';
 import { chooseWord, restWord, useCallWords } from './call-words';
-import { CharAvatar, CharactersTab, MannerChips, OWN, PlaySample, Regulators } from './characters';
+import { CharAvatar, MannerChips, OWN, PlaySample, Regulators } from './characters';
 import { hasManners, positionsOf } from './manners';
 import { type CharNote, NoteLine, PersonaTab } from './persona';
-import { MemoryScreen } from './recall';
-import { SpendPage, SpendRow } from './spend';
-import { VoicePage } from './voice-home';
+import { SaySheet } from './say';
+import { WordWindow } from './voice-home';
 import '../kit/areas/set-char.css';
-
-export type CharacterTab = 'page' | 'characters' | 'voice' | 'brain' | 'memory';
-
-/**
- * The former shell's «Персонаж» (a Турбо's own panel, `mode: 'legacy'`): this page, and deeper the gallery, the voice,
- * the model and the memory, each with «‹ Персонаж» back. The one interface has these as settings pages of their own.
- */
-export function CharacterSection() {
-    const panel = usePanel();
-    const [tab, setTab] = useSectionTab<CharacterTab>('character', 'page');
-    // «Расход» is the third layer of the model (`#/character/brain/spend`): back leads to the model.
-    const brainItem = useLinkedItem('character', 'brain');
-    const back = (label: string, onClick: () => void) => (
-        <div>
-            <Back label={label} onClick={onClick} />
-        </div>
-    );
-    if (tab === 'page') {
-        const t = tr.characters;
-        return (
-            <div class="k-page">
-                <CharacterPage onAll={() => setTab('characters')} onCard={(id) => panel.go('character', 'characters', id)} />
-                <Section title={t.legacyMore} group>
-                    <Row
-                        icon={
-                            <Tile>
-                                <KMic size={16} />
-                            </Tile>
-                        }
-                        title={t.voice}
-                        sub={t.legacyVoiceSub}
-                        onClick={() => setTab('voice')}
-                    />
-                    <Row
-                        icon={
-                            <Tile>
-                                <KModel size={16} />
-                            </Tile>
-                        }
-                        title={t.brain}
-                        sub={t.legacyBrainSub}
-                        onClick={() => setTab('brain')}
-                    />
-                    {can('memory.view') && (
-                        <Row
-                            icon={
-                                <Tile>
-                                    <KMemory size={16} />
-                                </Tile>
-                            }
-                            title={t.memory}
-                            sub={t.memorySub}
-                            onClick={() => setTab('memory')}
-                        />
-                    )}
-                </Section>
-            </div>
-        );
-    }
-    if (tab === 'brain' && brainItem.item === 'spend' && can('settings.edit'))
-        return (
-            <div class="k-page">
-                {back(tr.router.spendBack, brainItem.close)}
-                <SpendPage />
-            </div>
-        );
-    return (
-        <div class="k-page">
-            {back(tr.characters.characterWord, () => setTab('page'))}
-            {tab === 'characters' && <CharactersTab />}
-            {/* The same voice page as in the settings: who speaks, the model, an own voice. */}
-            {tab === 'voice' && <VoicePage />}
-            {tab === 'brain' && <BrainTab spend={can('settings.edit') && <SpendRow onOpen={() => brainItem.open('spend')} />} />}
-            {tab === 'memory' && can('memory.view') && <MemoryScreen />}
-        </div>
-    );
-}
 
 /** A speaker's word for the character that answers: its own, from its package or an app apart; `id` — whose switch it is. */
 function ownWordOf(view: CharactersView | null, catalog: CatalogView | null): { id: string; word: string } | null {
@@ -111,17 +30,30 @@ function ownWordOf(view: CharactersView | null, catalog: CatalogView | null): { 
 }
 
 /**
- * The page «Персонаж»: the one who answers, its manner and its word. `onAll` opens all characters, `onCard` the card
- * of one (its text, its update, its voice's model).
+ * «ДиВи» without its title: the one who answers, its manner, its voice and its word, then the fold. `onAll` opens all
+ * characters, `onCard` the card of one (its text, its update, its voice's model). `voice` — the row of the voice, `day` — the
+ * day with its quiet hours, `rest` — what else the fold holds: a Turbo's own panel has the voice on a page of its own.
  */
-export function CharacterPage({ onAll, onCard }: { onAll: () => void; onCard: (id: string) => void }) {
+export function CharacterPage({
+    onAll,
+    onCard,
+    voice: voiceRow,
+    day,
+    rest,
+}: {
+    onAll: () => void;
+    onCard: (id: string) => void;
+    voice?: ComponentChildren;
+    day?: ComponentChildren;
+    rest?: ComponentChildren;
+}) {
     const panel = usePanel();
     const t = tr.characters;
     const [view, setView] = useState<CharactersView | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
     /** What the last press said, next to the part it was made in. */
     const [note, setNote] = useState<{ at: 'manner' | 'word'; note: CharNote } | null>(null);
-    const [tuning, setTuning] = useState<boolean | null>(null);
+    const [window, setWindow] = useState<'say' | 'word' | null>(null);
     /** A gateway without characters (an older one): the former choice of a manner stands instead. */
     const [absent, setAbsent] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -183,21 +115,12 @@ export function CharacterPage({ onAll, onCard }: { onAll: () => void; onCard: (i
     const tones = character?.tones ?? [];
     const positions = positionsOf(tones, active?.tones);
     const chips = hasManners(tones);
-    const open = tuning ?? !chips;
     const setTones = (next: Record<string, number>) =>
         character &&
         void act('tones', 'manner', async () => {
             await api.chooseCharacter(character.id, { tones: next, voice: false });
             return t.mannerApplied;
         });
-    const summary = tones
-        .map((tone) => {
-            const label = tone.options[positions[tone.id]]?.label;
-            return label ? t.toneStep(tone.title, label) : null;
-        })
-        .filter(Boolean)
-        .join(' · ');
-
     // The speaker's word: the character's own, whether something here hears it and it listens.
     const ownWord = ownWordOf(view, catalog);
     const word = ownWord ? callWords.words?.find((entry) => entry.id === ownWord.id) : undefined;
@@ -221,181 +144,139 @@ export function CharacterPage({ onAll, onCard }: { onAll: () => void; onCard: (i
 
     const voice = character?.voice;
     const voiceNeeds = !relay && !!voice && (voice.state === 'needs' || voice.state === 'installing');
-    const installed = view ? view.characters.length : 0;
 
     if (absent) return <PersonaTab isAdmin={mayEdit} />;
 
+    const p = tr.setPages.divi;
+    // The word's switch: this computer's own ear on a computer, the character's word on a speaker.
+    const wordRow = !view || relay ? null : computer ? (
+        appVoice?.port && (
+            <Row
+                icon={
+                    <Tile>
+                        <KWave size={16} />
+                    </Tile>
+                }
+                title={computerWord ? p.answerTo(computerWord.word) : t.word}
+                sub={appVoice.wordApp || appVoice.word ? p.answerToSub : t.computerWordNone}
+                end={
+                    appVoice.wordApp || appVoice.word ? (
+                        <>
+                            <Chip>{p.experiment}</Chip>
+                            <Toggle
+                                checked={appVoice.word}
+                                label={computerWord ? p.answerTo(computerWord.word) : t.word}
+                                busy={busy === 'word:computer'}
+                                disabled={!can('station.mode') || busy !== null}
+                                onChange={setComputerWord}
+                            />
+                        </>
+                    ) : can('plugins.manage') ? (
+                        <Button size="sm" onClick={findWord}>
+                            {t.wordFind}
+                        </Button>
+                    ) : undefined
+                }
+            />
+        )
+    ) : (
+        <Row
+            icon={
+                <Tile>
+                    <KWave size={16} />
+                </Tile>
+            }
+            title={word ? t.wordNamed(word.word) : ownWord ? t.wordNamed(ownWord.word) : t.word}
+            sub={word ? (word.enabled ? t.wordListening : t.wordOff) : ownWord ? t.wordNotInstalled : t.wordNone}
+            end={
+                can('plugins.manage') ? (
+                    word ? (
+                        <Toggle checked={word.enabled} label={t.wordNamed(word.word)} busy={busy === `word:${word.id}`} disabled={busy !== null} onChange={setWord} />
+                    ) : (
+                        <Button size="sm" onClick={findWord}>
+                            {t.wordFind}
+                        </Button>
+                    )
+                ) : undefined
+            }
+        />
+    );
+
     return (
         <>
-            <Section title={t.whoAnswers}>
-                {!view ? (
-                    error ? (
-                        <Note tone="danger">{error}</Note>
-                    ) : (
-                        <SkeletonRows rows={2} icon label={t.reading} />
-                    )
+            {!view ? (
+                error ? (
+                    <Note tone="danger">{error}</Note>
                 ) : (
-                    <RowGroup>
-                        <Row
-                            icon={
-                                <CharAvatar
-                                    character={character}
-                                    station={relay}
-                                    title={name}
-                                    src={relay ? null : character?.avatar}
-                                    color={character?.color}
-                                    size={44}
-                                />
-                            }
-                            title={name}
-                            sub={relay ? t.relayAnswers : (character?.description ?? t.ownTextDescription)}
-                            end={
-                                !relay && character ? (
-                                    <PlaySample id={character.id} url={character.samples[0]?.url} label={character.title} />
-                                ) : undefined
-                            }
-                        />
-                        {voiceNeeds && character && (
-                            <Row
-                                icon={
-                                    <Tile>
-                                        <KWave size={16} />
-                                    </Tile>
-                                }
-                                title={voice.state === 'installing' ? t.voiceInstalling : t.voiceNeeds}
-                                sub={voice.fallback?.title ? t.voiceFallbackSimilar(voice.fallback.title) : t.voiceFallbackReserve}
-                                onClick={() => onCard(character.id)}
-                            />
-                        )}
-                        {!relay && character && active?.update && (
-                            <Row title={t.newVersionTitle} sub={t.newVersionSub} onClick={() => onCard(character.id)} />
-                        )}
+                    <SkeletonRows rows={2} icon label={t.reading} />
+                )
+            ) : (
+                <RowGroup>
+                    <div class="k-set-char-hero">
+                        <CharAvatar character={character} station={relay} title={name} src={relay ? null : character?.avatar} color={character?.color} size={56} />
+                        <div class="k-set-char-hero-main">
+                            <h2 class="k-h2">{name}</h2>
+                            <p class="k-sub">{relay ? t.relayAnswers : (character?.description ?? t.ownTextDescription)}</p>
+                        </div>
+                        <div class="k-set-char-hero-end">
+                            {!relay && character && <PlaySample id={character.id} url={character.samples[0]?.url} label={character.title} />}
+                            <Button onClick={onAll}>{p.change}</Button>
+                        </div>
+                    </div>
+                    {voiceNeeds && character && (
                         <Row
                             icon={
                                 <Tile>
-                                    <KCharacter size={16} />
+                                    <KWave size={16} />
                                 </Tile>
                             }
-                            title={t.allCharacters}
-                            sub={t.allCharactersSub}
-                            value={installed > 0 ? String(installed) : undefined}
-                            onClick={onAll}
+                            title={voice.state === 'installing' ? t.voiceInstalling : t.voiceNeeds}
+                            sub={voice.fallback?.title ? t.voiceFallbackSimilar(voice.fallback.title) : t.voiceFallbackReserve}
+                            onClick={() => onCard(character.id)}
                         />
-                    </RowGroup>
-                )}
-            </Section>
-
-            {view && !relay && (
-                <Section title={t.manner}>
-                    {tones.length > 0 && character ? (
-                        <>
-                            {chips && <MannerChips positions={positions} disabled={!mayEdit || busy !== null} onPick={setTones} />}
-                            {chips && <p class="k-small k-set-char-hint">{t.fromNextQuestion}</p>}
-                            <RowGroup>
-                                <button type="button" class="k-row k-row-link" aria-expanded={open} onClick={() => setTuning(!open)}>
-                                    <span class="k-row-main">
-                                        <span class="k-row-t">{t.fineTuning}</span>
-                                        <span class="k-row-s">{open ? t.fineTuningSub : summary}</span>
-                                    </span>
-                                    <KDown size={16} class="k-row-chev k-set-char-disc" />
-                                </button>
-                                {open && (
-                                    <Regulators
-                                        tones={tones}
-                                        positions={positions}
-                                        disabled={!mayEdit || busy !== null}
-                                        onPick={(id, at) => setTones({ ...positions, [id]: at })}
-                                    />
-                                )}
-                                <Row title={t.textTitle} sub={t.textAbout} onClick={() => onCard(character.id)} />
-                            </RowGroup>
-                            {!chips && <p class="k-small k-set-char-hint">{t.fromNextQuestion}</p>}
-                        </>
-                    ) : (
-                        <RowGroup>
-                            <Row
-                                title={t.textTitle}
-                                sub={active?.id === null ? t.ownTextDescription : t.textAbout}
-                                onClick={() => onCard(active?.id ?? OWN)}
-                            />
-                        </RowGroup>
                     )}
+                    {!relay && character && active?.update && <Row title={t.newVersionTitle} sub={t.newVersionSub} onClick={() => onCard(character.id)} />}
+                </RowGroup>
+            )}
+
+            {view && !relay && chips && (
+                <Section title={p.manner}>
+                    <MannerChips positions={positions} disabled={!mayEdit || busy !== null} onPick={setTones} />
                     {note?.at === 'manner' && <NoteLine note={note.note} />}
                     {!mayEdit && <p class="k-small k-set-char-hint">{t.adminChangesCharacter}</p>}
                 </Section>
             )}
 
-            {view && !relay && !computer && (
-                <Section title={t.word}>
-                    <RowGroup>
-                        <Row
-                            icon={
-                                <Tile>
-                                    <KWave size={16} />
-                                </Tile>
-                            }
-                            title={word ? t.wordNamed(word.word) : ownWord ? t.wordNamed(ownWord.word) : t.word}
-                            sub={word ? (word.enabled ? t.wordListening : t.wordOff) : ownWord ? t.wordNotInstalled : t.wordNone}
-                            end={
-                                can('plugins.manage') ? (
-                                    word ? (
-                                        <Toggle
-                                            checked={word.enabled}
-                                            label={t.wordNamed(word.word)}
-                                            busy={busy === `word:${word.id}`}
-                                            disabled={busy !== null}
-                                            onChange={setWord}
-                                        />
-                                    ) : (
-                                        <Button size="sm" onClick={findWord}>
-                                            {t.wordFind}
-                                        </Button>
-                                    )
-                                ) : undefined
-                            }
-                        />
-                    </RowGroup>
-                    {note?.at === 'word' && <NoteLine note={note.note} />}
+            {(voiceRow || wordRow) && (
+                <Section label={p.voiceAndWord} group>
+                    {voiceRow}
+                    {wordRow}
                 </Section>
             )}
+            {note?.at === 'word' && <NoteLine note={note.note} />}
 
-            {view && !relay && computer && appVoice?.port && (
-                <Section title={t.word}>
-                    <RowGroup>
-                        <Row
-                            icon={
-                                <Tile>
-                                    <KWave size={16} />
-                                </Tile>
-                            }
-                            title={computerWord ? t.wordNamed(computerWord.word) : t.word}
-                            sub={
-                                appVoice.wordApp || appVoice.word
-                                    ? appVoice.word
-                                        ? t.computerWordListening
-                                        : t.computerWordOff
-                                    : t.computerWordNone
-                            }
-                            end={
-                                appVoice.wordApp || appVoice.word ? (
-                                    <Toggle
-                                        checked={appVoice.word}
-                                        label={computerWord ? t.wordNamed(computerWord.word) : t.word}
-                                        busy={busy === 'word:computer'}
-                                        disabled={!can('station.mode') || busy !== null}
-                                        onChange={setComputerWord}
-                                    />
-                                ) : can('plugins.manage') ? (
-                                    <Button size="sm" onClick={findWord}>
-                                        {t.wordFind}
-                                    </Button>
-                                ) : undefined
-                            }
-                        />
-                    </RowGroup>
-                    {note?.at === 'word' && <NoteLine note={note.note} />}
-                </Section>
+            {day}
+
+            {view && (
+                <More id="persona" inside={rest ? p.more : p.moreShort}>
+                    {!relay && (
+                        <Section title={p.character} group>
+                            {tones.length > 0 && character && (
+                                <Regulators tones={tones} positions={positions} disabled={!mayEdit || busy !== null} onPick={(id, at) => setTones({ ...positions, [id]: at })} />
+                            )}
+                            <Row title={t.textTitle} sub={active?.id === null ? t.ownTextDescription : t.textAbout} onClick={() => onCard(character?.id ?? active?.id ?? OWN)} />
+                        </Section>
+                    )}
+                    {!chips && note?.at === 'manner' && <NoteLine note={note.note} />}
+                    <Section title={p.voiceAndWord} group>
+                        <Row title={tr.say.rowTitle} sub={p.saySub} onClick={() => setWindow('say')} />
+                        {!relay && <Row title={p.otherWord} sub={p.otherWordSub} onClick={() => setWindow('word')} />}
+                    </Section>
+                    {rest}
+                </More>
             )}
+            {window === 'say' && <SaySheet health={panel.health} debug={panel.debug} onClose={() => setWindow(null)} />}
+            {window === 'word' && <WordWindow onClose={() => setWindow(null)} />}
         </>
     );
 }

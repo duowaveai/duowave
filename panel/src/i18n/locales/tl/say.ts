@@ -20,7 +20,7 @@ const tl: PartialTranslation<typeof ru> = {
     onComputer: 'Ito po-play sa computer na ito.',
     saying: 'Sinasabi…',
     saidHere: 'Nasabi na.',
-    noOwnVoiceHere: 'Walang sariling boses ang computer na ito. Pumili ng isa sa “Mga Setting” → “Boses at pandinig”.',
+    noOwnVoiceHere: 'Walang sariling boses ang computer na ito. Pumili sa “Mga Setting” → “Deevi”.',
     rowTitle: 'Magsabi ng text',
     rowSub: 'Sasabihin ng DuoWave ang isusulat mo',
 };

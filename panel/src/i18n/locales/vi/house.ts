@@ -25,7 +25,7 @@ const vi: PartialTranslation<typeof ru> = {
     availableVersion: 'Có bản mới: ',
     noFeed: 'Chưa đặt nguồn cập nhật: DuoWave không kiểm tra bản mới.',
     checking: 'Đang kiểm tra bản mới…',
-    noNewVersions: (ago) => `Không có bản mới · đã kiểm tra ${ago}`,
+    noNewVersions: (ago: string) => `Không có phiên bản mới, đã kiểm tra ${ago}`,
     notChecked: 'Chưa kiểm tra.',
     installing: 'Đang cài. DuoWave sẽ khởi động lại và quay lại sau vài giây.',
     trialTrying: (version, until) =>

@@ -28,9 +28,8 @@ const id: PartialTranslation<typeof ru> = {
     savingFailed: (problem: string) => `Rekaman tidak tersimpan ke disk: ${problem}`,
     you: 'Anda',
     others: 'Orang lain',
+    systemSound: 'Rekam suara komputer',
 
-    settingsSection: 'Cara merekam',
-    systemSound: 'Suara komputer',
     systemSoundSub: 'Suara orang lain di Zoom, Meet, Telegram, dan panggilan lainnya. Tanpa ini hanya mikrofon Anda yang direkam.',
     systemSoundMac: 'Mac bisa merekam suaranya sendiri mulai macOS 14.6. Di Mac ini hanya mikrofon yang direkam.',
     systemSoundLinux: 'Di Linux suara komputer belum bisa direkam. Hanya mikrofon yang direkam.',
@@ -44,7 +43,7 @@ const id: PartialTranslation<typeof ru> = {
 
     notesSection: 'Catatan',
     templateTitle: 'Jenis catatan',
-    templateSub: 'Bagaimana Thinking merangkum rapat: apa yang dibicarakan, apa yang diputuskan, siapa mengerjakan apa.',
+    templateSub: 'Bagaimana “Berpikir” merangkum rapat: apa yang dibicarakan, apa yang diputuskan, siapa mengerjakan apa.',
     templates: {
         standard_meeting: 'Rapat biasa',
         daily_standup: 'Stand-up harian',
@@ -52,15 +51,13 @@ const id: PartialTranslation<typeof ru> = {
         retrospective: 'Retrospektif',
         client_call: 'Panggilan klien',
     },
-    notesAtEnd: 'Catatan langsung setelah rapat',
+    notesAtEnd: 'Buat catatan langsung setelah rapat',
     notesAtEndSub: 'Jika tidak, catatan dibuat lewat “Buat catatan” di rapat.',
-    writer: (model: string) => `Catatan ditulis oleh Thinking: ${model}.`,
-    writerAny: 'Catatan ditulis oleh Thinking.',
+    writer: (model: string) => `Catatan ditulis oleh “Berpikir”: ${model}.`,
+    writerAny: 'Catatan ditulis oleh “Berpikir”.',
     writerCloud: 'Ini model cloud: transkrip dikirim ke sana untuk dibuat catatan.',
-    writerNone: 'Catatan ditulis oleh Thinking, dan belum diatur.',
-    openModel: 'Buka “Model”',
+    writerNone: 'Catatan ditulis oleh “Berpikir”, dan belum diatur.',
 
-    listSection: 'Rapat yang direkam',
     listEmpty: 'Belum ada rapat. Mulai merekam saat panggilan dimulai.',
     untitled: (when: string) => `Rapat ${when}`,
     minutes: (n: number) => `${n} mnt`,
@@ -70,7 +67,6 @@ const id: PartialTranslation<typeof ru> = {
     writingChip: 'Menulis catatan',
     kept: 'Suara, transkrip, dan catatan disimpan di komputer ini, di folder data DuoWave.',
 
-    back: 'Rapat',
     notFound: 'Rapat itu tidak ada.',
     cut: 'Rekaman terputus: aplikasi tertutup sebelum selesai. Semua sampai titik simpan terakhir tetap tersimpan.',
     makeNotes: 'Buat catatan',

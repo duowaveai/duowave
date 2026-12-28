@@ -206,7 +206,7 @@ const en: Translation<typeof ru> = {
     hopAliceAnswers: 'The speaker answers the question',
     whoDash: '—',
     whyNothingToAnswer: 'nothing to answer with',
-    noteChooseBrain: 'No AI chosen: choose one in “Settings” → “Model”.',
+    noteChooseBrain: 'No AI chosen: choose one in “Settings” → “Thinking”.',
     whoAliceVoice: 'Speaker’s voice',
     whyAliceVoice: 'the text is yours, the speaker’s cloud speaks it',
     hopStationVoice: 'The answer sounds in your own voice from the speaker',

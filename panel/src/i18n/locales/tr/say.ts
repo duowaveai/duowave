@@ -20,7 +20,7 @@ const tr: PartialTranslation<typeof ru> = {
     onComputer: 'Bu bilgisayarda çalacak.',
     saying: 'Söylüyor…',
     saidHere: 'Söylendi.',
-    noOwnVoiceHere: 'Bu bilgisayarın kendi sesi yok. «Ayarlar» → «Ses ve işitme» bölümünden birini seçin.',
+    noOwnVoiceHere: 'Bu bilgisayarın kendi sesi yok. “Ayarlar” → “Deevi” bölümünde bir ses seçin.',
     rowTitle: 'Metin söyle',
     rowSub: 'DuoWave yazdığınızı söyler',
 };

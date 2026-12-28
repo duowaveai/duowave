@@ -13,6 +13,11 @@ use support::{bearer, message, send, until, Gateway};
 
 const ENV: &[(&str, &str)] = &[("UNIPROXY_MODE", "relay"), ("DEBUG_API_ENABLED", "true")];
 
+/// What a home without its model or its voice hears, with the settings' page where each is chosen.
+const NO_MODEL: &str = "Модель не выбрана: добавьте её в «Настройки» → «Мышление».";
+const NO_VOICE: &str = "Голос не выбран: выберите его в «Настройки» → «ДиВи».";
+const VOICE_STARTING: &str = "Голос запускается: попробуйте через несколько секунд.";
+
 trait Signed {
     fn signed(self, token: &str) -> Self;
 }
@@ -207,7 +212,7 @@ async fn refuses_in_words_while_no_model_is_chosen() {
     let gateway = Gateway::start(&[]).await;
     let admin = setup(&gateway).await;
     let (status, body) = send(gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": "Привет" }))).await;
-    assert_eq!((status, body["message"].as_str()), (StatusCode::CONFLICT, Some(duowave::talk::NO_MODEL)));
+    assert_eq!((status, body["message"].as_str()), (StatusCode::CONFLICT, Some(NO_MODEL)));
     assert!(journal(&gateway, &admin).await.is_empty(), "nothing asked, nothing journaled");
     gateway.stop().await;
 }
@@ -321,7 +326,7 @@ async fn says_a_phrase_with_the_households_own_voice_as_a_wav_and_refuses_in_wor
     let admin = setup(&gateway).await;
     let speech = "/api/v1/talk/speech";
     let (status, body) = send(gateway.post(speech).signed(&admin).json(&json!({ "text": "Привет." }))).await;
-    assert_eq!((status, body["message"].as_str()), (StatusCode::CONFLICT, Some(duowave::talk::routes::NO_VOICE)));
+    assert_eq!((status, body["message"].as_str()), (StatusCode::CONFLICT, Some(NO_VOICE)));
     gateway.stop().await;
 
     // Our own voice: a WAV, 16-bit mono, at the server's rate.
@@ -348,7 +353,7 @@ async fn says_a_phrase_with_the_households_own_voice_as_a_wav_and_refuses_in_wor
     let gateway = Gateway::start(&[("TTS_PROVIDER", "own"), ("TTS_OWN_URL", "http://127.0.0.1:9/v1")]).await;
     let admin = setup(&gateway).await;
     let (status, body) = send(gateway.post(speech).signed(&admin).json(&json!({ "text": "Привет." }))).await;
-    assert_eq!((status, body["message"].as_str()), (StatusCode::CONFLICT, Some(duowave::talk::routes::VOICE_STARTING)));
+    assert_eq!((status, body["message"].as_str()), (StatusCode::CONFLICT, Some(VOICE_STARTING)));
     gateway.stop().await;
 }
 
@@ -377,8 +382,7 @@ async fn says_a_private_phrase_with_the_homes_voice_and_refuses_without_its_word
     // Set up and not running.
     let gateway = Gateway::start(&[("TTS_PROVIDER", "own"), ("TTS_OWN_URL", "http://127.0.0.1:9/v1")]).await;
     let admin = setup(&gateway).await;
-    for (private, why) in [(json!(true), duowave::talk::routes::NO_VOICE), (json!("home"), "только голос дома")]
-    {
+    for (private, why) in [(json!(true), NO_VOICE), (json!("home"), "только голос дома")] {
         let (status, body) = send(gateway.post(speech).signed(&admin).json(&asks(private))).await;
         assert_eq!(status, StatusCode::CONFLICT);
         let body = body.to_string();

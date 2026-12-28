@@ -3059,6 +3059,7 @@ impl DialogService {
     ) -> LlmStream {
         let client = slot.client.clone();
         let model = slot.model.clone();
+        let title = slot.title.clone();
         let backup = slot.backup.clone();
         let timeout_ms = self.wait_of(slot, round_ms);
         // The backup waits as its own provider does.
@@ -3073,6 +3074,7 @@ impl DialogService {
                 attempt(
                     backup.slot.client.clone(),
                     backup.slot.model.clone(),
+                    backup.slot.title.clone(),
                     request,
                     &cancel,
                     until,
@@ -3090,9 +3092,18 @@ impl DialogService {
             let longer = request.max_tokens.is_some();
             let mut request = request;
             let hand_over = longer || backup.is_some();
-            let mut first =
-                attempt(client.clone(), model.clone(), request.clone(), &cancel, until, timeout_ms, hand_over, &y)
-                    .await;
+            let mut first = attempt(
+                client.clone(),
+                model.clone(),
+                title.clone(),
+                request.clone(),
+                &cancel,
+                until,
+                timeout_ms,
+                hand_over,
+                &y,
+            )
+            .await;
             if let (true, Attempt::Early(error)) = (longer, &first) {
                 if refused_length(error) {
                     tracing::warn!(
@@ -3101,8 +3112,18 @@ impl DialogService {
                         head_of(&error.to_string(), 200)
                     );
                     request.max_tokens = None;
-                    first =
-                        attempt(client, model, request.clone(), &cancel, until, timeout_ms, backup.is_some(), &y).await;
+                    first = attempt(
+                        client,
+                        model,
+                        title,
+                        request.clone(),
+                        &cancel,
+                        until,
+                        timeout_ms,
+                        backup.is_some(),
+                        &y,
+                    )
+                    .await;
                 }
             }
             let Attempt::Early(error) = first else { return };
@@ -3167,11 +3188,12 @@ fn head_of(text: &str, max: usize) -> String {
 
 /// One model's try at a round: its events out to the round, `timeout_ms` (the model's wait) until the first phrase or
 /// event. `hand_over`: a failure before the first event is not sent but handed back (`Attempt::Early`), unless the
-/// round was cancelled.
+/// round was cancelled. `title`: the provider's name for people, said when its key is refused.
 #[allow(clippy::too_many_arguments)]
 async fn attempt(
     client: Arc<dyn LlmClient>,
     model: String,
+    title: String,
     request: LlmRequest,
     cancel: &CancellationToken,
     until: Until,
@@ -3229,7 +3251,7 @@ async fn attempt(
                         seconds = seconds_of(timeout_ms)
                     ))
                 } else {
-                    error
+                    super::brain::whose_key(error, &title)
                 };
                 if hand_over && !sent && !cancel.is_cancelled() {
                     return Attempt::Early(error);

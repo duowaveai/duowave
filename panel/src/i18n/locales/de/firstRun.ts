@@ -4,7 +4,7 @@ import type ru from '../ru/firstRun';
 
 const de: PartialTranslation<typeof ru> = {
     title: (name: string) => `DuoWave läuft bereits auf dem Lautsprecher „${name}“`,
-    about: 'Der Lautsprecher antwortet selbst, auch wenn der Computer schläft. Dieser Computer kann ihm helfen, solange er eingeschaltet ist: Sprache erkennen, Antworten sprechen, schwere Aufgaben übernehmen, Sicherungen der Einstellungen aufbewahren. Sie können DuoWave später auf den Computer verschieben: „Einstellungen“ → „Lautsprecher“.',
+    about: 'Der Lautsprecher antwortet selbst, auch wenn der Computer schläft. Dieser Computer kann ihm helfen, solange er eingeschaltet ist: Sprache erkennen, Antworten sprechen, schwere Aufgaben übernehmen, Sicherungen der Einstellungen aufbewahren. Sie können DuoWave später auf den Computer verschieben: „Einstellungen“ → „Geräte“ → „Welches Gerät ist das Hauptgerät“.',
     help: 'Computer als Turbo des Lautsprechers',
     moreStations: (names: string) => `Weitere Lautsprecher mit DuoWave: ${names}.`,
 };

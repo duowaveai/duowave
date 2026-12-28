@@ -251,7 +251,7 @@ const tl: PartialTranslation<typeof ru> = {
     manualBefore: 'Kukunin ng Speaker ang script mula sa Hub at gagawin ang ginagawa ng button: kopya, dalawang address, check, reboot. Rollback nang walang Hub:',
     manualAfter: '. Pagkatapos mag-reboot, lalabas ang Speaker sa listahan at hihintayin nitong aprubahan mo ito.',
     whoTitle: 'Sino ang sasagot?',
-    whoHint: 'Makinig at pumili. Maaari itong palitan anumang oras sa pahinang “Character” sa Mga Setting',
+    whoHint: 'Makinig at pumili. Maaari itong palitan anumang oras sa pahinang “Deevi” sa Mga Setting',
     pillYandex: 'Speaker',
     connectedNote: 'Nakakonekta na ang Speaker. Hangga’t hindi ka pumipili ng iba, sasagot ang Speaker tulad ng dati.',
     readyTitle: 'Tapos na',

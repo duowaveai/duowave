@@ -73,17 +73,18 @@ pub fn set_wake_words<S: AsRef<str>>(words: &[S]) {
 }
 
 /// Lower case, the packs' folds, no punctuation but the colon of a clock time, single spaces, no wake word, no
-/// polite words.
+/// polite words. A phrase of polite words alone stays whole: it is an answer, as the Indonesian «ya» and the Hindi
+/// «जी» are, both «please» beside a command and «yes» alone.
 pub(super) fn normalize_with(text: &str, packs: &[&Pack]) -> String {
     let folds: Vec<&[(String, String)]> = packs.iter().map(|pack| pack.words.fold.as_slice()).collect();
     let joined = slots::plain(text, &folds);
     // The polite words go as whole words: «пожалуйста-то» stays.
-    let words: Vec<&str> = joined
-        .split(' ')
-        .filter(|word| {
-            !word.is_empty() && !packs.iter().any(|pack| pack.words.polite.iter().any(|polite| polite == word))
-        })
-        .collect();
+    let is_polite = |word: &str| packs.iter().any(|pack| pack.words.polite.iter().any(|polite| polite == word));
+    let said: Vec<&str> = joined.split(' ').filter(|word| !word.is_empty()).collect();
+    let mut words: Vec<&str> = said.iter().copied().filter(|word| !is_polite(word)).collect();
+    if words.is_empty() {
+        words = said;
+    }
     let wake = WAKE.read().unwrap_or_else(|poisoned| poisoned.into_inner());
     wake.replace(&words.join(" "), "").into_owned()
 }

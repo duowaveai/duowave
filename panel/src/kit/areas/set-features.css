@@ -1,0 +1,78 @@
+/* «Возможности» (screens/set/features.tsx, docs/plans/settings-simple.md): the three cards with their moving pictures, and
+   what the features' own pages share (screens/set/feature.tsx). Tokens only (`--k-*`). */
+
+.k-set-feat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; min-width: 0; }
+.k-set-feat-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    border-radius: var(--k-r-card);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+}
+.k-set-feat-card > .k-set-voice-note { padding: 8px 16px 0; }
+
+/* The pictures are the pages' own (how-example.css, set-voice.css), edge to edge and with no «Пример» on them. */
+.k-set-feat-pic { --touch-blue: rgb(92, 120, 255); container: k-feat-pic / inline-size; height: 148px; overflow: hidden; }
+.k-set-feat-pic > .k-how { border-radius: 0; }
+.k-set-feat-pic > .k-touch-example { height: 148px; }
+.k-set-feat-pic .k-how-label, .k-set-feat-pic .k-touch-example-label { display: none; }
+
+/* The title is the button; what it covers is the whole card, under the switch. */
+.k-set-feat-words { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px 0; }
+.k-set-feat-words > .k-h3 { font-size: 17px; line-height: 24px; font-weight: 600; }
+.k-set-feat-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.k-set-feat-open > svg { flex: none; color: var(--k-sub); }
+.k-set-feat-open::after { content: ''; position: absolute; inset: 0; border-radius: var(--k-r-card); }
+.k-set-feat-open:hover::after { background: color-mix(in srgb, var(--k-text) 4%, transparent); }
+.k-set-feat-open:focus-visible { outline: none; }
+.k-set-feat-open:focus-visible::after { box-shadow: inset 0 0 0 2px var(--k-text); }
+.k-set-feat-line { margin: 0; font-size: 13px; line-height: 19px; color: var(--k-sub); }
+.k-set-feat-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; margin-top: auto; padding: 8px 14px 8px 16px; }
+.k-set-feat-foot > .k-toggle { position: relative; z-index: 1; flex: none; }
+.k-set-feat-chip { min-width: 0; display: inline-flex; }
+.k-set-feat-chip > .k-chip { overflow: hidden; text-overflow: ellipsis; }
+
+/* A picture as narrow as a card in a row of three: smaller parts, so nothing runs over another. */
+@container k-feat-pic (max-width: 300px) {
+    .k-set-feat-pic .k-how-win.is-letter { width: 94%; margin-left: -47%; padding: 24px 8px 0; }
+    .k-set-feat-pic .k-how-typed { font-size: 10.5px; }
+    .k-set-feat-pic .k-how-win.is-call { width: 78px; height: 76px; }
+    .k-set-feat-pic .k-how-face { top: 32px; width: 24px; height: 24px; }
+    .k-set-feat-pic .k-how-face.is-a { left: 11px; }
+    .k-set-feat-pic .k-how-face.is-b { right: 11px; }
+    .k-set-feat-pic .k-how-lines { left: calc(5% + 88px); right: 4px; top: 18px; gap: 5px; font-size: 11px; }
+    .k-set-feat-pic .k-how-lines > span { gap: 6px; }
+    .k-set-feat-pic .k-how-paper { top: auto; bottom: 10px; width: calc(90% - 88px); min-height: 0; padding: 9px 10px; font-size: 11px; }
+    .k-set-feat-pic .k-how-paper > span { gap: 4px; }
+    .k-set-feat-pic .k-touch-example-island { width: min(236px, calc(100% - 12px)); font-size: 10px; }
+    .k-set-feat-pic .k-touch-example-steps { overflow: hidden; }
+    .k-set-feat-pic .k-touch-example-window { width: 180px; }
+}
+
+/* The value of a row that opens a choice: a long device name is cut. */
+.k-set-feat-picked { display: block; max-width: min(240px, 42vw); overflow: hidden; text-overflow: ellipsis; }
+
+/* The amber word about the model that thinks for the screen, with «Сменить» beside it. */
+.k-note > div:has(> .k-set-feat-note) { flex: 1; min-width: 0; }
+.k-set-feat-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.k-set-feat-note > span { flex: 1 1 220px; min-width: 0; display: grid; gap: 4px; }
+.k-set-feat-note p { margin: 0; }
+
+@media (max-width: 760px) {
+    .k-set-feat-cards { grid-template-columns: minmax(0, 1fr); }
+}

@@ -38,7 +38,7 @@
   "screen_control_s_rights": "Hak kontrol layar harus berupa objek.",
   "field_number_from": "{field}: angka dari 1 sampai {max}.",
   "apps_list_of": "apps: daftar aturan aplikasi.",
-  "screen_control_is_off": "Kontrol layar mati: nyalakan di «Pengaturan» → «Kontrol layar».",
+  "screen_control_is_off": "Kontrol layar mati: nyalakan di «Pengaturan» → «Fitur» → «ScreenWave».",
   "this_computer_s": "Kanal suara komputer ini tidak berjalan: mikrofon aplikasi DuoWave diperlukan.",
   "model_server": "Server {model} berhenti merespons.",
   "model_server_did": "Server {model} tidak mau menyala: {error}",

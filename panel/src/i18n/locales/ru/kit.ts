@@ -14,6 +14,9 @@ export default {
     },
     waitingWord: (n: number) => `${waits(n)} вас`,
     runningWords: (n: number) => `${n} ${runs(n)}`,
+    // «Дополнительно» (kit/more.tsx): the fold at the bottom of a page or a window
+    fold: 'Дополнительно',
+    foldChanged: (n: number) => `Изменено: ${n}`,
     backTo: (label: string) => `Назад: ${label}`,
     close: 'Закрыть',
     more: 'Ещё',

@@ -14,6 +14,9 @@ const id: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => (n === 1 ? 'menunggu Anda' : 'menunggu Anda'),
     runningWords: (n: number) => `${n} berjalan`,
+    // «Дополнительно» (kit/more.tsx): the fold at the bottom of a page or a window
+    fold: 'Lainnya',
+    foldChanged: (n: number) => `Diubah: ${n}`,
     backTo: (label: string) => `Kembali: ${label}`,
     close: 'Tutup',
     more: 'Lainnya',

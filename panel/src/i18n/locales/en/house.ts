@@ -25,7 +25,7 @@ const en: Translation<typeof ru> = {
     availableVersion: 'Version available: ',
     noFeed: 'No release feed is set: DuoWave does not check for updates.',
     checking: 'Checking for a new version…',
-    noNewVersions: (ago) => `No new versions · checked ${ago}`,
+    noNewVersions: (ago: string) => `No new versions, checked ${ago}`,
     notChecked: 'Not checked yet.',
     installing: 'Installing. DuoWave will restart and be back in a few seconds.',
     trialTrying: (version, until) =>

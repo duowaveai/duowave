@@ -11,7 +11,6 @@ const pt: PartialTranslation<typeof ru> = {
     voice: 'Voz',
     brain: 'Modelo',
     memory: 'Memória',
-    memorySub: 'O que ele lembra sobre a casa: pessoas, coisas, a pausa.',
     manner: 'Maneira',
     word: 'Palavra',
     alice: 'Alto-falante',
@@ -31,11 +30,9 @@ const pt: PartialTranslation<typeof ru> = {
     newVersionTitle: 'Saiu uma nova versão',
     newVersionSub: 'Veja o que muda na personalidade e depois atualize.',
     allCharacters: 'Todos os personagens',
-    allCharactersSub: 'Escolha outro, instale um do catálogo ou monte o seu.',
     fromNextQuestion: 'Muda a partir da próxima pergunta.',
     fineTuning: 'Ajuste fino',
     fineTuningSub: 'Cada regulador muda um traço da maneira.',
-    toneStep: (title: string, step: string) => `${title}: ${step}`,
     mannerApplied: 'A maneira foi aplicada. Ela vale a partir da próxima pergunta.',
     textTitle: 'Texto da personalidade',
     textAbout: 'Quem ele é e como fala. Você pode corrigir com suas palavras.',
@@ -47,15 +44,10 @@ const pt: PartialTranslation<typeof ru> = {
     wordFind: 'Encontrar uma palavra',
     wordOnNow: (word: string) => `O alto-falante responde a “${word}”.`,
     wordOffNow: 'A palavra está desligada. O alto-falante responde à palavra dele mesmo.',
-    computerWordListening: 'O DuoWave responde a esta palavra.',
-    computerWordOff: 'Desligada. Fale pela tecla ou toque no microfone.',
     computerWordNone: 'Sem palavra própria. Você pode encontrar uma no catálogo.',
     computerWordOnNow: (word: string) => `O DuoWave responde a “${word}”.`,
     computerWordOn: 'A palavra está ligada.',
     computerWordOffNow: 'A palavra está desligada. Fale pela tecla ou toque no microfone.',
-    legacyMore: 'Mais do personagem',
-    legacyVoiceSub: 'Quem fala, o modelo de voz e uma voz própria.',
-    legacyBrainSub: 'Qual IA responde e quanto tempo ela pensa.',
 
     // All characters
     installed: 'Instalados',
@@ -80,7 +72,7 @@ const pt: PartialTranslation<typeof ru> = {
     voiceInstalling: 'A voz própria está sendo instalada',
     voiceUnsupported: 'A voz própria não funciona aqui',
     voiceNone: 'Sem voz própria',
-    voiceNoneSub: 'A voz escolhida na página “Personagem e voz” está falando.',
+    voiceNoneSub: 'A voz escolhida na página “Deevi” está falando.',
     voiceFallbackSimilar: (title: string) => `Por enquanto uma voz parecida está falando, “${title}”.`,
     voiceFallbackReserve: 'Por enquanto uma voz reserva está falando.',
 
@@ -137,6 +129,13 @@ const pt: PartialTranslation<typeof ru> = {
     apply: 'Aplicar',
     edit: 'Editar',
     ownDescription: 'Quem o ajudante é quando responde a você: quem ele é e como fala.',
+    // The built-in character: its card and its regulators, by their ids at the gateway
+    builtInAbout: 'A assistente de voz do DuoWave. Você escolhe o humor, o calor e o tamanho das respostas.',
+    builtInTones: {
+        irony: { title: 'Ironia', options: ['sem piadas', 'um pouco', 'brincalhona'] },
+        warmth: { title: 'Calor', options: ['reservada', 'simpática', 'como uma amiga'] },
+        detail: { title: 'Detalhe', options: ['direta', 'normal', 'detalhada'] },
+    },
 };
 
 export default pt;

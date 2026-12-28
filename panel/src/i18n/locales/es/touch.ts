@@ -41,9 +41,9 @@ const words: PartialTranslation<typeof ru> = {
     stepVerifying: 'Verificando los archivos',
     stepTrying: 'Comprobando que el modelo responde en la tarjeta gráfica',
     downloadNote: (model: string, size: string) =>
-        `Solo se descargan ${model} y su entorno, ${size}. El oído, la voz y el pensamiento son los que ya elegiste en DuoWave. Mientras el modelo trabaja ocupa unos 2,5 GB de memoria; sin comandos se duerme: cuándo, se elige abajo.`,
+        `Solo se descargan ${model} y su entorno, ${size}. La escucha, la voz y el pensamiento son los que ya elegiste en DuoWave. Mientras el modelo trabaja, ocupa unos 2,5 GB de RAM. Sin órdenes se duerme, y cuándo lo hace se elige después en «Más».`,
     downloadCardNote: (model: string, size: string) =>
-        `Solo se descargan ${model} y su entorno, ${size}. El oído, la voz y el pensamiento son los que ya elegiste en DuoWave. El modelo trabaja en la tarjeta gráfica y ocupa su memoria; sin comandos se duerme: cuándo, se elige abajo.`,
+        `Solo se descargan ${model} y su entorno, ${size}. La escucha, la voz y el pensamiento son los que ya elegiste en DuoWave. El modelo trabaja en la tarjeta gráfica y ocupa su memoria. Sin órdenes se duerme, y cuándo lo hace se elige después en «Más».`,
     machine: (chip: string, memory: number) => `${chip}, ${memory} GB de memoria`,
     machineChip: 'Mac',
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB de memoria gráfica, ${memory} GB de memoria`,
@@ -81,18 +81,14 @@ const words: PartialTranslation<typeof ru> = {
     permissionHint: 'Si el sistema no preguntó, activa DuoWave en los Ajustes del Sistema que se abrieron. La grabación de pantalla puede funcionar solo tras reiniciar DuoWave.',
 
     // Shared with DuoWave
-    sharedSection: 'Compartido con DuoWave',
     thinkingTitle: 'Pensamiento para la pantalla',
-    thinkingNone: 'Ningún modelo elegido: elige uno en «Modelo».',
+    thinkingNone: 'No hay modelo elegido. Elige uno en «Pensamiento».',
     online: 'por internet',
     noPictures: 'Este modelo no ve imágenes. El control de pantalla necesita uno que sí las vea.',
-    hearingVoice: 'Oído y voz de las respuestas',
-    hearingVoiceSub: 'Los mismos que en «Voz y oído».',
     open: 'Abrir',
 
     // How to call it
     callSection: 'Cómo llamarlo',
-    keyTitle: 'Su propia tecla',
     keySub: 'Mantenla pulsada y habla: la frase se convierte enseguida en un comando para la pantalla.',
     keyChange: 'Cambiar',
     keyTaken: 'Otra programa usa esta tecla: elige otra.',
@@ -115,7 +111,6 @@ const words: PartialTranslation<typeof ru> = {
     commandTryHint: 'Un paso en la pantalla real: lo que el modelo pulsaría se marca en ella, nada se pulsa',
 
     // Safety
-    safetySection: 'Seguridad',
     mayTitle: 'Qué se permite en la pantalla',
     maySub: 'Enviar, comprar o eliminar: solo con tu sí.',
     lastShotTitle: 'La última captura de pantalla',
@@ -166,7 +161,6 @@ const words: PartialTranslation<typeof ru> = {
     keyNeedsModifierPc: 'Necesita una combinación con Ctrl, Alt o Win.',
     keyUnknown: 'Esta tecla no se puede usar.',
     keyDefault: (label: string) => `Como antes: ${label}`,
-    keyHint: 'Mantenla pulsada mientras hablas. La sueltas y DuoWave empieza.',
 
     // The switch
     experimental: 'Función experimental',
@@ -206,13 +200,11 @@ const words: PartialTranslation<typeof ru> = {
     setupDone: 'Listo',
     setupLater: 'Más tarde',
     cardOffSub: 'Di qué hacer en la pantalla y DuoWave lo hace: pulsa, escribe, desplaza.',
-    cardEnable: 'Activar',
     cardLeft: (n: number) => `Quedan ${n} ${steps(n)}`,
     cardContinue: 'Continuar',
     cardReadySub: (key: string) => `Pulsa ${key} y di qué hacer. O pulsa «Empezar».`,
     cardReadyNoKeySub: 'Pulsa «Empezar» y di qué hacer.',
     cardStart: 'Empezar',
-    cardOff: 'Desactivar',
     cardTrial: 'Beta',
     exampleStep1: 'Abro Mail',
     exampleStep2: 'Pulso «Nuevo mensaje»',

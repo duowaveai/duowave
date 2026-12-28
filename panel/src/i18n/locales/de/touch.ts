@@ -41,9 +41,9 @@ const de: PartialTranslation<typeof ru> = {
     stepVerifying: 'Dateien werden geprüft',
     stepTrying: 'Es wird geprüft, ob das Modell auf der Grafikkarte antwortet',
     downloadNote: (model: string, size: string) =>
-        `Es werden nur ${model} und seine Umgebung geladen, ${size}. Hören, Stimme und Denken bleiben die bereits in DuoWave gewählten. Während das Modell arbeitet, belegt es etwa 2,5 GB Arbeitsspeicher; ohne Befehle schläft es ein, wann – wird unten gewählt.`,
+        `Geladen werden nur ${model} und seine Umgebung, ${size}. Hören, Stimme und Denken sind die, die in DuoWave schon gewählt sind. Während das Modell arbeitet, belegt es etwa 2,5 GB RAM. Ohne Befehle schläft es ein, und wann, wählen Sie später unter „Mehr“.`,
     downloadCardNote: (model: string, size: string) =>
-        `Es werden nur ${model} und seine Umgebung geladen, ${size}. Hören, Stimme und Denken bleiben die bereits in DuoWave gewählten. Das Modell arbeitet auf der Grafikkarte und belegt ihren Speicher; ohne Befehle schläft es ein, wann, wird unten gewählt.`,
+        `Geladen werden nur ${model} und seine Umgebung, ${size}. Hören, Stimme und Denken sind die, die in DuoWave schon gewählt sind. Das Modell arbeitet auf der Grafikkarte und belegt ihren Speicher. Ohne Befehle schläft es ein, und wann, wählen Sie später unter „Mehr“.`,
     machine: (chip: string, memory: number) => `${chip}, ${memory} GB Arbeitsspeicher`,
     machineChip: 'Mac',
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB Grafikspeicher, ${memory} GB Arbeitsspeicher`,
@@ -81,18 +81,14 @@ const de: PartialTranslation<typeof ru> = {
     permissionHint: 'Wenn das System nicht gefragt hat, schalten Sie DuoWave in den geöffneten „Systemeinstellungen“ ein. Die Bildschirmaufnahme funktioniert vielleicht erst nach einem Neustart von DuoWave.',
 
     // Shared with DuoWave
-    sharedSection: 'Geteilt mit DuoWave',
     thinkingTitle: 'Denken für den Bildschirm',
-    thinkingNone: 'Kein Modell gewählt: Wählen Sie eines unter „Modell“.',
+    thinkingNone: 'Kein Modell gewählt. Wählen Sie eines unter „Denken“.',
     online: 'über das Internet',
     noPictures: 'Dieses Modell sieht keine Bilder. Die Bildschirmsteuerung braucht ein Modell, das sie sieht.',
-    hearingVoice: 'Hören und Stimme der Antworten',
-    hearingVoiceSub: 'Dieselben wie unter „Stimme und Hören“.',
     open: 'Öffnen',
 
     // How to call it
     callSection: 'So rufen Sie es auf',
-    keyTitle: 'Eigene Taste',
     keySub: 'Gedrückt halten und sprechen: Der Satz wird sofort zu einem Befehl für den Bildschirm.',
     keyChange: 'Ändern',
     keyTaken: 'Diese Taste hält ein anderes Programm: Wählen Sie eine andere.',
@@ -115,7 +111,6 @@ const de: PartialTranslation<typeof ru> = {
     commandTryHint: 'Ein Schritt auf dem echten Bildschirm: Was das Modell drücken würde, wird darauf markiert, nichts wird gedrückt',
 
     // Safety
-    safetySection: 'Sicherheit',
     mayTitle: 'Was auf dem Bildschirm erlaubt ist',
     maySub: 'Senden, kaufen oder löschen: nur mit Ihrem Ja.',
     lastShotTitle: 'Letztes Bildschirmfoto',
@@ -166,7 +161,6 @@ const de: PartialTranslation<typeof ru> = {
     keyNeedsModifierPc: 'Es braucht eine Kombination mit Strg, Alt oder Win.',
     keyUnknown: 'Diese Taste kann nicht genommen werden.',
     keyDefault: (label: string) => `Wie vorher: ${label}`,
-    keyHint: 'Halten Sie sie, während Sie sprechen. Losgelassen – DuoWave beginnt.',
 
     // The switch
     experimental: 'Experimentelle Funktion',
@@ -206,13 +200,11 @@ const de: PartialTranslation<typeof ru> = {
     setupDone: 'Fertig',
     setupLater: 'Später',
     cardOffSub: 'Sagen Sie, was auf dem Bildschirm zu tun ist, und DuoWave tut es: drückt, tippt, scrollt.',
-    cardEnable: 'Einschalten',
     cardLeft: (n: number) => `Noch ${n} ${steps(n)}`,
     cardContinue: 'Fortsetzen',
     cardReadySub: (key: string) => `Drücken Sie ${key} und sagen Sie, was zu tun ist. Oder drücken Sie „Start“.`,
     cardReadyNoKeySub: 'Drücken Sie „Start“ und sagen Sie, was zu tun ist.',
     cardStart: 'Start',
-    cardOff: 'Ausschalten',
     cardTrial: 'Beta',
     exampleStep1: 'Mail wird geöffnet',
     exampleStep2: '„Neue Nachricht“ wird gedrückt',

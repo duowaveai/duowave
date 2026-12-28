@@ -63,7 +63,7 @@ export function PersonaQuick({ part }: { part?: PersonaPart }) {
                     class="k-face-quiet k-face-all"
                     onClick={() => {
                         closePersona();
-                        panel.go('settings', 'character');
+                        panel.go('settings', 'persona');
                     }}
                 >
                     {tr.face.allSettings}
@@ -319,7 +319,7 @@ export function PersonaSetup({ inline, onName, part }: { inline?: boolean; onNam
             <Section
                 title={t.manner}
                 aside={
-                    <button type="button" class="k-face-quiet" onClick={() => go('character')}>
+                    <button type="button" class="k-face-quiet" onClick={() => go('persona')}>
                         {t.fineTuning}
                     </button>
                 }
@@ -370,10 +370,10 @@ export function PersonaSetup({ inline, onName, part }: { inline?: boolean; onNam
                                 </ChipButton>
                             );
                         })}
-                        <ChipButton icon={<KMic size={16} />} onClick={() => go('voice')}>
+                        <ChipButton icon={<KMic size={16} />} onClick={() => go('persona')}>
                             {t.ownVoice}
                         </ChipButton>
-                        <button type="button" class="k-face-quiet" onClick={() => go('voice')}>
+                        <button type="button" class="k-face-quiet" onClick={() => go('persona')}>
                             {t.allVoices}
                         </button>
                     </Chips>
@@ -391,7 +391,7 @@ export function PersonaSetup({ inline, onName, part }: { inline?: boolean; onNam
                                 end={<Toggle checked={longer} label={t.thinkLonger} disabled={!can('models.manage')} busy={busy === 'effort'} onChange={setLonger} />}
                             />
                         )}
-                        <Row title={tr.one.pages.model.title} sub={t.modelSub} value={provider} onClick={() => go('model')} />
+                        <Row title={tr.one.pages.thinking.title} sub={t.modelSub} value={provider} onClick={() => go('thinking')} />
                     </RowGroup>
                 </Section>
             )}
@@ -402,7 +402,7 @@ export function PersonaSetup({ inline, onName, part }: { inline?: boolean; onNam
                 </p>
             )}
             {inline && (
-                <button type="button" class="k-face-quiet" onClick={() => go('character')}>
+                <button type="button" class="k-face-quiet" onClick={() => go('persona')}>
                     {t.allSettings}
                 </button>
             )}

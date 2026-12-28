@@ -36,7 +36,7 @@ const en: Translation<typeof ru> = {
     modelNone: 'The computer has no model this voice can sound on, so the backup voice speaks.',
     modelNoRoom: (list: string, free: string) => `These do not fit on the disk: ${list}. ${free} GB free.`,
 
-    ownHereOnly: 'The own voice is recorded on the Turbo computer. Open DuoWave on it: “Settings” → “Voice and hearing”.',
+    ownHereOnly: 'The own voice is recorded on the Turbo computer. Open DuoWave on it: “Settings” → “Deevi”.',
     ownRowSub: 'A voice from your recording',
     ownCount: (n: number) => `Voices taken: ${n}`,
     ownCreate: 'Create your voice',
@@ -71,7 +71,7 @@ const en: Translation<typeof ru> = {
     onbOwnAbout: 'The speaker can answer in your voice: read a minute of text aloud, and the voice is ready in a minute.',
     onbOwnCreate: 'Create your voice',
     onbOwnOn: 'Done: the speaker speaks in your voice.',
-    onbOwnStationMissed: (problem: string) => `The voice is ready, but the speaker did not switch: ${problem}. Switch it in “Settings” → “Voice and hearing”.`,
+    onbOwnStationMissed: (problem: string) => `The voice is ready, but the speaker did not switch: ${problem}. Switch it in “Settings” → “Deevi”.`,
 };
 
 export default en;

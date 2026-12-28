@@ -12,6 +12,11 @@ const device: PartialTranslation<typeof ru> = {
     checkLink: 'সংযোগ পরীক্ষা করুন',
     repair: 'আবার সংযোগ করুন',
     since: (time) => `${time} থেকে`,
+    // «Дополнительно» at the bottom of a window (kit/more.tsx): what is inside
+    foldHub: 'এতে থাকা মডেল, অন্য বাড়ি, বাইরের হাব, ভার্সন',
+    foldSpeaker: 'নাম, ভয়েস, আপডেট, স্টকে ফেরানো',
+    foldTurbo: 'এতে থাকা মডেল, ঘুমিয়ে পড়লে, ভার্সন, সংযোগ, বাড়ি থেকে সরানো',
+    foldThis: 'এতে থাকা মডেল, মাইক্রোফোন ও কী, ভার্সন, অন্য বাড়ি, বাড়ি ছাড়া',
 
     asleepSince: (time) => `${time} থেকে ঘুমিয়ে আছে`,
     asleep: 'ঘুমিয়ে আছে',
@@ -34,6 +39,9 @@ const device: PartialTranslation<typeof ru> = {
     blockedTitle: 'আটকে রাখা হয়েছে',
     blockedText: 'আবার ঢুকতে না দেওয়া পর্যন্ত স্পিকার উত্তর দেবে না।',
     letAgain: 'আবার ঢুকতে দিন',
+    voicePast: 'স্পিকারের ভয়েস DuoWave-এ আসছে না',
+    keyRefused: 'স্পিকার এই হাবকে গ্রহণ করছে না',
+    hubUnreached: 'স্পিকার হাবে পৌঁছাতে পারছে না',
     hubAwayTitle: 'হাব অফলাইন',
 
     lineAsleep: (name) => `${name} ঘুমিয়ে আছে`,
@@ -251,7 +259,7 @@ const device: PartialTranslation<typeof ru> = {
     mainTitle: 'কোন ডিভাইস মূল',
     mainLead: 'হাব কথোপকথন চালায় ও চরিত্র, স্মৃতি ও অ্যাপ রাখে। বাকিরা সাহায্য করে।',
     mainMove: 'একে হাব করুন',
-    mainNoCopy: 'বাড়ির কপি থাকা স্পিকার এখানেই হাব হয়। কম্পিউটার তার নিজের উইন্ডোতে হাব হয়: «ডিভাইস»-এ তাতে ট্যাপ করে «হাব করুন» খুঁজুন।',
+    mainNoCopy: 'যে স্পিকারে বাড়ির কপি আছে, সেটিকে এখানেই হাব বানানো হয়। কম্পিউটারকে হাব বানানো হয় তার নিজের উইন্ডোতে: “ডিভাইস”-এ সেটিতে ট্যাপ করুন, “আরও” খুলুন আর “হাব বানান” খুঁজে নিন।',
     mainHere: 'হাব',
 
     addSpeaker: 'স্পিকার যোগ করুন',
@@ -270,7 +278,7 @@ const device: PartialTranslation<typeof ru> = {
     changeVoice: 'স্পিকারের ভয়েস আপনার বাড়িতে যাবে',
     changeVoiceSub: 'মিউজিক ও স্মার্ট হোম স্পিকারের কাছেই থাকবে',
     changeBack: 'একটি বোতামে আগের মতো করা যায়',
-    changeBackSub: 'স্পিকারের উইন্ডোতে, «বিপজ্জনক অংশ»',
+    changeBackSub: 'স্পিকারের উইন্ডোতে “আরও” খুলুন, তারপর “বিপজ্জনক অংশ”',
     rootPassword: 'root পাসওয়ার্ড',
     rootPasswordNote: 'স্পিকার চাইলেই শুধু লাগবে।',
     progress: 'অগ্রগতি',

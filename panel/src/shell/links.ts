@@ -49,8 +49,8 @@ function moved(section: string, tab: string | undefined, item: string | undefine
         case 'apps':
             // «Приложения» before the cube: the desk is a place of its own, the list and the catalog open the cube.
             if (!tab || tab === 'desk') return ['desk', tab === 'desk' ? item : undefined, undefined];
-            // «Расписание» was a window of the list until 22.12: it is on «Время и расписание».
-            if (tab === 'list' && 'schedule' in query) return ['settings', 'time', undefined];
+            // «Расписание» was a window of the list until 22.12: it is a page inside «ДиВи».
+            if (tab === 'list' && 'schedule' in query) return ['settings', 'time', 'schedule'];
             if (tab === 'list') return ['cube', 'mine', item];
             if (tab === 'catalog') return ['cube', 'catalog', item];
             return ['apps', tab, item];
@@ -149,12 +149,15 @@ function moved(section: string, tab: string | undefined, item: string | undefine
     }
 }
 
+/** A place, and the row the address asks for (`?row=`), when a former page is a row of another page now. */
+type Settled = [string, string | undefined, string | undefined, string?];
+
 /**
- * The settings' pages of the simpler hub (docs/plans/simpler-hub.md, stage 5), after every former name was led to its
- * page: «Модель» is «Мышление», «Персонаж» «Персонаж и голос», «Голос и слух» «Разговор и слух», the talk's history
- * «Журнал»; «Обзор» and «Устройства» are «Дом», «Подключения» «Мои».
+ * The nine pages of the settings (docs/plans/settings-simple.md), after every former name was led to its page: «Модель» is
+ * «Мышление», «Персонаж» and «Время и расписание» are «ДиВи», «Голос и слух» «Разговор», the talk's history «Журнал»;
+ * «Вид», «Язык» and «Обновления и копии» are «Приложение»; «Обзор» and «Устройства» are «Дом», «Подключения» «Мои».
  */
-function settled([section, tab, item]: [string, string | undefined, string | undefined]): [string, string | undefined, string | undefined] {
+function settled([section, tab, item]: [string, string | undefined, string | undefined]): Settled {
     if (section !== 'settings') return [section, tab, item];
     switch (tab) {
         case 'model':
@@ -165,9 +168,21 @@ function settled([section, tab, item]: [string, string | undefined, string | und
         case 'character':
             return ['settings', 'persona', item];
         case 'voice':
-            return ['settings', 'talk', item];
+        case 'talk':
+            return item === 'hearing' ? ['settings', 'talk', undefined, 'hearing'] : ['settings', 'talk', item];
+        case 'time':
+            return item === 'schedule' ? ['settings', 'persona', 'schedule'] : ['settings', 'persona', undefined, 'quiet'];
+        case 'look':
+            return ['settings', 'app', undefined];
+        case 'language':
+            return ['settings', 'app', undefined, 'language'];
+        case 'updates':
+            return ['settings', 'app', undefined, 'updates'];
+        case 'access':
+            return [section, tab, item === 'people' ? undefined : item];
         case 'privacy':
-            return item === 'history' ? ['settings', 'journal', undefined] : [section, tab, item];
+            if (item === 'history') return ['settings', 'journal', undefined];
+            return item === 'away' ? ['settings', 'privacy', undefined, 'away'] : [section, tab, item];
         case 'overview':
             return ['home', undefined, undefined];
         case 'devices':
@@ -179,12 +194,14 @@ function settled([section, tab, item]: [string, string | undefined, string | und
     }
 }
 
+const withRow = (query: Record<string, string>, row: string | undefined): Record<string, string> => (row ? { ...query, row } : query);
+
 /** Место с прежним именем раздела или вкладки — на его новое место; новое остаётся как есть. */
 export function normalizePlace(place: Place): Place {
     const named = SECTION_ALIASES[place.section] ?? place.section;
     const tab = place.tab ? (TAB_ALIASES[named]?.[place.tab] ?? place.tab) : undefined;
-    const [section, nextTab, item] = settled(moved(named, tab, place.item, place.query));
-    return { ...place, section, tab: nextTab, item };
+    const [section, nextTab, item, row] = settled(moved(named, tab, place.item, place.query));
+    return { ...place, section, tab: nextTab, item, query: withRow(place.query, row) };
 }
 
 const decode = (part: string): string => {
@@ -210,13 +227,13 @@ export function parsePlace(hash: string): Place | null {
     const named = SECTION_ALIASES[parts[0]] ?? parts[0];
     const query: Record<string, string> = {};
     for (const [key, value] of new URLSearchParams(search)) query[key] = value;
-    const [section, tab, item] = settled(moved(
+    const [section, tab, item, row] = settled(moved(
         named,
         parts[1] ? (TAB_ALIASES[named]?.[parts[1]] ?? parts[1]) : undefined,
         parts.length > 2 ? parts.slice(2).join('/') : undefined,
         query,
     ));
-    return { section, tab, item, query };
+    return { section, tab, item, query: withRow(query, row) };
 }
 
 /** Адрес места: `#/<раздел>/<вкладка>/<id>?<параметры>`; параметр без значения пишется одним именем. */

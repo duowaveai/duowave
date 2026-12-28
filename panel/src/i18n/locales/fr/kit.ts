@@ -15,6 +15,9 @@ const fr: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => `${waits(n)} votre retour`,
     runningWords: (n: number) => `${n} en cours`,
+    // «Дополнительно» (kit/more.tsx): the fold at the bottom of a page or a window
+    fold: 'Plus',
+    foldChanged: (n: number) => `Modifié : ${n}`,
     backTo: (label: string) => `Retour : ${label}`,
     close: 'Fermer',
     more: 'Plus',

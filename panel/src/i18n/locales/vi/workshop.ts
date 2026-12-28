@@ -161,7 +161,7 @@ const vi: PartialTranslation<typeof ru> = {
     smartProfileWith: (model: string, title: string) => `Hồ sơ thông minh: ${model} · ${title}`,
     smartProfile: 'Mô hình thông minh từ cài đặt',
     ownModel: 'Mô hình riêng',
-    addProviderFirst: 'Trước tiên hãy thêm tài khoản AI trong “Cài đặt” → “Mô hình”.',
+    addProviderFirst: 'Trước tiên hãy thêm tài khoản AI trong “Cài đặt” → “Suy nghĩ”.',
     providerAndModel: 'Tài khoản AI từ cài đặt và mô hình của nó',
     provider: 'Nhà cung cấp',
     model: 'Mô hình',

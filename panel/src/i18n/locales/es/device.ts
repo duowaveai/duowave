@@ -12,6 +12,11 @@ const device: PartialTranslation<typeof ru> = {
     checkLink: 'Comprobar la conexión',
     repair: 'Conectar de nuevo',
     since: (time) => `desde ${time}`,
+    // «Дополнительно» at the bottom of a window (kit/more.tsx): what is inside
+    foldHub: 'Sus modelos, otros hogares, hubs externos, versión',
+    foldSpeaker: 'Nombre, voz, actualización, volver al estado de fábrica',
+    foldTurbo: 'Sus modelos, si se duerme, versión, conexión, quitar del hogar',
+    foldThis: 'Sus modelos, micrófono y tecla, versión, otros hogares, salir del hogar',
 
     asleepSince: (time) => `Dormido desde ${time}`,
     asleep: 'Dormido',
@@ -34,6 +39,9 @@ const device: PartialTranslation<typeof ru> = {
     blockedTitle: 'No lo dejamos entrar',
     blockedText: 'El altavoz no responde hasta que lo dejes entrar de nuevo.',
     letAgain: 'Dejar entrar de nuevo',
+    voicePast: 'La voz del altavoz no pasa por DuoWave',
+    keyRefused: 'El altavoz no acepta este hub',
+    hubUnreached: 'El altavoz no logra conectar con el hub',
     hubAwayTitle: 'El hub está sin conexión',
 
     lineAsleep: (name) => `${name} está dormido`,
@@ -248,7 +256,7 @@ const device: PartialTranslation<typeof ru> = {
     mainTitle: 'Qué dispositivo es el principal',
     mainLead: 'El hub lleva la conversación y guarda los personajes, la memoria y las apps. Los demás lo ayudan.',
     mainMove: 'Convertir en hub',
-    mainNoCopy: 'Un altavoz con copia del hogar se convierte en hub aquí. Una computadora se convierte en hub en su propia ventana: tócala en «Dispositivos» y busca «Convertir en hub».',
+    mainNoCopy: 'Un altavoz con una copia del hogar se convierte en hub aquí. Un equipo se convierte en hub en su propia ventana: tócalo en «Dispositivos», abre «Más» y elige «Hacer de hub».',
     mainHere: 'hub',
 
     addSpeaker: 'Añadir un altavoz',
@@ -267,7 +275,7 @@ const device: PartialTranslation<typeof ru> = {
     changeVoice: 'La voz del altavoz va a tu hogar',
     changeVoiceSub: 'La música y el hogar inteligente se quedan con el altavoz',
     changeBack: 'Se puede deshacer con un botón',
-    changeBackSub: 'En la ventana del altavoz, «Zona de peligro»',
+    changeBackSub: 'En la ventana del altavoz abre «Más» y luego «Zona de peligro»',
     rootPassword: 'Contraseña de root',
     rootPasswordNote: 'Solo hace falta si el altavoz la pide.',
     progress: 'Progreso',

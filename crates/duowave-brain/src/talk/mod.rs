@@ -238,8 +238,6 @@ pub type Journal = Arc<dyn Fn(RequestStart) -> Arc<RequestHandle> + Send + Sync>
 /// A person → the connectors' tools they may use.
 pub type ConnectorTools = Arc<dyn Fn(&Principal) -> Vec<ToolContribution> + Send + Sync>;
 
-pub const NO_MODEL: &str = "Модель не выбрана: добавьте её в «Настройки» → «Модель».";
-
 /// Where the phrase was recognized before it came here (the panel's `POST /api/v1/listen`), for the journal's step.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Heard {
@@ -507,7 +505,7 @@ pub fn begin(parts: &Parts, principal: &Principal, mut turn: Turn) -> Result<Tal
 pub(crate) fn answer(parts: &Parts, principal: &Principal, turn: Turn, read: bool) -> Result<Talk, ApiError> {
     let with_files = !turn.files.is_empty();
     if !parts.dialog.enabled() {
-        return Err(ApiError::conflict(NO_MODEL));
+        return Err(ApiError::conflict(crate::tr!(plugins::no_model_chosen)));
     }
     let key = parts.talk.key_of(&turn, principal);
     if turn.fresh {

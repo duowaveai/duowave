@@ -4,12 +4,11 @@
 
 import { can, sessionStore } from '../api';
 import { KCheck } from '../kit/icons';
-import { Row, RowGroup, Section, Segments } from '../kit/parts';
+import { Row } from '../kit/parts';
 import { usePanel } from './context';
 import { type ModePick, useTheme } from './theme';
 import { GLASS, MINIMAL } from './themes';
 import type { Mode, Theme, ThemeBackground } from './themes';
-import { byMode } from '../words';
 import { tr } from '../i18n';
 
 /** Схема темы её цветами: стол с колонкой и доком снизу. */
@@ -74,6 +73,76 @@ function BackgroundRow({ theme, mode, value, onPick }: { theme: Theme; mode: Mod
         </div>
     );
 }
+
+/** The desk in a theme's colours, wide: the picture of «Вид» on «Приложение». */
+function DeskPicture({ theme, mode }: { theme: Theme; mode: Mode }) {
+    const tone = theme.palette[mode];
+    const card = { fill: tone['glass-bg'], stroke: tone['glass-border'] };
+    return (
+        <svg width="196" height="92" viewBox="0 0 196 92" aria-hidden="true">
+            <rect width="196" height="92" fill={tone.bg} />
+            <rect x="12" y="12" width="38" height="24" rx="7" {...card} />
+            <rect x="12" y="42" width="38" height="24" rx="7" {...card} />
+            <rect x="146" y="12" width="38" height="24" rx="7" {...card} />
+            <circle cx="98" cy="34" r="17" fill="none" stroke={tone.orbit ?? tone['glass-border']} stroke-width="1.5" />
+            <circle cx="98" cy="34" r="7" fill={tone['bar-off']} />
+            <rect x="54" y="68" width="88" height="16" rx="8" fill={tone['strong-bg']} stroke={tone['strong-border']} />
+            <circle cx="98" cy="76" r="4.5" fill={tone.accent} />
+        </svg>
+    );
+}
+
+/** «Вид»: as the system, light, dark, each as a picture of the desk in the chosen theme. */
+export function ModePictures() {
+    const { theme, pick, setMode } = useTheme();
+    const picks: Array<{ id: ModePick; title: string; halves: Mode[] }> = [
+        { id: 'auto', title: tr.shell.modeAuto, halves: ['light', 'dark'] },
+        { id: 'light', title: modeName(theme, 'light'), halves: ['light'] },
+        { id: 'dark', title: modeName(theme, 'dark'), halves: ['dark'] },
+    ];
+    return (
+        <div class="k-look-modes" role="radiogroup" aria-label={tr.shell.modeLabel}>
+            {picks.map((entry) => (
+                <button key={entry.id} type="button" role="radio" aria-checked={pick === entry.id} class="k-look-mode" onClick={() => setMode(entry.id)}>
+                    <span class={`k-look-pic${entry.halves.length > 1 ? ' is-split' : ''}`}>
+                        {entry.halves.map((mode) => (
+                            <span key={mode}>
+                                <DeskPicture theme={theme} mode={mode} />
+                            </span>
+                        ))}
+                    </span>
+                    <span class="k-look-name">{entry.title}</span>
+                </button>
+            ))}
+        </div>
+    );
+}
+
+/** «Фон» of the mode shown now, when the theme has a choice of them. */
+export function Backgrounds() {
+    const { theme, mode, background, setBackground } = useTheme();
+    if (!theme.backgrounds || theme.backgrounds.length < 2) return null;
+    return <BackgroundRow theme={theme} mode={mode} value={background} onPick={(id) => setBackground(mode, id)} />;
+}
+
+/** The themes and one's own from the chosen one: rows of the fold. */
+export function ThemeRows() {
+    const panel = usePanel();
+    const { theme, mode, themes, setTheme } = useTheme();
+    return (
+        <>
+            {themes.length > 1 && (
+                <div role="radiogroup" aria-label={tr.shell.themePanelLabel}>
+                    {themes.map((entry) => (
+                        <ThemeRow key={entry.id} on={entry.id === theme.id} onPick={() => setTheme(entry.id)} glyph={<ViewGlyph theme={entry} mode={mode} />} title={themeTitle(entry)} about={themeAbout(entry)} />
+                    ))}
+                </div>
+            )}
+            {isAdmin() && <Row title={tr.shell.makeOwnTheme} sub={tr.shell.makeOwnThemeAbout(themeTitle(theme))} onClick={() => panel.go('skills', 'workshop', undefined, { new: 'theme', base: theme.id })} />}
+        </>
+    );
+}
+
 const modeName = (theme: Theme, mode: Mode): string =>
     theme.modes[mode] === MINIMAL.modes[mode] ? (mode === 'dark' ? tr.shell.themeMinimalDark : tr.shell.themeMinimalLight) : theme.modes[mode];
 
@@ -95,50 +164,3 @@ function ThemeRow({ on, onPick, glyph, title, about }: { on: boolean; onPick: ()
     );
 }
 
-/** «Тема» in «Оформление»: light, dark or as the system; the themes; one's own theme from the chosen one. */
-export function ThemeCard() {
-    const panel = usePanel();
-    const { theme, mode, pick, themes, setTheme, setMode, background, setBackground } = useTheme();
-    return (
-        <Section title={tr.shell.viewTitle} aside={tr.shell.inThisBrowser}>
-            <Segments<ModePick>
-                role="group"
-                label={tr.shell.modeLabel}
-                value={pick}
-                onChange={(value) => setMode(value)}
-                items={(['light', 'dark', 'auto'] as const).map((value) => ({ id: value, label: value === 'auto' ? tr.shell.modeAuto : modeName(theme, value) }))}
-            />
-            {pick === 'auto' && <p class="k-sub">{tr.shell.autoNote(modeName(theme, mode).toLowerCase())}</p>}
-            {theme.modeNotes?.[mode] && <p class="k-sub">{theme.modeNotes[mode]}</p>}
-            {theme.backgrounds && theme.backgrounds.length > 1 && (
-                <>
-                    <BackgroundRow theme={theme} mode={mode} value={background} onPick={(id) => setBackground(mode, id)} />
-                    <p class="k-sub">{tr.shell.backgroundNote(modeName(theme, mode).toLowerCase())}</p>
-                </>
-            )}
-            {themes.length > 1 && (
-                <div class="k-group" role="radiogroup" aria-label={tr.shell.themePanelLabel}>
-                    {themes.map((entry) => (
-                        <ThemeRow
-                            key={entry.id}
-                            on={entry.id === theme.id}
-                            onPick={() => setTheme(entry.id)}
-                            glyph={<ViewGlyph theme={entry} mode={mode} />}
-                            title={themeTitle(entry)}
-                            about={themeAbout(entry)}
-                        />
-                    ))}
-                </div>
-            )}
-            {isAdmin() && (
-                <RowGroup>
-                    <Row
-                        title={tr.shell.makeOwnTheme}
-                        sub={tr.shell.makeOwnThemeAbout(themeTitle(theme))}
-                        onClick={() => panel.go('skills', 'workshop', undefined, { new: 'theme', base: theme.id })}
-                    />
-                </RowGroup>
-            )}
-        </Section>
-    );
-}

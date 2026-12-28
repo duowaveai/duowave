@@ -251,7 +251,7 @@ const words: PartialTranslation<typeof ru> = {
     manualBefore: 'O alto-falante vai baixar o script do hub e fazer o que o botão faz: cópia, dois endereços, verificação, reinicialização. Reverter sem o hub:',
     manualAfter: '. Depois de reiniciar, o alto-falante aparece na lista e espera você aprová-lo.',
     whoTitle: 'Quem vai responder?',
-    whoHint: 'Escute e escolha. Você pode mudar a qualquer momento na página “Personagem” das configurações',
+    whoHint: 'Escute e escolha. Você pode mudar a qualquer momento na página “Deevi” das configurações',
     pillYandex: 'Alto-falante',
     connectedNote: 'O alto-falante está conectado. Até você escolher outra coisa, quem responde é o mesmo de antes.',
     readyTitle: 'Pronto',

@@ -129,7 +129,7 @@ const id: PartialTranslation<typeof ru> = {
     helperStays: 'Ingatan, karakter, aplikasi, dan pengaturan tetap di speaker, dipakai bersama seluruh rumah. Jika komputer tidur, speaker tetap bekerja.',
     helperPassword: (name: string) => `Kata sandi panel speaker “${name}”`,
     helperPasswordHint: 'yang Anda atur di speaker',
-    helperLinkNote: 'Komputer dan speaker berkomunikasi hanya di dalam jaringan rumah Anda. Untuk memutuskan, buka “Pengaturan” → “Rumah” → “Perangkat”.',
+    helperLinkNote: 'Komputer dan speaker berkomunikasi hanya di dalam jaringan rumah Anda. Untuk memutuskan, buka “Pengaturan” → “Perangkat”.',
     helperYes: 'Gabung ke rumah',
     helperNo: 'Tidak, ini rumah baru',
     // A code instead of the panel password (stages 2–3 of the home-setup-flow plan)
@@ -194,7 +194,7 @@ const id: PartialTranslation<typeof ru> = {
     statusKeepNote: 'Biarkan saja: barisnya jadi abu-abu dan tidak lagi menahan kartu di layar utama',
     statusKept: 'dibiarkan saja',
     statusKeepUndo: 'Urungkan',
-    statusFirewallThere: 'Di komputer Turbo: Pengaturan → Komputer ini → “Izinkan di firewall”.',
+    statusFirewallThere: 'Di komputer Turbo, buka “Rumah” lalu tekan “Izinkan di firewall”.',
     statusWindowsVoice:
         "Anda bisa membiarkannya: jawaban memakai suara speaker. Untuk mengembalikan suara karakter, matikan Smart App Control: Windows Security → App & browser control → Smart App Control. Ini melemahkan perlindungan Windows dari program tak dikenal, jadi keputusan ada di tangan Anda.",
     statusWindowsVoiceThere:

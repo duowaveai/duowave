@@ -25,7 +25,7 @@ const words: PartialTranslation<typeof ru> = {
     availableVersion: 'May available na version: ',
     noFeed: 'Walang release feed na naka-set: hindi nagcha-check ang DuoWave ng mga update.',
     checking: 'Nagcha-check ng bagong version…',
-    noNewVersions: (ago: string) => `Walang bagong version · na-check ${ago}`,
+    noNewVersions: (ago: string) => `Walang bagong version, tiningnan ${ago}`,
     notChecked: 'Hindi pa na-check.',
     installing: 'Ini-install. Mag-re-restart ang DuoWave at babalik sa ilang segundo.',
     trialTrying: (version: string, until: string) =>

@@ -12,6 +12,11 @@ const device: PartialTranslation<typeof ru> = {
     checkLink: 'Periksa koneksi',
     repair: 'Hubungkan lagi',
     since: (time) => `sejak ${time}`,
+    // «Дополнительно» at the bottom of a window (kit/more.tsx): what is inside
+    foldHub: 'Model di dalamnya, rumah lain, hub di luar, versi',
+    foldSpeaker: 'Nama, suara, pembaruan, kembalikan ke bawaan',
+    foldTurbo: 'Model di dalamnya, jika tertidur, versi, koneksi, hapus dari rumah',
+    foldThis: 'Model di dalamnya, mikrofon dan tombol, versi, rumah lain, keluar dari rumah',
 
     asleepSince: (time) => `Tidur sejak ${time}`,
     asleep: 'Tidur',
@@ -34,6 +39,9 @@ const device: PartialTranslation<typeof ru> = {
     blockedTitle: 'Tidak diizinkan masuk',
     blockedText: 'Speaker tidak menjawab sampai Anda mengizinkannya masuk lagi.',
     letAgain: 'Izinkan masuk lagi',
+    voicePast: 'Suara speaker tidak lewat DuoWave',
+    keyRefused: 'Speaker tidak menerima hub ini',
+    hubUnreached: 'Speaker tidak bisa menjangkau hub',
     hubAwayTitle: 'Hub offline',
 
     lineAsleep: (name) => `${name} tidur`,
@@ -248,7 +256,7 @@ const device: PartialTranslation<typeof ru> = {
     mainTitle: 'Perangkat mana yang utama',
     mainLead: 'Hub memimpin percakapan dan menyimpan karakter, ingatan, dan aplikasi. Yang lain membantunya.',
     mainMove: 'Jadikan hub',
-    mainNoCopy: 'Speaker dengan salinan rumah dijadikan hub di sini. Komputer dijadikan hub di jendelanya sendiri: ketuk di “Perangkat” dan cari “Jadikan hub”.',
+    mainNoCopy: 'Speaker yang punya salinan rumah dijadikan hub di sini. Komputer dijadikan hub di jendelanya sendiri: ketuk di “Perangkat”, buka “Lainnya”, lalu cari “Jadikan hub”.',
     mainHere: 'hub',
 
     addSpeaker: 'Tambah speaker',
@@ -267,7 +275,7 @@ const device: PartialTranslation<typeof ru> = {
     changeVoice: 'Suara speaker pergi ke rumah Anda',
     changeVoiceSub: 'Musik dan rumah pintar tetap di speaker',
     changeBack: 'Bisa dibatalkan dengan satu tombol',
-    changeBackSub: 'Di jendela speaker, “Zona berbahaya”',
+    changeBackSub: 'Di jendela speaker, buka “Lainnya”, lalu “Zona berbahaya”',
     rootPassword: 'Kata sandi root',
     rootPasswordNote: 'Hanya diperlukan jika speaker memintanya.',
     progress: 'Kemajuan',

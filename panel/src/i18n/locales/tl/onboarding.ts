@@ -129,7 +129,7 @@ const tl: PartialTranslation<typeof ru> = {
     helperStays: 'Sa Speaker mananatili ang alaala, mga character, app at mga setting, pag-aari ng buong Home. Kung matulog ang computer, patuloy ang gagana ang Speaker.',
     helperPassword: (name: string) => `Password ng Panel ng Speaker na “${name}”`,
     helperPasswordHint: 'ang itinakda mo sa Speaker',
-    helperLinkNote: 'Nag-uusap ang computer at ang Speaker lamang sa loob ng home network mo. Para mag-disconnect, pumunta sa “Mga Setting” → “Home” → “Mga Device”.',
+    helperLinkNote: 'Nag-uusap ang computer at ang Speaker lamang sa loob ng home network mo. Para mag-disconnect, pumunta sa “Mga Setting” → “Mga Device”.',
     helperYes: 'Sumali sa Home',
     helperNo: 'Hindi, bagong Home ito',
     // A code instead of the panel password (stages 2–3 of the home-setup-flow plan)
@@ -194,7 +194,7 @@ const tl: PartialTranslation<typeof ru> = {
     statusKeepNote: 'Hayaan na lang: magiging abo ang hanay at hindi na hahawak sa card sa Desk',
     statusKept: 'hininga lang',
     statusKeepUndo: 'I-undo',
-    statusFirewallThere: 'Sa Turbo computer: Settings → This computer → “Payagan sa firewall”.',
+    statusFirewallThere: 'Sa Turbo computer, buksan ang “Home” at pindutin ang “Payagan sa firewall”.',
     statusWindowsVoice:
         "Pwede mo itong hayaan: sa Boses ng Speaker sasagot. Para ibalik ang Boses ng character, i-off ang Smart App Control: Windows Security → App & browser control → Smart App Control. Humihina ang proteksyon ng Windows laban sa hindi kilalang program, kaya desisyon mo ito.",
     statusWindowsVoiceThere:

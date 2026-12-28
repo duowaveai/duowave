@@ -167,8 +167,7 @@ const de: PartialTranslation<typeof ru> = {
     settings: 'Einstellungen',
     settingsOnPcMini: 'Der Hub läuft auf dem Computer, und die Einstellungen liegen dort auch.',
     settingsOnStationMini: 'Die Einstellungen liegen auf dem Lautsprecher und ändern sich ohne den Computer. Der Computer bearbeitet sie in seinen Fenstern und hält Kopien.',
-    cloudAssumed:
-        'Das Diagramm zeigt die Cloud so, als wären die Schlüssel verbunden. Sie funktioniert, sobald Sie Cloud-Hören und Cloud-Stimme auf der Seite „Stimme und Hören“ verbinden.',
+    cloudAssumed: 'Das Schema zeigt die Cloud so, als wären die Schlüssel schon verbunden. Sie funktioniert, sobald Sie das Cloud-Hören auf der Seite „Gespräch“ und eine Cloud-Stimme auf der Seite „Deevi“ verbinden.',
     whoSection: 'Wer was macht',
     whatWillBe: 'Was passieren wird',
     link: 'Verbindung',

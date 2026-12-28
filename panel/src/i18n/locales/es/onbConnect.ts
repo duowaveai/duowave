@@ -97,7 +97,7 @@ const es: PartialTranslation<typeof ru> = {
     planNow: 'ahora',
     planThen: 'pasará a ser',
     backTitle: 'Cómo dejarlo como estaba',
-    backPanel: 'En el panel: «Ajustes» → «Altavoz» → «Dejar el altavoz como estaba». El altavoz se reinicia y vuelve a su estado de fábrica.',
+    backPanel: 'En el panel: «Ajustes» → «Dispositivos», la ventana del altavoz, «Quién responde» → «Altavoz». Volverá a responder como de fábrica.',
     backCommand: 'Sin el panel — un comando desde cualquier ordenador:',
     aloneCommand: 'También puedes sin ordenador. Entra al altavoz por SSH y escribe allí esta línea. El altavoz descarga DuoWave solo y pide «sí».',
     panelMoves: 'El panel se muda con DuoWave:',
@@ -187,7 +187,7 @@ const es: PartialTranslation<typeof ru> = {
         'La clave se guardará en el altavoz. Su SSH está abierto sin contraseña ahora mismo — si a tu red se conectan dispositivos ajenos, ciérralo con la wiki antes de escribir la clave.',
     noteLocal:
         'El modelo en el ordenador responde mientras esté encendido. Si se duerme, el altavoz usa el modelo de nube de respaldo si hay uno; si no, responde el altavoz.',
-    noteDefault: 'Sin modelo, en «Altavoz + tu IA» el altavoz responde a todo, así nada se rompe. Puedes conectar uno después: «Ajustes» → «Modelo».',
+    noteDefault: 'Sin modelo, en «Altavoz + tu IA» el altavoz responde a todo, así nada se rompe. Puedes conectar uno después: «Ajustes» → «Pensamiento».',
     noModel: 'Por ahora no cambia nada, DuoWave está conectado. Activa tu IA cuando quieras en el inicio: «Altavoz + tu IA».',
     keyLabel: 'Clave',
     keyPlaceholder: 'Pega la clave: sk-…, AQVN…',

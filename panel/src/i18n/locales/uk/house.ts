@@ -25,7 +25,7 @@ const words: PartialTranslation<typeof ru> = {
     availableVersion: 'Доступна версія ',
     noFeed: 'Стрічку випусків не задано: DuoWave не перевіряє оновлення.',
     checking: 'Перевіряю, чи немає нової версії…',
-    noNewVersions: (ago) => `Нових версій немає · перевірено ${ago}`,
+    noNewVersions: (ago: string) => `Нових версій немає, перевірено ${ago}`,
     notChecked: 'Ще не перевіряв.',
     installing: 'Установлюється. DuoWave перезапуститься й повернеться за кілька секунд.',
     trialTrying: (version, until) =>

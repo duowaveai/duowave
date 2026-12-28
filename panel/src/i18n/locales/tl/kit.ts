@@ -14,6 +14,9 @@ const tl: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => (n === 1 ? 'naghihintay sa iyo' : 'naghihintay sa iyo'),
     runningWords: (n: number) => `${n} tumatakbo`,
+    // «Дополнительно» (kit/more.tsx): the fold at the bottom of a page or a window
+    fold: 'Higit pa',
+    foldChanged: (n: number) => `Binago: ${n}`,
     backTo: (label: string) => `Bumalik: ${label}`,
     close: 'Isara',
     more: 'Pa',

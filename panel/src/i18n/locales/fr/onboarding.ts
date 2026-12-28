@@ -129,7 +129,7 @@ const fr: PartialTranslation<typeof ru> = {
     helperStays: 'Mémoire, personnages, applications et paramètres restent sur l’enceinte, partagés par toute la maison. Si l’ordinateur se met en veille, l’enceinte continue de fonctionner.',
     helperPassword: (name: string) => `Mot de passe du tableau de bord de l’enceinte « ${name} »`,
     helperPasswordHint: 'celui que vous avez défini sur l’enceinte',
-    helperLinkNote: 'L’ordinateur et l’enceinte ne communiquent que dans votre réseau domestique. Pour déconnecter, allez dans « Paramètres » → « Maison » → « Appareils ».',
+    helperLinkNote: 'L’ordinateur et l’enceinte ne communiquent que dans votre réseau domestique. Pour déconnecter, allez dans « Paramètres » → « Appareils ».',
     helperYes: 'Rejoindre la maison',
     helperNo: 'Non, c’est une nouvelle maison',
     // A code instead of the panel password (stages 2–3 of the home-setup-flow plan)
@@ -194,7 +194,7 @@ const fr: PartialTranslation<typeof ru> = {
     statusKeepNote: 'Laisser tel quel : la ligne devient grise et ne garde plus la carte sur le Desk',
     statusKept: 'laissé tel quel',
     statusKeepUndo: 'Annuler',
-    statusFirewallThere: 'Sur l’ordinateur Turbo : Paramètres → Cet ordinateur → « Autoriser dans le pare-feu ».',
+    statusFirewallThere: 'Sur l’ordinateur Turbo, ouvrez « Maison » et appuyez sur « Autoriser dans le pare-feu ».',
     statusWindowsVoice:
         "Vous pouvez laisser tel quel : les réponses utilisent la voix de l’enceinte. Pour rendre sa voix au personnage, désactivez Smart App Control : Sécurité Windows → Contrôle des applications et du navigateur → Smart App Control. Cela affaiblit la protection de Windows contre les programmes inconnus, c’est à vous de décider.",
     statusWindowsVoiceThere:

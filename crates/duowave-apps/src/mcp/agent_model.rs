@@ -1790,8 +1790,9 @@ mod tests {
             0 => vec![spoken("Дневной лимит DuoWave исчерпан.", "DuoWave: HTTP 429: day_limit (Day)")],
             1 => vec![spoken("Лимит ChatGPT до вечера.", "ChatGPT: paused (Plan until 2026-11-30T18:00:00+00:00)")],
             2 => vec![Err(anyhow::anyhow!("HTTP 400: {{\"error\":{{\"message\":\"prompt is too long\"}}}}"))],
-            3 => vec![Err(anyhow::anyhow!("HTTP 401: the key sk-test-secret-0001 is wrong"))],
-            4 => vec![Err(crate::dialog::llm::interrupted("cannot reach https://api.example.com: refused"))],
+            3 => vec![Err(anyhow::anyhow!("HTTP 500: the key sk-test-secret-0001 is wrong"))],
+            4 => vec![Err(anyhow::anyhow!("HTTP 401: the key sk-test-secret-0001 is wrong"))],
+            5 => vec![Err(crate::dialog::llm::interrupted("cannot reach https://api.example.com: refused"))],
             _ => vec![Ok(LlmEvent::Text("Нач".into())), Err(anyhow::anyhow!("the answer broke off"))],
         }));
         let stand = stand(brain(fast, quiet()));
@@ -1802,6 +1803,7 @@ mod tests {
             (StatusCode::TOO_MANY_REQUESTS, "rate_limit_exceeded", "Лимит ChatGPT до вечера."),
             (StatusCode::BAD_REQUEST, "invalid_request", "prompt is too long"),
             (StatusCode::BAD_GATEWAY, "upstream_error", "is wrong"),
+            (StatusCode::SERVICE_UNAVAILABLE, "model_unavailable", "Сервис openrouter не принял ключ."),
             (StatusCode::BAD_GATEWAY, "upstream_error", "cannot reach"),
         ] {
             let (got, text) = chat(&stand, ask.clone()).await;

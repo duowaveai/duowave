@@ -41,9 +41,9 @@ const words: PartialTranslation<typeof ru> = {
     stepVerifying: 'Dosyalar denetleniyor',
     stepTrying: 'Modelin ekran kartında yanıt verdiği denetleniyor',
     downloadNote: (model: string, size: string) =>
-        `Yalnızca ${model} ve onun ortamı iner, ${size}. Duyma, ses ve düşünme, DuoWave'de zaten seçili olanlardır. Model çalışırken yaklaşık 2,5 GB bellek kaplar; komut gelmeyince uykuya dalar, ne zaman uyuyacağı aşağıda seçilir.`,
+        `Yalnızca ${model} ve ortamı indirilir, ${size}. Duyma, ses ve düşünme için DuoWave’de zaten seçili olanlar kullanılır. Model çalışırken yaklaşık 2,5 GB RAM kaplar. Komut gelmeyince uyur, ne zaman uyuyacağını sonra “Daha fazla” bölümünde seçersiniz.`,
     downloadCardNote: (model: string, size: string) =>
-        `Yalnızca ${model} ve onun ortamı iner, ${size}. Duyma, ses ve düşünme, DuoWave'de zaten seçili olanlardır. Model ekran kartında çalışır ve onun belleğini kaplar; komut gelmeyince uykuya dalar, ne zaman uyuyacağı aşağıda seçilir.`,
+        `Yalnızca ${model} ve ortamı indirilir, ${size}. Duyma, ses ve düşünme için DuoWave’de zaten seçili olanlar kullanılır. Model ekran kartında çalışır ve onun belleğini kaplar. Komut gelmeyince uyur, ne zaman uyuyacağını sonra “Daha fazla” bölümünde seçersiniz.`,
     machine: (chip: string, memory: number) => `${chip}, ${memory} GB bellek`,
     machineChip: 'Mac',
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB ekran kartı belleği, ${memory} GB bellek`,
@@ -81,18 +81,14 @@ const words: PartialTranslation<typeof ru> = {
     permissionHint: "Sistem sormadıysa, açılan Sistem Ayarları'nda DuoWave'i açın. Ekran Kaydı yalnızca DuoWave yeniden başladıktan sonra çalışabilir.",
 
     // Shared with DuoWave
-    sharedSection: 'DuoWave ile ortak',
     thinkingTitle: 'Ekran için düşünme',
-    thinkingNone: 'Model seçilmedi: «Model» bölümünden birini seçin.',
+    thinkingNone: 'Model seçilmedi. “Düşünme” sayfasında birini seçin.',
     online: 'internet üzerinden',
     noPictures: 'Bu model resimleri görmez. Ekran kontrolü için gören bir model gerekir.',
-    hearingVoice: 'Duyma ve yanıt sesi',
-    hearingVoiceSub: '«Ses ve duyma» bölümündekiyle aynı.',
     open: 'Aç',
 
     // How to call it
     callSection: 'Nasıl çağrılır',
-    keyTitle: 'Kendi tuşu',
     keySub: 'Basılı tutun ve konuşun: cümle hemen ekrana komut olur.',
     keyChange: 'Değiştir',
     keyTaken: 'Bu tuşu başka bir program kullanıyor: başka birini seçin.',
@@ -115,7 +111,6 @@ const words: PartialTranslation<typeof ru> = {
     commandTryHint: 'Gerçek ekranda tek adım: modelin neye basacağı ekranda işaretlenir, hiçbir şeye basılmaz',
 
     // Safety
-    safetySection: 'Güvenlik',
     mayTitle: 'Ekranda ne yapılabilir',
     maySub: 'Gönderme, satın alma veya silme: yalnızca siz onaylarsanız.',
     lastShotTitle: 'Son ekran görüntüsü',
@@ -166,7 +161,6 @@ const words: PartialTranslation<typeof ru> = {
     keyNeedsModifierPc: 'Ctrl, Alt veya Win içeren bir kombinasyon gerekir.',
     keyUnknown: 'Bu tuş alınamaz.',
     keyDefault: (label: string) => `Önceki gibi: ${label}`,
-    keyHint: 'Konuşurken basılı tutun. Bıraktığınızda DuoWave başlar.',
 
     // The switch
     experimental: 'Deneysel özellik',
@@ -206,13 +200,11 @@ const words: PartialTranslation<typeof ru> = {
     setupDone: 'Bitti',
     setupLater: 'Sonra',
     cardOffSub: 'Ekranda ne yapılacağını söyleyin, DuoWave yapar: basar, yazar, kaydırır.',
-    cardEnable: 'Aç',
     cardLeft: (n: number) => `${n} ${steps(n)} kaldı`,
     cardContinue: 'Devam et',
     cardReadySub: (key: string) => `${key} tuşuna basın ve ne yapılacağını söyleyin. Ya da «Başlat»a basın.`,
     cardReadyNoKeySub: '«Başlat»a basın ve ne yapılacağını söyleyin.',
     cardStart: 'Başlat',
-    cardOff: 'Kapat',
     cardTrial: 'Beta',
     exampleStep1: 'Posta açılıyor',
     exampleStep2: '«Yeni İleti»ye basılıyor',

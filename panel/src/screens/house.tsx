@@ -7,13 +7,16 @@ import { useEffect, useState } from 'preact/hooks';
 import {  StationGatewayView, UpdateStatus, api, can, problemOf } from '../api';
 import { locale, tr } from '../i18n';
 import { Done } from '../kit/areas/set-home';
-import { Button, Note, Row, Section } from '../kit/parts';
+import { KRefresh } from '../kit/icons';
+import { Button, Note, Row, Section, Tile } from '../kit/parts';
 import { clock, timeAgo } from '../time';
 import { stationUpdatePressable, stationUpdateStep } from '../station-update';
 import { checkIsStale, setOwnUpdateStatus, setUpdateStatus } from '../updates';
 import { ask } from '../ui/confirm';
 import { byMode } from '../words';
 import { VIA } from '../via';
+
+const capital = (text: string): string => text.charAt(0).toLocaleUpperCase() + text.slice(1);
 
 /**
  * Обновления шлюза: какая версия стоит и что предлагает лента выпусков. Ставит обновление только тот, у кого есть
@@ -179,7 +182,7 @@ export function Updates({ title, own = false }: { title?: string; own?: boolean 
     const lead = !status.feed ? t.noFeed : checking ? t.checking : status.checkedAt ? t.noNewVersions(timeAgo(status.checkedAt)) : t.notChecked;
     const mayUpdate = can('system.update') && status.feed;
     return (
-        <Section title={title ?? t.updates} aside={t.version(status.current)}>
+        <Section title={offer ? (title ?? t.updates) : title} label={title ?? t.updates} aside={offer ? t.version(status.current) : undefined}>
             {offer?.critical && (
                 <Note tone="danger">
                     <p class="k-h3">{t.urgent}</p>
@@ -192,9 +195,25 @@ export function Updates({ title, own = false }: { title?: string; own?: boolean 
                 {offer ? (
                     <Row title={`${t.availableVersion}${offer.version}`} sub={offer.notes ? <span class="k-set-home-notes">{offer.notes}</span> : undefined} value={date ?? undefined} top={!!offer.notes} />
                 ) : (
-                    <Row title={lead} />
+                    /* Nothing new: one row with the version and «Проверить». */
+                    <Row
+                        icon={
+                            <Tile>
+                                <KRefresh size={16} />
+                            </Tile>
+                        }
+                        title={t.updates}
+                        sub={`${capital(t.version(status.current))}. ${lead}`}
+                        end={
+                            mayUpdate && !status.canInstall && !stationUpdatePressable(step) ? (
+                                <Button disabled={busy || status.installing} busy={busy} onClick={() => void check()}>
+                                    {t.check}
+                                </Button>
+                            ) : undefined
+                        }
+                    />
                 )}
-                {mayUpdate && (
+                {mayUpdate && (offer || status.canInstall || stationUpdatePressable(step)) && (
                     <div class="k-set-home-block">
                         <div class="k-set-home-actions">
                             {status.canInstall && (

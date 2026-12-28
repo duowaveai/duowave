@@ -206,7 +206,7 @@ const id: PartialTranslation<typeof ru> = {
     hopAliceAnswers: 'Speaker menjawab pertanyaan',
     whoDash: '—',
     whyNothingToAnswer: 'tak ada yang bisa menjawab',
-    noteChooseBrain: 'AI belum dipilih: pilih di “Pengaturan” → “Model”.',
+    noteChooseBrain: 'AI belum dipilih: pilih di “Pengaturan” → “Berpikir”.',
     whoAliceVoice: 'Suara speaker',
     whyAliceVoice: 'teksnya milik Anda, cloud speaker yang mengucapkannya',
     hopStationVoice: 'Jawaban terdengar dengan suara Anda dari speaker',

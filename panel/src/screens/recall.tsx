@@ -1,7 +1,8 @@
-// «Память» (docs/plans/one-interface.md, stage 6; `#/settings/memory`): what the characters remember about the home
-// (docs/plans/memory.md, «Управление памятью»), the pause and the night. Not drawn on the canvas: built from the kit by
-// the page shape of the drawn pages. On top: whether memory is on and the pause. Below, four parts: «Обзор», «Дом»,
-// «За ночь» (screens/sleep.tsx) and «Настройки». A person or a thing of the home and a night open as windows. To look
+// «Память» (docs/plans/settings-simple.md; `#/settings/memory`): what the characters remember about the home
+// (docs/plans/memory.md, «Управление памятью»). In sight: whether memory is on, the pause, what is new, everything
+// known and the wishes. In «Дополнительно»: the night (screens/sleep.tsx), how it remembers, how much is kept and what
+// the character sees. Everything known, the wishes and the nights are pages of their own behind their rows; a person or
+// a thing of the home and a night open as windows. To look
 // needs the right memory.view, to change memory.manage; both are the administrator's by default. Here also the
 // desk's widget and the line «Запомнено» under an answer (they keep the desk's look, decision 5 of the plan).
 // The file is named recall.tsx: memory.tsx is the card of the speaker's resources (its RAM and space).
@@ -35,7 +36,6 @@ import {
     RowGroup,
     SearchField,
     Section,
-    Segments,
     Select,
     SkeletonRows,
     Tile,
@@ -45,6 +45,7 @@ import { usePoll } from '../poll';
 import { useLinkedItem, usePanel } from '../shell/context';
 import { timeAgo } from '../time';
 import { ask } from '../ui/confirm';
+import { More } from '../kit/more';
 import { Sheet } from '../ui/sheet';
 import { ChoiceGroup, ChoiceRow } from '../kit/areas/set-home';
 import { WidgetSkeleton } from '../ui/widget';
@@ -134,8 +135,8 @@ function clock(iso: string): string {
 /** A character by its id: «alice» is the built-in one, «package:character» by the character's name. */
 function characterName(id: string | null, known?: { id: string; title: string }): string {
     if (!id) return '';
-    if (known && known.id === id) return known.title;
     if (id === 'alice') return assistant();
+    if (known && known.id === id) return known.title;
     const local = id.includes(':') ? (id.split(':').pop() ?? id) : id;
     return local.charAt(0).toUpperCase() + local.slice(1);
 }
@@ -194,7 +195,7 @@ function stateLine(overview: MemoryOverview | null): string {
     return [tr.recall.homeRecords(counts.home), tr.recall.aboutSize(size(bytes))].join(' · ');
 }
 
-/** The part of the page, the person or thing open and the night open, in the address: `#/settings/memory/<part>?e=<id>`, `…/night?n=<id>`. */
+/** The page shown, the person or thing open and the night open, in the address: `#/settings/memory/<page>?e=<id>`, `…/night?n=<id>`. */
 function useMemoryPlace(): {
     tab: MemoryTab;
     entity: string | null;
@@ -203,18 +204,25 @@ function useMemoryPlace(): {
     openNight: (id?: string) => void;
 } {
     const linked = useLinkedItem('character', 'memory');
-    const tab: MemoryTab =
-        linked.item === 'house' || linked.item === 'wishes' || linked.item === 'night' || linked.item === 'settings' ? linked.item : 'overview';
+    const tab: MemoryTab = linked.item === 'house' || linked.item === 'wishes' || linked.item === 'night' || linked.item === 'settings' ? linked.item : 'overview';
     return {
         tab,
         entity: linked.query.e || null,
         night: linked.query.n || null,
-        go: (next, entity) => linked.open(next, entity ? { e: entity } : {}),
+        go: (next, entity) => (next === 'overview' ? linked.close() : linked.open(next, entity ? { e: entity } : {})),
         openNight: (id) => linked.open('night', id ? { n: id } : {}),
     };
 }
 
-/** The page «Память» below its title: the switch and the pause, the four parts, and the windows. */
+/** What a page inside «Память» is called; the page itself has none. */
+export function memoryInner(item: string | null | undefined): { title: string; lead?: string } | null {
+    if (item === 'house') return { title: tr.setPages.known, lead: tr.setPages.knownSub };
+    if (item === 'wishes') return { title: tr.recall.tabWishes, lead: tr.recall.wishesLead };
+    if (item === 'night') return { title: tr.setPages.nights };
+    return null;
+}
+
+/** «Память» below its title: the page, or one of the pages behind its rows, with their windows. */
 export function MemoryScreen() {
     const panel = usePanel();
     const place = useMemoryPlace();
@@ -235,49 +243,61 @@ export function MemoryScreen() {
                     if (!signal.aborted) setError(problemOf(e));
                 }),
     });
-    const t = tr.recall;
+    if (place.tab === 'house')
+        return (
+            <>
+                <EntityList onOpen={(id) => place.go('house', id)} />
+                {place.entity && (
+                    <EntityWindow key={place.entity} id={place.entity} onClose={() => place.go('house')} onOpen={(id) => place.go('house', id)} />
+                )}
+            </>
+        );
+    if (place.tab === 'wishes') return <WishesTab />;
+    if (place.tab === 'night')
+        return <NightTab night={place.night} onOpen={(id) => place.openNight(id)} onBack={() => place.openNight()} onSettings={() => place.go('settings')} />;
     return (
         <>
-            {place.tab === 'overview' && <HowExample kind="memory" />}
+            <HowExample kind="memory" />
             <MemoryState overview={overview} error={error} onChanged={reread} />
-            <Segments<MemoryTab>
-                size="sm"
-                label={t.tabsLabel}
-                value={place.tab}
-                onChange={(tab) => place.go(tab)}
-                items={[
-                    { id: 'overview', label: t.tabOverview },
-                    { id: 'house', label: t.tabHouse },
-                    { id: 'wishes', label: t.tabWishes },
-                    { id: 'night', label: t.tabNight },
-                    { id: 'settings', label: t.tabSettings },
-                ]}
-            />
-            {place.tab === 'overview' && <OverviewTab overview={overview} onChanged={reread} onHouse={() => place.go('house')} />}
-            {place.tab === 'house' && (
-                <>
-                    <EntityList onOpen={(id) => place.go('house', id)} />
-                    {place.entity && (
-                        <EntityWindow
-                            key={place.entity}
-                            id={place.entity}
-                            onClose={() => place.go('house')}
-                            onOpen={(id) => place.go('house', id)}
-                        />
-                    )}
-                </>
-            )}
-            {place.tab === 'wishes' && <WishesTab />}
-            {place.tab === 'night' && (
-                <NightTab
-                    night={place.night}
-                    onOpen={(id) => place.openNight(id)}
-                    onBack={() => place.openNight()}
-                    onSettings={() => place.go('settings')}
+            {overview ? <RecentSection overview={overview} onChanged={reread} /> : <SkeletonRows rows={4} icon label={tr.recall.reading} />}
+            <Section group label={tr.setPages.known}>
+                <Row
+                    icon={<Tile><KHome size={16} /></Tile>}
+                    title={tr.setPages.known}
+                    sub={tr.setPages.knownKinds}
+                    value={overview ? <span class="k-num">{overview.counts.home}</span> : undefined}
+                    onClick={() => place.go('house')}
                 />
-            )}
-            {place.tab === 'settings' && <SettingsTab overview={overview} onChanged={reread} onNight={(id) => place.openNight(id)} />}
+                <WishesRow onOpen={() => place.go('wishes')} />
+            </Section>
+            <More id="memory" inside={tr.setPages.moreMemory} open={place.tab === 'settings'}>
+                <MemoryMore overview={overview} onChanged={reread} onNights={() => place.openNight()} onNight={(id) => place.openNight(id)} />
+            </More>
         </>
+    );
+}
+
+/** «Пожелания» as a row: how many there are, and the page behind it. */
+function WishesRow({ onOpen }: { onOpen: () => void }) {
+    const [count, setCount] = useState<number | null>(null);
+    useEffect(() => {
+        let alive = true;
+        api.memoryWishes().then(
+            (wishes) => alive && setCount(wishes.length),
+            () => undefined,
+        );
+        return () => {
+            alive = false;
+        };
+    }, []);
+    return (
+        <Row
+            icon={<Tile><KChat size={16} /></Tile>}
+            title={tr.recall.tabWishes}
+            sub={tr.setPages.wishesSub}
+            value={count === null ? undefined : <span class="k-num">{count}</span>}
+            onClick={onOpen}
+        />
     );
 }
 
@@ -407,68 +427,16 @@ function PauseMenu({ busy, onPick }: { busy: boolean; onPick: (span: MemoryPause
     );
 }
 
-/** «Обзор»: how much of what, «Новое», «Глазами персонажа», what leaves the home. */
-function OverviewTab({ overview, onChanged, onHouse }: { overview: MemoryOverview | null; onChanged: () => void; onHouse: () => void }) {
-    const t = tr.recall;
-    if (!overview) return <SkeletonRows rows={4} icon label={t.reading} />;
-    const { counts, bytes, limitBytes } = overview;
-    const share = Math.min(100, Math.round((bytes / Math.max(1, limitBytes)) * 1000) / 10);
-    return (
-        <>
-            <Section title={t.whatsInMemory} group>
-                <Row
-                    icon={
-                        <Tile>
-                            <KHome size={16} />
-                        </Tile>
-                    }
-                    title={t.statHome}
-                    sub={t.statHomeAbout}
-                    value={<span class="k-num">{counts.home}</span>}
-                />
-                <Row
-                    icon={
-                        <Tile>
-                            <KUser size={16} />
-                        </Tile>
-                    }
-                    title={t.statPersonal}
-                    sub={t.statPersonalAbout}
-                    value={<span class="k-num">{counts.personal}</span>}
-                />
-                <Row
-                    icon={
-                        <Tile>
-                            <KChat size={16} />
-                        </Tile>
-                    }
-                    title={t.statTalks}
-                    sub={t.statTalksAbout}
-                    value={<span class="k-num">{counts.episodes}</span>}
-                />
-                <div class="k-set-char-stack">
-                    <span class="k-set-char-line">
-                        <span class="k-row-t">{t.usedTitle}</span>
-                        <span class="k-row-value">{t.usedOf(size(bytes), size(limitBytes))}</span>
-                    </span>
-                    <Progress value={Math.max(share, bytes > 0 ? 1 : 0)} label={t.usedPercent(formatNumber(share))} />
-                </div>
-            </Section>
-            <RecentSection overview={overview} onChanged={onChanged} onHouse={onHouse} />
-            <EyesSection overview={overview} />
-            <Section title={t.outTitle}>
-                <Note>{t.outText}</Note>
-            </Section>
-        </>
-    );
-}
+/** «Новое» shows this many; «Показать все» opens the rest right there. */
+const NEW_SHOWN = 3;
 
 /** «Новое»: the latest records, what and who said it, where and when; each has «Отменить». */
-function RecentSection({ overview, onChanged, onHouse }: { overview: MemoryOverview; onChanged: () => void; onHouse: () => void }) {
+function RecentSection({ overview, onChanged }: { overview: MemoryOverview; onChanged: () => void }) {
     const t = tr.recall;
     const stationName = useStationName();
     const manage = can('memory.manage');
     const [problem, setProblem] = useState<string | null>(null);
+    const [all, setAll] = useState(false);
     const undo = (changeId: string) => {
         setProblem(null);
         api.undoMemoryChange(changeId)
@@ -479,16 +447,18 @@ function RecentSection({ overview, onChanged, onHouse }: { overview: MemoryOverv
         <Section
             title={t.newTitle}
             aside={
-                <button type="button" class="k-set-char-link" onClick={onHouse}>
-                    {t.wholeHouse}
-                </button>
+                overview.recent.length > NEW_SHOWN && !all ? (
+                    <button type="button" class="k-set-char-link" onClick={() => setAll(true)}>
+                        {tr.setPages.showAll(overview.recent.length)}
+                    </button>
+                ) : undefined
             }
         >
             {overview.recent.length === 0 ? (
                 <Note>{byMode(t.emptyStation, t.emptyComputer)}</Note>
             ) : (
                 <RowGroup>
-                    {overview.recent.map((item) => {
+                    {overview.recent.slice(0, all ? undefined : NEW_SHOWN).map((item) => {
                         const about =
                             item.layer === 'personal'
                                 ? t.personal(characterName(item.visibilityOwner))
@@ -530,7 +500,7 @@ function EyesSection({ overview }: { overview: MemoryOverview }) {
     const { eyes } = overview;
     const share = Math.min(100, Math.round((eyes.tokens / Math.max(1, eyes.maxTokens)) * 100));
     return (
-        <Section title={t.eyesTitle} aside={eyes.character.title}>
+        <Section title={t.eyesTitle} aside={characterName(eyes.character.id, eyes.character)}>
             <p class="k-sub k-set-char-hint">{t.eyesAbout}</p>
             {eyes.items.length === 0 ? (
                 <Note>{t.eyesEmpty}</Note>
@@ -1043,7 +1013,6 @@ function WishesTab() {
                 )
             }
         >
-            <p class="k-lead">{t.wishesLead}</p>
             {adding && (
                 <form class="k-set-char-form" onSubmit={add}>
                     <Input placeholder={t.wishPlaceholder} aria-label={t.wish} value={text} autoFocus onInput={(event) => setText(event.currentTarget.value)} />
@@ -1234,14 +1203,16 @@ function LinksGraph({ name, links, onOpen }: { name: string; links: MemoryLink[]
     );
 }
 
-/** «Настройки»: how memory records, the model it thinks with, the sleep and the reflection, how long it keeps. */
-function SettingsTab({
+/** «Дополнительно»: the night, how it remembers, how much is kept, what always stands in the prompt and what leaves the home. */
+function MemoryMore({
     overview,
     onChanged,
+    onNights,
     onNight,
 }: {
     overview: MemoryOverview | null;
     onChanged: () => void;
+    onNights: () => void;
     onNight: (id: string) => void;
 }) {
     const t = tr.recall;
@@ -1257,8 +1228,12 @@ function SettingsTab({
             .catch((e) => setProblem(problemOf(e)))
             .finally(() => setBusy(false));
     };
+    const share = overview ? Math.min(100, Math.round((overview.bytes / Math.max(1, overview.limitBytes)) * 1000) / 10) : 0;
     return (
         <>
+            <SleepSettings onNight={onNight}>
+                <Row title={tr.setPages.nights} sub={tr.setPages.nightsSub} onClick={onNights} />
+            </SleepSettings>
             <Section title={t.howTitle} group>
                 <Row
                     title={t.inPassing}
@@ -1281,13 +1256,24 @@ function SettingsTab({
                 </p>
             )}
             {!manage && <p class="k-small k-set-char-hint">{t.needRight}</p>}
-            <SleepSettings onNight={onNight} />
             <Section title={t.keepTitle} group>
-                <Row title={t.keepTalks} sub={t.keepTalksAbout} />
-                <Row title={t.keepSpace} sub={t.keepSpaceAbout(overview ? size(overview.limitBytes) : t.mb('8'))} />
+                <Row title={t.keepTalks} sub={t.keepTalksAbout} value={overview ? <span class="k-num">{overview.counts.episodes}</span> : undefined} />
+                <Row title={t.statPersonal} sub={t.statPersonalAbout} value={overview ? <span class="k-num">{overview.counts.personal}</span> : undefined} />
+                <div class="k-set-char-stack">
+                    <span class="k-set-char-line">
+                        <span class="k-row-t">{t.keepSpace}</span>
+                        {overview && <span class="k-row-value">{t.usedOf(size(overview.bytes), size(overview.limitBytes))}</span>}
+                    </span>
+                    {overview && <Progress value={Math.max(share, overview.bytes > 0 ? 1 : 0)} label={t.usedPercent(formatNumber(share))} />}
+                    <span class="k-row-s">{t.keepSpaceAbout(overview ? size(overview.limitBytes) : t.mb('8'))}</span>
+                </div>
                 <Row title={t.keepWho} sub={t.keepWhoAbout} />
             </Section>
-            <Note icon={<KLock size={16} />}>{t.voiceLock}</Note>
+            {overview && <EyesSection overview={overview} />}
+            <Section title={t.outTitle}>
+                <Note>{t.outText}</Note>
+                <Note icon={<KLock size={16} />}>{t.voiceLock}</Note>
+            </Section>
         </>
     );
 }

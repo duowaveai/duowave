@@ -20,7 +20,6 @@ use tokio_util::sync::CancellationToken;
 
 use crate::core::identity::permissions::STATION_SAY;
 use crate::platform::http::{ok, ApiError, ApiResult, Caller, Uses};
-use crate::settings::SettingsService;
 use crate::speech::speech_pipeline::UtteranceAudio;
 use crate::speech::SpeechService;
 
@@ -93,7 +92,6 @@ pub fn wav_pcm(bytes: &[u8]) -> Result<Vec<i16>, String> {
 /// The phrase recognized by «Слух», as the station's would be.
 pub async fn listen(
     Uses(speech): Uses<Arc<SpeechService>>,
-    Uses(settings): Uses<Arc<SettingsService>>,
     caller: Caller,
     Query(piece): Query<Piece>,
     body: Bytes,
@@ -108,13 +106,7 @@ pub async fn listen(
         return Err(ApiError::bad_request(crate::tr!(services::phrase_is_longer)));
     }
     if !speech.recognizes() {
-        // The page of «Слух» goes by the way the household talks (src/talk/input.rs).
-        let page = if crate::ear::input::on_computer(&settings) {
-            crate::tr!(services::microphone)
-        } else {
-            crate::tr!(services::speaker)
-        };
-        return Err(ApiError::new(StatusCode::CONFLICT, crate::tr!(services::hearing_is_off, page = page)));
+        return Err(ApiError::new(StatusCode::CONFLICT, crate::tr!(services::hearing_is_off)));
     }
     let audio = UtteranceAudio { pcm, from_ms: 0.0, to_ms: seconds * 1000.0, gain_db: 0.0 };
     let recognition = speech.recognize(&audio, &[], &CancellationToken::new()).await.map_err(|error| {

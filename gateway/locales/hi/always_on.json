@@ -97,7 +97,7 @@
   "name_what_to": "बताइए क्या हटाना है।",
   "decisions_read_decisions": "फ़ैसले पढ़े गए: {decisions}; सीखने के लिए कोई सुधार नहीं है।",
   "applied": "लागू हो गया",
-  "waits_for_accept": "सेटिंग्स → Sense में «स्वीकारें» का इंतज़ार है",
+  "waits_for_accept": "सेटिंग्स → सोच → समझ में «स्वीकारें» का इंतज़ार है",
   "decisions_read_decisions_examples": "फ़ैसले पढ़े गए: {decisions}। उदाहरण: Sense के लिए {sense}, विंडो के लिए {window}; थ्रेशोल्ड में बदलाव: {moved} — {state}।",
   "answer_itself": "ख़ुद जवाब देना",
   "new_task_for": "एजेंट के लिए नया काम",

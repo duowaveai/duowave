@@ -129,7 +129,7 @@ const en: Translation<typeof ru> = {
     helperStays: 'Memory, characters, apps and settings stay on the speaker, shared by the whole home. If the computer goes to sleep, the speaker keeps working.',
     helperPassword: (name: string) => `Panel password of the speaker “${name}”`,
     helperPasswordHint: 'the one you set on the speaker',
-    helperLinkNote: 'The computer and the speaker talk only inside your home network. To disconnect, go to “Settings” → “Home” → “Devices”.',
+    helperLinkNote: 'The computer and the speaker talk only inside your home network. To disconnect, go to “Settings” → “Devices”.',
     helperYes: 'Join the home',
     helperNo: 'No, this is a new home',
     // A code instead of the panel password (stages 2–3 of the home-setup-flow plan)
@@ -194,7 +194,7 @@ const en: Translation<typeof ru> = {
     statusKeepNote: 'Leave it as is: the row turns grey and no longer keeps the card on the desk',
     statusKept: 'left as is',
     statusKeepUndo: 'Undo',
-    statusFirewallThere: 'On the Turbo computer: Settings → This computer → “Allow in the firewall”.',
+    statusFirewallThere: 'On the Turbo computer, open “Home” and press “Allow in the firewall”.',
     statusWindowsVoice:
         "You can leave it as it is: answers use the speaker's voice. To bring the character's voice back, turn off Smart App Control: Windows Security → App & browser control → Smart App Control. This weakens Windows protection against unknown programs, so it is your call.",
     statusWindowsVoiceThere:

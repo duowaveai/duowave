@@ -135,7 +135,6 @@ const es: PartialTranslation<typeof ru> = {
     widgetQueuedRow: 'en la cola',
     // «Spending» (screens/spend.tsx): «Character» → “Thinking” → «Spending»
     spendTitle: 'Gasto',
-    spendBack: 'Modelo',
     spendRowSub: 'Cuánto fue a cada servicio',
     spendToday: (usd: string, tokens: string) => `hoy ${usd} · ${tokens}`,
     spendTodayNone: 'hoy no se llamó a ningún modelo',

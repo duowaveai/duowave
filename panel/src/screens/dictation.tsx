@@ -1,14 +1,14 @@
 // «Настройки» → «Диктовка» (docs/plans/dictation.md, Д6): dictation in any program, on this computer only. The page
 // shows only when the DuoWave app here gave its hands (voice/dictation.ts, `dictationShown`); everything on it goes to
-// this computer's own gateway, past the pass. In the board's order: the switch, the Accessibility line on a Mac, the
-// key, the language and what hears, the microphone, the sounds, the switches, «Попробовать» and «Последняя диктовка».
+// this computer's own gateway, past the pass. First what is missing (Accessibility on a Mac, a hearing that is not ready),
+// then the switch, the key, «Попробовать» and «Последняя диктовка». What hears, the microphone, the sounds and how the
+// text goes in are in «Дополнительно» (docs/plans/settings-simple.md).
 
-import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import {
     type DictationEvent,
-    type DictationHearingState,
+    type DictationKept,
     type DictationLast,
     type DictationSettings,
     type DictationView,
@@ -17,12 +17,11 @@ import {
     problemOf,
 } from '../api';
 import { formatNumber, tr } from '../i18n';
-import { KMic, KPlay, KShield, type KIcon, type KIconProps } from '../kit/icons';
+import { KCheck, KCopy, KMic, KPlay, KShield, type KIcon, type KIconProps } from '../kit/icons';
+import { More } from '../kit/more';
 import { Banner, Button, Chip, Chips, Note, Row, RowGroup, Section, Segments, Select, SkeletonRows, Tile, Toggle } from '../kit/parts';
-import { usePanel } from '../shell/context';
 import { timeAgo } from '../time';
 import { Sheet, WinSection } from '../ui/sheet';
-import { VIA } from '../via';
 import {
     dictationKeyLabel,
     endingLine,
@@ -46,11 +45,12 @@ import {
     tryNext,
 } from '../voice/dictation-model';
 import { freeDictationKey, keysClash } from '../voice/key-clash';
-import { keyLabel, setChoosingTalkKey, useTalkKeyChoice } from '../voice/talk-key';
+import { type TalkKey, keyLabel, setChoosingTalkKey, useTalkKeyChoice } from '../voice/talk-key';
 import { CloudSpeechWindow } from './cloud-speech';
 import { languageName } from './local-asr';
 import { HowExample } from './how-example';
-import { SetPage } from './set/page';
+import { DeafBanner, FeatureRow, HearingWindow, MicrophoneWindow, Picked, hearingName, hearsLine, micNow, own } from './set/feature';
+import { SetPage, pageTitle } from './set/page';
 import { KKeyboard } from './voice-icons';
 import { RadioRows } from './voice-input';
 import '../kit/areas/set-voice.css';
@@ -75,8 +75,6 @@ export const KDictation: KIcon = ({ size = 18, class: cls }: KIconProps) => (
     </svg>
 );
 
-/** «Микрофон»: «Автоматически» stands for none chosen. */
-const AUTO = '__auto';
 /** «Попробовать» readies the key for a test for two minutes (the gateway's TRY_FOR): again before they pass. */
 const ARM_EVERY_MS = 100_000;
 /** «Говорить» pressed and nothing began (a dictation went on already): the window is ready again. */
@@ -84,42 +82,35 @@ const START_FOR_MS = 5_000;
 /** While a new key is recorded the one set now rests; the gateway ends a pause after a minute: again before it does. */
 const PAUSE_EVERY_MS = 45_000;
 
-/** A button inside a row that is a choice: its press is not the row's. */
-const own =
-    (act: () => void) =>
-    (event: JSX.TargetedMouseEvent<HTMLButtonElement>): void => {
-        event.stopPropagation();
-        act();
-    };
-
-/** What hears with a choice now, or why not. */
-function hearsLine(state: DictationHearingState, where: 'home' | 'cloud'): string {
-    const t = tr.dictation;
-    if (state.ready) {
-        if (!state.model) return where === 'home' ? t.hearingHome : t.hearingCloud;
-        return where === 'home' ? t.hearsHome(state.model) : t.hearsCloud(state.model);
-    }
-    if (state.why === 'noHome') return t.whyNoHome;
-    if (state.why === 'notReady') return t.whyNotReady;
-    return t.whyNoCloud;
+/** Switched on over the talk key, dictation takes a spare combination and says which (owner, 19.12): the line for it, or
+ * null. The page's switch and the card's on «Возможности» are this one. */
+export async function switchDictation(on: boolean, view: DictationView, talk: TalkKey): Promise<string | null> {
+    const chosen = view.settings.key;
+    const free = on ? freeDictationKey(talk, chosen, view.os) : chosen;
+    const next = await saveDictation(free !== chosen ? { on, key: free } : { on });
+    return free !== chosen ? tr.dictation.keyMoved(keyLabel(talk), dictationKeyLabel(next.settings.key, next.os)) : null;
 }
 
-function micTags(microphone: DictationView['microphones'][number]): string | undefined {
-    const t = tr.dictation;
-    const tags: string[] = [];
-    if (microphone.builtIn) tags.push(t.micBuiltIn);
-    if (microphone.bluetooth) tags.push(t.micBluetooth);
-    if (microphone.default) tags.push(t.micSystem);
-    return tags.length ? tags.join(' · ') : undefined;
-}
+/** How many settings of the fold are not as they came (`Dictation::default` of the gateway). */
+const changedOf = (settings: DictationSettings, talk: boolean): number =>
+    [
+        settings.language,
+        talk && settings.hearing !== 'talk',
+        settings.microphone,
+        settings.sounds,
+        settings.muteWhileDictating,
+        !settings.pill,
+        !settings.commands,
+        settings.typing,
+    ].filter(Boolean).length;
 
 export function DictationSetPage() {
     const t = tr.dictation;
-    const panel = usePanel();
+    const s = tr.setFeatures;
     const view = useDictation();
     const [busy, setBusy] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
-    const [open, setOpen] = useState<'key' | 'try' | 'cloud' | null>(null);
+    const [open, setOpen] = useState<'key' | 'try' | 'hearing' | 'cloud' | 'microphone' | 'kept' | null>(null);
     const [household, setHousehold] = useState<string | null>(null);
     const [last, setLast] = useState<DictationLast | null | undefined>(undefined);
     const [copied, setCopied] = useState(false);
@@ -131,7 +122,12 @@ export function DictationSetPage() {
     // The test window hears the page's one stream.
     const tryHears = useRef<((event: DictationEvent) => void) | null>(null);
     const app = !!view?.app;
-    const untrusted = !!view && view.app && view.os === 'mac' && !view.trusted;
+    // What stands first on the page while dictation is on: no Accessibility on a Mac, a hearing that is not ready.
+    const on = app && !!view?.settings.on;
+    const untrusted = on && view?.os === 'mac' && !view.trusted;
+    const chosen = view?.settings.hearing;
+    const where = chosen === 'talk' ? view?.talk : chosen;
+    const deaf = on && view && where && !view[where].ready ? where : null;
 
     const readLast = (): void => void api.lastDictation().then(setLast, () => undefined);
     useEffect(() => {
@@ -157,12 +153,13 @@ export function DictationSetPage() {
         readLast,
     );
 
-    // The Accessibility line ticks by itself: the system's answer is read every 2 s while the line is there.
+    // The lines of what is missing go by themselves: the answer is read every 2 s while one is there.
+    const waits = untrusted || !!deaf;
     useEffect(() => {
-        if (!untrusted) return;
+        if (!waits) return;
         const timer = window.setInterval(() => void readDictation(), 2_000);
         return () => window.clearInterval(timer);
-    }, [untrusted]);
+    }, [waits]);
 
     useEffect(() => {
         if (!copied) return;
@@ -188,17 +185,22 @@ export function DictationSetPage() {
     const settings = view.settings;
     const os = view.os;
     const kind = view.keyKind ?? (keyParts(settings.key).side ? 'modifier' : 'combination');
-    const change = async (patch: Partial<DictationSettings>, what: string): Promise<void> => {
+    /** One change at a time: `what` is the row that waits. */
+    const run = async (what: string, work: () => Promise<unknown>): Promise<void> => {
         setBusy(what);
         setProblem(null);
         try {
-            const next = await saveDictation(patch);
-            if (patch.key && patch.on) setMoved(t.keyMoved(keyLabel(talk), dictationKeyLabel(next.settings.key, next.os)));
+            await work();
         } catch (error) {
             setProblem(problemOf(error));
         } finally {
             setBusy(null);
         }
+    };
+    const change = (patch: Partial<DictationSettings>, what: string): Promise<void> => run(what, () => saveDictation(patch));
+    const switchOn = (next: boolean): void => {
+        setMoved(null);
+        void run('on', async () => setMoved(await switchDictation(next, view, talk)));
     };
     const trust = async (settingsWindow: boolean): Promise<void> => {
         setProblem(null);
@@ -218,67 +220,22 @@ export function DictationSetPage() {
             setProblem(problemOf(error));
         }
     };
-    const kept = view.kept ?? [];
-    const recognizeKept = async (id: string): Promise<void> => {
-        setProblem(null);
-        try {
-            const answer = await api.recognizeKeptDictation(id);
-            if (!answer.waiting) setProblem(endingLine(answer.ending ?? 'not_ready', os === 'mac'));
-        } catch (error) {
-            setProblem(problemOf(error));
-        }
-        void readDictation();
-    };
-    const deleteKept = async (id: string): Promise<void> => {
-        setProblem(null);
-        try {
-            setDictationView(await api.deleteKeptDictation(id));
-        } catch (error) {
-            setProblem(problemOf(error));
-        }
-    };
-    // Switched on over the talk key, dictation takes a spare combination and says which (owner, 19.12).
-    const switchOn = (on: boolean): void => {
-        setMoved(null);
-        const free = on ? freeDictationKey(talk, settings.key, os) : settings.key;
-        void change(free !== settings.key ? { on, key: free } : { on }, 'on');
-    };
-    const toggle = (name: 'sounds' | 'muteWhileDictating' | 'pill' | 'commands' | 'typing', title: string, sub: string) => {
-        const flip = (on: boolean): void => {
+    const toggle = (name: 'muteWhileDictating' | 'pill' | 'commands' | 'typing', title: string, sub: string) => {
+        const flip = (next: boolean): void => {
             const patch: Partial<DictationSettings> = {};
-            patch[name] = on;
+            patch[name] = next;
             void change(patch, name);
         };
         return <Row title={title} sub={sub} end={<Toggle checked={settings[name]} label={title} busy={busy === name} onChange={flip} />} />;
     };
-    const microphones = view.microphones;
-    const missing = !!settings.microphone && !microphones.some((microphone) => microphone.id === settings.microphone);
+    const kept = view.kept ?? [];
+    const microphone = micNow(settings.microphone, view.microphones);
     const outputs = view.outputs ?? [];
     const outputMissing = !!settings.soundOutput && !outputs.some((output) => output.id === settings.soundOutput);
     const level = volume ?? settings.soundVolume;
 
     return (
         <SetPage id="dictation">
-            <HowExample kind="dictation" />
-            <Section group label={t.onTitle}>
-                <Row
-                    icon={
-                        <Tile>
-                            <KDictation size={16} />
-                        </Tile>
-                    }
-                    title={t.onTitle}
-                    sub={
-                        <>
-                            {t.onText}
-                            <span class="k-row-note">{tr.hub.sharedHearing}</span>
-                        </>
-                    }
-                    end={<Toggle checked={settings.on} label={t.onTitle} busy={busy === 'on'} onChange={switchOn} />}
-                />
-            </Section>
-            {moved && settings.on && <Note>{moved}</Note>}
-
             {untrusted && (
                 <div>
                     <Banner
@@ -298,14 +255,25 @@ export function DictationSetPage() {
                     {asked && <p class="k-set-voice-note">{t.trustHint}</p>}
                 </div>
             )}
+            {deaf && <DeafBanner state={view[deaf]} where={deaf} onCloud={deaf === 'cloud' && chosen === 'cloud' ? () => setOpen('cloud') : undefined} />}
+            {view.keyProblem && <Note tone="danger">{t.keyProblem(view.keyProblem)}</Note>}
 
-            <Section title={t.keySection} group>
+            <HowExample kind="dictation" />
+            <RowGroup label={pageTitle('dictation')}>
+                <FeatureRow
+                    icon={<KDictation size={16} />}
+                    title={pageTitle('dictation')}
+                    size={tr.hub.sharedHearing}
+                    on={settings.on}
+                    busy={busy === 'on'}
+                    onChange={switchOn}
+                />
                 <div class="k-row k-set-voice-wrap">
                     <Tile>
                         <KKeyboard size={16} />
                     </Tile>
                     <span class="k-row-main">
-                        <span class="k-row-t">{t.keyTitle}</span>
+                        <span class="k-row-t">{t.keySection}</span>
                         <span class="k-row-s">{kind === 'modifier' ? t.keyHoldTwice : t.keyHoldOnce}</span>
                     </span>
                     <span class="k-row-end">
@@ -315,150 +283,112 @@ export function DictationSetPage() {
                         </Button>
                     </span>
                 </div>
-            </Section>
-            {view.keyProblem && <Note tone="danger">{t.keyProblem(view.keyProblem)}</Note>}
-
-            <Section title={t.hearingSection} group>
-                <div class="k-row k-set-voice-wrap">
-                    <span class="k-row-main">
-                        <span class="k-row-t">{t.languageTitle}</span>
-                        <span class="k-row-s">{t.languageSub}</span>
-                    </span>
-                    <span class="k-row-end">
-                        <Select
-                            aria-label={t.languageTitle}
-                            value={settings.language ?? ''}
-                            disabled={busy === 'language'}
-                            onChange={(event) =>
-                                void change({ language: (event.currentTarget as HTMLSelectElement).value || null }, 'language')
-                            }
-                        >
-                            <option value="">{household ? t.languageHome(languageName(household)) : t.languageHomeUnknown}</option>
-                            {DICTATION_LANGUAGES.map((code) => (
-                                <option key={code} value={code}>
-                                    {languageName(code)}
-                                </option>
-                            ))}
-                        </Select>
-                    </span>
-                </div>
-            </Section>
-
-            <Section title={t.hearingTitle}>
-                <RadioRows
-                    label={t.hearingTitle}
-                    value={settings.hearing}
-                    disabled={busy === 'hearing'}
-                    onPick={(hearing) => void change({ hearing }, 'hearing')}
-                    items={[
-                        // «Как в разговоре» first: one choice for talk and dictation (owner 19.12, variant Б).
-                        ...(view.talk
-                            ? [
-                                  {
-                                      id: 'talk' as const,
-                                      title:
-                                          view.talk === 'cloud' ? (
-                                              <span class="k-set-voice-pair">
-                                                  {t.hearingTalk} <Chip tone="warn">{t.hearingCloudChip}</Chip>
-                                              </span>
-                                          ) : (
-                                              t.hearingTalk
-                                          ),
-                                      sub: view[view.talk].ready ? t.hearingTalkSub(view.talk === 'cloud') : hearsLine(view[view.talk], view.talk),
-                                      under: VIA ? undefined : (
-                                          <div class="k-set-voice-under is-inner">
-                                              <div>
-                                                  <Button size="sm" onClick={own(() => panel.go('settings', 'voice'))}>
-                                                      {t.openHearing}
-                                                  </Button>
-                                              </div>
-                                          </div>
-                                      ),
-                                  },
-                              ]
-                            : []),
-                        {
-                            id: 'home',
-                            title: t.hearingHome,
-                            sub: hearsLine(view.home, 'home'),
-                            // Through the pass «Голос и слух» is the other device's: no way there from here.
-                            under:
-                                !view.home.ready && !VIA ? (
-                                    <div class="k-set-voice-under is-inner">
-                                        <div>
-                                            <Button size="sm" onClick={own(() => panel.go('settings', 'voice'))}>
-                                                {t.openHearing}
-                                            </Button>
-                                        </div>
-                                    </div>
-                                ) : undefined,
-                        },
-                        {
-                            id: 'cloud',
-                            title: (
-                                <span class="k-set-voice-pair">
-                                    {t.hearingCloud} <Chip tone="warn">{t.hearingCloudChip}</Chip>
-                                </span>
-                            ),
-                            sub: hearsLine(view.cloud, 'cloud'),
-                            under:
-                                !view.cloud.ready && !VIA ? (
-                                    <div class="k-set-voice-under is-inner">
-                                        <div>
-                                            <Button size="sm" onClick={own(() => setOpen('cloud'))}>
-                                                {t.setUpCloud}
-                                            </Button>
-                                        </div>
-                                    </div>
-                                ) : undefined,
-                        },
-                    ]}
+                <Row
+                    icon={
+                        <Tile>
+                            <KPlay size={16} />
+                        </Tile>
+                    }
+                    title={t.trySection}
+                    sub={t.tryRowSub}
+                    onClick={() => setOpen('try')}
                 />
-                <p class="k-set-voice-note">{t.neverFallsBack}</p>
-            </Section>
+            </RowGroup>
+            {moved && settings.on && <Note>{moved}</Note>}
 
-            <Section title={t.micTitle}>
-                <RadioRows
-                    label={t.micTitle}
-                    value={settings.microphone ? (missing ? null : settings.microphone) : AUTO}
-                    disabled={busy === 'microphone'}
-                    onPick={(id) => void change({ microphone: id === AUTO ? null : id }, 'microphone')}
-                    items={[
-                        { id: AUTO, title: t.micAuto, sub: t.micAutoSub },
-                        ...microphones.map((microphone) => ({ id: microphone.id, title: microphone.name, sub: micTags(microphone) })),
-                    ]}
-                />
-                {missing && <p class="k-set-voice-note is-warn">{t.micMissing}</p>}
-            </Section>
-
-            <Section title={t.soundsSection} group>
-                {toggle('sounds', t.sounds, t.soundsSub)}
-                {settings.sounds && (
+            <Section title={t.lastSection}>
+                {last ? (
                     <>
-                        <div class="k-row k-set-voice-wrap">
-                            <span class="k-row-main">
-                                <span class="k-row-t">{t.soundVolume}</span>
-                                <span class="k-row-s">{t.soundVolumeOf(level)}</span>
-                            </span>
-                            <span class="k-row-end">
-                                <input
-                                    type="range"
-                                    class="k-set-dict-volume"
-                                    min={0}
-                                    max={100}
-                                    step={5}
-                                    value={level}
-                                    aria-label={t.soundVolume}
-                                    aria-valuetext={t.soundVolumeOf(level)}
-                                    disabled={busy === 'soundVolume'}
-                                    onInput={(event) => setVolume(Number((event.currentTarget as HTMLInputElement).value))}
-                                    onChange={(event) => {
-                                        const soundVolume = Number((event.currentTarget as HTMLInputElement).value);
-                                        void change({ soundVolume }, 'soundVolume').then(() => setVolume(null));
-                                    }}
-                                />
-                            </span>
-                        </div>
+                        <RowGroup>
+                            <div class="k-row is-top k-set-voice-wrap">
+                                <span class="k-row-main">
+                                    <span class="k-set-dict-text">{last.text}</span>
+                                    <span class="k-row-s">{t.lastMeta(timeAgo(last.at), last.words)}</span>
+                                </span>
+                                <span class="k-row-end">
+                                    <Button size="sm" icon={copied ? <KCheck size={16} /> : <KCopy size={16} />} onClick={() => void copy()}>
+                                        {copied ? t.lastCopied : t.lastCopy}
+                                    </Button>
+                                </span>
+                            </div>
+                        </RowGroup>
+                        <p class="k-set-voice-note">{t.lastKept}</p>
+                    </>
+                ) : (
+                    last === null && <p class="k-set-voice-note">{t.lastNone}</p>
+                )}
+            </Section>
+
+            {problem && <Note tone="danger">{problem}</Note>}
+            <More id="dictation" inside={s.moreDictation} changed={changedOf(settings, !!view.talk)}>
+                <Section title={s.hearing} group>
+                    <div class="k-row k-set-voice-wrap">
+                        <span class="k-row-main">
+                            <span class="k-row-t">{t.languageTitle}</span>
+                            <span class="k-row-s">{t.languageSub}</span>
+                        </span>
+                        <span class="k-row-end">
+                            <Select
+                                aria-label={t.languageTitle}
+                                value={settings.language ?? ''}
+                                disabled={busy === 'language'}
+                                onChange={(event) => void change({ language: (event.currentTarget as HTMLSelectElement).value || null }, 'language')}
+                            >
+                                <option value="">{household ? t.languageHome(languageName(household)) : t.languageHomeUnknown}</option>
+                                {DICTATION_LANGUAGES.map((code) => (
+                                    <option key={code} value={code}>
+                                        {languageName(code)}
+                                    </option>
+                                ))}
+                            </Select>
+                        </span>
+                    </div>
+                    <Row
+                        title={t.hearingTitle}
+                        sub={where && hearsLine(view[where], where)}
+                        value={<Picked>{hearingName(settings.hearing)}</Picked>}
+                        onClick={() => setOpen('hearing')}
+                    />
+                    <Row
+                        title={t.micTitle}
+                        sub={microphone.missing && <span class="k-row-s is-warn">{t.micMissing}</span>}
+                        value={<Picked>{microphone.name}</Picked>}
+                        onClick={() => setOpen('microphone')}
+                    />
+                </Section>
+
+                <Section title={s.sound} group>
+                    <div class="k-row k-set-voice-wrap">
+                        <span class="k-row-main">
+                            <span class="k-row-t">{t.sounds}</span>
+                            <span class="k-row-s">{t.soundsSub}</span>
+                        </span>
+                        <span class="k-row-end">
+                            {settings.sounds && (
+                                <>
+                                    <span class="k-row-value">{t.soundVolumeOf(level)}</span>
+                                    <input
+                                        type="range"
+                                        class="k-set-dict-volume"
+                                        min={0}
+                                        max={100}
+                                        step={5}
+                                        value={level}
+                                        aria-label={t.soundVolume}
+                                        aria-valuetext={t.soundVolumeOf(level)}
+                                        disabled={busy === 'soundVolume'}
+                                        onInput={(event) => setVolume(Number((event.currentTarget as HTMLInputElement).value))}
+                                        onChange={(event) => {
+                                            const soundVolume = Number((event.currentTarget as HTMLInputElement).value);
+                                            void change({ soundVolume }, 'soundVolume').then(() => setVolume(null));
+                                        }}
+                                    />
+                                </>
+                            )}
+                            <Toggle checked={settings.sounds} label={t.sounds} busy={busy === 'sounds'} onChange={(sounds) => void change({ sounds }, 'sounds')} />
+                        </span>
+                    </div>
+                    {settings.sounds && (
                         <div class="k-row k-set-voice-wrap">
                             <span class="k-row-main">
                                 <span class="k-row-t">{t.soundOutput}</span>
@@ -469,12 +399,7 @@ export function DictationSetPage() {
                                     aria-label={t.soundOutput}
                                     value={outputMissing ? '' : (settings.soundOutput ?? '')}
                                     disabled={busy === 'soundOutput'}
-                                    onChange={(event) =>
-                                        void change(
-                                            { soundOutput: (event.currentTarget as HTMLSelectElement).value || null },
-                                            'soundOutput',
-                                        )
-                                    }
+                                    onChange={(event) => void change({ soundOutput: (event.currentTarget as HTMLSelectElement).value || null }, 'soundOutput')}
                                 >
                                     <option value="">{t.soundOutputSystem}</option>
                                     {outputs.map((output) => (
@@ -485,77 +410,20 @@ export function DictationSetPage() {
                                 </Select>
                             </span>
                         </div>
-                    </>
-                )}
-                {toggle('muteWhileDictating', t.mute, t.muteSub)}
-            </Section>
-
-            <Section title={t.optionsSection} group>
-                {toggle('pill', t.pill, t.pillSub)}
-                {toggle('commands', t.commands, t.commandsSub)}
-                {toggle('typing', t.typing, t.typingSub)}
-            </Section>
-
-            <Section title={t.trySection} group>
-                <Row
-                    icon={
-                        <Tile>
-                            <KPlay size={16} />
-                        </Tile>
-                    }
-                    title={t.tryRow}
-                    sub={t.tryRowSub}
-                    onClick={() => setOpen('try')}
-                />
-            </Section>
-
-            {kept.length > 0 && (
-                <Section title={t.keptSection}>
-                    <RowGroup>
-                        {kept.map((sound) => (
-                            <div key={sound.id} class="k-row k-set-voice-wrap">
-                                <span class="k-row-main">
-                                    <span class="k-row-t">{t.keptLength(clockOf(sound.seconds * 1000))}</span>
-                                    <span class="k-row-s">{timeAgo(sound.at)}</span>
-                                </span>
-                                <span class="k-row-end">
-                                    <Button size="sm" kind="dark" busy={sound.busy} onClick={() => void recognizeKept(sound.id)}>
-                                        {sound.busy ? t.keptBusy : t.keptAgain}
-                                    </Button>
-                                    <Button size="sm" disabled={sound.busy} onClick={() => void deleteKept(sound.id)}>
-                                        {t.keptDelete}
-                                    </Button>
-                                </span>
-                            </div>
-                        ))}
-                    </RowGroup>
-                    <p class="k-set-voice-note">{t.keptNote}</p>
+                    )}
+                    {toggle('muteWhileDictating', t.mute, t.muteSub)}
                 </Section>
-            )}
 
-            <Section title={t.lastSection}>
-                {last ? (
+                <Section title={s.input}>
                     <RowGroup>
-                        <div class="k-row is-top k-set-voice-wrap">
-                            <span class="k-row-main">
-                                <span class="k-set-dict-text">{last.text}</span>
-                                <span class="k-row-s">{t.lastMeta(timeAgo(last.at), last.words)}</span>
-                            </span>
-                            <span class="k-row-end">
-                                <Button size="sm" onClick={() => void copy()}>
-                                    {copied ? t.lastCopied : t.lastCopy}
-                                </Button>
-                            </span>
-                        </div>
+                        {toggle('pill', t.pill, t.pillSub)}
+                        {toggle('commands', t.commands, t.commandsSub)}
+                        {toggle('typing', t.typing, t.typingSub)}
+                        {kept.length > 0 && <Row title={t.keptSection} sub={t.keptNote} value={kept.length} onClick={() => setOpen('kept')} />}
                     </RowGroup>
-                ) : (
-                    last === null && <p class="k-set-voice-note">{t.lastNone}</p>
-                )}
-                <p class="k-set-voice-note">{t.lastKept}</p>
-                <p class="k-set-voice-note">{t.soundNote}</p>
-            </Section>
-
-            {problem && <Note tone="danger">{problem}</Note>}
+                    <p class="k-set-voice-note">{t.soundNote}</p>
+                </Section>
+            </More>
 
             {open === 'key' && <DictationKeyWindow view={view} onClose={() => setOpen(null)} />}
             {open === 'try' && (
@@ -567,8 +435,95 @@ export function DictationSetPage() {
                     onClose={() => setOpen(null)}
                 />
             )}
+            {open === 'hearing' && (
+                <HearingWindow
+                    value={settings.hearing}
+                    view={view}
+                    talk={view.talk}
+                    note={t.neverFallsBack}
+                    problem={problem}
+                    busy={busy === 'hearing'}
+                    onPick={(hearing) => void change({ hearing }, 'hearing')}
+                    onCloud={() => setOpen('cloud')}
+                    onClose={() => setOpen(null)}
+                />
+            )}
+            {open === 'microphone' && (
+                <MicrophoneWindow
+                    chosen={settings.microphone}
+                    microphones={view.microphones}
+                    problem={problem}
+                    busy={busy === 'microphone'}
+                    onPick={(id) => void change({ microphone: id }, 'microphone')}
+                    onClose={() => setOpen(null)}
+                />
+            )}
+            {open === 'kept' && <KeptWindow kept={kept} mac={os === 'mac'} problem={problem} onProblem={setProblem} onClose={() => setOpen(null)} />}
             {open === 'cloud' && <CloudSpeechWindow part="hearing" onClose={() => setOpen(null)} onChanged={() => void readDictation()} />}
         </SetPage>
+    );
+}
+
+/** «Не распознано»: the dictations whose sound waits here a day, each recognised again or deleted. */
+function KeptWindow({
+    kept,
+    mac,
+    problem,
+    onProblem: setProblem,
+    onClose,
+}: {
+    kept: DictationKept[];
+    mac: boolean;
+    problem: string | null;
+    onProblem: (problem: string | null) => void;
+    onClose: () => void;
+}) {
+    const t = tr.dictation;
+    // The last one recognised or deleted: nothing is left to show. A problem stays on the page.
+    useEffect(() => {
+        if (kept.length === 0) onClose();
+    }, [kept.length]);
+    const again = async (id: string): Promise<void> => {
+        setProblem(null);
+        try {
+            const answer = await api.recognizeKeptDictation(id);
+            if (!answer.waiting) setProblem(endingLine(answer.ending ?? 'not_ready', mac));
+        } catch (error) {
+            setProblem(problemOf(error));
+        }
+        void readDictation();
+    };
+    const remove = async (id: string): Promise<void> => {
+        setProblem(null);
+        try {
+            setDictationView(await api.deleteKeptDictation(id));
+        } catch (error) {
+            setProblem(problemOf(error));
+        }
+    };
+    return (
+        <Sheet title={t.keptSection} icon={<KDictation size={20} />} onClose={onClose}>
+            <p class="k-set-voice-note">{t.keptNote}</p>
+            <WinSection group>
+                {kept.map((sound) => (
+                    <div key={sound.id} class="k-row k-set-voice-wrap">
+                        <span class="k-row-main">
+                            <span class="k-row-t">{t.keptLength(clockOf(sound.seconds * 1000))}</span>
+                            <span class="k-row-s">{timeAgo(sound.at)}</span>
+                        </span>
+                        <span class="k-row-end">
+                            <Button size="sm" kind="dark" busy={sound.busy} onClick={() => void again(sound.id)}>
+                                {sound.busy ? t.keptBusy : t.keptAgain}
+                            </Button>
+                            <Button size="sm" disabled={sound.busy} onClick={() => void remove(sound.id)}>
+                                {t.keptDelete}
+                            </Button>
+                        </span>
+                    </div>
+                ))}
+            </WinSection>
+            {problem && <Note tone="danger">{problem}</Note>}
+        </Sheet>
     );
 }
 

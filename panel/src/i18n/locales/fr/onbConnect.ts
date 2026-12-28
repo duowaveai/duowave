@@ -97,7 +97,7 @@ const words: PartialTranslation<typeof ru> = {
     planNow: 'maintenant',
     planThen: 'devient',
     backTitle: 'Comment remettre en place',
-    backPanel: 'Dans le tableau de bord : « Paramètres » → « Enceinte » → « Ramener l’enceinte à son état d’origine ». L’enceinte redémarre et revient comme avant.',
+    backPanel: 'Dans le tableau de bord : « Paramètres » → « Appareils », la fenêtre de l’enceinte, « Qui répond » → « Enceinte ». Elle répondra de nouveau comme avant.',
     backCommand: 'Sans le tableau de bord — une seule commande depuis n’importe quel ordinateur :',
     aloneCommand: 'Vous pouvez aussi le faire sans ordinateur. Connectez-vous à l’enceinte en SSH et tapez-y cette ligne. L’enceinte télécharge DuoWave elle-même et demande « oui ».',
     panelMoves: 'Le tableau de bord déménage avec DuoWave :',
@@ -187,7 +187,7 @@ const words: PartialTranslation<typeof ru> = {
         "La clé sera stockée sur l’enceinte. Son SSH est ouvert sans mot de passe pour le moment — si des appareils d’inconnus rejoignent un jour votre réseau, fermez-le avec le wiki avant de saisir la clé.",
     noteLocal:
         "Le modèle sur l’ordinateur répond tant qu’il est allumé. S’il se met en veille, l’enceinte prend le modèle cloud de secours s’il y en a un, sinon c’est l’enceinte qui répond.",
-    noteDefault: 'Sans modèle, l’enceinte répond à tout en mode « Enceinte + votre IA », donc rien ne casse. Vous pouvez en connecter un plus tard : « Paramètres » → « Modèle ».',
+    noteDefault: 'Sans modèle, l’enceinte répond à tout en mode « Enceinte + votre IA », donc rien ne casse. Vous pouvez en connecter un plus tard : « Paramètres » → « Réflexion ».',
     noModel: 'Rien ne change pour l’instant, DuoWave est connecté. Activez votre IA à tout moment sur le Desk : « Enceinte + votre IA ».',
     keyLabel: 'Clé',
     keyPlaceholder: 'Collez la clé : sk-…, AQVN…',

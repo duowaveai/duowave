@@ -17,9 +17,8 @@ export default {
     title: 'Настройки',
     tabLook: 'Оформление',
 
-    deskTitle: 'Стол',
     shortcutsBar: 'Лента ярлыков',
-    shortcutsBarAbout: 'значки приложений на столе — открывать в одно нажатие',
+    shortcutsBarAbout: 'Значки приложений на столе, открываются одним нажатием',
     shortcutsBarOnPhrase: 'покажи ярлыки',
     shortcutsBarOffPhrase: 'спрячь ярлыки',
 
@@ -47,8 +46,7 @@ export default {
     householdMember: 'Как домашнему: всё, кроме настроек',
     householdGuest: 'Как гостю: музыка, таймеры, погода, разговор',
     agentByVoice: 'Задачи агенту голосом',
-    agentByVoiceAbout:
-        'Безопасные задачи без папки, например найти или сравнить. Кто может разрешить опасный шаг, выбирают ниже.',
+    agentByVoiceAbout: 'Безопасные задачи без папки, например найти или сравнить. Кто может разрешить опасный шаг, выбирают отдельно.',
     agentByVoiceNo: 'Нельзя',
     agentByVoiceSafe: 'Только безопасные',
     agentByVoiceAll: 'Любые',
@@ -160,9 +158,6 @@ export default {
     signOut: 'Выйти',
     signOutEverywhere: 'Выйти везде',
     // «Люди и доступ» в вкладках (docs/plans/simpler-hub.md, решение 39)
-    tabPeople: 'Люди',
-    tabOutside: 'Снаружи',
-    tabPermissions: 'Разрешения',
     permissionsMissing: (n: number) => `Не разрешено: ${n}`,
     passwordTitle: 'Пароль',
     signOutTitle: 'Где вы вошли',

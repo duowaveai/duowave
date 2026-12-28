@@ -97,7 +97,7 @@
   "name_what_to": "Neyi kaldıracağınızı belirtin.",
   "decisions_read_decisions": "Okunan kararlar: {decisions}; öğrenilecek düzeltme yok.",
   "applied": "uygulandı",
-  "waits_for_accept": "Ayarlar → Sense içinde «Kabul et» bekliyor",
+  "waits_for_accept": "Ayarlar → Düşünme → Sezgi içinde «Kabul et» bekliyor",
   "decisions_read_decisions_examples": "Okunan kararlar: {decisions}. Örnekler: Sense için {sense}, pencere için {window}; eşik kaymaları: {moved} — {state}.",
   "answer_itself": "kendisi yanıtlamak",
   "new_task_for": "Ajana yeni görev",

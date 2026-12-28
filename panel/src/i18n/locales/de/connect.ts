@@ -251,7 +251,7 @@ const de: PartialTranslation<typeof ru> = {
     manualBefore: 'Der Lautsprecher holt das Skript vom Hub und tut, was die Taste tut: Kopie, zwei Adressen, Prüfung, Neustart. Rückgang ohne Hub:',
     manualAfter: '. Nach dem Neustart erscheint der Lautsprecher in der Liste und wartet auf Ihre Freigabe.',
     whoTitle: 'Wer wird antworten?',
-    whoHint: 'Hören Sie zu und wählen Sie. Ändern können Sie es jederzeit auf der Seite „Charakter“ in den Einstellungen',
+    whoHint: 'Hören Sie zu und wählen Sie. Ändern können Sie es jederzeit auf der Seite „Deevi“ in den Einstellungen',
     pillYandex: 'Lautsprecher',
     connectedNote: 'Der Lautsprecher ist verbunden. Bis Sie anderes wählen, antwortet der Lautsprecher wie zuvor.',
     readyTitle: 'Fertig',

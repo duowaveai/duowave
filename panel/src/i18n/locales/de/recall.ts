@@ -49,10 +49,7 @@ const words: PartialTranslation<typeof ru> = {
     pausedUntil: (time: string) => `Pausiert bis ${time}`,
     pausedManual: 'Pausiert, bis Sie die Pause aufheben',
 
-    tabOverview: 'Überblick',
-    tabHouse: 'Zuhause',
     tabWishes: 'Wünsche',
-    tabNight: 'Über Nacht',
     tabSettings: 'Einstellungen',
     tabsLabel: 'Teile des Gedächtnisses',
     // «Пожелания» (docs/plans/always-on.md, section 9)
@@ -79,21 +76,14 @@ const words: PartialTranslation<typeof ru> = {
     untilOn: 'Bis ich sie aufhebe',
     pauseNote: 'Die Pause stoppt nur das Merken von Neuem. Was schon bekannt ist, behalten die Figuren.',
 
-    whatsInMemory: 'Was im Gedächtnis ist',
-    statHome: 'Zuhause',
-    statHomeAbout: 'Personen, Haustiere, Räume und Gewohnheiten.',
     statPersonal: 'Eigene der Figuren',
     statPersonalAbout: 'Meinungen, Eindrücke und das Tagebuch.',
-    statTalks: 'Gespräche',
-    statTalksAbout: '7 Tage wörtlich gespeichert, danach bleibt nur das Wesentliche.',
-    usedTitle: 'Speicherplatz',
     usedOf: (used: string, limit: string) => `${used} von ${limit}`,
     usedPercent: (share: string) => `${share} % belegt`,
     outTitle: 'Was das Zuhause verlässt',
     outText: 'Das Gedächtnis selbst sendet nichts hinaus. Die Einträge bleiben in Ihrem Zuhause. Ein Gespräch geht wie immer zum Modell der Antworten, die Arbeit über Nacht zum Gedächtnismodell. Sie wählen es im Reiter „Einstellungen“.',
 
     newTitle: 'Neu',
-    wholeHouse: 'Das ganze Zuhause',
     emptyStation:
         'Noch nichts. Sagen Sie dem Lautsprecher: „Merk dir: Masha ist allergisch gegen Nüsse.“ Oder erzählen Sie in einem Gespräch vom Zuhause, und die Figur merkt es sich von selbst.',
     emptyComputer:
@@ -178,13 +168,12 @@ const words: PartialTranslation<typeof ru> = {
     guessMark: 'eine Vermutung',
 
     howTitle: 'Wie es sich merkt',
-    inPassing: 'Nebenbei merken',
-    inPassingAbout:
-        'Die Figur schreibt von selbst auf, was es sich über das Zuhause zu merken lohnt. Ist das aus, merkt sie sich nur nach dem Wort „merk dir“.',
+    inPassing: 'Ohne Aufforderung merken',
+    inPassingAbout: 'Schreibt auf, was über das Zuhause wichtig ist. Sonst nur nach den Worten „merk dir“.',
     needRight: 'Nur wer das Recht „Gedächtnis ändern“ hat, kann das ändern.',
     keepTitle: 'Speicherung',
     keepTalks: 'Gespräche Wort für Wort',
-    keepTalksAbout: '7 Tage gespeichert. Danach bleibt nur, was aus ihnen gemerkt wurde.',
+    keepTalksAbout: 'Werden 7 Tage gespeichert, danach bleibt nur das Wesentliche.',
     keepSpace: 'Speicherplatz',
     keepSpaceAbout: (limit: string) => `Bis ${limit}. Ist der Platz voll, wird nichts Neues aufgeschrieben, bis Sie etwas löschen.`,
     keepWho: 'Wer es weiß',

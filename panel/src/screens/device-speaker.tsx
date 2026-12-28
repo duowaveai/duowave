@@ -1,11 +1,12 @@
-// A speaker's window (docs/plans/one-interface-devices.md, stage D5; boards `DevSpeaker` and the second and third
-// columns of `DevSub`). On top what differs by room (who answers, the character, its name and look), then the speaker
-// itself (hearing and the word, the voice, what it does while the hub is away, what it can do, memory and update,
-// what happened), «Опасное» last. A speaker that hears for a hub and a speaker that is the hub have the same rows; the
+// A speaker's window (docs/plans/one-interface-devices.md, stage D5; docs/plans/settings-simple.md). In sight: what is
+// wrong now with its button (away, its voice past DuoWave, its key refused, the hub out of its reach), who answers, the
+// character, hearing and the word. In «Дополнительно»: its name and look, the voice, what it does while the hub is away,
+// what it can do, memory and update, what happened, giving it back by voice, «Опасное» last. What a press in the fold
+// answered stands right under it. A speaker that hears for a hub and a speaker that is the hub have the same rows; the
 // routes differ: the room's mode and `?station=` of the placement routes for the first, the gateway's own mode and
-// resources for the second. A speaker that waits for a yes starts with «Разрешить». Rows about Yandex stand only at a
-// Yandex Station. Not shown, the code has nothing behind them (the note for later, section 3): «Громкость ответа»,
-// «Не беспокоить ночью», «Перезапустить DuoWave на колонке».
+// resources for the second. A speaker that waits for a yes has «Разрешить» and «Не пускать» and no fold. Rows about
+// Yandex stand only at a Yandex Station. Not shown, the code has nothing behind them (the note for later, section 3):
+// «Громкость ответа», «Не беспокоить ночью», «Перезапустить DuoWave на колонке».
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -14,6 +15,7 @@ import type { HomeDevice, HomeDevices, MoveJob, PlacementView, Station, StationG
 import { readHomeDevices } from '../home-devices';
 import { tr } from '../i18n';
 import { Done } from '../kit/areas/set-home';
+import { More } from '../kit/more';
 import { Button, DangerRow, Note, Row, Section, Segments, SkeletonRows, State, Toggle } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { useHomeStationName } from '../station-name';
@@ -25,13 +27,13 @@ import { DevDanger, DevSection, DevState, DevStateButton, DevSub, DevWindow, dev
 import { StationMemoryCard } from './memory';
 import { HomeVoiceChoice } from './models';
 import { RoomCharacterRow, RoomModeRow, RoomNote, useRoom } from './room-card';
-import { MoveProgress } from './placement';
+import { MoveProgress, RelinkSheet } from './placement';
 import { RoutesScreen } from './routes';
 import { Updates } from './house';
 import { BackToYandex, LookWindow, SetupSheet, StationModeRow, displayName, lookName, stationOf } from './stations';
 import { WordRow, WordWindow } from './voice-home';
 
-type Sub = 'word' | 'voice' | 'away' | 'can' | 'mem' | 'happened' | 'name' | 'look' | 'wordList';
+type Sub = 'word' | 'voice' | 'away' | 'can' | 'mem' | 'happened' | 'name' | 'look' | 'wordList' | 'relink';
 
 /** A speaker's placement at this hub (`GET /api/v1/placement?station=`): its version, memory, safety; null — none here. */
 function useSpeakerPlacement(key: string | undefined, centre: boolean): { station: StationGatewayView | null; own: PlacementView | null; read: () => void } {
@@ -191,10 +193,88 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
                 action={!centre && manage && placed.station && <DevStateButton onClick={() => setOpen('happened')}>{t.checkNow}</DevStateButton>}
             />
         ) : null;
-    const voiceAway = placed.station?.warnings.some((warning) => warning.kind === 'voiceAway');
+    const waits = station?.status === 'pending';
+    // What is wrong with an answering speaker, in the hub's words (crates/duowave-pc/src/placement/watch.rs, `warnings`).
+    // Its silence is the state line above; the safeguard that worked once is told in «Что случилось».
+    const trouble = (kind: StationGatewayView['warnings'][number]['kind']): string | undefined => (waits ? undefined : placed.station?.warnings.find((warning) => warning.kind === kind)?.text);
+    const [voiceAway, keyRefused, unreached] = [trouble('voiceAway'), trouble('keyRefused'), trouble('unreached')];
+    const troubles = (
+        <>
+            {voiceAway && (
+                <DevState
+                    title={t.voicePast}
+                    text={voiceAway}
+                    action={
+                        !centre &&
+                        manage && (
+                            <DevStateButton busy={busy === 'voice'} onClick={() => void act('voice', () => api.stationVoice('local', device.device), t.voiceBackDone)}>
+                                {t.giveVoiceBack}
+                            </DevStateButton>
+                        )
+                    }
+                />
+            )}
+            {keyRefused && (
+                <DevState
+                    title={t.keyRefused}
+                    text={keyRefused}
+                    action={manage && placed.station?.record && <DevStateButton onClick={() => setOpen('relink')}>{tr.placement.relink}</DevStateButton>}
+                />
+            )}
+            {unreached && <DevState title={t.hubUnreached} text={unreached} />}
+        </>
+    );
     const word = <WordValue />;
     const memValue = freeOf(health?.data?.freeKb);
     const modeShown = centre ? undefined : (room.room?.mode ?? panel.health?.panelMode);
+    const danger = (
+        <DevDanger>
+            {waits && manage && (
+                <DangerRow disabled={busy !== null} onClick={() => setStatus('blocked')}>
+                    {t.keepOut}
+                </DangerRow>
+            )}
+            {!centre && manage && yandex && placed.station && !voiceAway && (
+                <Row
+                    title={t.giveVoice}
+                    sub={t.giveVoiceSub}
+                    end={
+                        <Button size="sm" busy={busy === 'voice'} onClick={() => void act('voice', () => api.stationVoice('yandex', device.device), t.giveVoiceDone)}>
+                            {t.giveVoiceButton}
+                        </Button>
+                    }
+                />
+            )}
+            {centre && can('station.mode') && panel.health?.panelMode !== 'relay' && <BackToYandex />}
+            {removable && (
+                <DangerRow disabled={busy !== null || removing} onClick={() => void remove()}>
+                    {t.removeFromHome}
+                </DangerRow>
+            )}
+            {forgettable && (
+                <Row
+                    title={t.forgetRow}
+                    sub={t.forgetRowSub}
+                    end={
+                        <Button size="sm" busy={busy === 'forget'} disabled={busy !== null || removing} onClick={() => void forget()}>
+                            {t.forgetOk}
+                        </Button>
+                    }
+                />
+            )}
+            {job?.status === 'failed' && manage && station?.status === 'approved' && (
+                <Row
+                    title={t.keepOutOnly}
+                    sub={t.keepOutOnlySub}
+                    end={
+                        <Button size="sm" busy={busy === 'blocked'} disabled={busy !== null} onClick={keepOut}>
+                            {t.keepOutOk}
+                        </Button>
+                    }
+                />
+            )}
+        </DevDanger>
+    );
     return (
         <>
             <DevWindow
@@ -203,84 +283,47 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
                 mine={false}
                 chip={several ? roleChip(device) : null}
                 menu={manage && station ? [{ label: t.rename, act: () => setOpen('name') }] : undefined}
-                state={state}
+                state={
+                    <>
+                        {state}
+                        {troubles}
+                    </>
+                }
                 onClose={onClose}
             >
-                {view && station?.status !== 'pending' && (
+                {view && !waits && (
                     <>
                         <Section title={t.inRoom} group>
                             {centre ? <StationModeRow /> : <RoomModeRow room={room} home={panel.health?.panelMode} />}
                             {device.device && <RoomCharacterRow room={room} />}
-                            {station && <Row title={t.nameLook} value={station.look ? lookName(station.look, drawing) : name} onClick={() => setOpen(station.look ? 'look' : 'name')} />}
+                            <Row title={t.hearWord} value={word} onClick={() => setOpen('word')} />
                         </Section>
                         {modeShown !== 'own' && <p class="k-sub">{t.whoAnswersNote}</p>}
                         <RoomNote room={room} />
-                        <DevSection title={t.ownSpeaker}>
-                            <Row title={t.hearWord} value={word} onClick={() => setOpen('word')} />
-                            {can('models.manage') && <Row title={t.voice} onClick={() => setOpen('voice')} />}
-                            {!centre && <Row title={t.whenHubAway} value={device.copy ? t.hubAwayCopy : t.hubAwayAlice} onClick={() => setOpen('away')} />}
-                            {yandex && <Row title={t.canDo} onClick={() => setOpen('can')} />}
-                            {(placed.station || centre) && <Row title={t.memUpdate} value={memValue} onClick={() => setOpen('mem')} />}
-                            {!centre && manage && placed.station && <Row title={t.whatHappened} value={t.whatHappenedValue} onClick={() => setOpen('happened')} />}
-                            {station?.firmware && <Row title={tr.setHome.firmwareRow} value={station.firmware} />}
-                        </DevSection>
                     </>
                 )}
-                {said && (said.ok ? <Done>{said.text}</Done> : <Note tone="danger">{said.text}</Note>)}
-                {yandex && station?.status !== 'pending' && <VoicePhrases />}
+                {waits ? (
+                    danger
+                ) : (
+                    <More id="speaker" inside={t.foldSpeaker} open={!!sub}>
+                        {view && (
+                            <DevSection title={t.ownSpeaker}>
+                                {station && <Row title={t.nameLook} value={station.look ? lookName(station.look, drawing) : name} onClick={() => setOpen(station.look ? 'look' : 'name')} />}
+                                {can('models.manage') && <Row title={t.voice} onClick={() => setOpen('voice')} />}
+                                {!centre && <Row title={t.whenHubAway} value={device.copy ? t.hubAwayCopy : t.hubAwayAlice} onClick={() => setOpen('away')} />}
+                                {yandex && <Row title={t.canDo} onClick={() => setOpen('can')} />}
+                                {(placed.station || centre) && <Row title={t.memUpdate} value={memValue} onClick={() => setOpen('mem')} />}
+                                {!centre && manage && placed.station && <Row title={t.whatHappened} value={t.whatHappenedValue} onClick={() => setOpen('happened')} />}
+                                {station?.firmware && <Row title={tr.setHome.firmwareRow} value={station.firmware} />}
+                            </DevSection>
+                        )}
+                        {yandex && <VoicePhrases />}
+                        {danger}
+                    </More>
+                )}
+                {/* Under the fold: beside the row pressed while it is open, in sight when it is closed. */}
                 {job && <MoveProgress job={job} />}
-                <DevDanger>
-                    {station?.status === 'pending' && manage && (
-                        <DangerRow disabled={busy !== null} onClick={() => setStatus('blocked')}>
-                            {t.keepOut}
-                        </DangerRow>
-                    )}
-                    {!centre && manage && yandex && placed.station && (
-                        <Row
-                            title={voiceAway ? t.giveVoiceBack : t.giveVoice}
-                            sub={voiceAway ? undefined : t.giveVoiceSub}
-                            end={
-                                <Button
-                                    size="sm"
-                                    busy={busy === 'voice'}
-                                    onClick={() =>
-                                        void act('voice', () => api.stationVoice(voiceAway ? 'local' : 'yandex', device.device), voiceAway ? t.voiceBackDone : t.giveVoiceDone)
-                                    }
-                                >
-                                    {voiceAway ? t.giveVoiceBack : t.giveVoiceButton}
-                                </Button>
-                            }
-                        />
-                    )}
-                    {centre && can('station.mode') && panel.health?.panelMode !== 'relay' && <BackToYandex />}
-                    {removable && (
-                        <DangerRow disabled={busy !== null || removing} onClick={() => void remove()}>
-                            {t.removeFromHome}
-                        </DangerRow>
-                    )}
-                    {forgettable && (
-                        <Row
-                            title={t.forgetRow}
-                            sub={t.forgetRowSub}
-                            end={
-                                <Button size="sm" busy={busy === 'forget'} disabled={busy !== null || removing} onClick={() => void forget()}>
-                                    {t.forgetOk}
-                                </Button>
-                            }
-                        />
-                    )}
-                    {job?.status === 'failed' && manage && station?.status === 'approved' && (
-                        <Row
-                            title={t.keepOutOnly}
-                            sub={t.keepOutOnlySub}
-                            end={
-                                <Button size="sm" busy={busy === 'blocked'} disabled={busy !== null} onClick={keepOut}>
-                                    {t.keepOutOk}
-                                </Button>
-                            }
-                        />
-                    )}
-                </DevDanger>
+                {said && (said.ok ? <Done>{said.text}</Done> : <Note tone="danger">{said.text}</Note>)}
             </DevWindow>
             {open === 'name' && station && <SetupSheet station={station} start="name" onClose={() => setOpen(null)} onChanged={() => undefined} onLater={() => setOpen(null)} />}
             {open === 'look' && station && <LookWindow station={station} onClose={() => setOpen(null)} />}
@@ -331,6 +374,17 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
                         <SkeletonRows rows={3} label={t.reading} />
                     )}
                 </DevSub>
+            )}
+            {open === 'relink' && placed.station?.record && (
+                <RelinkSheet
+                    station={placed.station.key}
+                    address={placed.station.record.address}
+                    onClose={() => setOpen(null)}
+                    onLinked={() => {
+                        setOpen(null);
+                        placed.read();
+                    }}
+                />
             )}
             {open === 'happened' && placed.station && <HappenedWindow device={device} live={placed.station.live} onClose={() => setOpen(null)} />}
         </>

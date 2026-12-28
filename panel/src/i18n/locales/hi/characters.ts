@@ -11,7 +11,6 @@ const hi: PartialTranslation<typeof ru> = {
     voice: 'आवाज़',
     brain: 'मॉडल',
     memory: 'मेमोरी',
-    memorySub: 'घर के बारे में क्या याद रखता है: लोग, चीज़ें, पॉज़।',
     manner: 'अंदाज़',
     word: 'वर्ड',
     alice: 'स्पीकर',
@@ -31,11 +30,9 @@ const hi: PartialTranslation<typeof ru> = {
     newVersionTitle: 'नया वर्ज़न आ गया है',
     newVersionSub: 'देखें कि किरदार में क्या बदलेगा, फिर अपडेट करें।',
     allCharacters: 'सभी किरदार',
-    allCharactersSub: 'कोई और चुनें, कैटलॉग से इंस्टॉल करें या अपना खुद बनाएं।',
     fromNextQuestion: 'अगले सवाल से बदल जाएगा।',
     fineTuning: 'फ़ाइन ट्यूनिंग',
     fineTuningSub: 'हर कंट्रोल अंदाज़ की एक बात बदलता है।',
-    toneStep: (title: string, step: string) => `${title}: ${step}`,
     mannerApplied: 'अंदाज़ लागू हो गया है। अगले सवाल से काम करेगा।',
     textTitle: 'किरदार का टेक्स्ट',
     textAbout: 'वह कौन है और कैसे बोलता है। आप इसे अपने शब्दों में ठीक कर सकते हैं।',
@@ -47,15 +44,10 @@ const hi: PartialTranslation<typeof ru> = {
     wordFind: 'वर्ड ढूंढें',
     wordOnNow: (word: string) => `स्पीकर “${word}” पर जवाब देता है।`,
     wordOffNow: 'वर्ड बंद है। स्पीकर अपने वर्ड पर जवाब देता है।',
-    computerWordListening: 'DuoWave इस वर्ड पर जवाब देता है।',
-    computerWordOff: 'बंद है। कुंजी दबाकर बोलें या माइक्रोफ़ोन दबाएं।',
     computerWordNone: 'अपना कोई वर्ड नहीं है। कैटलॉग में ढूंढा जा सकता है।',
     computerWordOnNow: (word: string) => `DuoWave “${word}” पर जवाब देता है।`,
     computerWordOn: 'वर्ड चालू है।',
     computerWordOffNow: 'वर्ड बंद है। कुंजी दबाकर बोलें या माइक्रोफ़ोन दबाएं।',
-    legacyMore: 'किरदार के बारे में और',
-    legacyVoiceSub: 'कौन बोलता है, आवाज़ का मॉडल और अपनी आवाज़।',
-    legacyBrainSub: 'कौन सा AI जवाब देता है और कितनी देर सोचता है।',
 
     // All characters
     installed: 'इंस्टॉल हैं',
@@ -80,7 +72,7 @@ const hi: PartialTranslation<typeof ru> = {
     voiceInstalling: 'अपनी आवाज़ इंस्टॉल हो रही है',
     voiceUnsupported: 'अपनी आवाज़ यहाँ नहीं चलेगी',
     voiceNone: 'अपनी आवाज़ नहीं है',
-    voiceNoneSub: '“किरदार और आवाज़” पेज पर चुनी आवाज़ बोलती है।',
+    voiceNoneSub: '“Deevi” पेज पर चुनी आवाज़ बोलती है।',
     voiceFallbackSimilar: (title: string) => `फिलहाल मिलती-जुलती आवाज़ “${title}” बोल रही है।`,
     voiceFallbackReserve: 'फिलहाल बैकअप आवाज़ बोल रही है।',
 
@@ -137,6 +129,13 @@ const hi: PartialTranslation<typeof ru> = {
     apply: 'लागू करें',
     edit: 'एडिट करें',
     ownDescription: 'सहायक आपको किस रूप में जवाब देता है: वह कौन है और कैसे बोलता है।',
+    // The built-in character: its card and its regulators, by their ids at the gateway
+    builtInAbout: 'DuoWave की वॉइस असिस्टेंट। हास्य, अपनापन और जवाब की लंबाई आप चुनते हैं।',
+    builtInTones: {
+        irony: { title: 'व्यंग्य', options: ['बिना मज़ाक', 'थोड़ा', 'चुलबुला'] },
+        warmth: { title: 'अपनापन', options: ['संयमित', 'दोस्ताना', 'सहेली जैसा'] },
+        detail: { title: 'विस्तार', options: ['संक्षिप्त', 'सामान्य', 'विस्तृत'] },
+    },
 };
 
 export default hi;

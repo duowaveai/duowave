@@ -198,7 +198,7 @@ const fr: PartialTranslation<typeof ru> = {
     stepInstallButton: 'Comment installer',
     stepCode: 'Entrez-y ce code',
     stepCodeUntil: (time: string) => `Le code fonctionne jusqu’à ${time}`,
-    stepCodeWait: 'Ouvrez DuoWave sur le deuxième ordinateur et choisissez « J’ai une enceinte ou une maison DuoWave ». Son code apparaît ici.',
+    stepCodeWait: 'Ouvrez DuoWave sur le deuxième ordinateur et choisissez « Vous avez déjà un hub DuoWave ? » → « Rejoindre ». Son code apparaît ici.',
     stepCodeFrom: (name: string) => `« ${name} » demande à rejoindre`,
     stepChoose: 'Choisissez ce qu’il prend en charge',
     stepChooseSub: 'Vous pourrez changer cela plus tard sur la page de l’appareil',

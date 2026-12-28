@@ -8,7 +8,6 @@ const uk: PartialTranslation<typeof ru> = {
     accounts: 'Акаунти ШІ',
     which: 'Хто думає',
     where: 'Де працює',
-    tryTitle: 'Спробувати',
     reading: 'Читаю акаунти ШІ',
     modelsCount: (n: number) => `${n} ${plural(n, { one: 'модель', few: 'моделі', many: 'моделей', other: 'моделей' })}`,
 
@@ -60,7 +59,6 @@ const uk: PartialTranslation<typeof ru> = {
     adminChooses: 'Обирати моделі може лише адміністратор.',
     applied: 'Збережено. Це працює з наступного питання.',
     smartNeedsFast: 'Спочатку оберіть швидку',
-    oneTitle: 'Модель',
     hintFast: 'швидка',
     hintSmart: 'розумна',
     hintCheaper: 'дешевша',
@@ -68,8 +66,6 @@ const uk: PartialTranslation<typeof ru> = {
     hintCloud: 'у хмарі',
     modelAbout: 'Хто думає за ДіВі.',
     whoAnswers: 'Хто відповідає',
-    autoHint: 'Поки вибирає DuoWave, списки закриті. Вимкніть, щоб обрати самостійно.',
-    oneForAllHint: 'Одна модель на все: у «Розумній» оберіть «Як швидка».',
     combo: {
         search: 'Знайти модель',
         more: (n: number) => `Ще ${n}`,
@@ -252,15 +248,11 @@ const uk: PartialTranslation<typeof ru> = {
     // «Модель решений» (docs/plans/sense-decision-models.md, stage А8): the row under the fast and the smart one, its
     // window and the decision models in an account's window.
     decider: 'Модель рішень',
-    deciderAbout: 'Швидко відповідає на короткі питання про фразу: відповісти самому, віддати агенту чи екрану. Без неї це робить швидка модель.',
-    deciderNone: 'Немає',
-    deciderNoneSub: 'Вирішує швидка модель',
     deciderRowNone: 'Короткі питання про фразу вирішує швидка модель',
     deciderRowAll: 'Перевірено. Вирішує сама',
     deciderRowSome: 'Частину питань вирішує сама, решту швидка модель',
     deciderRowFailed: 'Не пройшла перевірку. Вирішує швидка модель',
     deciderChecking: 'Триває перевірка',
-    deciderChoice: 'Яка модель',
     deciderEmpty: 'Моделей рішень поки немає. Вони є в TypeSafe та OpenRouter. Для власного сервера впишіть ім’я моделі у вікні його акаунту.',
     deciderCloud: 'У хмарі. Фрази йтимуть до цього сервісу',
     deciderHome: 'Вдома, фрази не виходять із дому',

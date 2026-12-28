@@ -12,6 +12,11 @@ const device: PartialTranslation<typeof ru> = {
     checkLink: 'Verbindung prüfen',
     repair: 'Erneut verbinden',
     since: (time) => `seit ${time}`,
+    // «Дополнительно» at the bottom of a window (kit/more.tsx): what is inside
+    foldHub: 'Modelle darauf, andere Zuhause, Hubs außerhalb, Version',
+    foldSpeaker: 'Name, Stimme, Update, Auslieferungszustand',
+    foldTurbo: 'Modelle darauf, wenn er einschläft, Version, Verbindung, aus dem Zuhause entfernen',
+    foldThis: 'Modelle darauf, Mikrofon und Taste, Version, andere Zuhause, Zuhause verlassen',
 
     asleepSince: (time) => `Schläft seit ${time}`,
     asleep: 'Schläft',
@@ -34,6 +39,9 @@ const device: PartialTranslation<typeof ru> = {
     blockedTitle: 'Wird draußen gehalten',
     blockedText: 'Der Lautsprecher antwortet nicht, bis Sie ihn wieder hineinlassen.',
     letAgain: 'Wieder hineinlassen',
+    voicePast: 'Die Stimme des Lautsprechers läuft an DuoWave vorbei',
+    keyRefused: 'Der Lautsprecher akzeptiert diesen Hub nicht',
+    hubUnreached: 'Der Lautsprecher erreicht den Hub nicht',
     hubAwayTitle: 'Der Hub ist offline',
 
     lineAsleep: (name) => `${name} schläft`,
@@ -248,7 +256,7 @@ const device: PartialTranslation<typeof ru> = {
     mainTitle: 'Welches Gerät ist das Hauptgerät',
     mainLead: 'Der Hub führt das Gespräch und speichert die Figuren, das Gedächtnis und die Apps. Die anderen helfen ihm.',
     mainMove: 'Zum Hub machen',
-    mainNoCopy: 'Einen Lautsprecher mit Kopie des Zuhauses macht man hier zum Hub. Einen Computer macht man in seinem eigenen Fenster zum Hub: Tippen Sie ihn unter „Geräte“ an und wählen Sie „Zum Hub machen“.',
+    mainNoCopy: 'Ein Lautsprecher mit einer Kopie des Zuhauses wird hier zum Hub. Ein Computer wird in seinem eigenen Fenster zum Hub: Tippen Sie ihn unter „Geräte“ an, öffnen Sie „Mehr“ und wählen Sie „Zum Hub machen“.',
     mainHere: 'Hub',
 
     addSpeaker: 'Lautsprecher hinzufügen',
@@ -267,7 +275,7 @@ const device: PartialTranslation<typeof ru> = {
     changeVoice: 'Die Stimme des Lautsprechers geht in Ihr Zuhause',
     changeVoiceSub: 'Musik und das Smart Home bleiben beim Lautsprecher',
     changeBack: 'Lässt sich mit einer Taste rückgängig machen',
-    changeBackSub: 'Im Fenster des Lautsprechers, „Gefahrenzone“',
+    changeBackSub: 'Öffnen Sie im Fenster des Lautsprechers „Mehr“, dann „Gefahrenzone“',
     rootPassword: 'Root-Passwort',
     rootPasswordNote: 'Nur nötig, wenn der Lautsprecher danach fragt.',
     progress: 'Fortschritt',

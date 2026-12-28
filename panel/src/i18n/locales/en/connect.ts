@@ -251,7 +251,7 @@ const en: Translation<typeof ru> = {
     manualBefore: 'The speaker will fetch the script from the hub and do what the button does: copy, two addresses, check, reboot. Rollback without the hub:',
     manualAfter: '. After the reboot the speaker will appear in the list and wait for you to approve it.',
     whoTitle: 'Who will answer?',
-    whoHint: 'Listen and choose. You can change it any time on the “Character” page in the settings',
+    whoHint: 'Listen and choose. You can change it any time on the “Deevi” page in the settings',
     pillYandex: 'Speaker',
     connectedNote: 'The speaker is connected. Until you choose otherwise, the speaker answers, as before.',
     readyTitle: 'Done',

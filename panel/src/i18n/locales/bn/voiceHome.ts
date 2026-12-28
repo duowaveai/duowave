@@ -35,8 +35,8 @@ const bn: PartialTranslation<typeof ru> = {
     modelAway: 'ভয়েস-ওয়ালা কম্পিউটার অফলাইনে আছে। এটি ফিরলে আপনি মডেল বেছে নিতে পারবেন।',
     modelNone: 'কম্পিউটারে এমন কোনো মডেল নেই যাতে এই ভয়েস চলবে, তাই ব্যাকআপ ভয়েস বলছে।',
     modelNoRoom: (list: string, free: string) => `ডিস্কে ধরে না: ${list}। ${free} GB খালি আছে।`,
+    ownHereOnly: 'নিজের ভয়েস Turbo কম্পিউটারে রেকর্ড হয়। সেখানে DuoWave খুলুন: “সেটিংস” → “Deevi”।',
 
-    ownHereOnly: 'নিজের ভয়েস Turbo কম্পিউটারে রেকর্ড হয়। সেখানে DuoWave খুলুন: “সেটিংস” → “ভয়েস ও শোনা”.',
     ownRowSub: 'আপনার রেকর্ডিং থেকে তৈরি ভয়েস',
     ownCount: (n: number) => `নেওয়া ভয়েস: ${n}`,
     ownCreate: 'নিজের ভয়েস তৈরি করুন',
@@ -71,7 +71,7 @@ const bn: PartialTranslation<typeof ru> = {
     onbOwnAbout: 'স্পিকার আপনার ভয়েসে উত্তর দিতে পারে: এক মিনিটের টেক্সট জোরে পড়ুন, ভয়েস এক মিনিটেই তৈরি।',
     onbOwnCreate: 'নিজের ভয়েস তৈরি করুন',
     onbOwnOn: 'হয়ে গেছে: স্পিকার আপনার ভয়েসে কথা বলে।',
-    onbOwnStationMissed: (problem: string) => `ভয়েস তৈরি, কিন্তু স্পিকার বদলায়নি: ${problem}। “সেটিংস” → “ভয়েস ও শোনা”-তে বদলান।`,
+    onbOwnStationMissed: (problem: string) => `ভয়েস তৈরি, কিন্তু স্পিকার সেটিতে বদলায়নি: ${problem}। “সেটিংস” → “Deevi”-তে বদলে নিন।`,
 };
 
 export default bn;

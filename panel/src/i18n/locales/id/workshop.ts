@@ -161,7 +161,7 @@ const id: PartialTranslation<typeof ru> = {
     smartProfileWith: (model: string, title: string) => `Profil pintar: ${model} · ${title}`,
     smartProfile: 'Model pintar dari pengaturan',
     ownModel: 'Model sendiri',
-    addProviderFirst: 'Pertama tambahkan akun AI di “Pengaturan” → “Model”.',
+    addProviderFirst: 'Tambahkan dulu akun AI di “Pengaturan” → “Berpikir”.',
     providerAndModel: 'Akun AI dari pengaturan dan modelnya',
     provider: 'Penyedia',
     model: 'Model',

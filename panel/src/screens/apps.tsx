@@ -44,7 +44,7 @@ function DeskView({ only }: { only?: boolean }) {
     const name = useFaceName(panel.version, tr.onbTry.wake.computer, can('station.view'));
     const t = tr.apps;
     const orbit: OrbitWays = {
-        open: (key) => (key === 'brain' ? panel.go('settings', 'model') : key === 'ear' ? panel.go('settings', 'voice', 'hearing') : panel.go('settings', 'voice')),
+        open: (key) => (key === 'brain' ? panel.go('settings', 'thinking') : key === 'ear' ? panel.go('settings', 'voice', 'hearing') : panel.go('settings', 'persona')),
         label: (key, title, value, where) => t.nodeLabel(title, value, where, key === 'brain' ? t.nodeModel : key === 'ear' ? t.nodeHearing : t.nodeVoice),
     };
     // The DiVi stands in the centre on a computer; a speaker's drawing keeps showing the question's path.

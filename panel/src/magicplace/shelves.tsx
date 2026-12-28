@@ -522,7 +522,7 @@ export function LanguagesShelf({ preview, onAll }: { preview?: boolean; onAll?: 
             {!preview && list.some((language) => language.status === 'draft') && <p class="k-small k-apps-pad">{t.languagesDraftNote}</p>}
             {!preview && (
                 <div class="k-apps-pad">
-                    <Button onClick={() => panel.go('settings', 'look')}>{t.languagesChoose}</Button>
+                    <Button onClick={() => panel.go('settings', 'language')}>{t.languagesChoose}</Button>
                 </div>
             )}
         </section>

@@ -48,7 +48,6 @@
 .k-set-meet-title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .k-set-meet-title .k-h1 { overflow-wrap: anywhere; }
 .k-set-meet-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
-.k-set-meet-writer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 .k-set-meet-notes {
     display: flex;

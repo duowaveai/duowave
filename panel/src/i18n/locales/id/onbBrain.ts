@@ -10,7 +10,7 @@ const id: PartialTranslation<typeof ru> = {
     dwInviteWhy: 'Masukkan sebelum masuk: hadiah undangan hanya diberikan saat Anda pertama kali masuk di situs.',
     dwNoCode: 'Hubungkan tanpa kode',
 
-    keyUnknown: 'Saya tidak mengenali layanan dari kunci ini. Tambahkan di “Pengaturan” → “Model”, di sana Anda bisa memilih layanannya sendiri.',
+    keyUnknown: 'Saya tidak mengenali layanan dari kunci ini. Tambahkan di “Pengaturan” → “Berpikir”, di sana Anda bisa memilih layanannya sendiri.',
     keyUnknownNote: 'Saya tidak mengenali layanan dari kunci ini. Masukkan alamatnya — apa pun yang kompatibel dengan OpenAI bisa dipakai.',
     keyUrlLabel: 'Alamat layanan',
     keyUrlPlaceholder: 'https://api.example.com/v1',
@@ -19,11 +19,11 @@ const id: PartialTranslation<typeof ru> = {
     keyNeedsUrl: 'Masukkan alamat layanan: diawali https://.',
 
     localAgain: 'Periksa lagi',
-    localFoundNote: (model: string) => `${model} menjawab, dan pertanyaan tidak pernah meninggalkan rumah. Kami memilihnya untuk Anda; untuk mengganti, buka “Pengaturan” → “Model”.`,
+    localFoundNote: (model: string) => `${model} menjawab, dan pertanyaan tidak pernah meninggalkan rumah. Kami memilihnya untuk Anda; untuk mengganti, buka “Pengaturan” → “Berpikir”.`,
     localFoundBackup: (model: string, title: string) =>
-        `${model} menjawab. Saat model di komputer ini diam, pertanyaan dikirim ke cadangan, “${title}”, lewat internet. Untuk mengganti, buka “Pengaturan” → “Model”.`,
+        `${model} menjawab. Saat model di komputer ini diam, pertanyaan dikirim ke cadangan, “${title}”, lewat internet. Untuk mengganti, buka “Pengaturan” → “Berpikir”.`,
     localFoundSmart: (model: string, title: string) =>
-        `${model} menjawab; pertanyaan sulit dikirim ke “${title}” lewat internet. Untuk mengganti, buka “Pengaturan” → “Model”.`,
+        `${model} menjawab; pertanyaan sulit dikirim ke “${title}” lewat internet. Untuk mengganti, buka “Pengaturan” → “Berpikir”.`,
     noBackup: 'Tanpa cadangan',
 
     step: {

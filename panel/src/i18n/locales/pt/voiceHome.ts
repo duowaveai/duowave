@@ -35,8 +35,8 @@ const pt: PartialTranslation<typeof ru> = {
     modelAway: 'O computador com a voz está offline. Você pode escolher o modelo quando ele voltar.',
     modelNone: 'O computador não tem um modelo em que esta voz possa soar, por isso fala a voz reserva.',
     modelNoRoom: (list: string, free: string) => `Estes não cabem no disco: ${list}. ${free} GB livres.`,
+    ownHereOnly: 'A voz própria é gravada no computador Turbo. Abra o DuoWave nele: “Configurações” → “Deevi”.',
 
-    ownHereOnly: 'A sua voz é gravada no computador Turbo. Abra o DuoWave nele: “Configurações” → “Voz e audição”.',
     ownRowSub: 'Uma voz feita com a sua gravação',
     ownCount: (n: number) => `Vozes gravadas: ${n}`,
     ownCreate: 'Crie a sua voz',
@@ -71,7 +71,7 @@ const pt: PartialTranslation<typeof ru> = {
     onbOwnAbout: 'O alto-falante pode responder com a sua voz: leia um minuto de texto em voz alta, e a voz fica pronta em um minuto.',
     onbOwnCreate: 'Crie a sua voz',
     onbOwnOn: 'Pronto: o alto-falante fala com a sua voz.',
-    onbOwnStationMissed: (problem: string) => `A voz está pronta, mas o alto-falante não mudou: ${problem}. Mude em “Configurações” → “Voz e audição”.`,
+    onbOwnStationMissed: (problem: string) => `A voz está pronta, mas o alto-falante não trocou: ${problem}. Troque em “Configurações” → “Deevi”.`,
 };
 
 export default pt;

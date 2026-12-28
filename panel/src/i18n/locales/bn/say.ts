@@ -20,7 +20,7 @@ const bn: PartialTranslation<typeof ru> = {
     onComputer: 'এই কম্পিউটারে বাজবে।',
     saying: 'বলছি…',
     saidHere: 'বলা হয়েছে।',
-    noOwnVoiceHere: 'এই কম্পিউটারের নিজের কোনো ভয়েস নেই। “সেটিংস” → “ভয়েস ও শোনা” থেকে একটি বেছে নিন।',
+    noOwnVoiceHere: 'এই কম্পিউটারের নিজের কোনো ভয়েস নেই। “সেটিংস” → “Deevi”-তে একটি বেছে নিন।',
     rowTitle: 'টেক্সট বলুন',
     rowSub: 'আপনি যা লিখবেন, DuoWave তাই বলবে',
 };

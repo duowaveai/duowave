@@ -37,19 +37,17 @@ async fn the_live_ear_needs_the_right_dictation_and_hearing_on() {
     let member = || Caller::local(app.clone(), Some(user_principal("u2", "Маша", Role::Member, None)));
     let guest = || Caller::local(app.clone(), Some(user_principal("u3", "Гость", Role::Guest, None)));
     let status = |result: Result<axum::response::Response, crate::ApiError>| result.err().map(|error| error.status);
-    let refused = live(Uses::of(&app), Uses::of(&app), Uses::of(&app), guest(), dictation("pcm"), Body::empty()).await;
+    let refused = live(Uses::of(&app), Uses::of(&app), guest(), dictation("pcm"), Body::empty()).await;
     assert_eq!(status(refused), Some(StatusCode::FORBIDDEN));
-    let refused =
-        live(Uses::of(&app), Uses::of(&app), Uses::of(&app), member(), talk(Some("desk")), Body::empty()).await;
+    let refused = live(Uses::of(&app), Uses::of(&app), member(), talk(Some("desk")), Body::empty()).await;
     assert_eq!(status(refused), Some(StatusCode::BAD_REQUEST), "a talk knows one part, the screen");
-    let refused = live(Uses::of(&app), Uses::of(&app), Uses::of(&app), member(), talk(None), Body::empty()).await;
+    let refused = live(Uses::of(&app), Uses::of(&app), member(), talk(None), Body::empty()).await;
     assert_eq!(status(refused), Some(StatusCode::CONFLICT), "a talk needs «Слух» too");
-    let refused = live(Uses::of(&app), Uses::of(&app), Uses::of(&app), guest(), talk(None), Body::empty()).await;
+    let refused = live(Uses::of(&app), Uses::of(&app), guest(), talk(None), Body::empty()).await;
     assert_eq!(status(refused), Some(StatusCode::FORBIDDEN));
-    let refused = live(Uses::of(&app), Uses::of(&app), Uses::of(&app), member(), dictation("wav"), Body::empty()).await;
+    let refused = live(Uses::of(&app), Uses::of(&app), member(), dictation("wav"), Body::empty()).await;
     assert_eq!(status(refused), Some(StatusCode::BAD_REQUEST));
-    let refused =
-        live(Uses::of(&app), Uses::of(&app), Uses::of(&app), member(), dictation("opus"), Body::empty()).await;
+    let refused = live(Uses::of(&app), Uses::of(&app), member(), dictation("opus"), Body::empty()).await;
     assert_eq!(status(refused), Some(StatusCode::CONFLICT), "«Слух» off");
     let gone = cancel(Uses::of(&app), member(), Path("e-000000000000".into())).await;
     assert_eq!(gone.err().map(|error| error.status), Some(StatusCode::NOT_FOUND));

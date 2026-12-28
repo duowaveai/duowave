@@ -14,6 +14,9 @@ const tr: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => (n === 1 ? 'iş sizi bekliyor' : 'iş sizi bekliyor'),
     runningWords: (n: number) => `${n} iş sürüyor`,
+    // «Дополнительно» (kit/more.tsx): the fold at the bottom of a page or a window
+    fold: 'Daha fazla',
+    foldChanged: (n: number) => `Değiştirilen: ${n}`,
     backTo: (label: string) => `Geri: ${label}`,
     close: 'Kapat',
     more: 'Daha fazla',

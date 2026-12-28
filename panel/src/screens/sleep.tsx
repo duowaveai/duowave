@@ -5,7 +5,7 @@
 // night rolled back. Both are off by default (the owner's decision of 12.11). To look needs memory.view, to change
 // memory.manage.
 
-import type { JSX } from 'preact';
+import type { ComponentChildren, JSX } from 'preact';
 import { useState } from 'preact/hooks';
 
 import {
@@ -618,8 +618,8 @@ export function MemoryModelSetting() {
     );
 }
 
-/** «Сон и рефлексия»: the hour of the sleep, «Запустить сон сейчас», the reflection and its parts. */
-export function SleepSettings({ onNight }: { onNight: (id: string) => void }) {
+/** «По ночам»: the hour of the work, «Поработать сейчас», the reflection and its parts. `children`: rows at the end of the set. */
+export function SleepSettings({ onNight, children }: { onNight: (id: string) => void; children?: ComponentChildren }) {
     const t = tr.sleep;
     const panel = usePanel();
     const manage = can('memory.manage');
@@ -764,6 +764,7 @@ export function SleepSettings({ onNight }: { onNight: (id: string) => void }) {
                         }
                     />
                 )}
+                {children}
             </Section>
             <p class="k-small k-set-char-hint">{t.nextStepShort}</p>
             {problem && (

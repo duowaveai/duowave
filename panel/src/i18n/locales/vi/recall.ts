@@ -49,10 +49,7 @@ const words: PartialTranslation<typeof ru> = {
     pausedUntil: (time: string) => `Tạm dừng đến ${time}`,
     pausedManual: 'Tạm dừng cho đến khi bạn bỏ tạm dừng',
 
-    tabOverview: 'Tổng quan',
-    tabHouse: 'Ngôi nhà',
     tabWishes: 'Mong muốn',
-    tabNight: 'Qua đêm',
     tabSettings: 'Cài đặt',
     tabsLabel: 'Các phần của Bộ nhớ',
     // «Пожелания» (docs/plans/always-on.md, section 9)
@@ -79,21 +76,14 @@ const words: PartialTranslation<typeof ru> = {
     untilOn: 'Cho đến khi tôi bỏ',
     pauseNote: 'Tạm dừng chỉ dừng việc nhớ điều mới. Những gì đã biết, các nhân vật vẫn nhớ.',
 
-    whatsInMemory: 'Có gì trong Bộ nhớ',
-    statHome: 'Ngôi nhà',
-    statHomeAbout: 'Người, thú cưng, phòng và thói quen.',
     statPersonal: 'Riêng của nhân vật',
     statPersonalAbout: 'Ý kiến, cảm nhận và nhật ký.',
-    statTalks: 'Đoạn trò chuyện',
-    statTalksAbout: 'Giữ nguyên văn trong 7 ngày, sau đó chỉ còn ý chính.',
-    usedTitle: 'Dung lượng',
     usedOf: (used: string, limit: string) => `${used} trên ${limit}`,
     usedPercent: (share: string) => `Đã dùng ${share} %`,
     outTitle: 'Cái gì rời khỏi Ngôi nhà',
     outText: 'Bản thân Bộ nhớ không gửi gì ra ngoài. Các mục được lưu trong Ngôi nhà của bạn. Đoạn trò chuyện vẫn đi tới Mô hình trả lời như mọi khi, còn Công việc ban đêm đi tới mô hình Bộ nhớ. Bạn chọn nó ở phần “Cài đặt”.',
 
     newTitle: 'Mới',
-    wholeHouse: 'Cả Ngôi nhà',
     emptyStation:
         'Chưa có gì. Hãy nói với Loa: “Nhớ giúp: Masha bị dị ứng hạt.” Hoặc kể về Ngôi nhà trong một đoạn trò chuyện, nhân vật sẽ tự nhớ.',
     emptyComputer:
@@ -178,19 +168,18 @@ const words: PartialTranslation<typeof ru> = {
     guessMark: 'phỏng đoán',
 
     howTitle: 'Cách ghi nhớ',
-    inPassing: 'Nhớ bên lề',
-    inPassingAbout:
-        'Nhân vật tự ghi lại những gì đáng nhớ về Ngôi nhà. Khi tắt, nhân vật chỉ nhớ sau từ “nhớ giúp”.',
+    inPassing: 'Ghi nhớ mà không cần nhắc',
+    inPassingAbout: 'Ghi lại những điều đáng nhớ về ngôi nhà. Nếu tắt, chỉ ghi nhớ khi bạn nói “nhớ giúp”.',
     needRight: 'Chỉ người có quyền “Thay đổi Bộ nhớ” mới được thay đổi mục này.',
     keepTitle: 'Lưu giữ',
-    keepTalks: 'Đoạn trò chuyện nguyên văn',
-    keepTalksAbout: 'Giữ trong 7 ngày. Sau đó chỉ còn những gì đã nhớ từ chúng.',
+    keepTalks: 'Nguyên văn các cuộc trò chuyện',
+    keepTalksAbout: 'Lưu trong 7 ngày, sau đó chỉ giữ lại ý chính.',
     keepSpace: 'Dung lượng',
     keepSpaceAbout: (limit: string) => `Tối đa ${limit}. Khi hết dung lượng, không ghi được gì mới cho đến khi bạn xóa bớt.`,
     keepWho: 'Ai biết',
     keepWhoAbout: 'Hiện là cả Ngôi nhà. Mỗi mục nhớ ai đã nói nó, và sau này Bộ nhớ sẽ chia theo từng người.',
     voiceLock:
-        'Không thể tắt hay xóa Bộ nhớ bằng giọng nói. Chỉ ở đây, và chỉ với quyền “Thay đổi Bộ nhớ”. Quản trị viên cấp quyền ở trang “Con người và truy cập”.',
+        'Không thể tắt hay xóa Bộ nhớ bằng giọng nói. Chỉ ở đây, và chỉ với quyền “Thay đổi Bộ nhớ”. Quản trị viên cấp quyền ở trang “Con người và quyền truy cập”.',
 
     widgetOff: 'Tắt',
     widgetPausedUntil: (time: string) => `Tạm dừng đến ${time}`,

@@ -14,6 +14,9 @@ const hi: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => (n === 1 ? 'आपका इंतज़ार है' : 'आपका इंतज़ार हैं'),
     runningWords: (n: number) => `${n} चल रहे हैं`,
+    // «Дополнительно» (kit/more.tsx): the fold at the bottom of a page or a window
+    fold: 'और विकल्प',
+    foldChanged: (n: number) => `बदले गए: ${n}`,
     backTo: (label: string) => `वापस: ${label}`,
     close: 'बंद करें',
     more: 'और',

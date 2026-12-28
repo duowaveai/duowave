@@ -12,6 +12,11 @@ const device: PartialTranslation<typeof ru> = {
     checkLink: 'Bağlantıyı kontrol et',
     repair: 'Yeniden bağlan',
     since: (time) => `${time} zamandan beri`,
+    // «Дополнительно» at the bottom of a window (kit/more.tsx): what is inside
+    foldHub: 'Üzerindeki modeller, diğer evler, dışarıdaki Hub’lar, sürüm',
+    foldSpeaker: 'Ad, ses, güncelleme, fabrika ayarlarına dönüş',
+    foldTurbo: 'Üzerindeki modeller, uyursa ne olur, sürüm, bağlantı, evden kaldırma',
+    foldThis: 'Üzerindeki modeller, mikrofon ve tuş, sürüm, diğer evler, evden ayrılma',
 
     asleepSince: (time) => `${time} zamandan beri uyuyor`,
     asleep: 'Uyuyor',
@@ -34,6 +39,9 @@ const device: PartialTranslation<typeof ru> = {
     blockedTitle: 'İçeri alınmadı',
     blockedText: 'Hoparlör siz tekrar izin verene kadar cevap vermez.',
     letAgain: 'Yeniden içeri al',
+    voicePast: 'Hoparlörün sesi DuoWave’e uğramadan gidiyor',
+    keyRefused: 'Hoparlör bu Hub’ı kabul etmiyor',
+    hubUnreached: 'Hoparlör Hub’a ulaşamıyor',
     hubAwayTitle: 'Hub çevrimdışı',
 
     lineAsleep: (name) => `${name} uyuyor`,
@@ -248,7 +256,7 @@ const device: PartialTranslation<typeof ru> = {
     mainTitle: 'Ana cihaz hangisi',
     mainLead: 'Hub sohbeti yürütür; karakterleri, hafızayı ve uygulamaları saklar. Diğerleri ona yardım eder.',
     mainMove: 'Hub yap',
-    mainNoCopy: 'Evin kopyası olan bir hoparlör burada Hub yapılır. Bilgisayar kendi penceresinde Hub yapılır: “Cihazlar”da ona dokunun ve “Hub yap”ı bulun.',
+    mainNoCopy: 'Evin kopyası olan bir hoparlör burada Hub yapılır. Bilgisayar ise kendi penceresinde Hub yapılır: “Cihazlar” bölümünde ona dokunun, “Daha fazla”yı açın ve “Hub yap”ı bulun.',
     mainHere: 'hub',
 
     addSpeaker: 'Hoparlör ekle',
@@ -267,7 +275,7 @@ const device: PartialTranslation<typeof ru> = {
     changeVoice: 'Hoparlörün sesi evinize gelecek',
     changeVoiceSub: 'Müzik ve akıllı ev hoparlörde kalır',
     changeBack: 'Tek tuşla geri alınabilir',
-    changeBackSub: 'Hoparlörün penceresinde, «Tehlikeli bölüm»',
+    changeBackSub: 'Hoparlörün penceresinde önce “Daha fazla”yı, sonra “Tehlikeli bölüm”ü açın',
     rootPassword: 'Root parolası',
     rootPasswordNote: 'Yalnızca hoparlör sorarsa gerekir.',
     progress: 'İlerleme',

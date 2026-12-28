@@ -49,10 +49,7 @@ const words: PartialTranslation<typeof ru> = {
     pausedUntil: (time: string) => `${time} saatine kadar duraklatıldı`,
     pausedManual: 'Siz kaldırana kadar duraklatıldı',
 
-    tabOverview: 'Genel bakış',
-    tabHouse: 'Ev',
     tabWishes: 'İstekler',
-    tabNight: 'Gece boyunca',
     tabSettings: 'Ayarlar',
     tabsLabel: 'Hafızanın bölümleri',
     // «Пожелания» (docs/plans/always-on.md, section 9)
@@ -79,21 +76,14 @@ const words: PartialTranslation<typeof ru> = {
     untilOn: 'Ben kaldırana kadar',
     pauseNote: 'Duraklatma yalnızca yeni şeylerin hatırlanmasını durdurur. Bilinenleri karakterler hatırlamaya devam eder.',
 
-    whatsInMemory: 'Hafızada ne var',
-    statHome: 'Ev',
-    statHomeAbout: 'İnsanlar, evcil hayvanlar, odalar ve alışkanlıklar.',
     statPersonal: 'Karakterlerin kendi notları',
     statPersonalAbout: 'Görüşler, izlenimler ve günlük.',
-    statTalks: 'Sohbetler',
-    statTalksAbout: '7 gün boyunca kelimesi kelimesine saklanır, sonra yalnızca özü kalır.',
-    usedTitle: 'Alan',
     usedOf: (used: string, limit: string) => `${used} / ${limit}`,
     usedPercent: (share: string) => `%${share} dolu`,
     outTitle: 'Evden dışarı ne gidiyor',
     outText: 'Hafızanın kendisi dışarıya hiçbir şey göndermez. Kayıtlar sizin Evinizde saklanır. Sohbet her zaman olduğu gibi cevapların Modeline gider, gece çalışması ise hafıza Modeline. Onu «Ayarlar» sekmesinde siz seçersiniz.',
 
     newTitle: 'Yeni',
-    wholeHouse: 'Evin tamamı',
     emptyStation:
         'Henüz bir şey yok. Hoparlöre söyleyin: «Hatırla: Masha’nın fındığa alerjisi var.» Ya da evle ilgili bir sohbette anlatın, karakter kendiliğinden hatırlar.',
     emptyComputer:
@@ -178,13 +168,12 @@ const words: PartialTranslation<typeof ru> = {
     guessMark: 'bir tahmin',
 
     howTitle: 'Nasıl hatırlar',
-    inPassing: 'Çift esnasında hatırla',
-    inPassingAbout:
-        'Karakter, Evle ilgili hatırlamaya değer olanları kendiliğinden yazar. Kapalıyken yalnızca «hatırla» kelimesinden sonra hatırlar.',
+    inPassing: 'İstenmeden hatırla',
+    inPassingAbout: 'Ev hakkında hatırlamaya değer şeyleri yazar. Kapalıyken yalnızca “hatırla” dediğinizde yazar.',
     needRight: 'Bunu yalnızca «Hafızayı değiştir» hakkı olan biri değiştirebilir.',
     keepTitle: 'Saklama',
-    keepTalks: 'Sohbetler kelimesi kelimesine',
-    keepTalksAbout: '7 gün saklanır. Sonra yalnızca içlerinden hatırlananlar kalır.',
+    keepTalks: 'Konuşmalar kelimesi kelimesine',
+    keepTalksAbout: '7 gün saklanır, sonra yalnızca özü kalır.',
     keepSpace: 'Alan',
     keepSpaceAbout: (limit: string) => `En fazla ${limit}. Alan dolunca, siz bir şey silene kadar yeni bir şey yazılmaz.`,
     keepWho: 'Kim biliyor',

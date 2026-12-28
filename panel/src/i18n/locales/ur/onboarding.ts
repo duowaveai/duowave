@@ -129,7 +129,7 @@ const words: PartialTranslation<typeof ru> = {
     helperStays: 'حافظہ، کردار، ایپس اور ترتیبات اسپیکر پر رہتی ہیں، پورے گھر کے مشترک۔ اگر کمپیوٹر سو جائے تو اسپیکر کام کرتا رہتا ہے۔',
     helperPassword: (name: string) => `اسپیکر “${name}” کا پینل پاس ورڈ`,
     helperPasswordHint: 'وہی جو آپ نے اسپیکر پر سیٹ کیا',
-    helperLinkNote: 'کمپیوٹر اور اسپیکر صرف آپ کے گھر کے نیٹ ورک کے اندر بات کرتے ہیں۔ الگ کرنے کے لیے “ترتیبات” → “گھر” → “آلات” میں جائیں۔',
+    helperLinkNote: 'کمپیوٹر اور اسپیکر صرف آپ کے گھر کے نیٹ ورک کے اندر بات کرتے ہیں۔ الگ کرنے کے لیے ”ترتیبات“ ← ”ڈیوائسز“ میں جائیں۔',
     helperYes: 'گھر سے جڑیں',
     helperNo: 'نہیں، یہ نیا گھر ہے',
     // A code instead of the panel password (stages 2–3 of the home-setup-flow plan)
@@ -194,7 +194,7 @@ const words: PartialTranslation<typeof ru> = {
     statusKeepNote: 'ایسا ہی چھوڑیں: سطر سرمئی ہو جائے گی اور ڈیسک پر کارڈ نہیں رکھے گی',
     statusKept: 'ایسا ہی چھوڑا گیا',
     statusKeepUndo: 'واپس کریں',
-    statusFirewallThere: 'Turbo کمپیوٹر پر: Settings → This computer → “فائروال میں اجازت دیں”۔',
+    statusFirewallThere: 'Turbo کمپیوٹر پر ”گھر“ کھولیں اور ”فائروال میں اجازت دیں“ دبائیں۔',
     statusWindowsVoice:
         'آپ اسے ایسا ہی چھوڑ سکتے ہیں: جواب اسپیکر کی آواز میں ہوتے ہیں۔ کردار کی آواز واپس لانے کے لیے Smart App Control بند کریں: Windows Security → App & browser control → Smart App Control۔ اس سے Windows کی نامعلوم پروگرامز سے حفاظت کمزور ہو جاتی ہے، اس لیے فیصلہ آپ کا ہے۔',
     statusWindowsVoiceThere:

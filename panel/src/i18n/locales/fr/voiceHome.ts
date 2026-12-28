@@ -35,8 +35,8 @@ const fr: PartialTranslation<typeof ru> = {
     modelAway: 'L’ordinateur avec la voix est hors ligne. Vous pourrez choisir le modèle à son retour.',
     modelNone: 'L’ordinateur n’a aucun modèle sur lequel cette voix peut sonner, donc la voix de secours parle.',
     modelNoRoom: (list: string, free: string) => `Ne tiennent pas sur le disque : ${list}. ${free} Go libres.`,
+    ownHereOnly: 'Votre propre voix s’enregistre sur l’ordinateur Turbo. Ouvrez-y DuoWave : « Paramètres » → « Deevi ».',
 
-    ownHereOnly: 'Votre voix s’enregistre sur l’ordinateur Turbo. Ouvrez DuoWave dessus : « Paramètres » → « Voix et ouïe ».',
     ownRowSub: 'Une voix à partir de votre enregistrement',
     ownCount: (n: number) => `Voix enregistrées : ${n}`,
     ownCreate: 'Créer votre voix',
@@ -71,7 +71,7 @@ const fr: PartialTranslation<typeof ru> = {
     onbOwnAbout: 'L’enceinte peut répondre avec votre voix : lisez une minute de texte à voix haute, et la voix est prête en une minute.',
     onbOwnCreate: 'Créer votre voix',
     onbOwnOn: 'C’est fait : l’enceinte parle avec votre voix.',
-    onbOwnStationMissed: (problem: string) => `La voix est prête, mais l’enceinte n’a pas basculé : ${problem}. Basculez-la dans « Paramètres » → « Voix et ouïe ».`,
+    onbOwnStationMissed: (problem: string) => `La voix est prête, mais l’enceinte n’a pas basculé : ${problem}. Basculez-la dans « Paramètres » → « Deevi ».`,
 };
 
 export default fr;

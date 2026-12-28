@@ -9,7 +9,7 @@ import { can, sessionStore } from '../api';
 import { KSearch } from '../kit/icons';
 import { useDialogFocus } from '../ui/sheet';
 import { devMode } from './dev';
-import type { Place } from './links';
+import { normalizePlace, type Place } from './links';
 import { onComputer } from '../voice-input';
 import { byMode } from '../words';
 import { appHearsKey } from '../voice/app-voice';
@@ -35,7 +35,7 @@ const admin = (): boolean => can('plugins.manage') && sessionStore.get()?.role =
 /** Места пульта. Новое место — строка здесь: тогда его найдут. */
 export function searchPlaces(helper: boolean, onStation: boolean): SearchPlace[] {
     const s = tr.shell.search;
-    return [
+    const places: SearchPlace[] = [
         // The dock of the simpler hub (docs/plans/simpler-hub.md): «Чат» with the projects in its ☰ list, «Задачи», «Стол», «Дом».
         { title: s.chat.title, path: s.chat.path, words: s.chat.words, place: { section: 'chat' }, when: () => !helper },
         { title: s.projects.title, path: s.projects.path, words: s.projects.words, place: { section: 'chat' }, when: () => !helper },
@@ -88,20 +88,20 @@ export function searchPlaces(helper: boolean, onStation: boolean): SearchPlace[]
         // Страница колонки в режиме «Микрофон» — страница микрофона (docs/plans/mic-mode.md): адрес тот же.
         byMode<SearchPlace>(
             { title: s.speaker.title, path: s.speaker.path, words: s.speaker.words, place: { section: 'settings', tab: 'station' } },
-            { title: s.mic.title, path: s.mic.path, words: s.mic.words, place: { section: 'settings', tab: 'station' } },
+            { title: s.mic.title, path: s.mic.path, words: s.mic.words, place: { section: 'settings', tab: 'talk' } },
         ),
         {
             title: s.howToTalk.title,
             path: byMode(s.howToTalk.path, s.howToTalk.pathMic),
             words: s.howToTalk.words,
-            place: { section: 'settings', tab: 'station' },
+            place: { section: 'settings', tab: byMode('station', 'talk') },
             when: () => !helper && !onStation,
         },
         // «Кто отвечает» (режим колонки) — в «Доме» (решение владельца 16.11).
         { title: s.mode.title, path: s.mode.path, words: s.mode.words, place: { section: 'settings', tab: 'helpers' }, when: () => !onComputer() && !helper },
         { title: s.hearing.title,
             path: byMode(s.hearing.path, s.hearing.pathMic),
-            words: s.hearing.words, place: { section: 'settings', tab: 'station' } },
+            words: s.hearing.words, place: { section: 'settings', tab: 'hearing' } },
         {
             title: s.resources.title, path: s.resources.path, words: s.resources.words,
             place: { section: 'settings', tab: 'station' },
@@ -130,6 +130,17 @@ export function searchPlaces(helper: boolean, onStation: boolean): SearchPlace[]
         { title: s.apiKeys.title, path: s.apiKeys.path, words: s.apiKeys.words, place: { section: 'settings', tab: 'access' }, when: () => can('users.manage') && devMode() },
         { title: s.models.title, path: s.models.path, words: s.models.words, place: { section: 'character', tab: 'brain' }, when: devMode },
     ];
+    return places.map((entry) => ({ ...entry, path: settingsPath(entry) ?? entry.path }));
+}
+
+/** «Настройки → Мышление»: a place inside the settings says its page by the page's own name, so a renamed page needs no other text. */
+function settingsPath(entry: SearchPlace): string | undefined {
+    if (!entry.place) return undefined;
+    const at = normalizePlace({ query: {}, ...entry.place });
+    const pages: Record<string, { title: string }> = tr.one.pages;
+    const page = at.section === 'settings' && at.tab ? pages[at.tab] : undefined;
+    if (!page) return undefined;
+    return page.title === entry.title ? tr.one.settings : `${tr.one.settings} → ${page.title}`;
 }
 
 /** Насколько место подходит под запрос: 0 — не подходит; больше — выше в списке. */

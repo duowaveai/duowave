@@ -12,6 +12,11 @@ const device: PartialTranslation<typeof ru> = {
     checkLink: 'کنکشن چیک کریں',
     repair: 'دوبارہ جوڑیں',
     since: (time) => `${time} سے`,
+    // «Дополнительно» at the bottom of a window (kit/more.tsx): what is inside
+    foldHub: 'اس پر ماڈل، دوسرے گھر، باہر کے ہب، ورژن',
+    foldSpeaker: 'نام، آواز، اپ ڈیٹ، فیکٹری حالت میں واپسی',
+    foldTurbo: 'اس پر ماڈل، اگر سو جائے، ورژن، کنکشن، گھر سے ہٹانا',
+    foldThis: 'اس پر ماڈل، مائیکروفون اور کلید، ورژن، دوسرے گھر، گھر چھوڑنا',
 
     asleepSince: (time) => `${time} سے سو رہا ہے`,
     asleep: 'سو رہا ہے',
@@ -34,6 +39,9 @@ const device: PartialTranslation<typeof ru> = {
     blockedTitle: 'اندر نہیں آنے دیا گیا',
     blockedText: 'اسپیکر جواب نہیں دے گا جب تک آپ اسے دوبارہ اندر نہ آنے دیں۔',
     letAgain: 'دوبارہ اندر آنے دیں',
+    voicePast: 'اسپیکر کی آواز DuoWave تک نہیں آ رہی',
+    keyRefused: 'اسپیکر اس ہب کو قبول نہیں کرتا',
+    hubUnreached: 'اسپیکر ہب تک نہیں پہنچ پا رہا',
     hubAwayTitle: 'ہب آف لائن ہے',
 
     lineAsleep: (name) => `${name} سو رہا ہے`,
@@ -248,7 +256,7 @@ const device: PartialTranslation<typeof ru> = {
     mainTitle: 'کون سی ڈیوائز مرکزی ہے',
     mainLead: 'ہب بات چیت چلاتا ہے اور کردار، حافظہ اور ایپس رکھتا ہے۔ باقی اس کی مدد کرتے ہیں۔',
     mainMove: 'اسے ہب بنائیں',
-    mainNoCopy: 'گھر کی کاپی والا اسپیکر یہاں ہب بنتا ہے۔ کمپیوٹر اپنی ونڈو میں ہب بنتا ہے: ”ڈیوائسز“ میں اس پر ٹیپ کریں اور ”ہب بنائیں“ تلاش کریں۔',
+    mainNoCopy: 'جس اسپیکر پر گھر کی کاپی ہو، اسے یہیں ہب بنایا جاتا ہے۔ کمپیوٹر کو اس کی اپنی ونڈو میں ہب بناتے ہیں: ”ڈیوائسز“ میں اس پر ٹیپ کریں، ”مزید“ کھولیں اور ”ہب بنائیں“ ڈھونڈیں۔',
     mainHere: 'ہب',
 
     addSpeaker: 'اسپیکر شامل کریں',
@@ -267,7 +275,7 @@ const device: PartialTranslation<typeof ru> = {
     changeVoice: 'اسپیکر کی آواز آپ کے گھر میں جائے گی',
     changeVoiceSub: 'موسیقی اور اسمارٹ گھر اسپیکر کے پاس رہیں گے',
     changeBack: 'ایک بٹن سے واپس کیا جا سکتا ہے',
-    changeBackSub: 'اسپیکر کی ونڈو میں، ”خطرناک حصہ“',
+    changeBackSub: 'اسپیکر کی ونڈو میں ”مزید“ کھولیں، پھر ”خطرناک حصہ“',
     rootPassword: 'root کا پاس ورڈ',
     rootPasswordNote: 'صرف تب چاہیے جب اسپیکر مانگے۔',
     progress: 'پیش رفت',

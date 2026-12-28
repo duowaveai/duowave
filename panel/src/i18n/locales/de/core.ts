@@ -206,7 +206,7 @@ const de: PartialTranslation<typeof ru> = {
     hopAliceAnswers: 'Der Lautsprecher beantwortet die Frage',
     whoDash: '—',
     whyNothingToAnswer: 'nichts zum Antworten da',
-    noteChooseBrain: 'Keine KI gewählt: Wählen Sie eine unter „Einstellungen“ → „Modell“.',
+    noteChooseBrain: 'Keine KI gewählt: Wählen Sie eine unter „Einstellungen“ → „Denken“.',
     whoAliceVoice: 'Stimme des Lautsprechers',
     whyAliceVoice: 'der Text ist Ihr, die Cloud des Lautsprechers spricht ihn',
     hopStationVoice: 'Die Antwort klingt in Ihrer eigenen Stimme aus dem Lautsprecher',

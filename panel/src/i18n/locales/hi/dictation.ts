@@ -10,8 +10,6 @@ const hi: PartialTranslation<typeof ru> = {
     reading: 'डिक्टेशन की सेटिंग्स पढ़ रही हूँ',
     notHere: 'डिक्टेशन इस कंप्यूटर पर DuoWave ऐप में काम करता है।',
 
-    onTitle: 'किसी भी प्रोग्राम में डिक्टेशन',
-    onText: 'कुंजी दबाए रखें और बोलें: टेक्स्ट वहीं जाएगा जहाँ कर्सर है।',
 
     trustTitle: 'DuoWave को टेक्स्ट डालने दें',
     trustText: 'macOS Accessibility की अनुमति माँगता है। इसके बिना टेक्स्ट फ़ील्ड में नहीं, क्लिपबोर्ड में रहता है।',
@@ -48,7 +46,6 @@ const hi: PartialTranslation<typeof ru> = {
     sideAltSub: 'अंगूठे से दबाने में आसान।',
     sideFnSub: 'नीचे बाएँ कोने की fn या 🌐 कुंजी।',
 
-    hearingSection: 'पहचान',
     languageTitle: 'भाषा',
     languageSub: 'जिस भाषा में आप बोलते हैं।',
     languageHome: (name: string) => `घर जैसा (${name})`,
@@ -65,7 +62,6 @@ const hi: PartialTranslation<typeof ru> = {
     whyNotReady: 'पहचान का मॉडल अभी डाउनलोड या लोड हो रहा है।',
     whyNoCloud: 'पहचान के लिए क्लाउड सेट नहीं है।',
     setUpCloud: 'क्लाउड सेट करें',
-    openHearing: '“बातचीत और पहचान” खोलें',
     neverFallsBack: 'अगर चुना हुआ विकल्प न सुन पाए, तो डिक्टेशन बताएगा और खुद क्लाउड नहीं जाएगा।',
 
     micTitle: 'माइक्रोफ़ोन',
@@ -77,19 +73,17 @@ const hi: PartialTranslation<typeof ru> = {
     micMissing: 'चुना हुआ माइक्रोफ़ोन अभी यहाँ नहीं है: अपने आप वाला सुन रहा है।',
     micNone: 'कोई माइक्रोफ़ोन नहीं मिला।',
 
-    soundsSection: 'आवाज़ें',
     sounds: 'डिक्टेशन की आवाज़ें',
     soundsSub: 'माइक्रोफ़ोन खुलने और बंद होने पर एक छोटी मरिंबा।',
     soundVolume: 'आवाज़',
     soundVolumeOf: (percent: number) => `${percent}%`,
-    soundOutput: 'कहाँ बजाएँ',
+    soundOutput: 'साउंड कहाँ बजाएँ',
     soundOutputSystem: 'सिस्टम जैसा',
     soundOutputMissing: 'चुना हुआ डिवाइस अभी यहाँ नहीं है। आवाज़ वहीं बजती है जहाँ सिस्टम कहता है।',
     mute: 'कंप्यूटर की आवाज़ बंद करें',
     muteSub:
         'जब माइक्रोफ़ोन खुला है, म्यूज़िक और वीडियो चुप रहते हैं। फिर आवाज़ लौट आती है। जो आवाज़ आपने खुद बंद की है, वैसी ही रहती है।',
 
-    optionsSection: 'कैसे काम करता है',
     pill: 'पिल दिखाएँ',
     pillSub: 'स्क्रीन के ऊपर एक छोटी पट्टी बताती है कि DuoWave सुन रहा है और टेक्स्ट कहाँ गया।',
     commands: 'आवाज़ के कमांड',
@@ -98,7 +92,6 @@ const hi: PartialTranslation<typeof ru> = {
     typingSub: 'जिन प्रोग्राम में पेस्ट नहीं होता: टेक्स्ट अक्षर-अक्षर टाइप होता है। यह धीमा है।',
 
     trySection: 'आज़माएँ',
-    tryRow: 'अपनी आवाज़ में आज़माएँ',
     tryRowSub: 'टेक्स्ट कहीं नहीं जाता। दिखता है कि पहचान कितनी तेज़ थी।',
     tryWindow: 'डिक्टेशन आज़माएँ',
     tryHow: (key: string) => `${key} दबाए रखें और कोई वाक्य पढ़ें। या “बोलें” दबाएँ।`,

@@ -21,6 +21,10 @@
 //!   duowave livekit-token --name "Мама" [--days 30]           a LiveKit room access for an app (PC build)
 //!   duowave set-from-plugin <plugin> <out> --id p-…          a Claude plugin's folder as a catalog set's folder
 
+// A program without unwinding tables cannot unwind (build.rs, `without_unwind_tables`).
+#[cfg(all(no_unwind_tables, panic = "unwind"))]
+compile_error!("the profile `station` goes without unwinding tables: it must abort at a panic (`panic = \"abort\"`)");
+
 /// The station's memory (Lite 2: ~120 MB free and no swap). musl's own allocator (mallocng) never gave back what a
 /// burst left broken up: the panel's lists, a dozen requests at once from the computer, took the gateway from 15 to
 /// 57 MB in an hour (16.11.2026), and the apps' budget is what is left. mimalloc, told to purge freed pages at once and

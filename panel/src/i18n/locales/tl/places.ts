@@ -15,7 +15,7 @@ const tl: PartialTranslation<typeof ru> = {
     modeTitle: 'Sino ang sumasagot',
 
     backAskTitle: 'Ibalik sa stock ang Speaker?',
-    backAskText: 'Sasagutin ng Speaker ang lahat, tulad noon bago ang DuoWave: magsasawalan ang sarili mong character, Boses at Kakayahan. Para ibalik ang mga iyon, piliin ang “Speaker + ang AI mo” o “Ang AI mo” sa Mga Setting → Home.',
+    backAskText: 'Sasagutin ng Speaker ang lahat, tulad noon bago ang DuoWave: magsasawalan ang sarili mong character, Boses at Kakayahan. Para ibalik ang mga iyon, piliin ang “Speaker + ang AI mo” o “Ang AI mo” sa Mga Setting → Deevi.',
     backAskOk: 'Ibalik sa stock ang Speaker',
     backDone: 'Tumatakbo nang mag-isa ang Speaker. Para ibalik ang sa iyo, gamitin ang mode sa itaas.',
     backTitle: 'Ibalik sa stock ang Speaker',

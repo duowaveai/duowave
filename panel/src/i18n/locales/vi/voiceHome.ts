@@ -35,8 +35,8 @@ const vi: PartialTranslation<typeof ru> = {
     modelAway: 'Máy tính có giọng nói đang ngoại tuyến. Bạn có thể chọn mô hình khi máy trở lại.',
     modelNone: 'Máy tính không có mô hình nào để giọng này phát được, nên giọng dự phòng sẽ nói.',
     modelNoRoom: (list: string, free: string) => `Các mục này không đủ chỗ trên ổ đĩa: ${list}. Còn trống ${free} GB.`,
+    ownHereOnly: 'Giọng nói riêng được ghi trên máy tính Turbo. Hãy mở DuoWave trên máy đó: “Cài đặt” → “Deevi”.',
 
-    ownHereOnly: 'Giọng nói của bạn được ghi trên máy tính Turbo. Mở DuoWave trên máy đó: “Cài đặt” → “Giọng nói và thính giác”.',
     ownRowSub: 'Giọng nói từ bản ghi của bạn',
     ownCount: (n: number) => `Số giọng đã lấy: ${n}`,
     ownCreate: 'Tạo giọng nói của bạn',
@@ -71,7 +71,7 @@ const vi: PartialTranslation<typeof ru> = {
     onbOwnAbout: 'Loa có thể trả lời bằng giọng của bạn: đọc to một phút văn bản, giọng nói sẽ sẵn sàng trong một phút.',
     onbOwnCreate: 'Tạo giọng nói của bạn',
     onbOwnOn: 'Xong: Loa nói bằng giọng của bạn.',
-    onbOwnStationMissed: (problem: string) => `Giọng nói đã sẵn sàng, nhưng Loa chưa chuyển: ${problem}. Chuyển trong “Cài đặt” → “Giọng nói và thính giác”.`,
+    onbOwnStationMissed: (problem: string) => `Giọng nói đã sẵn sàng, nhưng loa chưa chuyển: ${problem}. Hãy chuyển trong “Cài đặt” → “Deevi”.`,
 };
 
 export default vi;

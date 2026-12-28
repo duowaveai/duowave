@@ -97,7 +97,7 @@ const tr: PartialTranslation<typeof ru> = {
     planNow: 'şu an',
     planThen: 'olacak',
     backTitle: 'Nasıl geri alınır',
-    backPanel: 'Panelde: «Ayarlar» → «Hoparlör» → «Hoparlörü fabrika ayarına döndür». Hoparlör yeniden başlar ve fabrika ayarına döner.',
+    backPanel: 'Panelde: “Ayarlar” → “Cihazlar”, hoparlörün penceresi, “Kim yanıtlar” → “Hoparlör”. Hoparlör yeniden eskisi gibi yanıt verir.',
     backCommand: 'Panel olmadan — herhangi bir bilgisayardan tek komutla:',
     aloneCommand: 'Bilgisayarsız da yapabilirsiniz. SSH ile hoparlöre girin ve bu satırı orada yazın. Hoparlör DuoWave\'i kendisi indirir ve «evet» diye sorar.',
     panelMoves: 'Panel DuoWave ile birlikte taşınır:',
@@ -187,7 +187,7 @@ const tr: PartialTranslation<typeof ru> = {
         'Anahtar hoparlörde saklanacak. SSH\'ı şu anda parolasız açık — ağınıza yabancı cihazlar katılıyorsa anahtarı girmeden önce onu wiki\'deki yöntemle kapatın.',
     noteLocal:
         'Bilgisayardaki model, bilgisayar açık olduğu sürece yanıt verir. Uyku moduna geçince hoparlör varsa yedek bulut modelini kullanır, yoksa hoparlörün kendisi yanıt verir.',
-    noteDefault: 'Model olmadan «Hoparlör + yapay zekânız» modunda her şeye hoparlör yanıt verir; böylece hiçbir şey bozulmaz. Sonra da bağlayabilirsiniz: «Ayarlar» → «Model».',
+    noteDefault: 'Model olmadan «Hoparlör + yapay zekânız» modunda her şeye hoparlör yanıt verir; böylece hiçbir şey bozulmaz. Sonra da bağlayabilirsiniz: «Ayarlar» → «Düşünme».',
     noModel: 'Şimdilik hiçbir şey değişmiyor, DuoWave bağlı. Yapay zekânızı Ana ekranda istediğiniz zaman açabilirsiniz: «Hoparlör + yapay zekânız».',
     keyLabel: 'Anahtar',
     keyPlaceholder: 'Anahtarı yapıştırın: sk-…, AQVN…',

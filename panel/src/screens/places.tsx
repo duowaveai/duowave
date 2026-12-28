@@ -33,7 +33,6 @@ import { JournalScreen } from './journal';
 import { seconds } from './trip';
 import { tokensShort } from './works';
 import type { SettingsTab } from './mind';
-import { AccessSections, LookSections } from './settings';
 import { AppVoiceCard, TalkKeyChoice } from './voice-input';
 import { useAppVoice } from '../voice/app-voice';
 
@@ -70,16 +69,6 @@ export function ComputerEar() {
             </Section>
         </>
     );
-}
-
-/** «Люди и доступ» of the former settings: the same parts as the page of the one interface. */
-export function AccessPage() {
-    return <AccessSections />;
-}
-
-/** «Оформление» of the former settings: the language, the theme, the desk and «Пройти первые шаги». */
-export function LookPage() {
-    return <LookSections />;
 }
 
 /**

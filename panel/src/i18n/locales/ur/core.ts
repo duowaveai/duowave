@@ -206,7 +206,7 @@ const ur: PartialTranslation<typeof ru> = {
     hopAliceAnswers: 'سوال کا جواب اسپیکر دیتا ہے',
     whoDash: '—',
     whyNothingToAnswer: 'جواب دینے کو کچھ نہیں',
-    noteChooseBrain: 'AI منتخب نہیں: ”ترتیبات“ → ”ماڈل“ میں منتخب کریں۔',
+    noteChooseBrain: 'کوئی AI نہیں چنی گئی: ”ترتیبات“ ← ”سوچ“ میں ایک چنیں۔',
     whoAliceVoice: 'اسپیکر کی آواز',
     whyAliceVoice: 'متن آپ کا ہے، اسپیکر کا کلاؤڈ پڑھتا ہے',
     hopStationVoice: 'جواب آپ کی اپنی آواز میں اسپیکر سے سنائی دیتا ہے',

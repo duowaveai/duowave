@@ -97,7 +97,7 @@ const en: Translation<typeof ru> = {
     planNow: 'now',
     planThen: 'becomes',
     backTitle: 'How to put it back',
-    backPanel: 'In the panel: "Settings" → "Speaker" → "Return the speaker to stock". The speaker restarts and is back to stock.',
+    backPanel: 'In the panel: “Settings” → “Devices”, the speaker’s window, “Who answers” → “Speaker”. It is back to stock.',
     backCommand: 'Without the panel — one command from any computer:',
     aloneCommand: 'You can do it without a computer too. Log in to the speaker over SSH and type this line there. The speaker downloads DuoWave itself and asks «yes».',
     panelMoves: 'The panel moves with DuoWave:',
@@ -187,7 +187,7 @@ const en: Translation<typeof ru> = {
         "The key will be stored on the speaker. Its SSH is open without a password right now — if strangers' devices ever join your network, close it with the wiki before entering the key.",
     noteLocal:
         "The model on the computer answers while it's on. If it sleeps, the speaker takes the backup cloud model if there is one, otherwise the speaker answers.",
-    noteDefault: 'Without a model, the speaker answers everything in "Speaker + your AI", so nothing breaks. You can connect one later: "Settings" → "Model".',
+    noteDefault: 'Without a model, the speaker answers everything in "Speaker + your AI", so nothing breaks. You can connect one later: "Settings" → "Thinking".',
     noModel: 'Nothing changes for now, DuoWave is connected. Turn on your AI any time on the desk: "Speaker + your AI".',
     keyLabel: 'Key',
     keyPlaceholder: 'Paste the key: sk-…, AQVN…',

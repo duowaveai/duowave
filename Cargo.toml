@@ -9,7 +9,7 @@ members = ["gateway", "crates/duowave-door", "crates/duowave-hearing", "crates/d
 exclude = ["desktop/src-tauri", "yam", "apps/own-server", "apps/youtube-lite"]
 
 [workspace.package]
-version = "0.45.0"
+version = "0.46.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
@@ -50,7 +50,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no
 rpassword = "7.5.4"
 rusqlite = { version = "0.41.1", features = ["bundled", "serde_json"] }
 ring = "0.17.14"
-rust-embed = { version = "8.13.0", features = ["mime-guess"] }
+rust-embed = { version = "8.13.0", features = ["include-exclude", "mime-guess"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 scrypt = "0.12.0"
 security-framework = "3.7.0"
@@ -124,14 +124,27 @@ opt-level = 3
 
 # The station: the smallest binary that still runs well (cargo build --profile station).
 # Fat LTO and one codegen unit, as before the computer's build went thin: the station's flash and memory are small, and
-# its build is one target. Panics abort, without unwinding tables in the flash: the station's own script
-# (station-client/gateway.sh) starts the gateway again, and its safety net steps in when that keeps happening.
+# its build is one target. Panics abort, without unwinding tables in the flash (gateway/build.rs leaves them out): the
+# station's own script (station-client/gateway.sh) starts the gateway again, and its safety net steps in when that keeps
+# happening.
+# Our own code is built for size alone ("z"): it waits for people, networks and models. What works hard stays on "s":
+# the libraries (Opus, QuickJS, SQLite, TLS, JSON, regexes) and our two crates that every piece of sound goes through.
+# Measured: docs/plans/core-diet-measurements.md, 28.12.2026.
 [profile.station]
 inherits = "release"
-opt-level = "s"
+opt-level = "z"
 lto = true
 codegen-units = 1
 panic = "abort"
+
+[profile.station.package."*"]
+opt-level = "s"
+
+[profile.station.package.duowave-voice]
+opt-level = "s"
+
+[profile.station.package.duowave-ears]
+opt-level = "s"
 
 # The apps' JavaScript engine (QuickJS, C) optimised in debug and test builds too, as in the program people run: its
 # stack limit for scripts (src/plugins/quickjs.rs, 256 KB) is in bytes, and unoptimised a JS call takes ~8 KB of stack

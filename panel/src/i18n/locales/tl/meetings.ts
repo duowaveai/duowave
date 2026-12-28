@@ -28,9 +28,8 @@ const tl: PartialTranslation<typeof ru> = {
     savingFailed: (problem: string) => `Hindi nase-save ang recording sa disk: ${problem}`,
     you: 'Ikaw',
     others: 'Iba pa',
+    systemSound: 'I-record ang tunog ng computer',
 
-    settingsSection: 'Paano mag-record',
-    systemSound: 'Tunog ng computer',
     systemSoundSub: 'Mga boses ng ibang tao sa Zoom, Meet, Telegram at iba pang tawag. Kung wala ito, mic mo lang ang nare-record.',
     systemSoundMac: 'Nare-record ng Mac ang sariling tunog simula macOS 14.6. Sa Mac na ito, mic lang ang nare-record.',
     systemSoundLinux: 'Sa Linux, hindi pa nare-record ang tunog ng computer. Mic lang ang nare-record.',
@@ -44,7 +43,7 @@ const tl: PartialTranslation<typeof ru> = {
 
     notesSection: 'Mga Notes',
     templateTitle: 'Uri ng notes',
-    templateSub: 'Paano inaayos ng Thinking ang meeting: ano ang pinag-usapan, ano ang napagpasyahan, sino ang gagawa.',
+    templateSub: 'Paano inaayos ng Pag-iisip ang meeting: ano ang pinag-usapan, ano ang napagpasyahan, sino ang gagawa.',
     templates: {
         standard_meeting: 'Karaniwang meeting',
         daily_standup: 'Araw-araw na stand-up',
@@ -52,15 +51,13 @@ const tl: PartialTranslation<typeof ru> = {
         retrospective: 'Retrospective',
         client_call: 'Tawag sa client',
     },
-    notesAtEnd: 'Mga notes agad pagkatapos ng meeting',
+    notesAtEnd: 'Isulat agad ang notes pagkatapos ng meeting',
     notesAtEndSub: 'Kung hindi, ginagawa ang mga ito sa “Gumawa ng notes” sa meeting.',
-    writer: (model: string) => `Ang Thinking ang sumusulat ng notes: ${model}.`,
-    writerAny: 'Ang Thinking ang sumusulat ng notes.',
+    writer: (model: string) => `Ang Pag-iisip ang sumusulat ng notes: ${model}.`,
+    writerAny: 'Ang Pag-iisip ang sumusulat ng notes.',
     writerCloud: 'Cloud Model ito: napupunta rito ang transcript para sa mga notes.',
-    writerNone: 'Ang Thinking ang sumusulat ng notes, at hindi pa ito naka-set up.',
-    openModel: 'Buksan ang “Model”',
+    writerNone: 'Ang Pag-iisip ang sumusulat ng notes, at hindi pa ito naka-set up.',
 
-    listSection: 'Mga narecord na meeting',
     listEmpty: 'Wala pang meeting. Simulan ang recording kapag may tumawag.',
     untitled: (when: string) => `Meeting ${when}`,
     minutes: (n: number) => `${n} min`,
@@ -70,7 +67,6 @@ const tl: PartialTranslation<typeof ru> = {
     writingChip: 'Sumusulat ng notes',
     kept: 'Naka-store ang tunog, transcript at mga notes sa computer na ito, sa data folder ng DuoWave.',
 
-    back: 'Mga Meeting',
     notFound: 'Walang ganyang meeting.',
     cut: 'Naantala ang recording: nagsara ang app bago matapos. Naka-save lahat hanggang sa huling save point.',
     makeNotes: 'Gumawa ng notes',

@@ -198,7 +198,7 @@ const en: Translation<typeof ru> = {
     stepInstallButton: 'How to install',
     stepCode: 'Enter this code there',
     stepCodeUntil: (time: string) => `The code works until ${time}`,
-    stepCodeWait: 'Open DuoWave on the second computer and choose «I have a speaker or a DuoWave home». Its code appears here.',
+    stepCodeWait: 'Open DuoWave on the second computer and choose “Already have a DuoWave hub?” → “Connect”. Its code appears here.',
     stepCodeFrom: (name: string) => `«${name}» asks to join`,
     stepChoose: 'Choose what it takes on',
     stepChooseSub: 'You can change it later on the device’s page',

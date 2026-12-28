@@ -41,9 +41,9 @@ const words: PartialTranslation<typeof ru> = {
     stepVerifying: 'Đang kiểm tra các tệp',
     stepTrying: 'Đang kiểm tra mô hình có trả lời trên card đồ họa không',
     downloadNote: (model: string, size: string) =>
-        `Chỉ ${model} và môi trường của nó được tải xuống, ${size}. Thính giác, giọng nói và suy nghĩ là những gì đã chọn trong DuoWave. Khi mô hình chạy, nó dùng khoảng 2,5 GB bộ nhớ; không có lệnh thì nó ngủ, khi nào thì ngủ chọn ở dưới.`,
+        `Chỉ tải ${model} và môi trường của nó, ${size}. Thính giác, giọng nói và phần suy nghĩ là những gì đã chọn trong DuoWave. Khi làm việc, mô hình chiếm khoảng 2,5 GB RAM. Không có lệnh thì nó ngủ. Sau bao lâu thì ngủ, bạn chọn sau trong “Xem thêm”.`,
     downloadCardNote: (model: string, size: string) =>
-        `Chỉ ${model} và môi trường của nó được tải xuống, ${size}. Thính giác, giọng nói và suy nghĩ là những gì đã chọn trong DuoWave. Mô hình chạy trên card đồ họa và dùng bộ nhớ của card; không có lệnh thì nó ngủ, khi nào thì ngủ chọn ở dưới.`,
+        `Chỉ tải ${model} và môi trường của nó, ${size}. Thính giác, giọng nói và phần suy nghĩ là những gì đã chọn trong DuoWave. Mô hình chạy trên card đồ họa và dùng bộ nhớ của card. Không có lệnh thì nó ngủ. Sau bao lâu thì ngủ, bạn chọn sau trong “Xem thêm”.`,
     machine: (chip: string, memory: number) => `${chip}, ${memory} GB bộ nhớ`,
     machineChip: 'Mac',
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB bộ nhớ đồ họa, ${memory} GB bộ nhớ`,
@@ -81,18 +81,14 @@ const words: PartialTranslation<typeof ru> = {
     permissionHint: 'Nếu hệ thống không hỏi, bạn bật DuoWave trong «Cài đặt hệ thống» vừa mở. Quay màn hình có thể chỉ chạy sau khi DuoWave khởi động lại.',
 
     // Shared with DuoWave
-    sharedSection: 'Dùng chung với DuoWave',
     thinkingTitle: 'Suy nghĩ cho màn hình',
-    thinkingNone: 'Chưa chọn mô hình: chọn trong «Mô hình».',
+    thinkingNone: 'Chưa chọn mô hình. Hãy chọn trong “Suy nghĩ”.',
     online: 'qua internet',
     noPictures: 'Mô hình này không nhìn thấy hình ảnh. Điều khiển màn hình cần mô hình nhìn thấy được.',
-    hearingVoice: 'Thính giác và giọng trả lời',
-    hearingVoiceSub: 'Giống như trong «Giọng nói và thính giác».',
     open: 'Mở',
 
     // How to call it
     callSection: 'Cách gọi',
-    keyTitle: 'Phím riêng',
     keySub: 'Giữ phím và nói: câu nói ngay lập tức trở thành lệnh cho màn hình.',
     keyChange: 'Đổi',
     keyTaken: 'Một chương trình khác đang giữ phím này: hãy chọn phím khác.',
@@ -115,7 +111,6 @@ const words: PartialTranslation<typeof ru> = {
     commandTryHint: 'Một bước trên màn hình thật: chỗ mô hình sẽ nhấn được đánh dấu trên màn hình, không nhấn gì cả',
 
     // Safety
-    safetySection: 'An toàn',
     mayTitle: 'Những gì được phép trên màn hình',
     maySub: 'Gửi, mua hoặc xóa: chỉ khi bạn đồng ý.',
     lastShotTitle: 'Ảnh chụp màn hình cuối cùng',
@@ -143,7 +138,7 @@ const words: PartialTranslation<typeof ru> = {
     rightActSub: 'Trong các Ứng dụng không có quy định riêng ở dưới.',
     rightOpen: 'Mở ứng dụng',
     rightDangerous: 'Gửi, mua, xóa',
-    rightDangerousSub: 'Chỉ khi được cho phép. Ai được cho phép thì chọn trong “Cài đặt” → “Con người và truy cập”.',
+    rightDangerousSub: 'Chỉ khi được cho phép. Ai được cho phép thì chọn trong “Cài đặt” → “Con người và quyền truy cập”.',
     rightOnline: 'Cho mô hình xem màn hình qua internet',
     rightOnlineSub: 'Khi việc suy nghĩ chạy ngoài máy tính này, ảnh chụp màn hình sẽ được gửi đến đó.',
     passwords: 'Mật khẩu và thông tin thẻ',
@@ -166,7 +161,6 @@ const words: PartialTranslation<typeof ru> = {
     keyNeedsModifierPc: 'Cần tổ hợp phím có Ctrl, Alt hoặc Win.',
     keyUnknown: 'Không thể dùng phím này.',
     keyDefault: (label: string) => `Như cũ: ${label}`,
-    keyHint: 'Giữ phím khi nói. Buông ra là DuoWave bắt đầu.',
 
     // The switch
     experimental: 'Tính năng thử nghiệm',
@@ -206,13 +200,11 @@ const words: PartialTranslation<typeof ru> = {
     setupDone: 'Xong',
     setupLater: 'Để sau',
     cardOffSub: 'Nói việc cần làm trên màn hình, DuoWave sẽ tự làm: nhấn, gõ, cuộn.',
-    cardEnable: 'Bật',
     cardLeft: (n: number) => `Còn ${n} ${steps(n)}`,
     cardContinue: 'Tiếp tục',
     cardReadySub: (key: string) => `Nhấn ${key} và nói việc cần làm. Hoặc nhấn «Bắt đầu».`,
     cardReadyNoKeySub: 'Nhấn «Bắt đầu» và nói việc cần làm.',
     cardStart: 'Bắt đầu',
-    cardOff: 'Tắt',
     cardTrial: 'Bản beta',
     exampleStep1: 'Đang mở Mail',
     exampleStep2: 'Nhấn «Tin nhắn mới»',

@@ -4,7 +4,7 @@ import type ru from '../ru/firstRun';
 
 const es: PartialTranslation<typeof ru> = {
     title: (name: string) => `DuoWave ya está funcionando en el altavoz «${name}»`,
-    about: 'El altavoz responde por sí solo, incluso cuando el computador duerme. Este computador puede ayudarlo mientras está encendido: reconocer la voz, decir las respuestas, tomar las tareas pesadas, guardar copias de los ajustes. Puedes mover DuoWave al computador más tarde: «Ajustes» → «Altavoz».',
+    about: 'El altavoz responde por sí solo, incluso cuando el computador duerme. Este computador puede ayudarlo mientras está encendido: reconocer la voz, decir las respuestas, tomar las tareas pesadas, guardar copias de los ajustes. Puedes mover DuoWave al computador más tarde: «Ajustes» → «Dispositivos» → «Qué dispositivo es el principal».',
     help: 'El computador como Turbo del altavoz',
     moreStations: (names: string) => `Más altavoces con DuoWave: ${names}.`,
 };

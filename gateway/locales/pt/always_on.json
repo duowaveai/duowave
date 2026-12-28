@@ -97,7 +97,7 @@
   "name_what_to": "Diga o que remover.",
   "decisions_read_decisions": "Decisões lidas: {decisions}; sem correções para aprender.",
   "applied": "aplicado",
-  "waits_for_accept": "espera “Aceitar” em Configurações → Sense",
+  "waits_for_accept": "espera “Aceitar” em Configurações → Raciocínio → Percepção",
   "decisions_read_decisions_examples": "Decisões lidas: {decisions}. Exemplos: {sense} para o Sense, {window} para a janela; mudanças de limite: {moved} — {state}.",
   "answer_itself": "responder sozinho",
   "new_task_for": "uma nova tarefa para o agente",

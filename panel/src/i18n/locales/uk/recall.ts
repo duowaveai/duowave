@@ -49,10 +49,7 @@ const words: PartialTranslation<typeof ru> = {
     pausedUntil: (time: string) => `На паузі до ${time}`,
     pausedManual: 'На паузі, доки ви її не знімете',
 
-    tabOverview: 'Огляд',
-    tabHouse: 'Дім',
     tabWishes: 'Побажання',
-    tabNight: 'За ніч',
     tabSettings: 'Налаштування',
     tabsLabel: 'Розділи памʼяті',
     // «Пожелания» (docs/plans/always-on.md, section 9)
@@ -79,21 +76,14 @@ const words: PartialTranslation<typeof ru> = {
     untilOn: 'Доки не зніму',
     pauseNote: 'Пауза зупиняє лише запис нового. Те, що вже відомо, персонажі памʼятають.',
 
-    whatsInMemory: 'Що в памʼяті',
-    statHome: 'Дім',
-    statHomeAbout: 'Люди, улюбленці, кімнати й звички.',
     statPersonal: 'Особисте персонажів',
     statPersonalAbout: 'Думки, враження та щоденник.',
-    statTalks: 'Розмови',
-    statTalksAbout: 'Дослівно зберігаються 7 днів, потім лишається лише суть.',
-    usedTitle: 'Місце',
     usedOf: (used: string, limit: string) => `${used} з ${limit}`,
     usedPercent: (share: string) => `Зайнято ${share} %`,
     outTitle: 'Що йде назовні',
     outText: 'Сама памʼять нічого не надсилає назовні. Записи зберігаються у вас удома. Розмова йде до моделі відповідей, як завжди, а нічна робота — до моделі памʼяті. Її обирають у розділі «Налаштування».',
 
     newTitle: 'Нове',
-    wholeHouse: 'Весь дім',
     emptyStation:
         'Поки нічого. Скажіть колонці: «Запамʼятай: у Маші алергія на горіхи». Або розкажіть про дім у розмові, і персонаж запамʼятає сам.',
     emptyComputer:
@@ -178,13 +168,12 @@ const words: PartialTranslation<typeof ru> = {
     guessMark: 'здогадка',
 
     howTitle: 'Як запамʼятовує',
-    inPassing: "Запам'ятовувати мимохідь",
-    inPassingAbout:
-        'Персонаж сам записує те, що варто памʼятати про дім. Коли вимкнено, він запамʼятовує лише після слова «запамʼятай».',
+    inPassing: 'Запам’ятовувати без прохання',
+    inPassingAbout: 'Записує те, що варто пам’ятати про дім. Інакше лише після слова «запам’ятай».',
     needRight: "Змінювати може лише той, у кого є право «Змінювати памʼять».",
     keepTitle: 'Зберігання',
-    keepTalks: 'Розмови дослівно',
-    keepTalksAbout: 'Зберігаються 7 днів. Потім лишається лише те, що з них запамʼятовано.',
+    keepTalks: 'Розмови слово в слово',
+    keepTalksAbout: 'Зберігаються 7 днів, потім лишається тільки суть.',
     keepSpace: 'Місце',
     keepSpaceAbout: (limit: string) => `До ${limit}. Коли місце скінчиться, нове не запишеться, доки ви не зітрете зайве.`,
     keepWho: 'Хто знає',

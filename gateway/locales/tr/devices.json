@@ -24,7 +24,7 @@
   "this_computer": "bu bilgisayar",
   "voice_channel_has": "Ses kanalı durdu.",
   "no_access_to": "Mikrofona erişim yok. DuoWave için izin verin: «Sistem Ayarları» → «Gizlilik ve Güvenlik» → «Mikrofon».",
-  "there_is_nobody": "Dinleyecek kimse yok: «Duyma» ayarlanmamış. «Ayarlar» → «Mikrofon» içinde seçilir.",
+  "there_is_nobody": "Dinleyecek kimse yok: «Duyma» ayarlanmamış. «Ayarlar» → «Konuşma» içinde seçilir.",
   "waiting": "Bekliyorum.",
   "did_not_catch": "Anlaşılmadı.",
   "computer_is_in": "Bilgisayar şu an bir konuşmada: biraz sonra denetleyin.",

@@ -161,7 +161,7 @@ const en: Translation<typeof ru> = {
     smartProfileWith: (model: string, title: string) => `Smart profile: ${model} · ${title}`,
     smartProfile: 'The smart model from the settings',
     ownModel: 'Own model',
-    addProviderFirst: 'First add an AI account in “Settings” → “Model”.',
+    addProviderFirst: 'First add an AI account in “Settings” → “Thinking”.',
     providerAndModel: 'An AI account from the settings and its model',
     provider: 'Provider',
     model: 'Model',

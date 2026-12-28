@@ -167,8 +167,7 @@ const en: Translation<typeof ru> = {
     settings: 'Settings',
     settingsOnPcMini: 'The hub runs on the computer, and the settings are kept there too.',
     settingsOnStationMini: 'The settings are kept on the speaker and change without the computer. The computer edits them in its windows and keeps copies.',
-    cloudAssumed:
-        'The diagram shows the cloud as if the keys were connected. It will work once you connect cloud hearing and voice on the “Voice and hearing” page.',
+    cloudAssumed: 'The diagram shows the cloud as if the keys were connected. It will work once you connect cloud hearing on the “Talk” page and a cloud voice on the “Deevi” page.',
     whoSection: 'Who does what',
     whatWillBe: 'What will happen',
     link: 'Link',

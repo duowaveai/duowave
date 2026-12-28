@@ -402,7 +402,7 @@ mod tests {
         let page = check_model_kept(&station.helpers, &brain, HOME_COMPUTER, &[Ability::Model]).unwrap_err();
         assert_eq!(
             (page.status.as_u16(), page.message.as_str()),
-            (409, "Модель Турбо «Турбо a» сейчас отвечает дому. Сначала выберите в «Модели» другую."),
+            (409, "Модель Турбо «Турбо a» сейчас отвечает дому. Сначала выберите в «Мышлении» другую."),
             "the new page's «Не брать у него: модель» too, naming the helper (as it names itself, item 48)"
         );
         assert!(check_model_kept(&station.helpers, &brain, "home-b", &[Ability::Model]).is_ok(), "another helper's");

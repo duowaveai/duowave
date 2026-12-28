@@ -97,7 +97,7 @@
   "name_what_to": "Dites ce qu'il faut retirer.",
   "decisions_read_decisions": "Décisions lues : {decisions} ; aucune correction dont apprendre.",
   "applied": "appliqué",
-  "waits_for_accept": "attend « Accepter » dans Paramètres → Sense",
+  "waits_for_accept": "attend « Accepter » dans Paramètres → Réflexion → Flair",
   "decisions_read_decisions_examples": "Décisions lues : {decisions}. Exemples : {sense} pour Sense, {window} pour la fenêtre ; seuils déplacés : {moved} — {state}.",
   "answer_itself": "répondre elle-même",
   "new_task_for": "une nouvelle tâche pour l'agent",

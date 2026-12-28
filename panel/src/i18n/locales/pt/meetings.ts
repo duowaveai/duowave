@@ -28,9 +28,8 @@ const pt: PartialTranslation<typeof ru> = {
     savingFailed: (problem: string) => `A gravação não está sendo salva no disco: ${problem}`,
     you: 'Você',
     others: 'Outros',
+    systemSound: 'Gravar o som do computador',
 
-    settingsSection: 'Como gravar',
-    systemSound: 'Som do computador',
     systemSoundSub: 'As vozes das outras pessoas em Zoom, Meet, Telegram e outras chamadas. Sem ele, só o seu microfone é gravado.',
     systemSoundMac: 'Um Mac grava o próprio som a partir do macOS 14.6. Neste Mac, só o microfone é gravado.',
     systemSoundLinux: 'No Linux, o som do computador ainda não é gravado. Só o microfone é gravado.',
@@ -44,7 +43,7 @@ const pt: PartialTranslation<typeof ru> = {
 
     notesSection: 'Notas',
     templateTitle: 'Tipo de notas',
-    templateSub: 'Como o Thinking organiza a reunião: o que foi discutido, o que foi decidido, quem faz o quê.',
+    templateSub: 'Como “Raciocínio” organiza a reunião: o que foi discutido, o que foi decidido, quem faz o quê.',
     templates: {
         standard_meeting: 'Reunião padrão',
         daily_standup: 'Daily',
@@ -52,15 +51,13 @@ const pt: PartialTranslation<typeof ru> = {
         retrospective: 'Retrospectiva',
         client_call: 'Chamada com cliente',
     },
-    notesAtEnd: 'Notas logo depois da reunião',
+    notesAtEnd: 'Escrever as notas logo após a reunião',
     notesAtEndSub: 'Caso contrário, elas são feitas com “Fazer notas” na reunião.',
-    writer: (model: string) => `O Thinking escreve as notas: ${model}.`,
-    writerAny: 'O Thinking escreve as notas.',
+    writer: (model: string) => `“Raciocínio” escreve as notas: ${model}.`,
+    writerAny: '“Raciocínio” escreve as notas.',
     writerCloud: 'É um modelo na nuvem: a transcrição vai para ele para as notas.',
-    writerNone: 'O Thinking escreve as notas, e ele ainda não está configurado.',
-    openModel: 'Abrir “Modelo”',
+    writerNone: '“Raciocínio” escreve as notas, e ele ainda não está configurado.',
 
-    listSection: 'Reuniões gravadas',
     listEmpty: 'Ainda não há reuniões. Comece a gravar quando uma chamada começar.',
     untitled: (when: string) => `Reunião ${when}`,
     minutes: (n: number) => `${n} min`,
@@ -70,7 +67,6 @@ const pt: PartialTranslation<typeof ru> = {
     writingChip: 'Escrevendo notas',
     kept: 'O som, a transcrição e as notas ficam guardados neste computador, na pasta de dados do DuoWave.',
 
-    back: 'Reuniões',
     notFound: 'Essa reunião não existe.',
     cut: 'A gravação foi interrompida: o app fechou antes de terminar. Tudo até o último ponto de salvamento foi guardado.',
     makeNotes: 'Fazer notas',

@@ -251,7 +251,7 @@ const tr: PartialTranslation<typeof ru> = {
     manualBefore: 'Hoparlör betiği Hub’dan alır ve düğmenin yaptığını yapar: kopya, iki adres, kontrol, yeniden başlatma. Hub’sız geri dönüş:',
     manualAfter: '. Yeniden başlatmadan sonra Hoparlör listede görünür ve onaylamanızı bekler.',
     whoTitle: 'Kim yanıt verecek?',
-    whoHint: 'Dinleyin ve seçin. Ayarlardaki “Karakter” sayfasında istediğiniz zaman değiştirebilirsiniz',
+    whoHint: 'Dinleyin ve seçin. Ayarlardaki “Deevi” sayfasında istediğiniz zaman değiştirebilirsiniz',
     pillYandex: 'Hoparlör',
     connectedNote: 'Hoparlör bağlı. Siz başka bir şey seçene kadar Hoparlör eskisi gibi yanıtlar.',
     readyTitle: 'Bitti',

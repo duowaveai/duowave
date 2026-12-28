@@ -248,7 +248,7 @@
   "computer_did_not": "L'ordinateur n'a pas ouvert ce fichier.",
   "documents_folder_is": "Le dossier « Documents » vous est fermé.",
   "copy_could_not": "La copie n'a pas pu être mise dans « Documents » : {error}",
-  "no_model_chosen": "Aucun modèle choisi : ajoutez-en un dans « Paramètres » → « Modèle ».",
+  "no_model_chosen": "Aucun modèle choisi : ajoutez-en un dans « Paramètres » → « Réflexion ».",
   "apps": "Applications",
   "app_app_is": "l'application « {app} » est désactivée ou n'est pas installée ici",
   "refused": "refusé",

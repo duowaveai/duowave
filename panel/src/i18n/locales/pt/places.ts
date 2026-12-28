@@ -15,7 +15,7 @@ const pt: PartialTranslation<typeof ru> = {
     modeTitle: 'Quem responde',
 
     backAskTitle: 'Voltar o alto-falante ao original?',
-    backAskText: 'O alto-falante vai responder tudo, como antes do DuoWave: seu personagem, voz e habilidades próprios ficam em silêncio. Para trazê-los de volta, escolha “Alto-falante + sua IA” ou “Sua IA” em Configurações → Casa.',
+    backAskText: 'O alto-falante vai responder tudo, como antes do DuoWave: seu personagem, voz e habilidades próprios ficam em silêncio. Para trazê-los de volta, escolha “Alto-falante + sua IA” ou “Sua IA” em Configurações → Deevi.',
     backAskOk: 'Voltar o alto-falante ao original',
     backDone: 'O alto-falante funciona por conta própria. Para trazer o seu de volta, use o modo acima.',
     backTitle: 'Voltar o alto-falante ao original',

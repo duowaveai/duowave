@@ -11,7 +11,6 @@ const fr: PartialTranslation<typeof ru> = {
     voice: 'Voix',
     brain: 'Modèle',
     memory: 'Mémoire',
-    memorySub: 'Ce qu’il retient de la maison : les gens, les choses, la pause.',
     manner: 'Manière',
     word: 'Mot',
     alice: 'Enceinte',
@@ -31,11 +30,9 @@ const fr: PartialTranslation<typeof ru> = {
     newVersionTitle: 'Une nouvelle version est disponible',
     newVersionSub: 'Voyez ce qui change dans la personnalité, puis mettez à jour.',
     allCharacters: 'Tous les personnages',
-    allCharactersSub: 'Choisissez-en un autre, installez-en un depuis le catalogue ou créez le vôtre.',
     fromNextQuestion: 'Le changement s’applique dès la prochaine question.',
     fineTuning: 'Réglage fin',
     fineTuningSub: 'Chaque curseur change un trait de la manière.',
-    toneStep: (title: string, step: string) => `${title} : ${step}`,
     mannerApplied: 'La manière est appliquée. Elle agit dès la prochaine question.',
     textTitle: 'Texte de personnalité',
     textAbout: 'Qui il est et comment il parle. Vous pouvez le corriger avec vos propres mots.',
@@ -47,15 +44,10 @@ const fr: PartialTranslation<typeof ru> = {
     wordFind: 'Trouver un mot',
     wordOnNow: (word: string) => `L’enceinte répond à « ${word} ».`,
     wordOffNow: 'Le mot est désactivé. L’enceinte répond à son propre mot.',
-    computerWordListening: 'DuoWave répond à ce mot.',
-    computerWordOff: 'Désactivé. Parlez avec la touche ou appuyez sur le micro.',
     computerWordNone: 'Pas de mot propre. Vous pouvez en trouver un dans le catalogue.',
     computerWordOnNow: (word: string) => `DuoWave répond à « ${word} ».`,
     computerWordOn: 'Le mot est activé.',
     computerWordOffNow: 'Le mot est désactivé. Parlez avec la touche ou appuyez sur le micro.',
-    legacyMore: 'Encore pour ce personnage',
-    legacyVoiceSub: 'Qui parle, le modèle de voix et une voix propre.',
-    legacyBrainSub: 'Quelle IA répond et combien de temps il réfléchit.',
 
     // All characters
     installed: 'Installés',
@@ -80,7 +72,7 @@ const fr: PartialTranslation<typeof ru> = {
     voiceInstalling: 'Sa voix propre s’installe',
     voiceUnsupported: 'Sa voix propre ne fonctionnera pas ici',
     voiceNone: 'Pas de voix propre',
-    voiceNoneSub: 'La voix choisie sur la page « Personnage et voix » parle.',
+    voiceNoneSub: 'La voix choisie sur la page « Deevi » parle.',
     voiceFallbackSimilar: (title: string) => `Pour l’instant, une voix semblable parle, « ${title} ».`,
     voiceFallbackReserve: 'Pour l’instant, une voix de secours parle.',
 
@@ -137,6 +129,13 @@ const fr: PartialTranslation<typeof ru> = {
     apply: 'Appliquer',
     edit: 'Modifier',
     ownDescription: 'Qui est l’auxiliaire quand il vous répond : qui il est et comment il parle.',
+    // The built-in character: its card and its regulators, by their ids at the gateway
+    builtInAbout: 'L’assistante vocale de DuoWave. Vous choisissez l’humour, la chaleur et la longueur des réponses.',
+    builtInTones: {
+        irony: { title: 'Ironie', options: ['sans blagues', 'un peu', 'espiègle'] },
+        warmth: { title: 'Chaleur', options: ['réservée', 'amicale', 'comme une amie'] },
+        detail: { title: 'Détail', options: ['bref', 'normal', 'détaillé'] },
+    },
 };
 
 export default fr;

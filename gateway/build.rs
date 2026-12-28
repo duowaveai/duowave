@@ -1,8 +1,8 @@
 //! Build steps (the Station's protocol and the station's build carried inside are the crates' own:
 //! crates/duowave-ears/build.rs, crates/duowave-home/build.rs): the panel's files packed for the program, its text
 //! gzip-compressed (an empty panel folder when the panel is not built, so the program still builds and then says the
-//! panel is missing); and, for recognition on a Mac (feature local-asr), clang's runtime that ggml-metal's version
-//! checks call.
+//! panel is missing); for the station, a program without unwinding tables; and, for recognition on a Mac (feature
+//! local-asr), clang's runtime that ggml-metal's version checks call.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -19,8 +19,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=../panel/dist");
     std::fs::write(out.join("panel_files.rs"), panel_files(&panel, &out)?)?;
 
+    without_unwind_tables(&manifest, &out);
     link_clang_rt_osx();
     Ok(())
+}
+
+/// The station's program goes without unwinding tables (`.eh_frame`), about 4 MB of its flash: its profile aborts at a
+/// panic, and nothing ever walks them. No flag of the compiler keeps them out, for the prebuilt standard library brings
+/// them back in LTO, so the linker drops them. Only in the profile `station`, which cargo names its folder after; the
+/// cfg `no_unwind_tables` stops a build where a panic still unwinds (src/main.rs).
+fn without_unwind_tables(manifest: &Path, out: &Path) {
+    println!("cargo:rustc-check-cfg=cfg(no_unwind_tables)");
+    println!("cargo:rerun-if-changed=no-unwind-tables.ld");
+    let target = std::env::var("TARGET").unwrap_or_default();
+    let folders: Vec<_> = out.iter().collect();
+    let station = folders.windows(2).any(|pair| pair[0] == target.as_str() && pair[1] == "station");
+    if !station || std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("musl") {
+        return;
+    }
+    let script = manifest.join("no-unwind-tables.ld");
+    println!("cargo:rustc-link-arg-bin=duowave=-Wl,-T,{}", script.display());
+    println!("cargo:rustc-cfg=no_unwind_tables");
 }
 
 /// ggml-metal (transcribe.cpp, feature local-asr) guards newer Metal calls with `@available`. Built for a macOS older

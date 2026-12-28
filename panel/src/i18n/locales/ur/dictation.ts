@@ -10,8 +10,6 @@ const ur: PartialTranslation<typeof ru> = {
     reading: 'ڈکٹیشن کی ترتیبات پڑھ رہا ہے',
     notHere: 'ڈکٹیشن اس کمپیوٹر پر DuoWave ایپ میں کام کرتی ہے۔',
 
-    onTitle: 'ہر پروگرام میں ڈکٹیشن',
-    onText: 'کلید دبائے رکھیں اور بولیں: متن وہیں جائے گا جہاں کرسر ہے۔',
 
     trustTitle: 'DuoWave کو متن ڈالنے دیں',
     trustText: 'macOS رسائی کی اجازت مانگتا ہے۔ اس کے بغیر متن فیلڈ میں نہیں، کلپ بورڈ میں رہے گا۔',
@@ -48,7 +46,6 @@ const ur: PartialTranslation<typeof ru> = {
     sideAltSub: 'انگوٹھے سے دبانے میں آسان۔',
     sideFnSub: 'نیچے بائیں کونے میں fn یا 🌐 کلید۔',
 
-    hearingSection: 'شناخت',
     languageTitle: 'زبان',
     languageSub: 'جس زبان میں آپ ڈکٹیٹ کرتے ہیں۔',
     languageHome: (name: string) => `گھر جیسی (${name})`,
@@ -65,7 +62,6 @@ const ur: PartialTranslation<typeof ru> = {
     whyNotReady: 'شناخت کا ماڈل ابھی ڈاؤن لوڈ یا لوڈ ہو رہا ہے۔',
     whyNoCloud: 'شناخت کے لیے کلاؤڈ سیٹ اپ نہیں ہے۔',
     setUpCloud: 'کلاؤڈ سیٹ اپ کریں',
-    openHearing: '”بات چیت اور سماعت“ کھولیں',
     neverFallsBack: 'اگ چنا ہوا ذریعہ نہ سُن سکے تو ڈکٹیشن بتا دیتی ہے اور خود کلاؤڈ نہیں جاتی۔',
 
     micTitle: 'مائیکروفون',
@@ -77,19 +73,17 @@ const ur: PartialTranslation<typeof ru> = {
     micMissing: 'چنا ہوا مائیکروفون ابھی موجود نہیں: خودکار والا سنتا ہے۔',
     micNone: 'کوئی مائیکروفون نہیں ملا۔',
 
-    soundsSection: 'آوازیں',
     sounds: 'ڈکٹیشن کی آوازیں',
     soundsSub: 'مائیکروفون کھلنے اور بند ہونے پر ایک مختصر مریمبا۔',
     soundVolume: 'آواز',
     soundVolumeOf: (percent: number) => `${percent}%`,
-    soundOutput: 'کہاں بجائیں',
+    soundOutput: 'ساؤنڈ کہاں چلائیں',
     soundOutputSystem: 'سسٹم جیسی',
     soundOutputMissing: 'چنا ہوا ڈیوائس ابھی موجود نہیں۔ آواز وہاں بجتی ہے جہاں سسٹم کہے۔',
     mute: 'کمپیوٹر کی آواز بند کریں',
     muteSub:
         'جب تک مائیکروفون کھلا ہے، موسیقی اور ویڈیو خاموش رہتے ہیں۔ پھر آواز واپس آ جاتی ہے۔ آپ کی خود بند کی ہوئی آواز ویسے ہی رہتی ہے۔',
 
-    optionsSection: 'کیسے کام کرتی ہے',
     pill: 'پل دکھائیں',
     pillSub: 'اسکرین کے اوپر ایک چھوٹی پٹی بتاتی ہے کہ DuoWave سن رہا ہے اور متن کہاں گیا۔',
     commands: 'آواز کے احکام',
@@ -98,7 +92,6 @@ const ur: PartialTranslation<typeof ru> = {
     typingSub: 'ان پروگراموں کے لیے جو پیسٹ نہیں لیتے: متن حرف بہ حرف ٹائپ ہوتا ہے۔ یہ سست ہے۔',
 
     trySection: 'آزمائیں',
-    tryRow: 'اپنی آواز سے آزمائیں',
     tryRowSub: 'متن کہیں نہیں جائے گا۔ دیکھیں کتنی جلدی پہچانا گیا۔',
     tryWindow: 'ڈکٹیشن آزمائیں',
     tryHow: (key: string) => `${key} دبائے رکھیں اور ایک جملہ پڑھیں۔ یا ”بولیں“ دبائیں۔`,

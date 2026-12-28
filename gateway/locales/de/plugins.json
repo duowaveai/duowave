@@ -248,7 +248,7 @@
   "computer_did_not": "Der Computer hat diese Datei nicht geöffnet.",
   "documents_folder_is": "Der Ordner „Dokumente“ ist für Sie gesperrt.",
   "copy_could_not": "Die Kopie ließ sich nicht in „Dokumente“ legen: {error}",
-  "no_model_chosen": "Kein Modell gewählt: Fügen Sie eines unter „Einstellungen“ → „Modell“ hinzu.",
+  "no_model_chosen": "Kein Modell gewählt: Fügen Sie eines unter „Einstellungen“ → „Denken“ hinzu.",
   "apps": "Apps",
   "app_app_is": "die App „{app}“ ist aus oder hier nicht installiert",
   "refused": "abgelehnt",

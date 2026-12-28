@@ -527,6 +527,12 @@ static NO_KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)no API key").
 static KEY_REFUSED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(401|403)\b|rejected the API key|unauthori[sz]ed|invalid.*key|permission").unwrap()
 });
+/// The key itself was refused, and nothing else: a request's own fault with a «key» in its text, or a model the key may
+/// not use (403), is not told as the key's.
+static KEY_ITSELF: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^HTTP 401\b|rejected the API key|(invalid|incorrect)[ _](x-)?api[ _-]?key|api key not valid")
+        .unwrap()
+});
 static NOT_FOUND: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\b404\b|does not know the model|model.*not.*(found|exist)").unwrap());
 static REFUSED: LazyLock<Regex> =
@@ -2007,6 +2013,24 @@ pub fn known_problem(message: &str) -> Option<String> {
         return Some(crate::tr!(services::service_refused_limit));
     }
     UNREACHABLE.is_match(message).then(|| crate::tr!(services::address_does_not_respond))
+}
+
+/// A model's failure over its key, told with whose key it is: in the chat and aloud nothing else says it, and «Ключ не
+/// принят» under a request to an app read as the app's own (28.12). Any other failure, and one that has its words
+/// already, stays as it is. The error itself is kept for the journal.
+pub fn whose_key(error: anyhow::Error, name: &str) -> anyhow::Error {
+    if error.downcast_ref::<SpokenFailure>().is_some() {
+        return error;
+    }
+    let detail = format!("{error:#}");
+    let phrase = if NO_KEY.is_match(&detail) {
+        crate::tr!(services::name_has_no_key, name = name)
+    } else if KEY_ITSELF.is_match(&detail) {
+        crate::tr!(services::name_refused_key, name = name)
+    } else {
+        return error;
+    };
+    anyhow::Error::new(SpokenFailure { phrase, detail })
 }
 
 fn missing() -> ApiError {
@@ -3953,6 +3977,29 @@ pub mod tests {
     }
 
     #[test]
+    fn a_failure_over_a_key_names_the_provider_whose_key_it_is() {
+        let words = |text: &str, name: &str| {
+            let error = whose_key(anyhow!("{text}"), name);
+            assert_eq!(error.to_string(), text, "the journal keeps the error itself");
+            error.downcast_ref::<SpokenFailure>().map(|failure| failure.phrase.clone())
+        };
+        let refused = |name: &str| Some(format!("Сервис {name} не принял ключ. Проверьте его в настройках модели."));
+        assert_eq!(words("Anthropic rejected the API key", "Claude"), refused("Claude"));
+        assert_eq!(words("HTTP 401: nope", "OpenRouter"), refused("OpenRouter"));
+        assert_eq!(
+            words("no API key: add it to the provider in the panel", "Gemini").as_deref(),
+            Some("Для сервиса Gemini нет ключа. Добавьте его в настройках модели.")
+        );
+        assert_eq!(words("HTTP 400: API key not valid. Please pass a valid API key.", "Gemini"), refused("Gemini"));
+        assert_eq!(words("HTTP 429: slow down", "OpenAI"), None);
+        assert_eq!(words("HTTP 400: invalid schema: unknown key «parts»", "OpenAI"), None);
+        assert_eq!(words("HTTP 403: the model is not open to this project", "OpenAI"), None);
+        let limit = SpokenFailure { phrase: "Лимит.".into(), detail: "HTTP 403: limit".into() };
+        let kept = whose_key(anyhow::Error::new(limit), "ChatGPT");
+        assert_eq!(kept.downcast_ref::<SpokenFailure>().unwrap().phrase, "Лимит.");
+    }
+
+    #[test]
     fn a_key_never_outlives_its_provider_to_reach_the_next_one_under_its_id() {
         let (brain, secrets) = brain();
         let home = json!({"preset": "custom-openai", "baseUrl": "http://10.0.0.5:8080/v1", "key": "sk-first-key-1111"});
@@ -5283,7 +5330,7 @@ pub mod tests {
         assert_eq!((added.status.as_u16(), added.message.as_str()), (400, "Модель Турбо появляется здесь сама."));
         let renamed = brain.update(&row.id, &input(json!({"title": "Моя"})), None).unwrap_err();
         assert_eq!(renamed.status.as_u16(), 409);
-        assert!(renamed.message.contains("«Дом»"), "{}", renamed.message);
+        assert!(renamed.message.contains("«Устройства»"), "{}", renamed.message);
         assert_eq!(brain.remove(&row.id, None).unwrap_err().status.as_u16(), 409);
         // The person's own rows stay theirs.
         let own = brain.add(&input(json!({"preset": "ollama"})), None).unwrap();

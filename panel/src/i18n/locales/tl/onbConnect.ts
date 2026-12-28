@@ -97,7 +97,7 @@ const tl: PartialTranslation<typeof ru> = {
     planNow: 'ngayon',
     planThen: 'magiging',
     backTitle: 'Paano ibalik',
-    backPanel: 'Sa Panel: "Mga Setting" → "Speaker" → "Ibalik ang Speaker sa stock". Mag-re-restart ang Speaker at babalik ito sa stock.',
+    backPanel: 'Sa Panel: “Mga Setting” → “Mga Device”, ang window ng Speaker, “Sino ang sumasagot” → “Speaker”. Babalik sa stock ang mga sagot nito.',
     backCommand: 'Walang Panel — isang command mula sa kahit anong computer:',
     aloneCommand: 'Pwede rin itong gawin nang walang computer. Mag-log in sa Speaker sa SSH at i-type doon ang linyang ito. Ida-download mismo ng Speaker ang DuoWave at tatanungin ang «oo».',
     panelMoves: 'Lilipat kasama ng DuoWave ang Panel:',
@@ -187,7 +187,7 @@ const tl: PartialTranslation<typeof ru> = {
         "Sa Speaker itatago ang Key. Bukas ang SSH nito nang walang password ngayon — kung may mga device ng ibang tao sa network mo, isara ito gamit ang wiki bago ilagay ang Key.",
     noteLocal:
         "Nagsasagot ang Model sa computer habang ito ay naka-on. Kapag natulog ito, kukunin ng Speaker ang backup na cloud model kung mayroon, kung wala, ang Speaker ang sasagot.",
-    noteDefault: 'Walang Model, ang Speaker ang sasagot sa lahat sa "Speaker + AI mo", para walang masira. Pwede itong i-connect mamaya: "Mga Setting" → "Model".',
+    noteDefault: 'Walang Model, ang Speaker ang sasagot sa lahat sa "Speaker + AI mo", para walang masira. Pwede itong i-connect mamaya: "Mga Setting" → "Pag-iisip".',
     noModel: 'Walang babaguhin sa ngayon, naka-connect ang DuoWave. Pwede mong i-on ang AI mo anumang oras sa Desk: "Speaker + AI mo".',
     keyLabel: 'Key',
     keyPlaceholder: 'I-paste ang Key: sk-…, AQVN…',

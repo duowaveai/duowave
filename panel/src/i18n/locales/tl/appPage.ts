@@ -302,6 +302,7 @@ const words: PartialTranslation<typeof ru> = {
     keyWhy: (service: string) => `Sariling app mo lang ang pinapapasok ng ${service}. Isang beses mo lang itong gagawin, ayon sa mga hakbang na ito.`,
     keyHere: 'I-paste dito ang mga Key',
     keyOptional: 'Para sa mga kumpanyang may sariling app sa serbisyong ito',
+    noteOptional: 'Puwede mong isulat kung para saan ang service na ito sa home',
     openPortal: (site: string) => `Buksan ang ${site}`,
     loadsProgram: 'Magda-download ng program',
     toolsAndAccess: 'Mga tool at access',

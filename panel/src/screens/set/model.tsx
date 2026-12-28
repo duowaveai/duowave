@@ -1,13 +1,11 @@
-// «Мышление», formerly «Модель» (docs/plans/simpler-hub.md, decision 16; board `SetModel`): which model thinks first, then the AI
-// accounts it comes from, where it runs, the spend (owner 19.12, variant Б: «Модели по ролям» moved here, its rows apart in the fine
-// settings). «Расход» is a page of its own under it, `#/settings/thinking/spend`, with «‹ Мышление».
+// «Мышление» (docs/plans/settings-simple.md): who thinks and who decides fast, the AI accounts it comes from, the spend; the
+// rest is in «Дополнительно» (screens/brain.tsx). «Расход» is a page of its own under it, `#/settings/thinking/spend`.
 
 import { useEffect, useState } from 'preact/hooks';
 
 import { api, can } from '../../api';
 import { Note } from '../../kit/parts';
 import { tr } from '../../i18n';
-import { useNarrow } from '../../chat/state';
 import { usePanel } from '../../shell/context';
 import { BrainTab } from '../brain';
 import { SpendPage, SpendRow } from '../spend';
@@ -15,10 +13,8 @@ import { SetPage } from './page';
 
 export function ModelPage() {
     const panel = usePanel();
-    const small = useNarrow();
-    if (panel.link.item === 'spend' && can('settings.edit'))
-        // On a phone the frame's «‹ Модель» leads back; on a computer the page has its own.
-        return small ? <SpendPage /> : <SpendPage back={tr.one.pages.thinking.title} onBack={() => panel.openItem('settings', 'thinking', null)} />;
+    // The frame's «‹ Мышление» leads back.
+    if (panel.link.item === 'spend' && can('settings.edit')) return <SpendPage />;
     return (
         <SetPage id="thinking">
             <WeakComputerNote />

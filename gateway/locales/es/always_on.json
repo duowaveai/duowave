@@ -97,7 +97,7 @@
   "name_what_to": "Di qué quieres quitar.",
   "decisions_read_decisions": "Decisiones leídas: {decisions}; no hay correcciones de las que aprender.",
   "applied": "aplicado",
-  "waits_for_accept": "espera «Aceptar» en Ajustes → Sense",
+  "waits_for_accept": "espera «Aceptar» en Ajustes → Pensamiento → Criterio",
   "decisions_read_decisions_examples": "Decisiones leídas: {decisions}. Ejemplos: {sense} para Sense, {window} para la ventana; cambios de umbral: {moved} — {state}.",
   "answer_itself": "responder sola",
   "new_task_for": "una tarea nueva para el agente",

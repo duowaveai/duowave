@@ -10,8 +10,6 @@ const bn: PartialTranslation<typeof ru> = {
     reading: 'ডিকটেশন সেটিংস পড়া হচ্ছে',
     notHere: 'ডিকটেশন এই কম্পিউটারে DuoWave অ্যাপে কাজ করে।',
 
-    onTitle: 'যেকোনো প্রোগ্রামে ডিকটেশন',
-    onText: 'কী চেপে ধরে বলুন: টেক্সট কার্সর যেখানে আছে, সেখানেই যাবে।',
 
     trustTitle: 'DuoWave-কে টেক্সট বসাতে দিন',
     trustText: 'macOS অ্যাক্সেসিবিলিটি অনুমতি চায়। এটি ছাড়া টেক্সট ফিল্ডে না গিয়ে ক্লিপবোর্ডে থেকে যায়।',
@@ -48,7 +46,6 @@ const bn: PartialTranslation<typeof ru> = {
     sideAltSub: 'বুড়ো আঙুলে ধরে রাখা সহজ।',
     sideFnSub: 'নিচের বাঁ কোণার fn বা 🌐 কী।',
 
-    hearingSection: 'শনাক্তকরণ',
     languageTitle: 'ভাষা',
     languageSub: 'আপনি যে ভাষায় ডিকটেট করেন।',
     languageHome: (name: string) => `বাড়ির মতো (${name})`,
@@ -65,7 +62,6 @@ const bn: PartialTranslation<typeof ru> = {
     whyNotReady: 'শনাক্তকরণ মডেল এখনো ডাউনলোড বা লোড হচ্ছে।',
     whyNoCloud: 'শনাক্তকরণের জন্য ক্লাউড সেট করা নেই।',
     setUpCloud: 'ক্লাউড সেট করুন',
-    openHearing: '“কথা ও শনাক্তকরণ” খুলুন',
     neverFallsBack: 'বেছে নেওয়া বিকল্প না শুনলে ডিকটেশন সেটা বলে দেয়, নিজে থেকে ক্লাউডে যায় না।',
 
     micTitle: 'মাইক্রোফোন',
@@ -77,19 +73,17 @@ const bn: PartialTranslation<typeof ru> = {
     micMissing: 'বেছে নেওয়া মাইক্রোফোন এখন নেই: স্বয়ংক্রিয়টি শোনে।',
     micNone: 'কোনো মাইক্রোফোন পাওয়া যায়নি।',
 
-    soundsSection: 'সাউন্ড',
     sounds: 'ডিকটেশনের সাউন্ড',
     soundsSub: 'মাইক্রোফোন খোলা ও বন্ধ হলে একটি ছোট মারিম্বা।',
     soundVolume: 'ভলিউম',
     soundVolumeOf: (percent: number) => `${percent}%`,
-    soundOutput: 'কোথায় বাজবে',
+    soundOutput: 'সাউন্ড কোথায় বাজবে',
     soundOutputSystem: 'সিস্টেমের মতো',
     soundOutputMissing: 'বেছে নেওয়া ডিভাইস এখন নেই। সাউন্ড সিস্টেম যেখানে বলে সেখানেই বাজে।',
     mute: 'কম্পিউটারের সাউন্ড বন্ধ করুন',
     muteSub:
         'মাইক্রোফোন খোলা থাকাকালীন মিউজিক ও ভিডিও চুপ থাকে। তারপর সাউন্ড ফিরে আসে। আপনি নিজে বন্ধ করা সাউন্ড যেমন আছে তেমনই থাকে।',
 
-    optionsSection: 'কীভাবে কাজ করে',
     pill: 'পিল দেখান',
     pillSub: 'স্ক্রিনের উপরে ছোট্ট একটি বার দেখায় DuoWave শুনছে এবং টেক্সট কোথায় গেছে।',
     commands: 'ভয়েস কমান্ড',
@@ -98,7 +92,6 @@ const bn: PartialTranslation<typeof ru> = {
     typingSub: 'যেসব প্রোগ্রামে পেস্ট হয় না: টেক্সট অক্ষরে অক্ষরে টাইপ হয়। এতে সময় বেশি লাগে।',
 
     trySection: 'চেষ্টা করুন',
-    tryRow: 'নিজের ভয়েসে চেষ্টা করুন',
     tryRowSub: 'টেক্সট কোথাও যায় না। কত দ্রুত শনাক্ত হলো দেখতে পাবেন।',
     tryWindow: 'ডিকটেশন চেষ্টা করুন',
     tryHow: (key: string) => `${key} চেপে ধরে একটি বাক্য পড়ুন। বা “বলুন” চাপুন।`,

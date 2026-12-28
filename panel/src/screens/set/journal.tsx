@@ -1,8 +1,13 @@
-// «Журнал» under «Тонкие настройки» (docs/plans/simpler-hub.md, stage 5): the former «История разговоров» of
-// «Приватность», moved as it is.
+// «Журнал» (docs/plans/settings-simple.md): what DuoWave heard, answered and did, a page inside «Приватность», where its
+// keeping is chosen.
 
 import { HistoryPage } from '../places';
+import { SetPage } from './page';
 
 export function JournalSetPage() {
-    return <HistoryPage />;
+    return (
+        <SetPage id="journal">
+            <HistoryPage />
+        </SetPage>
+    );
 }

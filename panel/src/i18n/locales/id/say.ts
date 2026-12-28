@@ -20,7 +20,7 @@ const id: PartialTranslation<typeof ru> = {
     onComputer: 'Diputar di komputer ini.',
     saying: 'Mengucapkan…',
     saidHere: 'Sudah diucapkan.',
-    noOwnVoiceHere: 'Komputer ini tidak punya suaranya sendiri. Pilih di “Pengaturan” → “Suara dan pendengaran”.',
+    noOwnVoiceHere: 'Komputer ini tidak punya suara sendiri. Pilih suara di “Pengaturan” → “Deevi”.',
     rowTitle: 'Ucapkan teks',
     rowSub: 'DuoWave mengucapkan apa yang Anda tulis',
 };

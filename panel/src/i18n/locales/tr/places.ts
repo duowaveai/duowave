@@ -15,7 +15,7 @@ const tr: PartialTranslation<typeof ru> = {
     modeTitle: 'Kim cevap veriyor',
 
     backAskTitle: 'Hoparlör fabrika ayarlarına döndürülsün mü?',
-    backAskText: 'DuoWave öncesindeki gibi her şeye hoparlörün kendi sistemi cevap verecek: kendi karakteriniz, sesiniz ve becerileriniz susacak. Geri getirmek için Ayarlar → Ev’den “Hoparlör + kendi yapay zekânız” veya “Kendi yapay zekânız” seçeneğini seçin.',
+    backAskText: 'DuoWave öncesindeki gibi her şeye hoparlörün kendi sistemi cevap verecek: kendi karakteriniz, sesiniz ve becerileriniz susacak. Geri getirmek için Ayarlar → Deevi’den “Hoparlör + kendi yapay zekânız” veya “Kendi yapay zekânız” seçeneğini seçin.',
     backAskOk: 'Hoparlörü fabrika ayarlarına döndür',
     backDone: 'Hoparlör kendi başına çalışıyor. Kendi ayarlarınızı geri getirmek için yukarıdaki kipi kullanın.',
     backTitle: 'Hoparlörü fabrika ayarlarına döndür',

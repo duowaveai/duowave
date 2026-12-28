@@ -129,7 +129,7 @@ const words: PartialTranslation<typeof ru> = {
     helperStays: 'Gedächtnis, Charaktere, Apps und Einstellungen bleiben auf dem Lautsprecher, geteilt vom ganzen Zuhause. Wenn der Computer in den Schlaf geht, arbeitet der Lautsprecher weiter.',
     helperPassword: (name: string) => `Passwort der Steuerzentrale des Lautsprechers „${name}“`,
     helperPasswordHint: 'das, das Sie auf dem Lautsprecher festgelegt haben',
-    helperLinkNote: 'Computer und Lautsprecher reden nur innerhalb Ihres Heimnetzwerks miteinander. Zum Trennen: „Einstellungen“ → „Zuhause“ → „Geräte“.',
+    helperLinkNote: 'Computer und Lautsprecher reden nur innerhalb Ihres Heimnetzwerks miteinander. Zum Trennen: „Einstellungen“ → „Geräte“.',
     helperYes: 'Dem Zuhause beitreten',
     helperNo: 'Nein, das ist ein neues Zuhause',
     // A code instead of the panel password (stages 2–3 of the home-setup-flow plan)
@@ -194,7 +194,7 @@ const words: PartialTranslation<typeof ru> = {
     statusKeepNote: 'So lassen: Die Zeile wird grau und hält die Karte nicht länger auf dem Startbildschirm',
     statusKept: 'so gelassen',
     statusKeepUndo: 'Rückgängig',
-    statusFirewallThere: 'Am Turbo-Computer: Einstellungen → Dieser Computer → „In der Firewall erlauben“.',
+    statusFirewallThere: 'Öffnen Sie am Turbo-Computer „Zuhause“ und drücken Sie „In der Firewall erlauben“.',
     statusWindowsVoice:
         "Sie können es so lassen: Antworten nutzen die Stimme des Lautsprechers. Um die Stimme des Charakters zurückzuholen, schalten Sie Smart App Control aus: Windows-Sicherheit → App- und Browsersteuerung → Smart App Control. Das schwächt den Windows-Schutz vor unbekannten Programmen, die Entscheidung liegt bei Ihnen.",
     statusWindowsVoiceThere:

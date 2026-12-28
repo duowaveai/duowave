@@ -10,7 +10,7 @@ const fr: PartialTranslation<typeof ru> = {
     dwInviteWhy: 'Saisissez-le avant de vous connecter : le cadeau d’invitation n’est donné qu’à votre toute première connexion sur le site.',
     dwNoCode: 'Connecter sans code',
 
-    keyUnknown: 'Je ne reconnais pas le service de cette clé. Ajoutez-la dans « Paramètres » → « Modèle », où vous pouvez choisir le service vous-même.',
+    keyUnknown: 'Je ne reconnais pas le service de cette clé. Ajoutez-la dans « Paramètres » → « Réflexion », où vous pouvez choisir le service vous-même.',
     keyUnknownNote: 'Je ne reconnais pas le service de cette clé. Saisissez son adresse — toute adresse compatible OpenAI convient.',
     keyUrlLabel: 'Adresse du service',
     keyUrlPlaceholder: 'https://api.example.com/v1',
@@ -19,11 +19,11 @@ const fr: PartialTranslation<typeof ru> = {
     keyNeedsUrl: 'Saisissez l’adresse du service : elle commence par https://.',
 
     localAgain: 'Vérifier encore',
-    localFoundNote: (model: string) => `${model} répond, et les questions ne quittent jamais la maison. Nous l’avons choisi pour vous ; pour le changer, allez dans « Paramètres » → « Modèle ».`,
+    localFoundNote: (model: string) => `${model} répond, et les questions ne quittent jamais la maison. Nous l’avons choisi pour vous ; pour le changer, allez dans « Paramètres » → « Réflexion ».`,
     localFoundBackup: (model: string, title: string) =>
-        `${model} répond. Quand le modèle de cet ordinateur reste silencieux, la question part vers le secours, « ${title} », par internet. Pour changer, allez dans « Paramètres » → « Modèle ».`,
+        `${model} répond. Quand le modèle de cet ordinateur reste silencieux, la question part vers le secours, « ${title} », par internet. Pour changer, allez dans « Paramètres » → « Réflexion ».`,
     localFoundSmart: (model: string, title: string) =>
-        `${model} répond ; les questions difficiles partent vers « ${title} » par internet. Pour changer, allez dans « Paramètres » → « Modèle ».`,
+        `${model} répond ; les questions difficiles partent vers « ${title} » par internet. Pour changer, allez dans « Paramètres » → « Réflexion ».`,
     noBackup: 'Pas de secours',
 
     step: {

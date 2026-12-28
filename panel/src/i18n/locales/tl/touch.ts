@@ -41,9 +41,9 @@ const tl: PartialTranslation<typeof ru> = {
     stepVerifying: 'Tinitingnan ang mga file',
     stepTrying: 'Tinitingnan kung sumasagot ang Model sa graphics card',
     downloadNote: (model: string, size: string) =>
-        `${model} at ang environment lang nito ang bababa, ${size}. Ang pandinig, Boses at pag-iisip ay yung mga napili na sa DuoWave. Habang gumagana ang Model, kumukuha ito ng mga 2.5 GB ng Alaala; kapag walang utos, natutulog ito — kailan, pipiliin sa ibaba.`,
+        `Ang ${model} at ang environment nito lang ang ida-download, ${size}. Ang pandinig, boses at pag-iisip ay ang mga napili na sa DuoWave. Habang gumagana ang Model, gumagamit ito ng mga 2.5 GB na RAM. Natutulog ito kapag walang utos, at mapipili mo mamaya sa “Higit pa” kung kailan.`,
     downloadCardNote: (model: string, size: string) =>
-        `${model} at ang environment lang nito ang bababa, ${size}. Ang pandinig, Boses at pag-iisip ay yung mga napili na sa DuoWave. Gumagana ang Model sa graphics card at gumagamit ng memory nito; kapag walang utos, natutulog ito, at kung kailan ay pipiliin sa ibaba.`,
+        `Ang ${model} at ang environment nito lang ang ida-download, ${size}. Ang pandinig, boses at pag-iisip ay ang mga napili na sa DuoWave. Gumagana ang Model sa graphics card at ginagamit ang memory nito. Natutulog ito kapag walang utos, at mapipili mo mamaya sa “Higit pa” kung kailan.`,
     machine: (chip: string, memory: number) => `${chip}, ${memory} GB ng Alaala`,
     machineChip: 'Mac',
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB na memory ng graphics card, ${memory} GB na RAM`,
@@ -81,18 +81,14 @@ const tl: PartialTranslation<typeof ru> = {
     permissionHint: 'Kung hindi nagtanong ang system, i-on ang DuoWave sa mga System Setting na nagbukas. Baka gumana lang ang Screen Recording pagkatapos i-restart ang DuoWave.',
 
     // Shared with DuoWave
-    sharedSection: 'Shared sa DuoWave',
     thinkingTitle: 'Pag-iisip para sa screen',
-    thinkingNone: 'Walang napiling Model: pumili sa «Model».',
+    thinkingNone: 'Walang napiling Model. Pumili sa “Pag-iisip”.',
     online: 'sa internet',
     noPictures: 'Hindi nakakakita ng larawan ang Model na ito. Kailangan ng Screen control ng Model na nakakakita.',
-    hearingVoice: 'Pandinig at Boses ng mga sagot',
-    hearingVoiceSub: 'Pareho sa «Boses at pandinig».',
     open: 'Buksan',
 
     // How to call it
     callSection: 'Paano ito tawagin',
-    keyTitle: 'Sariling Key',
     keySub: 'Pindutin nang matagal at magsalita: agad nagiging utos para sa screen ang parirala.',
     keyChange: 'Palitan',
     keyTaken: 'Hawak ng ibang program ang Key na ito: pumili ng iba.',
@@ -115,7 +111,6 @@ const tl: PartialTranslation<typeof ru> = {
     commandTryHint: 'Isang hakbang sa totoong screen: mamarkahan sa screen kung ano pipindutin ng Model, walang mapipindot',
 
     // Safety
-    safetySection: 'Kaligtasan',
     mayTitle: 'Ano ang pinapayagan sa screen',
     maySub: 'Pagpapadala, pagbili o pag-delete: lang sa iyong «oo».',
     lastShotTitle: 'Ang huling screenshot',
@@ -166,7 +161,6 @@ const tl: PartialTranslation<typeof ru> = {
     keyNeedsModifierPc: 'Kailangan ng kombinasyon na may Ctrl, Alt o Win.',
     keyUnknown: 'Hindi pwedeng kunin ang Key na ito.',
     keyDefault: (label: string) => `Tulad ng dati: ${label}`,
-    keyHint: 'Pindutin nang matagal habang nagsasalita. Kapag binitawan, nagsisimula na ang DuoWave.',
 
     // The switch
     experimental: 'Experimental na feature',
@@ -206,13 +200,11 @@ const tl: PartialTranslation<typeof ru> = {
     setupDone: 'Tapos na',
     setupLater: 'Sa mamaya',
     cardOffSub: 'Sabihin kung ano ang gagawin sa screen, at gagawin ito ni DuoWave: pipindutin, magta-type, mag-i-scroll.',
-    cardEnable: 'I-on',
     cardLeft: (n: number) => `${n} ${steps(n)} na natitira`,
     cardContinue: 'Ipagpatuloy',
     cardReadySub: (key: string) => `Pindutin ang ${key} at sabihin kung ano ang gagawin. O pindutin ang «Simulan».`,
     cardReadyNoKeySub: 'Pindutin ang «Simulan» at sabihin kung ano ang gagawin.',
     cardStart: 'Simulan',
-    cardOff: 'I-off',
     cardTrial: 'Beta',
     exampleStep1: 'Binubuksan ang Mail',
     exampleStep2: 'Pinipindot ang «New Message»',

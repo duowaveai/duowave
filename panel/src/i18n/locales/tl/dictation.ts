@@ -10,8 +10,6 @@ const tl: PartialTranslation<typeof ru> = {
     reading: 'Binabasa ang mga setting ng Dictation',
     notHere: 'Gumagana ang Dictation sa DuoWave App sa computer na ito.',
 
-    onTitle: 'Dictation sa kahit anong program',
-    onText: 'Pindutin nang matagal ang key at magsalita: pupunta ang text kung nasaan ang cursor.',
 
     trustTitle: 'Hayaan ang DuoWave na mag-insert ng text',
     trustText: 'Humingi ng Accessibility permission ang macOS. Wala ito, nananatili ang text sa clipboard sa halip na sa field.',
@@ -48,7 +46,6 @@ const tl: PartialTranslation<typeof ru> = {
     sideAltSub: 'Madaling pindutin ng hinlilit.',
     sideFnSub: 'Ang fn o 🌐 key sa kaliwang sulok sa ibaba.',
 
-    hearingSection: 'Recognition',
     languageTitle: 'Wika',
     languageSub: 'Ang wikang ginagamit mo sa dictation.',
     languageHome: (name: string) => `Tulad sa Home (${name})`,
@@ -65,7 +62,6 @@ const tl: PartialTranslation<typeof ru> = {
     whyNotReady: 'Dini-download o nilo-load pa ang Model ng recognition.',
     whyNoCloud: 'Walang naka-set up na cloud para sa recognition.',
     setUpCloud: 'I-set up ang cloud',
-    openHearing: 'Buksan ang “Talk at hearing”',
     neverFallsBack: 'Kung hindi marinig ng napili, sasabihin ng dictation iyon at hindi kusa na pupunta sa cloud.',
 
     micTitle: 'Microphone',
@@ -77,19 +73,17 @@ const tl: PartialTranslation<typeof ru> = {
     micMissing: 'Wala ngayon ang napiling mikropono: ang automatic ang nakikinig.',
     micNone: 'Walang nahanap na mikropono.',
 
-    soundsSection: 'Mga Tunog',
     sounds: 'Mga tunog ng Dictation',
     soundsSub: 'Maikling marimba kapag nagbukas at nagsara ang mikropono.',
     soundVolume: 'Volume',
     soundVolumeOf: (percent: number) => `${percent}%`,
-    soundOutput: 'I-play sa',
+    soundOutput: 'Saan patutunugin ang mga tunog',
     soundOutputSystem: 'Tulad sa system',
     soundOutputMissing: 'Wala ngayon ang napiling device. Nagpe-play ang tunog kung saan sabi ng system.',
     mute: 'I-mute ang computer',
     muteSub:
         'Habang bukas ang mikropono, tahimik ang musika at video. Babalik ang tunog pagkatapos. Ang tunog na mimeute mo mismo, hindi gagalawin.',
 
-    optionsSection: 'Paano gumagana',
     pill: 'Ipakita ang pill',
     pillSub: 'Ang maliit na bar sa itaas ng screen ay nagpapakita na nakikinig ang DuoWave at kung saan napunta ang text.',
     commands: 'Mga voice command',
@@ -98,7 +92,6 @@ const tl: PartialTranslation<typeof ru> = {
     typingSub: 'Para sa mga program na hindi tumatanggap ng paste: tina-type ang text letra-letra. Mas mabagal ito.',
 
     trySection: 'Subukan',
-    tryRow: 'Subukan gamit ang sarili mong Boses',
     tryRowSub: 'Hindi pupunta kahit saan ang text. Makikita mo kung gaano kabilis na-recognize ito.',
     tryWindow: 'Subukan ang Dictation',
     tryHow: (key: string) => `Pindutin nang matagal ang ${key} at basahin ang parirala. O pindutin ang “Magsalita”.`,

@@ -251,7 +251,7 @@ const words: PartialTranslation<typeof ru> = {
     manualBefore: 'El altavoz descargará el script del hub y hará lo mismo que el botón: copia, dos direcciones, comprobación, reinicio. Reversión sin el hub:',
     manualAfter: '. Tras el reinicio, el altavoz aparecerá en la lista y esperará a que lo apruebes.',
     whoTitle: '¿Quién responderá?',
-    whoHint: 'Escucha y elige. Puedes cambiarlo en cualquier momento en la página «Personaje» de los ajustes',
+    whoHint: 'Escucha y elige. Puedes cambiarlo en cualquier momento en la página «Deevi» de los ajustes',
     pillYandex: 'Altavoz',
     connectedNote: 'El altavoz está conectado. Hasta que elijas otra cosa, responde el altavoz, como antes.',
     readyTitle: 'Listo',

@@ -1,16 +1,15 @@
 // «Как говорить с DuoWave» (docs/plans/mic-mode.md, «Выбор»): через колонку с Алисой или микрофоном этого компьютера.
 // The choice is the computer gateway's: the device page keeps it (TalkChoice), and with the microphone chosen a list of
-// readiness says what is still missing (Readiness). «Голос и слух» (docs/plans/one-interface.md, stage 6; board
-// `SetVoice`) holds the part «Микрофон и клавиша»: which microphone listens, its check, the sound's output and the
-// talk key with its modes (MicKeySection and its two windows). Everything here is laid out with the kit.
+// readiness says what is still missing (Readiness). Here too are the parts «Разговор» is made of (screens/talk-parts.tsx):
+// which microphone listens and its check, the sound's output, the talk key with its modes, each in a window of its own.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { KeyActivation, ModelsView, TalkVoiceChange, TalkVoiceView, VoiceInput, api, can, problemOf } from '../api';
-import { IconMic } from '../icons';
 import { tr } from '../i18n';
-import { KCheck, KComputer, KMic, KSpeaker } from '../kit/icons';
-import { Button, ChoiceCard, Choices, Field, Note, Row, RowGroup, Section, Select, Tile, Toggle } from '../kit/parts';
+import { KCall, KCheck, KComputer, KMic, KSpeaker, KWalkie } from '../kit/icons';
+import { More } from '../kit/more';
+import { Button, ChoiceCard, Choices, Note, Row, RowGroup, Tile, Toggle } from '../kit/parts';
 import { Recorder, recordingSupport } from '../recorder';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
@@ -18,23 +17,11 @@ import { Sheet, WinSection } from '../ui/sheet';
 import { noteVoiceInput, useOnComputer } from '../voice-input';
 import { startRecorder } from '../voice/mic';
 import { AudioDevice, audioDevices, chosenInput, chosenOutput, outputChoosable, setChosenInput, setChosenOutput } from '../voice/devices';
-import {
-    callMarks,
-    callMarksVolume,
-    micSounds,
-    micSoundsVolume,
-    playTone,
-    rerouteTones,
-    setCallMarks,
-    setCallMarksVolume,
-    setMicSounds,
-    setMicSoundsVolume,
-} from '../voice/tones';
+import { playTone, rerouteTones } from '../voice/tones';
 import { DEFAULT_TALK_KEY, TalkKey, keyFromName, keyLabel, keyName, recordTalkKey, same, sentence, setTalkKey, useTalkKeyChoice } from '../voice/talk-key';
 import { readAppVoice, useAppVoice } from '../voice/app-voice';
 import { useDictation } from '../voice/dictation';
 import { keysClash } from '../voice/key-clash';
-import { VIA } from '../via';
 import { languageName, localAsrNeedsCard, useLocalAsr } from './local-asr';
 import { KKeyboard } from './voice-icons';
 import { setStripSpeaker, useStripSpeaker } from '../voice/strip-speaker';
@@ -281,60 +268,24 @@ export function useMicChoice(onPick?: () => void) {
     };
 }
 
-/**
- * The microphone choice. `look` — the colours of the first steps (`onb`, their own canvas) or the kit's field (`panel`).
- */
-export function MicPicker({ look = 'panel', onPick }: { look?: 'panel' | 'onb'; onPick?: () => void }) {
+/** The microphones as a list, «Как в системе» first: the choice of the window «Микрофон». */
+function MicList() {
     const t = tr.voiceInput;
-    const mic = useMicChoice(onPick);
-    const select = (
-        id: string | undefined,
-        cls: string,
-        disabled = false,
-    ): preact.JSX.Element => (
-        <select
-            id={id}
-            class={cls}
-            value={mic.inApp ? mic.appChosen : mic.input}
-            disabled={disabled}
-            onChange={(event) => {
-                const value = (event.target as HTMLSelectElement).value;
-                if (mic.inApp) mic.pickApp(value);
-                else mic.pickHere(value);
-            }}
-        >
-            <option value="">{t.deviceAuto}</option>
-            {mic.inApp
-                ? mic.appInputs.map((name) => (
-                      <option key={name} value={name}>
-                          {name}
-                      </option>
-                  ))
-                : mic.devices.map((device) => (
-                      <option key={device.id} value={device.id}>
-                          {device.label}
-                      </option>
-                  ))}
-        </select>
-    );
+    const mic = useMicChoice();
+    const names = mic.inApp ? mic.appInputs.map((name) => ({ id: name, title: name })) : mic.devices.map((device) => ({ id: device.id, title: device.label }));
     const note = mic.inApp ? (mic.appChosen && mic.hearsAnswer ? t.micChosenPlain : null) : !mic.named && mic.devices.length > 0 ? t.namesAfterCheck : null;
-    if (look === 'onb')
-        return (
-            <label class="flex flex-col gap-4">
-                <span class="oc-mic-pick-title">{t.inputTitle}</span>
-                {select(undefined, 'oc-mic-select', mic.inApp && !can('station.mode'))}
-                {note && <span class="small oc-note">{note}</span>}
-                {mic.problem && (
-                    <span role="alert" class="small onb-problem">
-                        {mic.problem}
-                    </span>
-                )}
-            </label>
-        );
     return (
-        <Field label={t.inputTitle} note={note} error={mic.problem}>
-            {(id) => select(id, 'k-select', mic.inApp && !can('station.mode'))}
-        </Field>
+        <>
+            <RadioRows
+                label={t.inputTitle}
+                value={mic.inApp ? mic.appChosen : mic.input}
+                disabled={mic.inApp && !can('station.mode')}
+                onPick={(id) => (mic.inApp ? mic.pickApp(id) : mic.pickHere(id))}
+                items={[{ id: '', title: t.micAuto }, ...names]}
+            />
+            {note && <p class="k-set-voice-note">{note}</p>}
+            {mic.problem && <Note tone="danger">{mic.problem}</Note>}
+        </>
     );
 }
 
@@ -399,51 +350,81 @@ function MicLevel() {
     );
 }
 
-/** Where the sound goes, where the browser lets it be chosen; elsewhere the system says it. */
-function OutputChoice() {
+/**
+ * Where the answer sounds: with the app's voice, its own choice by name (the app speaks with the window closed too), and this
+ * window's sounds go the same way; without it, the window's choice, where the browser allows one.
+ */
+export function useOutputChoice() {
     const t = tr.voiceInput;
+    const voice = useAppVoice();
+    const inApp = !!voice?.port && !!voice.here && (voice.outputs?.length ?? 0) > 0;
     const { outputs } = useAudioDevices();
-    const [output, setOutput] = useState(chosenOutput());
-    if (!outputChoosable() || outputs.length === 0)
-        return (
-            <WinSection title={t.outputTitle}>
-                <p class="k-set-voice-note">{t.outputBySystem}</p>
-            </WinSection>
-        );
+    const [here, setHere] = useState(chosenOutput());
+    const [problem, setProblem] = useState<string | null>(null);
+    const toWindow = (id: string) => {
+        setChosenOutput(id);
+        setHere(id);
+        rerouteTones();
+        playTone('heard');
+    };
+    const pick = (id: string) => {
+        setProblem(null);
+        if (!inApp) return toWindow(id);
+        toWindow(outputs.find((device) => device.label === id)?.id ?? '');
+        void api
+            .setTalkVoice({ output: id || null })
+            .then(() => readAppVoice())
+            .catch((error) => setProblem(problemOf(error)));
+    };
+    const items = inApp ? (voice.outputs ?? []).map((name) => ({ id: name, title: name })) : outputs.map((device) => ({ id: device.id, title: device.label }));
+    const value = inApp ? (voice.output ?? '') : here;
+    return {
+        /** Nothing to choose here: the system says where the sound goes. */
+        bySystem: !inApp && (!outputChoosable() || outputs.length === 0),
+        items,
+        value,
+        name: items.find((item) => item.id === value)?.title ?? t.micAuto,
+        may: !inApp || can('station.mode'),
+        problem,
+        pick,
+    };
+}
+
+/** The window «Откуда звучит ответ». */
+export function OutputWindow({ onClose }: { onClose: () => void }) {
+    const t = tr.voiceInput;
+    const output = useOutputChoice();
     return (
-        <Field label={t.outputTitle}>
-            {(id) => (
-                <Select
-                    id={id}
-                    value={output}
-                    onChange={(event) => {
-                        const next = (event.target as HTMLSelectElement).value;
-                        setChosenOutput(next);
-                        setOutput(next);
-                        rerouteTones();
-                        playTone('heard');
-                    }}
-                >
-                    <option value="">{t.deviceAuto}</option>
-                    {outputs.map((device) => (
-                        <option key={device.id} value={device.id}>
-                            {device.label}
-                        </option>
-                    ))}
-                </Select>
+        <Sheet title={tr.setPages.talk.output} icon={<KSpeaker size={20} />} onClose={onClose} footer={<WindowDone onClose={onClose} />}>
+            {output.bySystem ? (
+                <Note>{t.outputBySystem}</Note>
+            ) : (
+                <RadioRows label={tr.setPages.talk.output} value={output.value} disabled={!output.may} onPick={output.pick} items={[{ id: '', title: t.micAuto }, ...output.items]} />
             )}
-        </Field>
+            {output.problem && <Note tone="danger">{output.problem}</Note>}
+        </Sheet>
     );
 }
 
-/** The window «Микрофон»: which one listens, its check, where the sound goes. Its two sounds are on the page. */
+/** «Готово»: everything in these windows works at once, the button only closes them. */
+function WindowDone({ onClose }: { onClose: () => void }) {
+    return (
+        <>
+            <span class="k-win-grow" />
+            <Button kind="dark" onClick={onClose}>
+                {tr.setPages.done}
+            </Button>
+        </>
+    );
+}
+
+/** The window «Микрофон»: which one listens to the talk, the dictation and the meetings, and its check. */
 export function MicWindow({ onClose }: { onClose: () => void }) {
     const t = tr.voiceInput;
     return (
-        <Sheet title={t.micWindowTitle} about={t.micWindowAbout} icon={<KMic size={20} />} onClose={onClose}>
-            <MicPicker />
+        <Sheet title={t.micWindowTitle} about={tr.setPages.talk.micAbout} icon={<KMic size={20} />} onClose={onClose} footer={<WindowDone onClose={onClose} />}>
+            <MicList />
             <MicLevel />
-            <OutputChoice />
         </Sheet>
     );
 }
@@ -451,12 +432,12 @@ export function MicWindow({ onClose }: { onClose: () => void }) {
 /**
  * The talk key (voice/talk-key.ts): which one now and a change by pressing. While it waits for the press the former key
  * does not listen; Esc cancels. With the app's ear the key works in every program: it is kept by the gateway and the
- * app sets it in the system (К4). `listen` — the window was opened by «Изменить»: it waits for the press at once.
+ * app sets it in the system (К4). `folded` — in the window «Клавиша разговора»: how the key works is in its fold.
  */
-export function TalkKeyChoice({ listen = false }: { listen?: boolean } = {}) {
+export function TalkKeyChoice({ folded = false }: { folded?: boolean } = {}) {
     const t = tr.voiceInput;
     const key = useTalkKeyChoice();
-    const [waiting, setWaiting] = useState(listen);
+    const [waiting, setWaiting] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
     const voice = useAppVoice();
     const dictation = useDictation();
@@ -504,7 +485,7 @@ export function TalkKeyChoice({ listen = false }: { listen?: boolean } = {}) {
                                 setWaiting(!waiting);
                             }}
                         >
-                            {waiting ? t.keyCancel : t.keyChange}
+                            {waiting ? t.keyCancel : folded ? tr.setPages.talk.keyOther : t.keyChange}
                         </Button>
                     </span>
                 </div>
@@ -512,8 +493,44 @@ export function TalkKeyChoice({ listen = false }: { listen?: boolean } = {}) {
             {problem && <Note tone="danger">{problem}</Note>}
             {everywhere && voice?.keyTaken && <Note tone="danger">{t.keyTaken}</Note>}
             {!waiting && <KeyAccess />}
-            {everywhere && voice && <KeyActivationChoice voice={voice} onProblem={setProblem} />}
+            {folded && <KeyWays activation={everywhere ? (voice?.activation ?? 'hold_or_toggle') : 'hold_or_toggle'} />}
+            {everywhere &&
+                voice &&
+                (folded ? (
+                    <More id="win-key" inside={tr.setPages.talk.moreKey}>
+                        <KeyActivationChoice voice={voice} onProblem={setProblem} />
+                    </More>
+                ) : (
+                    <KeyActivationChoice voice={voice} onProblem={setProblem} />
+                ))}
         </>
+    );
+}
+
+/** What a short press and a held key do now, as two pictures side by side. */
+function KeyWays({ activation }: { activation: KeyActivation }) {
+    const t = tr.setPages.talk;
+    const ways =
+        activation === 'push_to_talk'
+            ? [{ icon: KWalkie, title: t.wayHold, sub: t.wayHoldSub }]
+            : activation === 'toggle'
+              ? [{ icon: KCall, title: t.wayTwice, sub: t.wayTwiceSub }]
+              : [
+                    { icon: KCall, title: t.wayPress, sub: t.wayPressSub },
+                    { icon: KWalkie, title: t.wayHold, sub: t.wayHoldSub },
+                ];
+    return (
+        <div class="k-key-ways">
+            {ways.map(({ icon: Icon, title, sub }) => (
+                <div key={title} class="k-key-way">
+                    <span class="k-key-way-ico" aria-hidden="true">
+                        <Icon size={22} />
+                    </span>
+                    <strong>{title}</strong>
+                    <span>{sub}</span>
+                </div>
+            ))}
+        </div>
     );
 }
 
@@ -551,7 +568,7 @@ const activationAbout = (mode: KeyActivation): string => {
 };
 
 /** The key's line: where it is heard and that a tap calls; with another way chosen, that way's own words. */
-function keyLine(voice: TalkVoiceView | null, common: (everywhere: boolean) => string): string {
+export function keyLine(voice: TalkVoiceView | null, common: (everywhere: boolean) => string): string {
     const here = !!voice?.port && voice.here;
     const way = here ? (voice.activation ?? 'hold_or_toggle') : 'hold_or_toggle';
     return way === 'hold_or_toggle' ? sentence(common(here && !voice.keyNeedsAccess)) : activationAbout(way);
@@ -630,7 +647,7 @@ export function RadioRows<T extends string>({
                         aria-checked={on}
                         aria-disabled={off || undefined}
                         tabIndex={on || (value === null && at === 0) ? 0 : -1}
-                        class="k-row is-top k-set-voice-choice"
+                        class={`k-row k-set-voice-choice${item.sub || item.under ? ' is-top' : ''}`}
                         onClick={() => !off && onPick(item.id)}
                         onKeyDown={(event) => step(event, at)}
                     >
@@ -648,7 +665,7 @@ export function RadioRows<T extends string>({
 }
 
 /** A row with a switch: its title, a line under it, the switch. */
-function ToggleRow({ title, text, on, disabled = false, onChange }: { title: string; text: preact.ComponentChildren; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+export function ToggleRow({ title, text, on, disabled = false, onChange }: { title: string; text: preact.ComponentChildren; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
     return <Row title={title} sub={text} end={<Toggle checked={on} label={title} disabled={disabled} onChange={onChange} />} />;
 }
 
@@ -661,22 +678,6 @@ function WordText({ on }: { on: boolean }) {
             <span class="k-row-note">{t.wordExperimental}</span>
         </>
     );
-}
-
-/**
- * «Микрофон всегда включён» (docs/plans/audio-interface-3.md, К10) beside «Слово-активатор» in «Слух»: the computer
- * waits for an activator app's word as a speaker does. Only in the app on this computer, once such an app stands.
- */
-export function AlwaysMicRow() {
-    const t = tr.voiceInput;
-    const voice = useAppVoice();
-    if (!voice?.port || !voice.here || !(voice.wordApp || voice.word)) return null;
-    const change = (word: boolean) =>
-        void api
-            .setTalkVoice({ word })
-            .then(() => readAppVoice())
-            .catch(() => undefined);
-    return <ToggleRow title={t.wordTitle} text={<WordText on={voice.word} />} on={voice.word} disabled={!can('station.mode')} onChange={change} />;
 }
 
 /**
@@ -720,11 +721,11 @@ export function OwnVoiceRow() {
     return <ToggleRow title={t.selfTitle} text={text} on={canceller.on} disabled={!can('station.mode')} onChange={change} />;
 }
 
-/** The window «Клавиша разговора»: the key and, with the app's ear, how it works. Opened by «Изменить», it listens at once. */
+/** The window «Клавиша разговора»: the key, what a press and a hold do, and in the fold the other ways it can work. */
 export function KeyWindow({ onClose }: { onClose: () => void }) {
     return (
-        <Sheet title={tr.voiceInput.keyTitle} icon={<KKeyboard size={20} />} onClose={onClose}>
-            <TalkKeyChoice listen />
+        <Sheet title={tr.voiceInput.keyTitle} about={tr.setPages.talk.keyAbout} icon={<KKeyboard size={20} />} onClose={onClose} footer={<WindowDone onClose={onClose} />}>
+            <TalkKeyChoice folded />
         </Sheet>
     );
 }
@@ -732,10 +733,10 @@ export function KeyWindow({ onClose }: { onClose: () => void }) {
 /**
  * Голос компьютера (docs/plans/audio-interface-3.md, «К5»): the DuoWave app on this Mac hears and speaks itself — with
  * the window closed, by the key from any program; «Готово» is said by the computer. Here: whether it is ready, the
- * sounds, cutting in by voice after the echo check, the island over the windows and the word. `inPage`: the card is
- * a window of «Голос и слух», whose page has the sounds' and the island's switches itself, so they are not repeated.
+ * sounds, cutting in by voice after the echo check, the island over the windows and the word. The window of a computer that
+ * is a Турбо of a speaker's hub shows it as one card; «Разговор» has the same settings as rows of its own (talk-parts.tsx).
  */
-export function AppVoiceCard({ inPage = false }: { inPage?: boolean }) {
+export function AppVoiceCard() {
     const t = tr.voiceInput;
     const voice = useAppVoice();
     const speakerOnStrip = useStripSpeaker();
@@ -770,7 +771,7 @@ export function AppVoiceCard({ inPage = false }: { inPage?: boolean }) {
     return (
         <RowGroup>
             <Row icon={<Tile><KComputer size={16} /></Tile>} title={t.appTitle} sub={status} />
-            {!inPage && <ToggleRow title={t.micSoundsTitle} text={t.micSoundsText} on={voice.sounds} disabled={!admin} onChange={(sounds) => change({ sounds })} />}
+            <ToggleRow title={t.micSoundsTitle} text={t.micSoundsText} on={voice.sounds} disabled={!admin} onChange={(sounds) => change({ sounds })} />
             <Row
                 title={t.echoTitle}
                 sub={echoText}
@@ -811,7 +812,7 @@ export function AppVoiceCard({ inPage = false }: { inPage?: boolean }) {
                     onChange={(programQuestions) => change({ programQuestions })}
                 />
             )}
-            {!inPage && <ToggleRow title={t.stripTitle} text={t.stripText} on={voice.strip} disabled={!admin} onChange={(on) => change({ strip: on })} />}
+            <ToggleRow title={t.stripTitle} text={t.stripText} on={voice.strip} disabled={!admin} onChange={(on) => change({ strip: on })} />
             {voice.strip && <ToggleRow title={t.stripSpeakerTitle} text={t.stripSpeakerText} on={speakerOnStrip} onChange={setStripSpeaker} />}
             {(voice.wordApp || voice.word) && (
                 <ToggleRow title={t.wordTitle} text={<WordText on={voice.word} />} on={voice.word} disabled={!admin} onChange={(word) => change({ word })} />
@@ -821,7 +822,7 @@ export function AppVoiceCard({ inPage = false }: { inPage?: boolean }) {
 }
 
 /** A volume in percent. While it is dragged, the row shows where it stands; let go, it is kept. */
-function VolumeRow({ label, volume, disabled, onChange }: { label: string; volume: number; disabled: boolean; onChange: (volume: number) => Promise<void> }) {
+export function VolumeRow({ label, volume, disabled, onChange }: { label: string; volume: number; disabled: boolean; onChange: (volume: number) => Promise<void> }) {
     const [moving, setMoving] = useState<number | null>(null);
     const shown = moving ?? volume;
     const at = (event: Event) => Number((event.currentTarget as HTMLInputElement).value);
@@ -847,137 +848,6 @@ function VolumeRow({ label, volume, disabled, onChange }: { label: string; volum
                 />
             </span>
         </div>
-    );
-}
-
-/**
- * «Микрофон и клавиша» of «Голос и слух» (board `SetVoice`): the microphone that listens (its window holds the choice,
- * the check and the sound's output) and the talk key (its window: the key and how it works), the talk's sounds and, with
- * the app's own ear, the island. Only where this window can listen: not through the station's window, not in a browser
- * without a microphone.
- */
-export function MicKeySection() {
-    const t = tr.voiceInput;
-    const [open, setOpen] = useState<'mic' | 'key' | 'app' | null>(null);
-    const mic = useMicChoice();
-    const key = useTalkKeyChoice();
-    const voice = useAppVoice();
-    const [ownSounds, setOwnSounds] = useState(micSounds());
-    const [ownVolume, setOwnVolume] = useState(micSoundsVolume());
-    const [ownMarks, setOwnMarks] = useState(callMarks());
-    const [ownMarksVolume, setOwnMarksVolume] = useState(callMarksVolume());
-    const everywhere = !!voice?.port && voice.here;
-    if (VIA || !recordingSupport().ok) return null;
-    // One switch and one volume for the talk's sounds (owner 06.12, on and at full volume by default), one more of each
-    // for a call's marks (owner 26.12): this window's own (kept in the browser) and, with the app's ear, the gateway's.
-    const sounds = everywhere ? voice.sounds : ownSounds;
-    const volume = everywhere ? (voice.soundVolume ?? 100) : ownVolume;
-    const marks = everywhere ? voice.marks : ownMarks;
-    const marksVolume = everywhere ? (voice.marksVolume ?? 100) : ownMarksVolume;
-    const change = async (next: TalkVoiceChange) => {
-        if (!everywhere) return;
-        await api
-            .setTalkVoice(next)
-            .then(() => readAppVoice())
-            .catch(() => undefined);
-    };
-    const changeVolume = (soundVolume: number) => {
-        setMicSoundsVolume(soundVolume);
-        setOwnVolume(soundVolume);
-        return change({ soundVolume });
-    };
-    const changeSounds = (on: boolean) => {
-        setMicSounds(on);
-        setOwnSounds(on);
-        if (on) playTone('listen');
-        void change({ sounds: on });
-    };
-    const changeMarks = (on: boolean) => {
-        setCallMarks(on);
-        setOwnMarks(on);
-        if (on) playTone('markYours');
-        void change({ marks: on });
-    };
-    const changeMarksVolume = (volume: number) => {
-        setCallMarksVolume(volume);
-        setOwnMarksVolume(volume);
-        playTone('markYours');
-        return change({ marksVolume: volume });
-    };
-    const mayChange = !everywhere || can('station.mode');
-    return (
-        <Section title={t.sectionTitle} group>
-            <Row
-                compact
-                icon={
-                    <Tile>
-                        <KMic size={16} />
-                    </Tile>
-                }
-                title={t.inputTitle}
-                value={mic.current || t.micAuto}
-                onClick={() => setOpen('mic')}
-            />
-            <div class="k-row k-set-voice-wrap">
-                <Tile>
-                    <KKeyboard size={16} />
-                </Tile>
-                <span class="k-row-main">
-                    <span class="k-row-t">{t.keyTitle}</span>
-                    <span class="k-row-s">{keyLine(voice, (all) => (all ? t.keyRowEverywhere : t.keyRowWindow))}</span>
-                </span>
-                <span class="k-row-end">
-                    <kbd class="k-set-voice-key">{keyLabel(key)}</kbd>
-                    <Button size="sm" onClick={() => setOpen('key')}>
-                        {t.keyChange}
-                    </Button>
-                </span>
-            </div>
-            <Row
-                title={t.micSoundsTitle}
-                sub={t.micSoundsText}
-                end={<Toggle checked={sounds} label={t.micSoundsTitle} disabled={!mayChange} onChange={changeSounds} />}
-            />
-            {sounds && <VolumeRow label={t.soundsVolume} volume={volume} disabled={!mayChange} onChange={changeVolume} />}
-            {/* A gateway older than the marks says nothing of them. */}
-            {marks !== undefined && (
-                <Row
-                    title={t.marksTitle}
-                    sub={t.marksText}
-                    end={<Toggle checked={marks} label={t.marksTitle} disabled={!mayChange} onChange={changeMarks} />}
-                />
-            )}
-            {marks && <VolumeRow label={t.marksVolume} volume={marksVolume} disabled={!mayChange} onChange={changeMarksVolume} />}
-            {/* The island over the windows has its switch right here (owner 05.12: it was not found inside «Голос
-                компьютера»); cutting in by voice, the word and the speaker on the island are in that window. */}
-            {everywhere && (
-                <Row
-                    title={t.stripTitle}
-                    sub={t.stripText}
-                    end={
-                        <Toggle
-                            checked={voice.strip}
-                            label={t.stripTitle}
-                            disabled={!can('station.mode')}
-                            onChange={(strip) =>
-                                void api
-                                    .setTalkVoice({ strip })
-                                    .then(() => readAppVoice())
-                                    .catch(() => undefined)
-                            }
-                        />
-                    }
-                />
-            )}
-            {everywhere && <Row compact title={t.appCardTitle} sub={t.appRowSub} onClick={() => setOpen('app')} />}
-            {open === 'mic' && <MicWindow onClose={() => setOpen(null)} />}
-            {open === 'key' && <KeyWindow onClose={() => setOpen(null)} />}
-            {open === 'app' && (
-                <Sheet title={t.appCardTitle} icon={<KMic size={20} />} onClose={() => setOpen(null)}>
-                    <AppVoiceCard inPage />
-                </Sheet>
-            )}
-        </Section>
     );
 }
 

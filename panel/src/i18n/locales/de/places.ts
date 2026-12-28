@@ -15,7 +15,7 @@ const de: PartialTranslation<typeof ru> = {
     modeTitle: 'Wer antwortet',
 
     backAskTitle: 'Lautsprecher in den Auslieferungszustand zurücksetzen?',
-    backAskText: 'Der Lautsprecher beantwortet wieder alles selbst, wie vor DuoWave: Ihr eigener Charakter, Ihre Stimme und Ihre Fähigkeiten schweigen. Zum Zurückholen wählen Sie „Lautsprecher + Ihre KI“ oder „Ihre KI“ unter Einstellungen → Zuhause.',
+    backAskText: 'Der Lautsprecher beantwortet wieder alles selbst, wie vor DuoWave: Ihr eigener Charakter, Ihre Stimme und Ihre Fähigkeiten schweigen. Zum Zurückholen wählen Sie „Lautsprecher + Ihre KI“ oder „Ihre KI“ unter Einstellungen → Deevi.',
     backAskOk: 'Lautsprecher in den Auslieferungszustand zurücksetzen',
     backDone: 'Der Lautsprecher läuft wieder selbst. Zum Zurückholen Ihres eigenen nutzen Sie den Modus oben.',
     backTitle: 'Lautsprecher in den Auslieferungszustand zurücksetzen',

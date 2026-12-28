@@ -512,15 +512,12 @@ check('opening_the_panel_never_looks_for_ollama_in_a_home_that_has_a_model', () 
 // ─── Places on screen ────────────────────────────────────────────────────────────────────────────────────────────────
 
 check('the_look_page_holds_the_language_the_desk_and_the_first_steps', () => {
-    // «Оформление» once showed ThemeCard alone: the language, «Лента ярлыков», «Пройти первые шаги» had no place.
-    // Since the one interface (docs/plans/one-interface.md, stage 8) its parts are LookSections, and «Люди и доступ»
-    // AccessSections; the former settings of a Turbo's own panel show the same.
-    const look = textOf('src/screens/settings.tsx', 'LookSections');
-    for (const part of ['<ThemeCard />', '<Desk />', 'openOnboarding']) expect(look.includes(part), `«Вид» has no ${part}`);
-    // «Язык» is a page of its own (docs/plans/simpler-hub.md, decision 19).
-    expect(/<Language \/>/.test(textOf('src/screens/set/look.tsx', 'LanguageSetPage')), '«Язык» shows the language');
-    expect(/<LookSections \/>/.test(textOf('src/screens/places.tsx', 'LookPage')), 'the former settings show another «Оформление»');
-    expect(/<AccessSections \/>/.test(textOf('src/screens/places.tsx', 'AccessPage')), 'the former settings show another «Люди и доступ»');
+    // The look once showed the themes alone: the language, «Лента ярлыков», «Пройти первые шаги» had no place. They are on
+    // «Приложение» (docs/plans/settings-simple.md), the rare ones in its fold.
+    const app = source('src/screens/set/app.tsx');
+    for (const part of ['<ModePictures />', '<Backgrounds />', 'openLanguage', '<UpdatesPage />', '<ThemeRows />', '<ShortcutsRow />', '<FirstStepsRow />'])
+        expect(app.includes(part), `«Приложение» has no ${part}`);
+    expect(app.indexOf('<More ') > app.indexOf('<UpdatesPage />') && app.indexOf('<More ') < app.indexOf('<ThemeRows />'), 'the themes are in «Дополнительно»');
 });
 
 check('only_the_panels_own_sign_in_marks_a_field_as_this_sites_password', () => {
@@ -2020,7 +2017,7 @@ check('every_former_address_leads_to_its_new_place', () => {
         ['#/apps/desk', '#/desk'],
         ['#/apps/desk/t-1', '#/desk/t-1'],
         ['#/apps/list', '#/cube/mine'],
-        ['#/apps/list?schedule', '#/settings/time?schedule'],
+        ['#/apps/list?schedule', '#/settings/persona/schedule?schedule'],
         ['#/apps/catalog', '#/cube/catalog'],
         ['#/apps/catalog/p-4?install', '#/cube/catalog/p-4?install'],
         ['#/apps/ext/tab-1', '#/apps/ext/tab-1'],
@@ -2040,7 +2037,7 @@ check('every_former_address_leads_to_its_new_place', () => {
         ['#/character/characters/p-0a1b2c3d4e5f', '#/settings/persona/p-0a1b2c3d4e5f'],
         ['#/mind/characters/p-0a1b2c3d4e5f?install', '#/cube/catalog/p-0a1b2c3d4e5f?install'],
         ['#/brain', '#/settings/persona'],
-        ['#/voice/recognition', '#/settings/talk/hearing'],
+        ['#/voice/recognition', '#/settings/talk?row=hearing'],
         ['#/skills', '#/cube/mine'],
         ['#/skills/installed/p-1', '#/cube/mine/p-1'],
         ['#/skills/connectors/telegram', '#/cube/mine/connection:telegram'],
@@ -2063,15 +2060,23 @@ check('every_former_address_leads_to_its_new_place', () => {
         ['#/settings/devices/h-1', '#/home/devices/h-1'],
         ['#/settings/overview', '#/home'],
         ['#/home', '#/home'],
-        ['#/settings/hearing', '#/settings/talk/hearing'],
+        ['#/settings/hearing', '#/settings/talk?row=hearing'],
         ['#/settings/dev', '#/settings/developer'],
-        ['#/settings/updates', '#/settings/updates'],
+        ['#/settings/updates', '#/settings/app?row=updates'],
         ['#/settings/folders', '#/folders'],
         // Stage 5: the pages of the six groups.
         ['#/settings/model/spend', '#/settings/thinking/spend'],
         ['#/settings/privacy/history', '#/settings/journal'],
         ['#/settings/voice', '#/settings/talk'],
-        ['#/settings/look', '#/settings/look'],
+        // docs/plans/settings-simple.md: nine pages; a former page is a row or the fold of one of them.
+        ['#/settings/look', '#/settings/app'],
+        ['#/settings/language', '#/settings/app?row=language'],
+        ['#/settings/time', '#/settings/persona?row=quiet'],
+        ['#/settings/time/schedule', '#/settings/persona/schedule'],
+        ['#/settings/privacy/away', '#/settings/privacy?row=away'],
+        ['#/settings/access/people', '#/settings/access'],
+        ['#/settings/access/outside', '#/settings/access/outside'],
+        ['#/settings/roles', '#/settings/thinking'],
         ['#/chat', '#/chat'],
         ['#/chat/t-1', '#/chat/t-1'],
         ['#/projects/t-1', '#/chat/t-1'],
@@ -2265,7 +2270,7 @@ check('the_right_option_alone_is_a_tap_a_hold_or_nothing', () => {
 
 check('dictation_has_its_settings_page_and_its_see_through_pill_page', () => {
     const pages = source('src/screens/set/pages.tsx');
-    expect(/id: 'talk'[^\n]*\n\s*\{ id: 'dictation', icon: KDictation, group: 'features', Page: DictationSetPage, shown: dictationShown \}/.test(pages), '«Диктовка» follows «Разговор и слух», only when the app gave its hands');
+    expect(/\{ id: 'dictation', icon: KDictation, group: 'app', Page: DictationSetPage, shown: dictationShown, parent: 'features' \}/.test(pages), '«Диктовка» is a page of «Возможности», only when the app gave its hands');
     expect(/useDictationShown\(\)/.test(source('src/screens/set/frame.tsx')), 'the list is drawn again when the page comes');
     for (const language of ['ru', 'en']) {
         expect(/dictation: \{ title:/.test(source(`src/i18n/locales/${language}/one.ts`)), `the page has its title in ${language}`);
@@ -2331,8 +2336,8 @@ check('the_notes_are_drawn_as_text_never_as_html', () => {
 check('meetings_have_their_settings_page_after_dictation', () => {
     const pages = source('src/screens/set/pages.tsx');
     expect(
-        /\{ id: 'dictation'[^\n]*\n\s*\{ id: 'meetings', icon: KMeetings, group: 'features', Page: MeetingsSetPage, shown: meetingsShown, deeper: 'any' \}/.test(pages),
-        '«Встречи» follow «Диктовка», only when the app gave its ears, a meeting deeper',
+        /\{ id: 'dictation'[^\n]*\n\s*\{ id: 'meetings', icon: KMeetings, group: 'app', Page: MeetingsSetPage, shown: meetingsShown, parent: 'features', deeper: 'any' \}/.test(pages),
+        '«Встречи» follow «Диктовка» on «Возможности», only when the app gave its ears, a meeting deeper',
     );
     const frame = source('src/screens/set/frame.tsx');
     expect(/useMeetingsShown\(\)/.test(frame) && /isDeeper\(/.test(frame), 'the list is drawn again when the page comes, a meeting leads back to it');
@@ -3359,32 +3364,46 @@ check('home_is_one_screen_with_one_hook_for_the_app_switches', () => {
         expect(!/desktopAwake\(|desktopAutostart\(|setDesktopAwake\(|setDesktopAutostart\(/.test(source(file)), `${file} reads the switches through screens/this-computer.tsx`);
 });
 
-check('settings_are_six_groups_with_fine_settings_at_the_bottom', () => {
-    // docs/plans/simpler-hub.md, decisions 15–17, H2, H3.
+check('settings_are_nine_pages_with_one_fold_each', () => {
+    // docs/plans/settings-simple.md: nine pages in one list, two rows that lead out, the rest inside the nine.
     const pages = source('src/screens/set/pages.tsx');
-    const ids = [...pages.matchAll(/\{ id: '(\w+)', icon: \w+, group: '(\w+)'/g)].map((found) => `${found[2]}:${found[1]}`);
-    const want = [
-        'divi:persona', 'divi:thinking', 'divi:memory', 'divi:time', 'talk:talk', 'features:dictation', 'features:meetings',
-        'features:touch', 'agent:agent', 'agent:connections', 'agent:sense', 'home:devices', 'home:access', 'home:menu', 'app:look', 'app:language',
-        'app:privacy', 'app:updates', 'fine:journal', 'fine:developer',
-    ];
-    expect(ids.join() === want.join(), `the pages in their groups, not ${ids.join()}`);
+    const rows = [...pages.matchAll(/\{ id: '(\w+)', icon: \w+, group: '(\w+)'[^\n]*/g)];
+    const listed = rows.filter((found) => !/parent: '/.test(found[0])).map((found) => `${found[2]}:${found[1]}`);
+    const want = ['divi:persona', 'divi:thinking', 'divi:memory', 'divi:talk', 'divi:agent', 'app:features', 'app:access', 'app:privacy', 'app:app', 'away:devices', 'away:connections'];
+    expect(listed.join() === want.join(), `the pages in their order, not ${listed.join()}`);
+    const inside = rows.filter((found) => /parent: '/.test(found[0])).map((found) => `${/parent: '(\w+)'/.exec(found[0])![1]}/${found[1]}`);
+    expect(inside.join() === 'features/dictation,features/meetings,features/touch,privacy/journal,thinking/sense,app/menu,app/developer', `the pages inside, not ${inside.join()}`);
     expect(/id: 'connections'[^\n]*link: 'mine'/.test(pages) && /id: 'devices'[^\n]*link: 'home'/.test(pages), '«Подключения» and «Устройства» are link rows');
-    expect(/id: 'sense'[^\n]*unlisted: true/.test(pages), '«Чутьё» has no row of its own');
+    // Every page says what is in its fold, and has one: a fold of a page is named by the page.
+    const folds: Array<[string, string]> = [
+        ['src/screens/character.tsx', 'persona'], ['src/screens/brain.tsx', 'thinking'], ['src/screens/recall.tsx', 'memory'], ['src/screens/talk-parts.tsx', 'talk'],
+        ['src/screens/set/agent.tsx', 'agent'], ['src/screens/set/access.tsx', 'access'], ['src/screens/set/privacy.tsx', 'privacy'], ['src/screens/set/app.tsx', 'app'],
+    ];
+    for (const [file, id] of folds) expect(source(file).split(`<More id="${id}"`).length === 2, `${file} has one «Дополнительно»`);
+    // «Тонкие настройки» hid rows behind a switch: what it hid is in the folds now, for everyone.
+    for (const file of sources(join(ROOT, 'src'))) expect(!/useFineMode|setFineMode/.test(readFileSync(file, 'utf8')), `${relative(ROOT, file)} still asks for the fine mode`);
     const frame = source('src/screens/set/frame.tsx');
-    expect(/page\.group !== 'fine' \|\| fine/.test(frame), 'the fine pages show only with «Тонкие настройки» on');
-    // Decision 39 (19.12): no person row on top; the top bar's gear opens the settings, «Люди и доступ» is one page of tabs.
+    // Decision 39 (19.12): no person row on top; the top bar's gear opens the settings.
     expect(!/k-nav-me/.test(frame), 'no person row on top of the settings list');
     expect(/KGear/.test(source('src/shell/one-shell.tsx')) && !/KUser/.test(source('src/shell/one-shell.tsx')), 'the top bar has a gear, not a person');
-    expect(/ACCESS_TABS/.test(source('src/screens/settings.tsx')), '«Люди и доступ» is one page of tabs');
     expect(/class="k-nav-item k-nav-out"/.test(frame) && /panel\.signOut\(\)/.test(frame), '«Выйти» at the bottom');
-    expect(/placeholder=\{tr\.hub\.findSetting\}/.test(frame), '«Найти настройку»');
-    expect(/useFineMode\(\)/.test(source('src/screens/set/agent.tsx')), '«Чутьё» as a fine row on «Агент»');
-    // Owner 19.12, variant Б: «Модели по ролям» is part of «Мышление», the model first; the fast and the smart one apart in fine mode.
+    expect(/placeholder=\{tr\.hub\.findSetting\}/.test(frame) && /rowsShown\(panel\)/.test(frame), '«Найти настройку» finds rows too');
+    // The hub on a speaker: who answers stands first (the owner, 28.12).
+    const divi = source('src/screens/set/character.tsx');
+    expect(divi.indexOf('<StationModeRow') > 0 && divi.indexOf('<StationModeRow') < divi.indexOf('<CharacterPage'), '«Кто отвечает на колонке» stands first on «ДиВи»');
     const brain = source('src/screens/brain.tsx');
-    expect(!/RolesPage/.test(source('src/screens/set/model.tsx')) && /case 'roles':\s*return \['settings', 'thinking'/.test(source('src/shell/links.ts')), '«Модели по ролям» leads to «Мышление»');
-    expect(brain.indexOf('title={t.which}') > 0 && brain.indexOf('title={t.which}') < brain.lastIndexOf('title={t.accounts}'), '«Кто думает» stands above the accounts');
-    expect(/\{fine \? \(/.test(brain) && /title=\{t\.one\}/.test(brain), 'one «Модель» row, the fast and the smart one apart in fine mode');
+    expect(brain.indexOf('title={w.whoThinks}') > 0 && brain.lastIndexOf('title={w.whoThinks}') < brain.lastIndexOf('title={t.accounts}'), '«Кто думает» stands above the accounts');
+});
+
+check('a_row_the_search_finds_has_its_page_and_its_words', () => {
+    // docs/plans/settings-simple.md: a row is found on its page by the words it shows, so its title is a key the page uses.
+    const list = source('src/screens/set/row-list.ts');
+    const rows = [...list.matchAll(/\{ id: '(\w+)', page: '(\w+)'[^\n]*title: \(\) => tr\.([\w.]+)/g)];
+    expect(rows.length > 60, `the rows are read, not ${rows.length}`);
+    expect(new Set(rows.map((row) => row[1])).size === rows.length, 'no two rows of one id');
+    const screens = [...sources(join(ROOT, 'src/screens')), join(ROOT, 'src/shell/theme-picker.tsx')].filter((file) => !file.endsWith('row-list.ts')).map((file) => readFileSync(file, 'utf8')).join('\n');
+    for (const [, id, , key] of rows) expect(new RegExp(`\\.${key.split('.').at(-1)}\\b`).test(screens), `the row ${id} (${key}) is on no page`);
+    for (const id of ['hearing', 'quiet', 'language', 'updates', 'away']) expect(rows.some((row) => row[1] === id), `an old address asks for the row ${id}`);
 });
 
 check('an_agent_or_a_system_name_in_a_sentence_is_quoted_whole', () => {

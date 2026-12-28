@@ -10,8 +10,6 @@ const pt: PartialTranslation<typeof ru> = {
     reading: 'Lendo as configurações de ditado',
     notHere: 'O ditado funciona no app DuoWave neste computador.',
 
-    onTitle: 'Ditado em qualquer programa',
-    onText: 'Segure a tecla e fale: o texto vai para onde está o cursor.',
 
     trustTitle: 'Permita que o DuoWave insira texto',
     trustText: 'O macOS pede a permissão de Acessibilidade. Sem ela o texto fica na área de transferência em vez do campo.',
@@ -48,7 +46,6 @@ const pt: PartialTranslation<typeof ru> = {
     sideAltSub: 'Fácil de segurar com o polegar.',
     sideFnSub: 'A tecla fn ou 🌐 no canto inferior esquerdo.',
 
-    hearingSection: 'Reconhecimento',
     languageTitle: 'Idioma',
     languageSub: 'O idioma em que você dita.',
     languageHome: (name: string) => `Como em casa (${name})`,
@@ -65,7 +62,6 @@ const pt: PartialTranslation<typeof ru> = {
     whyNotReady: 'O modelo de reconhecimento ainda está baixando ou carregando.',
     whyNoCloud: 'Nenhuma nuvem configurada para reconhecimento.',
     setUpCloud: 'Configurar a nuvem',
-    openHearing: 'Abrir “Conversa e audição”',
     neverFallsBack: 'Se a opção escolhida não escutar, o ditado avisa e nunca vai para a nuvem sozinho.',
 
     micTitle: 'Microfone',
@@ -77,19 +73,17 @@ const pt: PartialTranslation<typeof ru> = {
     micMissing: 'O microfone escolhido não está aqui agora: o automático é quem escuta.',
     micNone: 'Nenhum microfone encontrado.',
 
-    soundsSection: 'Sons',
     sounds: 'Sons do ditado',
     soundsSub: 'Uma marimba curta quando o microfone abre e fecha.',
     soundVolume: 'Volume',
     soundVolumeOf: (percent: number) => `${percent}%`,
-    soundOutput: 'Tocar em',
+    soundOutput: 'Onde tocar os sons',
     soundOutputSystem: 'Como no sistema',
     soundOutputMissing: 'O dispositivo escolhido não está aqui agora. O som toca onde o sistema indicar.',
     mute: 'Silenciar o computador',
     muteSub:
         'Enquanto o microfone está aberto, música e vídeo ficam em silêncio. Depois o som volta. O som que você mesmo silenciou continua como está.',
 
-    optionsSection: 'Como funciona',
     pill: 'Mostrar a pílula',
     pillSub: 'Uma barrinha no topo da tela mostra que o DuoWave está escutando e para onde foi o texto.',
     commands: 'Comandos de voz',
@@ -98,7 +92,6 @@ const pt: PartialTranslation<typeof ru> = {
     typingSub: 'Para programas que não aceitam colar: o texto é digitado letra por letra. É mais lento.',
 
     trySection: 'Experimente',
-    tryRow: 'Experimente com a sua voz',
     tryRowSub: 'O texto não vai para lugar nenhum. Você vê quão rápido foi reconhecido.',
     tryWindow: 'Experimentar o ditado',
     tryHow: (key: string) => `Segure ${key} e leia uma frase. Ou toque em “Falar”.`,

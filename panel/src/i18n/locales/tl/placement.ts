@@ -167,8 +167,7 @@ const tl: PartialTranslation<typeof ru> = {
     settings: 'Mga setting',
     settingsOnPcMini: 'Sa computer tumatakbo ang Hub, at doon din nakalagay ang mga setting.',
     settingsOnStationMini: 'Nasa Speaker ang mga setting at nababago nang walang computer. Ine-edit ang mga ito ng computer sa mga window niya at nagtitiningga ng kopya.',
-    cloudAssumed:
-        'Sa diagram, parang naka-connect na ang mga key ang cloud. Gagana ito kapag nag-connect ka ng cloud hearing at voice sa pahinang “Voice and hearing”.',
+    cloudAssumed: 'Ipinapakita ng diagram ang cloud na parang nakakonekta na ang mga key. Gagana ito kapag ikinonekta mo ang cloud na pandinig sa page na “Usapan” at ang cloud na boses sa page na “Deevi”.',
     whoSection: 'Sino ang gumagawa ng ano',
     whatWillBe: 'Ano ang mangyayari',
     link: 'Link',

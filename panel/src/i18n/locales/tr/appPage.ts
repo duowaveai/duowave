@@ -302,6 +302,7 @@ const words: PartialTranslation<typeof ru> = {
     keyWhy: (service: string) => `${service} yalnızca kendi uygulamanızı içeri alır. Onu bu adımlarla bir kez oluşturursunuz.`,
     keyHere: 'Anahtarları buraya yapıştırın',
     keyOptional: 'Bu hizmette kendi uygulaması olan şirketler için',
+    noteOptional: 'Bu servisin evde ne işe yaradığını yazabilirsiniz',
     openPortal: (site: string) => `${site} sitesini aç`,
     loadsProgram: 'Bir program indirir',
     toolsAndAccess: 'Araçlar ve erişim',

@@ -1,19 +1,20 @@
 // «Агент» (docs/plans/one-interface.md, stage 7; board `SetAgent`): the built-in agent («Агент», Hermes in its own Linux
 // machine; docs/plans/own-agent/home-agent.md, agent-on-windows-linux.md) and an own agent connected by address and key. The state card
-// on top turns it on and off and says where it is; «Повторить» after three failures; «Удалить агента» asks twice (the
-// machine, then its notes). What it may do is a choice where the gateway has the rights (stage 10, item 3), else facts
+// on top turns it on and off and says where it is; «Повторить» after three failures. In sight is what it may do; which agent
+// it is, who takes a task first, the skills, its machine and «Удалить агента», which asks twice (the machine, then its
+// notes), are in «Дополнительно» (docs/plans/settings-simple.md). What it may do is a choice where the gateway has the rights (stage 10, item 3), else facts
 // (the owner's answer 3); the machine's RAM, disk, what it opened and its log show where the gateway gives them (item 2).
 // A computer that lacks something for the machine shows its steps first (`setup`: WSL on Windows, the right to KVM on
 // Linux); where there is none, and with an older gateway, the page offers to connect an own agent. «Какая машина» — Hermes or the
-// light agent (docs/plans/own-agent/light-box-build.md, stage 6) — sits above «Его компьютер».
+// light agent (docs/plans/own-agent/light-box-build.md, stage 6) — is the first part of the fold.
 
 import type { JSX } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
 import { AgentLinkView, OwnAgentStatus, SetView, api, can, problemOf } from '../../api';
 import { tr } from '../../i18n';
-import { KAgent, KFolder, KGlobe, KModel, KPlug, KSparkle } from '../../kit/icons';
-import { useFineMode } from '../../shell/dev';
+import { KAgent, KComputer, KFolder, KGlobe, KModel, KPlug, KSparkle } from '../../kit/icons';
+import { More } from '../../kit/more';
 import { Button, Progress, Row, Section, SkeletonRows, StatusDot, Tile, type Tone } from '../../kit/parts';
 import { usePanel } from '../../shell/context';
 import { ask } from '../../ui/confirm';
@@ -23,9 +24,10 @@ import { AgentLinkWindow, ConnectionTile, CopyBlock, Problem } from '../connecto
 import { HowExample } from '../how-example';
 import { connectedApart, ownAgentMoving, ownAgentPercent, ownAgentPlace, ownAgentShown } from '../own-agent-model';
 import { useWorkSystems } from '../work-folders';
-import { BoxesSection, MachineRows, RightsSection, useAgentMachine, useAgentRights } from './agent-machine';
+import { AllowedSites, BoxesSection, MachineRows, RightsSection, useAgentMachine, useAgentRights } from './agent-machine';
 import { SkillsSection } from './agent-skills';
 import { TakersSection } from './agent-takers';
+import { SetPage } from './page';
 import '../../kit/areas/set-agent.css';
 
 // Two icons of the board the kit has no part for: the terminal and the house.
@@ -66,7 +68,6 @@ export function AgentPage() {
     const t = tr.setAgent;
     const own = tr.agentConnect.own;
     const panel = usePanel();
-    const fine = useFineMode();
     const read = useOwnAgent();
     const agents = useAgentLinks();
     const systems = useWorkSystems(can('settings.edit'));
@@ -135,6 +136,7 @@ export function AgentPage() {
     };
 
     const here = !!status?.supported;
+    const onSpeaker = panel.health?.placement?.role === 'station';
     const steps = status?.setup ?? [];
     const place = status && here ? ownAgentPlace(status) : null;
     const shown = status ? ownAgentShown(status) : false;
@@ -148,7 +150,7 @@ export function AgentPage() {
     const others = connectedApart(agents.links ?? [], status).filter((link) => link !== builtIn);
     const openedLink = (agents.links ?? []).find((link) => link.id === opened);
 
-    // The card's buttons: one main, the rest behind «⋯» with «Удалить агента» last.
+    // The card's buttons: one main, «Выключить» of a paused one behind «⋯». «Удалить агента» is at the end of the fold.
     let main: JSX.Element | null = null;
     const menu: SheetMenuItem[] = [];
     if (status && here && mayLink) {
@@ -173,23 +175,46 @@ export function AgentPage() {
                 </Button>
             );
         }
-        if (removable) menu.push({ label: t.removeAgent, danger: true, disabled: waiting, act: () => void remove() });
     }
 
-    const chip = status ? chipOf(status) : null;
+    // On a speaker the full agent never fits: the row about a Turbo says it, no chip and no line do.
+    const chip = status && (here || !onSpeaker) ? chipOf(status) : null;
     const note = !mayManage
         ? t.noRight
         : read.gone
           ? t.ownOnly
           : status && !here
-            ? // The steps below say it themselves.
-              steps.length > 0
+            ? // The steps below say it themselves, and so does the row about a Turbo.
+              steps.length > 0 || onSpeaker
                 ? null
                 : (status.whyNot ?? t.notHereNote)
             : place
               ? own[place]
               : null;
     const needs = status && here && !shown ? ownAgentNeeds(status) : null;
+
+    const needsTurbo = (
+        <Section label={tr.setPages.agentNeedsTurbo} group>
+            <Row
+                icon={
+                    <Tile>
+                        <KComputer size={16} />
+                    </Tile>
+                }
+                title={tr.setPages.agentNeedsTurbo}
+                sub={tr.setPages.agentNeedsTurboSub}
+                end={<Button onClick={() => panel.go('settings', 'devices', 'add')}>{tr.setPages.agentConnect}</Button>}
+            />
+        </Section>
+    );
+
+    // «Скиллы» with «Виды ответов»: a page of its own behind the row in the fold, `#/settings/agent/skills`.
+    if (panel.link.item === 'skills' && can('settings.edit'))
+        return (
+            <SetPage id="agent" title={t.skillsTitle} lead={tr.setPages.skillsSub}>
+                <SkillsSection sets={sets} />
+            </SetPage>
+        );
 
     return (
         <div class="k-page">
@@ -205,7 +230,7 @@ export function AgentPage() {
                     {(main || menu.length > 0) && (
                         <div class="k-set-agent-head-tools">
                             {main}
-                            <MoreMenu title={tr.one.pages.agent.title} items={menu} />
+                            {menu.length > 0 && <MoreMenu title={tr.one.pages.agent.title} items={menu} />}
                         </div>
                     )}
                     {status && here && (percent !== null || (failed && status.error) || (failed && status.on && !status.paused)) && (
@@ -243,38 +268,34 @@ export function AgentPage() {
                     ))}
                 </Section>
             )}
+            {/* Without a machine of its own here, who takes the tasks is the page itself, not a detail. */}
+            {mayManage && read.known && !here && <TakersSection links={agents.links} onLinks={agents.reread} none={onSpeaker ? needsTurbo : undefined} />}
             <HowExample kind="agent" />
             <Problem text={error} />
-            {/* Variant А (docs/plans/simpler-hub.md, decision 18): under the agent's card the simple agent, which is
-                always there as the backup, and «Чутьё» among the fine settings. */}
-            <Section group>
-                <Row
-                    icon={
-                        <Tile>
-                            <KAgent size={16} />
-                        </Tile>
-                    }
-                    title={tr.hub.simpleAgent}
-                    sub={tr.hub.simpleAgentSub}
-                />
-                {fine && can('journal.view') && (
-                    <Row
-                        icon={
-                            <Tile>
-                                <KSparkle size={16} />
-                            </Tile>
-                        }
-                        title={tr.hub.senseRow}
-                        sub={tr.one.pages.sense.lead}
-                        onClick={() => panel.go('settings', 'sense')}
-                    />
-                )}
-            </Section>
             {mayManage && !read.known && <SkeletonRows rows={3} icon label={t.reading} />}
 
-            {mayManage && read.known && here && (
-                <>
-                    {status && (
+            {mayManage &&
+                read.known &&
+                here &&
+                (rights ? (
+                    <RightsSection
+                        rights={rights}
+                        onRights={setRights}
+                        icons={{ sites: <KGlobe size={16} />, commands: terminal(), purchases: <KPlug size={16} />, homeNetwork: house() }}
+                        extra={folders}
+                    />
+                ) : (
+                    <Section title={t.mayTitle} group>
+                        <Row icon={<Tile><KGlobe size={16} /></Tile>} title={t.factSites} sub={t.factSitesSub} />
+                        <Row icon={<Tile>{terminal()}</Tile>} title={t.factCommands} sub={t.factCommandsSub} />
+                        <Row icon={<Tile>{house()}</Tile>} title={t.factHome} sub={t.factHomeSub} />
+                        {folders}
+                    </Section>
+                ))}
+
+            {read.known && (mayManage || can('settings.edit')) && (
+                <More id="agent" inside={here ? tr.setPages.moreAgent : tr.setPages.moreAgentNone}>
+                    {mayManage && here && status && (
                         <BoxesSection
                             status={status}
                             onStatus={(next) => {
@@ -285,85 +306,62 @@ export function AgentPage() {
                             }}
                         />
                     )}
-                    <Section title={t.computerTitle} group>
-                        <Row
-                            icon={
-                                <Tile>
-                                    <KModel size={16} />
-                                </Tile>
-                            }
-                            title={tr.one.pages.thinking.title}
-                            value={t.modelSame}
-                            compact
-                            onClick={() => panel.go('settings', 'thinking')}
-                        />
-                        <MachineRows machine={machine} logIcon={terminal()} />
-                    </Section>
-                    {rights ? (
-                        <RightsSection
-                            rights={rights}
-                            onRights={setRights}
-                            icons={{ sites: <KGlobe size={16} />, commands: terminal(), purchases: <KPlug size={16} />, homeNetwork: house() }}
-                            extra={folders}
-                        />
-                    ) : (
-                        <Section title={t.mayTitle} group>
+                    {mayManage && here && <TakersSection links={agents.links} onLinks={agents.reread} />}
+                    {mayManage && (
+                        <Section title={t.ownTitle} group>
+                            {others.map((link: AgentLinkView) => (
+                                <Row
+                                    key={link.id}
+                                    icon={<ConnectionTile icon="agent" title={link.title} />}
+                                    title={link.title}
+                                    sub={link.address}
+                                    value={link.home ? tr.connectors.atHome : tr.connectors.viaInternet}
+                                    onClick={() => setOpened(link.id)}
+                                />
+                            ))}
                             <Row
-                                icon={
-                                    <Tile>
-                                        <KGlobe size={16} />
-                                    </Tile>
+                                icon={<Tile><KPlug size={16} /></Tile>}
+                                title={t.connectOwn}
+                                sub={t.connectOwnSub}
+                                end={
+                                    mayLink ? (
+                                        <Button disabled={waiting} onClick={() => setConnecting(true)}>
+                                            {t.connect}
+                                        </Button>
+                                    ) : undefined
                                 }
-                                title={t.factSites}
-                                sub={t.factSitesSub}
                             />
-                            <Row icon={<Tile>{terminal()}</Tile>} title={t.factCommands} sub={t.factCommandsSub} />
-                            <Row icon={<Tile>{house()}</Tile>} title={t.factHome} sub={t.factHomeSub} />
-                            {folders}
                         </Section>
                     )}
-                </>
-            )}
-
-            {mayManage && read.known && <TakersSection links={agents.links} onLinks={agents.reread} />}
-
-            {mayManage && read.known && (
-                <Section title={t.ownTitle} group>
-                    {others.map((link: AgentLinkView) => (
-                        <Row
-                            key={link.id}
-                            icon={<ConnectionTile icon="agent" title={link.title} />}
-                            title={link.title}
-                            sub={link.address}
-                            value={link.home ? tr.connectors.atHome : tr.connectors.viaInternet}
-                            onClick={() => setOpened(link.id)}
-                        />
-                    ))}
-                    <Row
-                        icon={
-                            <Tile>
-                                <KPlug size={16} />
-                            </Tile>
-                        }
-                        title={t.connectOwn}
-                        sub={t.connectOwnSub}
-                        end={
-                            mayLink ? (
-                                <Button disabled={waiting} onClick={() => setConnecting(true)}>
-                                    {t.connect}
-                                </Button>
-                            ) : undefined
-                        }
-                    />
-                </Section>
-            )}
-
-            {can('settings.edit') && <SkillsSection sets={sets} />}
-
-            {removable && mayLink && (
-                <button type="button" class="k-set-agent-remove" disabled={waiting} onClick={() => void remove()}>
-                    {t.removeAgent}
-                </button>
+                    {can('settings.edit') && (
+                        <Section title={tr.setPages.agentCan} group>
+                            <Row
+                                icon={<Tile><KSparkle size={16} /></Tile>}
+                                title={t.skillsTitle}
+                                sub={tr.setPages.skillsSub}
+                                onClick={() => panel.openItem('settings', 'agent', 'skills')}
+                            />
+                        </Section>
+                    )}
+                    {mayManage && here && rights && <AllowedSites rights={rights} onRights={setRights} />}
+                    {mayManage && here && (
+                        <Section title={t.computerTitle} group>
+                            <Row
+                                icon={<Tile><KModel size={16} /></Tile>}
+                                title={tr.one.pages.thinking.title}
+                                value={t.modelSame}
+                                compact
+                                onClick={() => panel.go('settings', 'thinking')}
+                            />
+                            <MachineRows machine={machine} logIcon={terminal()} />
+                        </Section>
+                    )}
+                    {removable && mayLink && (
+                        <button type="button" class="k-set-agent-remove" disabled={waiting} onClick={() => void remove()}>
+                            {t.removeAgent}
+                        </button>
+                    )}
+                </More>
             )}
 
             {connecting && <AgentConnectSheet onClose={() => setConnecting(false)} onConnected={agents.reread} />}

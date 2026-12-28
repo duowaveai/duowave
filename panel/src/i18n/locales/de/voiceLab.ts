@@ -96,7 +96,7 @@ const de: PartialTranslation<typeof ru> = {
     voiceTakenFromUnknown: 'Die Stimme wurde aus den besten Sekunden Ihrer Aufnahmen genommen. Hören Sie, wie sie klingt:',
     speaksYourVoiceSpeaker: 'Der Lautsprecher spricht jetzt in Ihrer Stimme.',
     speaksYourVoiceVoice: 'DuoWave spricht jetzt in Ihrer Stimme.',
-    restoreOld: 'Um zur alten Stimme zurückzukehren, wählen Sie sie unter „Einstellungen“ → „Stimme und Hören“.',
+    restoreOld: 'Um zur vorherigen zurückzukehren, wählen Sie sie unter „Einstellungen“ → „Deevi“.',
     restoreOldComputer: 'Um zur alten Stimme zurückzukehren, wählen Sie sie unter „Dieser Computer“ → „Modelle und Stimmen darauf“.',
     hubVoiceAlice: 'Die Stimme ist auf diesem Computer eingeschaltet. Der Lautsprecher spricht noch mit Alices Stimme.',
     hubVoiceNotGiven: 'Die Stimme ist auf diesem Computer eingeschaltet. Der Lautsprecher übernimmt sie, sobald der Computer ihm eine Stimme gibt: „Dieser Computer“ → „Verbunden und geteilt“.',

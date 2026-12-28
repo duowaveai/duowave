@@ -1,19 +1,21 @@
-// «Персонаж и голос» (docs/plans/simpler-hub.md, decision 16; formerly «Персонаж», docs/plans/one-interface.md, stage 6):
-// the character who answers, its manner, its word, all characters, and the voice it speaks with.
-// Not drawn on the canvas: built from the kit by the page shape of the drawn pages (title, one line, groups of rows).
-// Addresses: `#/settings/persona` the page, `#/settings/persona/all` all characters, `#/settings/persona/<id>`
-// a character's card as a window (`own` is «Собрать своего»). A card opened from the page stands over the page and
-// closing it returns there; a card opened from all characters, or by a link, stands over all characters.
+// «ДиВи» (docs/plans/settings-simple.md): who answers, its manner, its voice and its word, and the home's day with the quiet
+// hours. When the hub is on the speaker, «Кто отвечает на колонке» stands first (the owner, 28.12). The regulators, the
+// text, another word, the time zone and what is done by the clock are in the fold.
+// Addresses: `#/settings/persona` the page, `/all` all characters, `/schedule` what is done by the clock, `/<id>` a
+// character's card as a window (`own` is «Собрать своего»). A card opened from the page stands over the page and closing
+// it returns there; a card opened from all characters, or by a link, stands over all characters.
 
 import { useEffect } from 'preact/hooks';
 
+import { can } from '../../api';
 import { tr } from '../../i18n';
-import { KChevron } from '../../kit/icons';
-import { PageHead } from '../../kit/parts';
 import { usePanel } from '../../shell/context';
+import { WaitingCard } from '../../voice/pending-voice';
 import { CharacterPage } from '../character';
 import { ALL, CharactersTab } from '../characters';
-import { VoiceParts } from '../voice-home';
+import { SpeechRow } from '../speech-window';
+import { StationModeRow } from '../stations';
+import { DayPart, DayRows, SchedulePage, useDay } from './day';
 import { SetPage } from './page';
 import '../../kit/areas/set-char.css';
 
@@ -33,41 +35,52 @@ export function CharacterSetPage() {
         },
         [],
     );
-    const page = (
-        <SetPage id="persona">
-            <CharacterPage
-                onAll={() => panel.openItem('settings', 'persona', ALL)}
-                onCard={(id) => {
-                    overPage = true;
-                    panel.openItem('settings', 'persona', id);
-                }}
-            />
-            {/* The voice (docs/plans/simpler-hub.md, decision 16): a voice that waits for the owner on top of it. */}
-            <VoiceParts />
-        </SetPage>
-    );
-    if (!item) return page;
-    if (item !== ALL && overPage)
+    if (item === 'schedule') return <SchedulePage />;
+    if (!item || (item !== ALL && overPage))
         return (
             <>
-                {page}
-                <CharactersTab windowsOnly />
+                <DiViPage
+                    onCard={(id) => {
+                        overPage = true;
+                        panel.openItem('settings', 'persona', id);
+                    }}
+                />
+                {item && <CharactersTab windowsOnly />}
             </>
         );
     const t = tr.setChar;
     return (
-        <div class="k-page">
-            <div class="k-set-char-head">
-                <nav class="k-set-char-path" aria-label={t.path}>
-                    <button type="button" onClick={() => panel.openItem('settings', 'persona', null)}>
-                        {tr.one.pages.persona.title}
-                    </button>
-                    <KChevron size={14} />
-                    <span aria-current="page">{t.allTitle}</span>
-                </nav>
-                <PageHead title={t.allTitle} lead={t.allLead} />
-            </div>
+        <SetPage id="persona" title={t.allTitle} lead={t.allLead}>
             <CharactersTab back={ALL} />
-        </div>
+        </SetPage>
+    );
+}
+
+function DiViPage({ onCard }: { onCard: (id: string) => void }) {
+    const panel = usePanel();
+    const day = useDay();
+    const onSpeaker = panel.health?.placement?.role === 'station';
+    // Without the right to the speaker and the character only the day is here: a guest's own quiet hours.
+    if (!can('station.view'))
+        return (
+            <SetPage id="persona">
+                <DayPart day={day} />
+            </SetPage>
+        );
+    return (
+        <SetPage id="persona">
+            {onSpeaker && (
+                <StationModeRow page />
+            )}
+            {/* A voice that waits for the owner: a problem stands first. */}
+            <WaitingCard />
+            <CharacterPage
+                onAll={() => panel.openItem('settings', 'persona', ALL)}
+                onCard={onCard}
+                voice={<SpeechRow part="voice" />}
+                day={<DayPart day={day} />}
+                rest={<DayRows day={day} />}
+            />
+        </SetPage>
     );
 }

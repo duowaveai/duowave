@@ -14,6 +14,9 @@ const bn: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => 'আপনার জন্য অপেক্ষা করছে',
     runningWords: (n: number) => `${n} কাজ চলছে`,
+    // «Дополнительно» (kit/more.tsx): the fold at the bottom of a page or a window
+    fold: 'আরও',
+    foldChanged: (n: number) => `বদলানো হয়েছে: ${n}`,
     backTo: (label: string) => `ফিরে যান: ${label}`,
     close: 'বন্ধ করুন',
     more: 'আরও',

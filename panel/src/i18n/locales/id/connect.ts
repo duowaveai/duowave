@@ -251,7 +251,7 @@ const id: PartialTranslation<typeof ru> = {
     manualBefore: 'Speaker akan mengambil skrip dari hub dan melakukan apa yang dilakukan tombol: salinan, dua alamat, pemeriksaan, mulai ulang. Kembalikan tanpa hub:',
     manualAfter: '. Setelah dimulai ulang, speaker akan muncul di daftar dan menunggu Anda menyetujuinya.',
     whoTitle: 'Siapa yang akan menjawab?',
-    whoHint: 'Dengarkan dan pilih. Bisa diubah kapan saja di halaman “Karakter” di pengaturan',
+    whoHint: 'Dengarkan dan pilih. Bisa diubah kapan saja di halaman “Deevi” di pengaturan',
     pillYandex: 'Speaker',
     connectedNote: 'Speaker terhubung. Sampai Anda memilih lain, speaker menjawab seperti biasa.',
     readyTitle: 'Selesai',

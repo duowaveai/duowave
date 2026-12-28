@@ -11,7 +11,6 @@ const vi: PartialTranslation<typeof ru> = {
     voice: 'Giọng nói',
     brain: 'Mô hình',
     memory: 'Bộ nhớ',
-    memorySub: 'Những gì nó nhớ về Ngôi nhà: con người, đồ vật, khoảng lặng.',
     manner: 'Phong cách',
     word: 'Từ khóa',
     alice: 'Loa',
@@ -31,11 +30,9 @@ const vi: PartialTranslation<typeof ru> = {
     newVersionTitle: 'Có phiên bản mới',
     newVersionSub: 'Xem tính cách thay đổi gì rồi cập nhật.',
     allCharacters: 'Tất cả nhân vật',
-    allCharactersSub: 'Chọn nhân vật khác, cài từ danh mục hoặc tự tạo của bạn.',
     fromNextQuestion: 'Thay đổi từ câu hỏi tiếp theo.',
     fineTuning: 'Tinh chỉnh',
     fineTuningSub: 'Mỗi thanh trượt đổi một nét của phong cách.',
-    toneStep: (title: string, step: string) => `${title}: ${step}`,
     mannerApplied: 'Đã áp dụng phong cách. Có hiệu lực từ câu hỏi tiếp theo.',
     textTitle: 'Văn bản tính cách',
     textAbout: 'Nó là ai và nói như thế nào. Bạn có thể sửa bằng lời của mình.',
@@ -47,15 +44,10 @@ const vi: PartialTranslation<typeof ru> = {
     wordFind: 'Tìm từ khóa',
     wordOnNow: (word: string) => `Loa phản hồi với “${word}”.`,
     wordOffNow: 'Từ khóa đang tắt. Loa phản hồi với từ khóa riêng của nó.',
-    computerWordListening: 'DuoWave phản hồi với từ khóa này.',
-    computerWordOff: 'Tắt. Nói bằng phím tắt hoặc nhấn micrô.',
     computerWordNone: 'Không có từ khóa riêng. Bạn có thể tìm trong danh mục.',
     computerWordOnNow: (word: string) => `DuoWave phản hồi với “${word}”.`,
     computerWordOn: 'Từ khóa đang bật.',
     computerWordOffNow: 'Từ khóa đang tắt. Nói bằng phím tắt hoặc nhấn micrô.',
-    legacyMore: 'Thêm về nhân vật',
-    legacyVoiceSub: 'Ai nói, mô hình giọng nói và giọng nói riêng.',
-    legacyBrainSub: 'AI nào trả lời và suy nghĩ bao lâu.',
 
     // All characters
     installed: 'Đã cài',
@@ -80,7 +72,7 @@ const vi: PartialTranslation<typeof ru> = {
     voiceInstalling: 'Đang cài giọng nói riêng',
     voiceUnsupported: 'Giọng nói riêng không chạy được ở đây',
     voiceNone: 'Không có giọng nói riêng',
-    voiceNoneSub: 'Giọng nói được chọn ở trang “Nhân vật và giọng nói” sẽ phát ra.',
+    voiceNoneSub: 'Giọng nói được chọn ở trang “Deevi” sẽ phát ra.',
     voiceFallbackSimilar: (title: string) => `Tạm thời nói bằng giọng tương tự, “${title}”.`,
     voiceFallbackReserve: 'Tạm thời nói bằng giọng dự phòng.',
 
@@ -137,6 +129,13 @@ const vi: PartialTranslation<typeof ru> = {
     apply: 'Áp dụng',
     edit: 'Sửa',
     ownDescription: 'Máy hỗ trợ là ai khi trả lời bạn: nó là ai và nói như thế nào.',
+    // The built-in character: its card and its regulators, by their ids at the gateway
+    builtInAbout: 'Trợ lý giọng nói của DuoWave. Bạn chọn độ hài hước, sự ấm áp và độ dài câu trả lời.',
+    builtInTones: {
+        irony: { title: 'Hài hước', options: ['không đùa', 'vừa phải', 'dí dỏm'] },
+        warmth: { title: 'Ấm áp', options: ['chừng mực', 'thân thiện', 'như bạn thân'] },
+        detail: { title: 'Chi tiết', options: ['ngắn gọn', 'bình thường', 'đầy đủ'] },
+    },
 };
 
 export default vi;

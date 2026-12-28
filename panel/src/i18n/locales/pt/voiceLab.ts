@@ -96,7 +96,7 @@ const pt: PartialTranslation<typeof ru> = {
     voiceTakenFromUnknown: 'A voz foi tirada dos melhores segundos das suas gravações. Ouça como ela soa:',
     speaksYourVoiceSpeaker: 'O alto-falante agora fala com a sua voz.',
     speaksYourVoiceVoice: 'O DuoWave agora fala com a sua voz.',
-    restoreOld: 'Para voltar à anterior, escolha-a em “Configurações” → “Voz e audição”.',
+    restoreOld: 'Para voltar à anterior, escolha-a em “Configurações” → “Deevi”.',
     restoreOldComputer: 'Para voltar à anterior, escolha-a em “Este computador” → “Modelos e vozes nele”.',
     hubVoiceAlice: 'A voz está ativada neste computador. O alto-falante ainda fala com a voz da Alice.',
     hubVoiceNotGiven: 'A voz está ativada neste computador. O alto-falante vai usá-la quando o computador lhe der uma voz: “Este computador” → “Conectado e compartilhado”.',

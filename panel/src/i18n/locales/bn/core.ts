@@ -206,7 +206,7 @@ const bn: PartialTranslation<typeof ru> = {
     hopAliceAnswers: 'স্পিকার প্রশ্নের উত্তর দেয়',
     whoDash: '—',
     whyNothingToAnswer: 'উত্তর দেওয়ার কিছু নেই',
-    noteChooseBrain: 'AI বাছাই করা নেই: “সেটিংস” → “মডেল”-এ একটি বাছাই করুন।',
+    noteChooseBrain: 'কোনো AI বেছে নেওয়া নেই: “সেটিংস” → “চিন্তা”-তে একটি বেছে নিন।',
     whoAliceVoice: 'স্পিকারের ভয়েস',
     whyAliceVoice: 'টেক্সট আপনার, স্পিকারের ক্লাউড পড়ে শোনায়',
     hopStationVoice: 'উত্তর আপনার নিজের ভয়েসে স্পিকার থেকে শোনা যায়',

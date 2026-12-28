@@ -100,7 +100,7 @@ export default {
     voiceTakenFromUnknown: 'Голос снят с лучших секунд ваших записей. Послушайте, как он звучит:',
     speaksYourVoiceSpeaker: 'Колонка говорит вашим голосом.',
     speaksYourVoiceVoice: 'DuoWave говорит вашим голосом.',
-    restoreOld: 'Чтобы вернуть прежний, выберите его в «Настройки» → «Голос и слух».',
+    restoreOld: 'Чтобы вернуть прежний, выберите его в «Настройки» → «ДиВи».',
     // A Turbo's window of a speaker hub (07.12): the voice is made and on at this computer, the speaker speaks it while
     // it takes this computer's voice.
     restoreOldComputer: 'Чтобы вернуть прежний, выберите его в «Этот компьютер» → «Модели и голоса на нём».',

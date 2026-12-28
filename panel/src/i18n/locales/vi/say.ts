@@ -20,7 +20,7 @@ const words: PartialTranslation<typeof ru> = {
     onComputer: 'Sẽ phát trên máy tính này.',
     saying: 'Đang đọc…',
     saidHere: 'Đã đọc.',
-    noOwnVoiceHere: 'Máy tính này chưa có giọng nói riêng. Bạn chọn một giọng trong “Cài đặt” → “Giọng nói và thính giác”.',
+    noOwnVoiceHere: 'Máy tính này không có giọng nói riêng. Hãy chọn giọng trong “Cài đặt” → “Deevi”.',
     rowTitle: 'Đọc văn bản',
     rowSub: 'DuoWave sẽ đọc những gì bạn viết',
 };

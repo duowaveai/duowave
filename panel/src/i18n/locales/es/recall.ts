@@ -49,10 +49,7 @@ const words: PartialTranslation<typeof ru> = {
     pausedUntil: (time: string) => `En pausa hasta ${time}`,
     pausedManual: 'En pausa hasta que quites la pausa',
 
-    tabOverview: 'Resumen',
-    tabHouse: 'Hogar',
     tabWishes: 'Deseos',
-    tabNight: 'De noche',
     tabSettings: 'Ajustes',
     tabsLabel: 'Partes de la memoria',
     // «Пожелания» (docs/plans/always-on.md, section 9)
@@ -79,21 +76,14 @@ const words: PartialTranslation<typeof ru> = {
     untilOn: 'Hasta que yo la quite',
     pauseNote: 'La pausa solo detiene lo nuevo. Lo que ya se sabe, los personajes lo conservan.',
 
-    whatsInMemory: 'Qué hay en la memoria',
-    statHome: 'Hogar',
-    statHomeAbout: 'Personas, mascotas, habitaciones y hábitos.',
     statPersonal: 'Lo propio de los personajes',
     statPersonalAbout: 'Opiniones, impresiones y el diario.',
-    statTalks: 'Conversaciones',
-    statTalksAbout: 'Se guardan palabra por palabra durante 7 días; después solo queda lo esencial.',
-    usedTitle: 'Espacio',
     usedOf: (used: string, limit: string) => `${used} de ${limit}`,
     usedPercent: (share: string) => `${share} % ocupado`,
     outTitle: 'Qué sale del hogar',
     outText: 'La memoria no envía nada fuera. Las entradas se guardan en tu hogar. Una conversación va al modelo de las respuestas, como siempre, y el trabajo de la noche al modelo de memoria. Lo eliges en la pestaña «Ajustes».',
 
     newTitle: 'Nuevo',
-    wholeHouse: 'Todo el hogar',
     emptyStation:
         'Todavía nada. Dile al altavoz: «Recuerda: Masha es alérgica a las nueces». O cuenta algo del hogar en una conversación, y el personaje lo recuerda solo.',
     emptyComputer:
@@ -178,13 +168,12 @@ const words: PartialTranslation<typeof ru> = {
     guessMark: 'una suposición',
 
     howTitle: 'Cómo recuerda',
-    inPassing: 'Recordar de paso',
-    inPassingAbout:
-        'El personaje anota solo lo que vale la pena recordar sobre el hogar. Cuando está apagado, solo recuerda tras la palabra «recuerda».',
+    inPassing: 'Recordar sin que se lo pidan',
+    inPassingAbout: 'Anota lo que vale la pena recordar del hogar. Si no, solo tras la palabra «recuerda».',
     needRight: 'Solo quien tiene el permiso «Cambiar la memoria» puede cambiar esto.',
     keepTitle: 'Conservación',
     keepTalks: 'Conversaciones palabra por palabra',
-    keepTalksAbout: 'Se guardan 7 días. Después solo queda lo que se recordó de ellas.',
+    keepTalksAbout: 'Se guardan 7 días y luego queda solo lo esencial.',
     keepSpace: 'Espacio',
     keepSpaceAbout: (limit: string) => `Hasta ${limit}. Cuando se acabe el espacio, no se escribirá nada nuevo hasta que borres algo.`,
     keepWho: 'Quién lo sabe',

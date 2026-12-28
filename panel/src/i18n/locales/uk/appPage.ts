@@ -302,6 +302,7 @@ const words: PartialTranslation<typeof ru> = {
     keyWhy: (service: string) => `${service} пускає лише через ваш власний додаток. Його створюють один раз за цими кроками.`,
     keyHere: 'Вставте ключі сюди',
     keyOptional: 'Для компаній із власним додатком у цьому сервісі',
+    noteOptional: 'Можна написати, навіщо цей сервіс у домі',
     openPortal: (site: string) => `Відкрити ${site}`,
     loadsProgram: 'Завантажить програму',
     toolsAndAccess: 'Інструменти й доступ',

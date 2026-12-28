@@ -302,6 +302,7 @@ const words: PartialTranslation<typeof ru> = {
     keyWhy: (service: string) => `${service} hanya menerima aplikasi milik Anda sendiri. Anda membuatnya sekali saja dengan langkah-langkah ini.`,
     keyHere: 'Tempel kuncinya di sini',
     keyOptional: 'Untuk perusahaan yang punya aplikasi sendiri di layanan ini',
+    noteOptional: 'Anda bisa menulis untuk apa layanan ini ada di rumah',
     openPortal: (site: string) => `Buka ${site}`,
     loadsProgram: 'Sebuah program akan diunduh',
     toolsAndAccess: 'Alat dan akses',

@@ -129,7 +129,7 @@ const pt: PartialTranslation<typeof ru> = {
     helperStays: 'Memória, personagens, apps e configurações ficam no alto-falante, compartilhados pela casa toda. Se o computador dormir, o alto-falante continua funcionando.',
     helperPassword: (name: string) => `Senha do painel do alto-falante “${name}”`,
     helperPasswordHint: 'a que você definiu no alto-falante',
-    helperLinkNote: 'O computador e o alto-falante conversam só dentro da sua rede doméstica. Para desconectar, vá em “Configurações” → “Casa” → “Dispositivos”.',
+    helperLinkNote: 'O computador e o alto-falante conversam só dentro da sua rede doméstica. Para desconectar, vá em “Configurações” → “Dispositivos”.',
     helperYes: 'Entrar na casa',
     helperNo: 'Não, esta é uma casa nova',
     // A code instead of the panel password (stages 2–3 of the home-setup-flow plan)
@@ -194,7 +194,7 @@ const pt: PartialTranslation<typeof ru> = {
     statusKeepNote: 'Deixar como está: a linha fica cinza e não mantém mais o cartão no início',
     statusKept: 'deixado como está',
     statusKeepUndo: 'Desfazer',
-    statusFirewallThere: 'No computador Turbo: Configurações → Este computador → “Permitir no firewall”.',
+    statusFirewallThere: 'No computador Turbo, abra “Casa” e toque em “Permitir no firewall”.',
     statusWindowsVoice:
         "Você pode deixar como está: as respostas usam a voz do alto-falante. Para trazer a voz do personagem de volta, desligue o Smart App Control: Segurança do Windows → Controle de aplicativos e navegador → Smart App Control. Isso enfraquece a proteção do Windows contra programas desconhecidos, então a decisão é sua.",
     statusWindowsVoiceThere:

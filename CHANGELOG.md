@@ -3,6 +3,29 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.46.0 — 28.12.2026
+
+- **Settings are nine pages.** Each page shows what people change, and the rest stands in one "More" at its bottom with a
+  line that says what is inside. Dictation, Meeting notes and ScreenWave are cards on the page "Features". Quiet hours and
+  the day's picture are on Deevi's page. "Fine settings" is gone, its rows are in these places, and old links open them.
+- **The search in Settings finds single rows.** It opens the page and "More" if the row is there, and marks the row.
+- **Computer or cloud for hearing and for the voice is chosen right on the page.** One window has the models, the services
+  and your own address.
+- **Settings of a hub on the speaker show how it works.** They say who answers there, who listens, and how much memory and
+  RAM are free.
+- **Hints name the right page of Settings.** When no model or no voice is chosen, DuoWave says where to choose it, and it
+  says so in the home's language. These two answers were always in Russian, and so were the ones about signing in to
+  ChatGPT again. The hints of the panel lead to the pages as they are called now.
+- **A hub on the speaker goes without Folders and What's next.** Only a computer runs them, so there they did nothing
+  and took room. Their settings are kept, and a hub that moves to a computer has both apps again.
+- **The speaker's program is a quarter smaller.** It is 28 MB instead of 38, and it can do all it could. An update downloads
+  faster and needs less room and RAM on the speaker. The app for a computer carries this program and is 3 MB smaller too.
+- **A home in Indonesian is answered in Indonesian.** DuoWave refused the Indonesian words for the talk, because "ya" was
+  read as "please" and not as "yes", and used the English ones. The Hindi "ji" said alone is heard as a yes too.
+- **A refused key names its provider.** When Claude, OpenAI, OpenRouter or any other service does not accept its key, the
+  chat and the voice say which service it is and where to check the key. It was only "the key was not accepted", and under
+  a request to an app it looked like the app's fault. A missing key is told the same way.
+
 ## 0.45.0 — 28.12.2026
 
 - **The first steps are four screens.** Sign in or give a key, see who does the work, say something, and connect the phone

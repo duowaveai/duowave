@@ -161,7 +161,7 @@ const tr: PartialTranslation<typeof ru> = {
     smartProfileWith: (model: string, title: string) => `Akıllı profil: ${model} · ${title}`,
     smartProfile: 'Ayarladaki akıllı Model',
     ownModel: 'Kendi Modelim',
-    addProviderFirst: 'Önce «Ayarlar» → «Model» bölümüne bir yapay zekâ hesabı ekleyin.',
+    addProviderFirst: 'Önce “Ayarlar” → “Düşünme” bölümünde bir yapay zekâ hesabı ekleyin.',
     providerAndModel: 'Ayarladaki yapay zekâ hesabı ve onun Modeli',
     provider: 'Sağlayıcı',
     model: 'Model',

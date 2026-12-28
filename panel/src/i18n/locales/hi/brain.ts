@@ -8,7 +8,6 @@ const hi: PartialTranslation<typeof ru> = {
     accounts: 'AI अकाउंट',
     which: 'कौन सोचता है',
     where: 'कहाँ चलता है',
-    tryTitle: 'आज़माएँ',
     reading: 'AI अकाउंट पढ़े जा रहे हैं',
     modelsCount: (n: number) => `${n} ${plural(n, { one: 'मॉडल', other: 'मॉडल' })}`,
 
@@ -60,7 +59,6 @@ const hi: PartialTranslation<typeof ru> = {
     adminChooses: 'मॉडल सिर्फ़ एडमिन चुन सकता है।',
     applied: 'सेव हो गया। अगले सवाल से लागू होगा।',
     smartNeedsFast: 'पहले फ़ास्ट वाला चुनें',
-    oneTitle: 'मॉडल',
     hintFast: 'फ़ास्ट',
     hintSmart: 'स्मार्ट',
     hintCheaper: 'सस्ता',
@@ -68,8 +66,6 @@ const hi: PartialTranslation<typeof ru> = {
     hintCloud: 'क्लाउड में',
     modelAbout: 'Deevi के लिए कौन सोचता है।',
     whoAnswers: 'कौन जवाब देता है',
-    autoHint: 'जब तक DuoWave चुनता है, सूचियाँ बंद रहती हैं। अपने आप चुनने के लिए इसे बंद करें।',
-    oneForAllHint: 'सबके लिए एक मॉडल: स्मार्ट के लिए “फ़ास्ट जैसा” चुनें।',
     combo: {
         search: 'मॉडल खोजें',
         more: (n: number) => `${n} और`,
@@ -252,15 +248,11 @@ const hi: PartialTranslation<typeof ru> = {
     // «Модель решений» (docs/plans/sense-decision-models.md, stage А8): the row under the fast and the smart one, its
     // window and the decision models in an account's window.
     decider: 'फ़ैसला मॉडल',
-    deciderAbout: 'वाक्य के बारे में छोटे सवालों के जवाब जल्दी देता है: खुद जवाब देना है, एजेंट को सौंपना है या स्क्रीन को। इसके बिना ये जवाब फ़ास्ट मॉडल देता है।',
-    deciderNone: 'कोई नहीं',
-    deciderNoneSub: 'फ़ास्ट मॉडल तय करता है',
     deciderRowNone: 'वाक्य के बारे में छोटे सवाल फ़ास्ट मॉडल तय करता है',
     deciderRowAll: 'चेक हो गया। खुद तय करता है',
     deciderRowSome: 'कुछ सवाल खुद तय करता है, बाक़ी फ़ास्ट मॉडल',
     deciderRowFailed: 'चेक पास नहीं किया। फ़ास्ट मॉडल तय करता है',
     deciderChecking: 'चेक हो रहा है',
-    deciderChoice: 'कौन-सा मॉडल',
     deciderEmpty: 'अभी कोई फ़ैसला मॉडल नहीं है। ये TypeSafe और OpenRouter पर मिलते हैं। अपने सर्वर के लिए मॉडल का नाम उसके अकाउंट की विंडो में लिखें।',
     deciderCloud: 'क्लाउड में। वाक्य इस सर्विस को जाएँगे',
     deciderHome: 'घर पर, वाक्य घर से बाहर नहीं जाते',

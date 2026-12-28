@@ -8,7 +8,6 @@ const ur: PartialTranslation<typeof ru> = {
     accounts: 'AI اکاؤنٹس',
     which: 'کون سوچتا ہے',
     where: 'کہاں چلتی ہے',
-    tryTitle: 'آزمائیں',
     reading: 'AI اکاؤنٹس پڑھے جا رہے ہیں',
     modelsCount: (n: number) => `${n} ${plural(n, { one: 'ماڈل', other: 'ماڈلیں' })}`,
 
@@ -60,7 +59,6 @@ const ur: PartialTranslation<typeof ru> = {
     adminChooses: 'ماڈلیں صرف ایڈمن چن سکتا ہے۔',
     applied: 'محفوظ ہو گیا۔ یہ اگلے سوال سے چلے گا۔',
     smartNeedsFast: 'پہلے تیز ماڈل چنیں',
-    oneTitle: 'ماڈل',
     hintFast: 'تیز',
     hintSmart: 'سمجھدار',
     hintCheaper: 'سستا',
@@ -68,8 +66,6 @@ const ur: PartialTranslation<typeof ru> = {
     hintCloud: 'کلاؤڈ میں',
     modelAbout: 'Deevi کے لیے کون سوچتا ہے۔',
     whoAnswers: 'کون جواب دیتا ہے',
-    autoHint: 'جب تک DuoWave چنتا ہے، فہرستیں بند ہیں۔ خود چننے کے لیے اسے بند کریں۔',
-    oneForAllHint: 'سب کے لیے ایک ماڈل: سمجھدار والی میں ”تیز جیسی“ چنیں۔',
     combo: {
         search: 'ماڈل تلاش کریں',
         more: (n: number) => `${n} مزید`,
@@ -252,15 +248,11 @@ const ur: PartialTranslation<typeof ru> = {
     // «Модель решений» (docs/plans/sense-decision-models.md, stage А8): the row under the fast and the smart one, its
     // window and the decision models in an account's window.
     decider: 'فیصلہ ساز ماڈل',
-    deciderAbout: 'جملے کے بارے میں چھوٹے سوالوں کے جواب جلدی دیتا ہے: خود جواب دینا ہے، ایجنٹ کے حوالے کرنا ہے یا اسکرین کے۔ اس کے بغیر یہ جواب تیز ماڈل دیتا ہے۔',
-    deciderNone: 'کوئی نہیں',
-    deciderNoneSub: 'تیز ماڈل فیصلہ کرتا ہے',
     deciderRowNone: 'جملے کے بارے میں چھوٹے سوالوں کا فیصلہ تیز ماڈل کرتا ہے',
     deciderRowAll: 'جانچ ہو گئی۔ خود فیصلہ کرتا ہے',
     deciderRowSome: 'کچھ سوالوں کا فیصلہ خود کرتا ہے، باقی کا تیز ماڈل',
     deciderRowFailed: 'جانچ پاس نہیں کی۔ تیز ماڈل فیصلہ کرتا ہے',
     deciderChecking: 'جانچ ہو رہی ہے',
-    deciderChoice: 'کون سا ماڈل',
     deciderEmpty: 'ابھی کوئی فیصلہ ساز ماڈل نہیں۔ یہ TypeSafe اور OpenRouter پر ملتے ہیں۔ اپنے سرور کے لیے ماڈل کا نام اس کے اکاؤنٹ کی ونڈو میں لکھیں۔',
     deciderCloud: 'کلاؤڈ میں۔ جملے اس سروس کو جائیں گے',
     deciderHome: 'گھر میں، جملے گھر سے باہر نہیں جاتے',

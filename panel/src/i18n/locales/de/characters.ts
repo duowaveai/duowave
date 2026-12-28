@@ -11,7 +11,6 @@ const de: PartialTranslation<typeof ru> = {
     voice: 'Stimme',
     brain: 'Modell',
     memory: 'Gedächtnis',
-    memorySub: 'Was es sich über das Zuhause merkt: Menschen, Dinge, die Pause.',
     manner: 'Art',
     word: 'Wort',
     alice: 'Lautsprecher',
@@ -31,11 +30,9 @@ const de: PartialTranslation<typeof ru> = {
     newVersionTitle: 'Eine neue Version ist da',
     newVersionSub: 'Sehen Sie, was sich in der Persönlichkeit ändert, und aktualisieren Sie dann.',
     allCharacters: 'Alle Charaktere',
-    allCharactersSub: 'Wählen Sie einen anderen, installieren Sie einen aus dem Katalog oder bauen Sie Ihren eigenen.',
     fromNextQuestion: 'Es ändert sich ab der nächsten Frage.',
     fineTuning: 'Feineinstellung',
     fineTuningSub: 'Jeder Regler ändert einen Zug der Art.',
-    toneStep: (title: string, step: string) => `${title}: ${step}`,
     mannerApplied: 'Die Art ist übernommen. Sie wirkt ab der nächsten Frage.',
     textTitle: 'Persönlichkeitstext',
     textAbout: 'Wer es ist und wie es spricht. Sie können es mit eigenen Worten korrigieren.',
@@ -47,15 +44,10 @@ const de: PartialTranslation<typeof ru> = {
     wordFind: 'Wort finden',
     wordOnNow: (word: string) => `Der Lautsprecher antwortet auf „${word}“.`,
     wordOffNow: 'Das Wort ist aus. Der Lautsprecher antwortet auf sein eigenes Wort.',
-    computerWordListening: 'DuoWave antwortet auf dieses Wort.',
-    computerWordOff: 'Aus. Sprechen Sie mit der Taste oder tippen Sie auf das Mikrofon.',
     computerWordNone: 'Kein eigenes Wort. Sie finden eines im Katalog.',
     computerWordOnNow: (word: string) => `DuoWave antwortet auf „${word}“.`,
     computerWordOn: 'Das Wort ist an.',
     computerWordOffNow: 'Das Wort ist aus. Sprechen Sie mit der Taste oder tippen Sie auf das Mikrofon.',
-    legacyMore: 'Mehr zum Charakter',
-    legacyVoiceSub: 'Wer spricht, das Stimmmodell und eine eigene Stimme.',
-    legacyBrainSub: 'Welche KI antwortet und wie lange sie nachdenkt.',
 
     // All characters
     installed: 'Installiert',
@@ -80,7 +72,7 @@ const de: PartialTranslation<typeof ru> = {
     voiceInstalling: 'Die eigene Stimme wird installiert',
     voiceUnsupported: 'Die eigene Stimme funktioniert hier nicht',
     voiceNone: 'Keine eigene Stimme',
-    voiceNoneSub: 'Die auf der Seite „Charakter und Stimme“ gewählte Stimme spricht.',
+    voiceNoneSub: 'Die auf der Seite „Deevi“ gewählte Stimme spricht.',
     voiceFallbackSimilar: (title: string) => `Vorerst spricht eine ähnliche Stimme, „${title}“.`,
     voiceFallbackReserve: 'Vorerst spricht eine Ersatzstimme.',
 
@@ -137,6 +129,13 @@ const de: PartialTranslation<typeof ru> = {
     apply: 'Übernehmen',
     edit: 'Bearbeiten',
     ownDescription: 'Wer der Assistent ist, wenn er Ihnen antwortet: wer er ist und wie er spricht.',
+    // The built-in character: its card and its regulators, by their ids at the gateway
+    builtInAbout: 'Die Sprachassistentin von DuoWave. Humor, Wärme und Länge der Antworten wählen Sie.',
+    builtInTones: {
+        irony: { title: 'Ironie', options: ['ohne Witze', 'ein wenig', 'mit Augenzwinkern'] },
+        warmth: { title: 'Wärme', options: ['zurückhaltend', 'freundlich', 'wie eine Freundin'] },
+        detail: { title: 'Ausführlichkeit', options: ['knapp', 'normal', 'ausführlich'] },
+    },
 };
 
 export default de;

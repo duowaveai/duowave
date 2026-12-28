@@ -994,9 +994,6 @@ fn doing_name(doing: Doing) -> &'static str {
 /// One phrase at most this long: the panel asks for an answer phrase by phrase.
 pub const MAX_PHRASE: usize = 600;
 
-pub const NO_VOICE: &str = "Голос не выбран: выберите его в «Настройки» → «Голос и слух».";
-pub const VOICE_STARTING: &str = "Голос запускается: попробуйте через несколько секунд.";
-
 /// The voice a phrase is asked in (`voice` of `POST /api/v1/talk/speech`, «Послушать»): none — the household's own;
 /// `{modelId, voiceId?}` — a card of the computer's catalog, as the panel lists it; `{cloud}` — a voice of the cloud.
 fn asked_voice(value: Option<&Value>) -> Result<Option<AskedVoice>, ApiError> {
@@ -1047,7 +1044,7 @@ async fn private_wav(
     Err(if only_home {
         ApiError::conflict(crate::tr!(services::private_needs_home_voice))
     } else {
-        ApiError::conflict(NO_VOICE)
+        ApiError::conflict(crate::tr!(services::no_voice_chosen))
     })
 }
 
@@ -1071,11 +1068,16 @@ async fn speech(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Value
         None => {
             let voice = match asked_voice(body.get("voice"))? {
                 Some(asked) => parts.voice.sampler(&asked).map_err(not_here)?,
-                None => Sampler::Chosen(parts.voice.for_computer().ok_or_else(|| ApiError::conflict(NO_VOICE))?),
+                None => Sampler::Chosen(
+                    parts
+                        .voice
+                        .for_computer()
+                        .ok_or_else(|| ApiError::conflict(crate::tr!(services::no_voice_chosen)))?,
+                ),
             };
             voice.wav(text, &cancel).await.map_err(|error| {
                 if crate::speech::tts::own_speech::is_unreachable(&error) {
-                    return ApiError::conflict(VOICE_STARTING);
+                    return ApiError::conflict(crate::tr!(services::voice_is_starting));
                 }
                 let why: String = parts.secrets.redact(&format!("{error:#}")).chars().take(200).collect();
                 ApiError::bad_gateway(crate::tr!(services::voice_did_not_answer, why = why))

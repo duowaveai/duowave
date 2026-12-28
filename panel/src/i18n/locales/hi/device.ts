@@ -12,6 +12,11 @@ const device: PartialTranslation<typeof ru> = {
     checkLink: 'कनेक्शन जाँचें',
     repair: 'फिर से कनेक्ट करें',
     since: (time) => `${time} से`,
+    // «Дополнительно» at the bottom of a window (kit/more.tsx): what is inside
+    foldHub: 'इस पर मॉडल, दूसरे घर, बाहर के हब, वर्ज़न',
+    foldSpeaker: 'नाम, आवाज़, अपडेट, स्टॉक पर लौटाना',
+    foldTurbo: 'इस पर मॉडल, अगर सो जाए, वर्ज़न, कनेक्शन, घर से हटाना',
+    foldThis: 'इस पर मॉडल, माइक्रोफ़ोन और कुंजी, वर्ज़न, दूसरे घर, घर छोड़ना',
 
     asleepSince: (time) => `${time} से सो रहा है`,
     asleep: 'सो रहा है',
@@ -34,6 +39,9 @@ const device: PartialTranslation<typeof ru> = {
     blockedTitle: 'बाहर रखा गया',
     blockedText: 'जब तक आप इसे फिर अंदर नहीं आने देते, स्पीकर जवाब नहीं देगा।',
     letAgain: 'फिर अंदर आने दें',
+    voicePast: 'स्पीकर की आवाज़ DuoWave तक नहीं आ रही',
+    keyRefused: 'स्पीकर इस हब को स्वीकार नहीं करता',
+    hubUnreached: 'स्पीकर हब तक नहीं पहुँच पा रहा',
     hubAwayTitle: 'हब ऑफ़लाइन है',
 
     lineAsleep: (name) => `${name} सो रहा है`,
@@ -249,7 +257,7 @@ const device: PartialTranslation<typeof ru> = {
     mainTitle: 'कौन सा डिवाइस मुख्य है',
     mainLead: 'हब बातचीत चलाता है और किरदार, मेमोरी और ऐप रखता है। बाक़ी उसकी मदद करते हैं।',
     mainMove: 'इसे हब बनाएँ',
-    mainNoCopy: 'घर की कॉपी वाला स्पीकर यहीं हब बनता है। कंप्यूटर अपनी विंडो में हब बनता है: “डिवाइस” में उस पर टैप करें और “हब बनाएँ” ढूँढें।',
+    mainNoCopy: 'जिस स्पीकर पर घर की कॉपी है, उसे यहीं हब बनाया जाता है। कंप्यूटर को उसकी अपनी विंडो में हब बनाते हैं: “डिवाइस” में उस पर टैप करें, “और विकल्प” खोलें और “हब बनाएँ” ढूँढें।',
     mainHere: 'हब',
 
     addSpeaker: 'स्पीकर जोड़ें',
@@ -268,7 +276,7 @@ const device: PartialTranslation<typeof ru> = {
     changeVoice: 'स्पीकर की आवाज़ आपके घर में आएगी',
     changeVoiceSub: 'म्यूज़िक और स्मार्ट होम स्पीकर के पास रहेंगे',
     changeBack: 'एक बटन से वापस किया जा सकता है',
-    changeBackSub: 'स्पीकर की विंडो में, «खतरनाक ज़ोन»',
+    changeBackSub: 'स्पीकर की विंडो में “और विकल्प” खोलें, फिर “खतरनाक ज़ोन”',
     rootPassword: 'Root पासवर्ड',
     rootPasswordNote: 'सिर्फ़ तब चाहिए अगर स्पीकर माँगे।',
     progress: 'प्रगति',

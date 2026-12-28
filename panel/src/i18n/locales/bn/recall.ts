@@ -49,10 +49,7 @@ const bn: PartialTranslation<typeof ru> = {
     pausedUntil: (time: string) => `${time} পর্যন্ত বিরতি`,
     pausedManual: 'আপনি বিরতি না তোলা পর্যন্ত বিরতি',
 
-    tabOverview: 'ওভারভিউ',
-    tabHouse: 'বাড়ি',
     tabWishes: 'ইচ্ছা',
-    tabNight: 'সারা রাত',
     tabSettings: 'সেটিংস',
     tabsLabel: 'স্মৃতির অংশ',
     // «Пожелания» (docs/plans/always-on.md, section 9)
@@ -79,21 +76,14 @@ const bn: PartialTranslation<typeof ru> = {
     untilOn: 'আমি না তোলা পর্যন্ত',
     pauseNote: 'বিরতি শুধু নতুন জিনিস মনে রাখা থামায়। যা ইতিমধ্যে জানা, চরিত্ররা তা মনে রাখে।',
 
-    whatsInMemory: 'স্মৃতিতে কী আছে',
-    statHome: 'বাড়ি',
-    statHomeAbout: 'মানুষ, পোষা প্রাণী, ঘর ও অভ্যাস।',
     statPersonal: 'চরিত্রদের নিজের',
     statPersonalAbout: 'মতামত, অনুভূতি ও ডায়েরি।',
-    statTalks: 'কথোপকথন',
-    statTalksAbout: 'হুবহু ৭ দিন রাখা হয়, তারপর শুধু সারমর্ম থাকে।',
-    usedTitle: 'জায়গা',
     usedOf: (used: string, limit: string) => `${limit}-এর মধ্যে ${used}`,
     usedPercent: (share: string) => `${share} % নেওয়া হয়েছে`,
     outTitle: 'বাড়ির বাইরে কী যায়',
     outText: 'স্মৃতি নিজে কিছু বাইরে পাঠায় না। এন্ট্রিগুলো আপনার বাড়িতেই থাকে। কথোপকথন যথারীতি উত্তরের মডেলে যায়, আর রাতের কাজ স্মৃতির মডেলে। এটি আপনি “সেটিংস” ট্যাবে বেছে নেন।',
 
     newTitle: 'নতুন',
-    wholeHouse: 'পুরো বাড়ি',
     emptyStation:
         'এখনো কিছু নেই। স্পিকারকে বলুন: “মনে রাখো: মাশার বাদামে অ্যালার্জি।” অথবা কথোপকথনে বাড়ির কথা বলুন, চরিত্র নিজেই মনে রাখবে।',
     emptyComputer:
@@ -178,13 +168,12 @@ const bn: PartialTranslation<typeof ru> = {
     guessMark: 'একটি অনুমান',
 
     howTitle: 'কীভাবে মনে রাখে',
-    inPassing: 'পথেই মনে রাখা',
-    inPassingAbout:
-        'চরিত্র নিজেই বাড়ি সম্পর্কে যা মনে রাখার মতো লিখে নেয়। বন্ধ থাকলে, শুধু “মনে রাখো” শব্দের পরে মনে রাখে।',
+    inPassing: 'না বললেও মনে রাখুন',
+    inPassingAbout: 'বাড়ি নিয়ে মনে রাখার মতো কথা লিখে রাখে। নইলে শুধু “মনে রাখো” বললে।',
     needRight: 'শুধু যার “স্মৃতি বদলান” অধিকার আছে, তিনিই এটি বদলাতে পারেন।',
     keepTitle: 'সংরক্ষণ',
-    keepTalks: 'কথোপকথন হুবহু',
-    keepTalksAbout: '৭ দিন রাখা হয়। তারপর শুধু যা মনে রাখা হয়েছে তা থাকে।',
+    keepTalks: 'কথাবার্তা হুবহু',
+    keepTalksAbout: '7 দিন রাখা হয়, তারপর শুধু সারকথা থাকে।',
     keepSpace: 'জায়গা',
     keepSpaceAbout: (limit: string) => `${limit} পর্যন্ত। জায়গা শেষ হলে, কিছু না মুছতে পারলে নতুন কিছু লেখা হবে না।`,
     keepWho: 'কে জানে',

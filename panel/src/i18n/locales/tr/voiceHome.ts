@@ -35,8 +35,8 @@ const tr: PartialTranslation<typeof ru> = {
     modelAway: 'Sesin olduğu bilgisayar çevrimdışı. Modeli geri geldiğinde seçebilirsiniz.',
     modelNone: 'Bilgisayarda bu sesin seslenebileceği bir model yok, bu yüzden yedek ses konuşuyor.',
     modelNoRoom: (list: string, free: string) => `Bunlar diske sığmıyor: ${list}. ${free} GB boş yer var.`,
+    ownHereOnly: 'Kendi sesiniz Turbo bilgisayarında kaydedilir. DuoWave’i orada açın: “Ayarlar” → “Deevi”.',
 
-    ownHereOnly: 'Kendi ses Turbo bilgisayarında kaydedilir. DuoWave’i orada açın: “Ayarlar” → “Ses ve duyuş”.',
     ownRowSub: 'Kaydınızdan bir ses',
     ownCount: (n: number) => `Alınan sesler: ${n}`,
     ownCreate: 'Kendi sesinizi oluşturun',
@@ -71,7 +71,7 @@ const tr: PartialTranslation<typeof ru> = {
     onbOwnAbout: 'Hoparlör sizin sesinizle yanıt verebilir: bir dakikalık metni sesli okuyun, ses bir dakikada hazır olur.',
     onbOwnCreate: 'Kendi sesinizi oluşturun',
     onbOwnOn: 'Hazır: Hoparlör sizin sesinizle konuşuyor.',
-    onbOwnStationMissed: (problem: string) => `Ses hazır, ama Hoparlör geçmedi: ${problem}. “Ayarlar” → “Ses ve duyuş” kısmından geçirin.`,
+    onbOwnStationMissed: (problem: string) => `Ses hazır, ama hoparlör ona geçmedi: ${problem}. “Ayarlar” → “Deevi” bölümünde değiştirin.`,
 };
 
 export default tr;

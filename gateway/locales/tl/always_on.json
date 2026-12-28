@@ -97,7 +97,7 @@
   "name_what_to": "Sabihin kung ano ang aalisin.",
   "decisions_read_decisions": "Mga desisyong nabasa: {decisions}; walang pagtatama na puwedeng pag-aralan.",
   "applied": "inapply",
-  "waits_for_accept": "hinihintay ang “Accept” sa Mga Setting → Sense",
+  "waits_for_accept": "hinihintay ang “Accept” sa Mga Setting → Pag-iisip → Instinct",
   "decisions_read_decisions_examples": "Mga desisyong nabasa: {decisions}. Mga halimbawa: {sense} para sa Sense, {window} para sa window; galaw ng threshold: {moved} — {state}.",
   "answer_itself": "sumagot nang mag-isa",
   "new_task_for": "bagong task para sa Agent",

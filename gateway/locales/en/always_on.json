@@ -97,7 +97,7 @@
   "name_what_to": "Name what to remove.",
   "decisions_read_decisions": "Decisions read: {decisions}; no corrections to learn from.",
   "applied": "applied",
-  "waits_for_accept": "waits for “Accept” in Settings → Sense",
+  "waits_for_accept": "waits for “Accept” in Settings → Thinking → Sense",
   "decisions_read_decisions_examples": "Decisions read: {decisions}. Examples: {sense} for Sense, {window} for the window; threshold moves: {moved} — {state}.",
   "answer_itself": "answer itself",
   "new_task_for": "a new task for the agent",

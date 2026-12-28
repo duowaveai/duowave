@@ -97,7 +97,7 @@
   "name_what_to": "بتائیں کہ کیا ہٹانا ہے۔",
   "decisions_read_decisions": "فیصلے پڑھے گئے: {decisions}؛ سیکھنے کے لیے کوئی تصحیح نہیں۔",
   "applied": "لاگو ہوگیا",
-  "waits_for_accept": "ترتیبات → Sense میں ”قبول کریں“ کا انتظار ہے",
+  "waits_for_accept": "ترتیبات → سوچ → سمجھ میں ”قبول کریں“ کا انتظار ہے",
   "decisions_read_decisions_examples": "فیصلے پڑھے گئے: {decisions}۔ مثالیں: {sense} برای Sense، {window} ونڈو کے لیے؛ تھریش ہولڈ کی تبدیلیاں: {moved} — {state}۔",
   "answer_itself": "خود جواب دینا",
   "new_task_for": "ایجنٹ کے لیے نیا کام",

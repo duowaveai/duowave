@@ -167,8 +167,7 @@ const words: PartialTranslation<typeof ru> = {
     settings: 'Cài đặt',
     settingsOnPcMini: 'Hub chạy trên máy tính, và Cài đặt cũng được lưu ở đó.',
     settingsOnStationMini: 'Cài đặt được lưu trên Loa và thay đổi mà không cần máy tính. Máy tính sửa chúng trong cửa sổ của mình và giữ các bản sao.',
-    cloudAssumed:
-        'Sơ đồ hiển thị đám mây như thể các Khóa API đã được kết nối. Nó sẽ hoạt động khi bạn kết nối nghe và nói qua đám mây ở trang “Giọng nói và thính giác”.',
+    cloudAssumed: 'Sơ đồ hiển thị đám mây như thể các khóa đã được kết nối. Đám mây sẽ hoạt động khi bạn kết nối thính giác đám mây trên trang “Trò chuyện” và giọng nói đám mây trên trang “Deevi”.',
     whoSection: 'Ai làm gì',
     whatWillBe: 'Chuyện gì sẽ xảy ra',
     link: 'Liên kết',

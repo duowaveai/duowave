@@ -167,8 +167,7 @@ const es: PartialTranslation<typeof ru> = {
     settings: 'Ajustes',
     settingsOnPcMini: 'El hub funciona en el equipo y los ajustes también se guardan allí.',
     settingsOnStationMini: 'Los ajustes se guardan en el altavoz y cambian sin el equipo. El equipo los edita en sus ventanas y guarda copias.',
-    cloudAssumed:
-        'El esquema muestra la nube como si las claves ya estuvieran conectadas. Funcionará cuando conectes la voz y el oído de la nube en la página «Voz y oído».',
+    cloudAssumed: 'El esquema muestra la nube como si las claves ya estuvieran conectadas. Funcionará cuando conectes la escucha en la nube en la página «Conversación» y una voz de la nube en la página «Deevi».',
     whoSection: 'Quién hace qué',
     whatWillBe: 'Qué pasará',
     link: 'Vínculo',

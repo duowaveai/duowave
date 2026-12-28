@@ -15,7 +15,7 @@ const id: PartialTranslation<typeof ru> = {
     modeTitle: 'Siapa yang menjawab',
 
     backAskTitle: 'Kembalikan speaker ke bawaan?',
-    backAskText: 'Speaker akan menjawab semuanya, seperti sebelum DuoWave: karakter, suara, dan keahlian milik Anda akan diam. Untuk mengembalikannya, pilih “Speaker + AI Anda” atau “AI Anda” di Pengaturan → Rumah.',
+    backAskText: 'Speaker akan menjawab semuanya, seperti sebelum DuoWave: karakter, suara, dan keahlian milik Anda akan diam. Untuk mengembalikannya, pilih “Speaker + AI Anda” atau “AI Anda” di Pengaturan → Deevi.',
     backAskOk: 'Kembalikan speaker ke bawaan',
     backDone: 'Speaker berjalan sendiri. Untuk mengembalikan milik Anda, gunakan mode di atas.',
     backTitle: 'Kembalikan speaker ke bawaan',

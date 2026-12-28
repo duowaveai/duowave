@@ -96,7 +96,7 @@ const tl: PartialTranslation<typeof ru> = {
     voiceTakenFromUnknown: 'Kinuha ang boses sa pinakamagagandang segundo ng mga recording mo. Pakinggan kung paano ito tumunog:',
     speaksYourVoiceSpeaker: 'Nagsasalita na ang Speaker gamit ang iyong boses.',
     speaksYourVoiceVoice: 'Nagsasalita na ang DuoWave gamit ang iyong boses.',
-    restoreOld: 'Para bumalik sa dati, piliin ito sa “Mga Setting” → “Boses at pandinig”.',
+    restoreOld: 'Para bumalik sa dati, piliin ito sa “Mga Setting” → “Deevi”.',
     restoreOldComputer: 'Para bumalik sa dati, piliin ito sa “Ang computer na ito” → “Mga Model at boses dito”.',
     hubVoiceAlice: 'Naka-on ang boses sa computer na ito. Nagsasalita pa rin ang Speaker sa boses ni Alice.',
     hubVoiceNotGiven: 'Naka-on ang boses sa computer na ito. Kokunin ito ng Speaker kapag binigyan na siya ng boses ng computer: “Ang computer na ito” → “Nakakonekta at ibinabahagi”.',

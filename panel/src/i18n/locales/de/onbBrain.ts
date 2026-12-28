@@ -10,7 +10,7 @@ const de: PartialTranslation<typeof ru> = {
     dwInviteWhy: 'Geben Sie ihn vor der Anmeldung ein: Das Einladungsgeschenk gibt es nur bei Ihrer allerersten Anmeldung auf der Seite.',
     dwNoCode: 'Ohne Code verbinden',
 
-    keyUnknown: 'Ich erkenne den Dienst an diesem Schlüssel nicht. Fügen Sie ihn unter „Einstellungen“ → „Modell“ hinzu, dort können Sie den Dienst selbst wählen.',
+    keyUnknown: 'Ich erkenne den Dienst an diesem Schlüssel nicht. Fügen Sie ihn unter „Einstellungen“ → „Denken“ hinzu, dort können Sie den Dienst selbst wählen.',
     keyUnknownNote: 'Ich erkenne den Dienst am Schlüssel nicht. Geben Sie seine Adresse ein – jede OpenAI-kompatible passt.',
     keyUrlLabel: 'Dienstadresse',
     keyUrlPlaceholder: 'https://api.example.com/v1',
@@ -19,11 +19,11 @@ const de: PartialTranslation<typeof ru> = {
     keyNeedsUrl: 'Geben Sie die Dienstadresse ein: Sie beginnt mit https://.',
 
     localAgain: 'Erneut prüfen',
-    localFoundNote: (model: string) => `${model} antwortet, und Fragen verlassen nie das Zuhause. Wir haben es für Sie gewählt; ändern unter „Einstellungen“ → „Modell“.`,
+    localFoundNote: (model: string) => `${model} antwortet, und Fragen verlassen nie das Zuhause. Wir haben es für Sie gewählt; ändern unter „Einstellungen“ → „Denken“.`,
     localFoundBackup: (model: string, title: string) =>
-        `${model} antwortet. Schweigt das Modell auf diesem Computer, geht die Frage über das Internet an das Ersatzmodell „${title}“. Ändern unter „Einstellungen“ → „Modell“.`,
+        `${model} antwortet. Schweigt das Modell auf diesem Computer, geht die Frage über das Internet an das Ersatzmodell „${title}“. Ändern unter „Einstellungen“ → „Denken“.`,
     localFoundSmart: (model: string, title: string) =>
-        `${model} antwortet; schwere Fragen gehen über das Internet an „${title}“. Ändern unter „Einstellungen“ → „Modell“.`,
+        `${model} antwortet; schwere Fragen gehen über das Internet an „${title}“. Ändern unter „Einstellungen“ → „Denken“.`,
     noBackup: 'Ohne Ersatzmodell',
 
     step: {

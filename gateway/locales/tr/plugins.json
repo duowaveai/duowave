@@ -248,7 +248,7 @@
   "computer_did_not": "Bilgisayar bu dosyayı açamadı.",
   "documents_folder_is": "“Belgeler” klasörü size kapalı.",
   "copy_could_not": "Kopya “Belgeler”e konulamadı: {error}",
-  "no_model_chosen": "Model seçilmedi: “Ayarlar” → “Model” bölümünden ekleyin.",
+  "no_model_chosen": "Model seçilmedi: “Ayarlar” → “Düşünme” bölümünden ekleyin.",
   "apps": "Uygulamalar",
   "app_app_is": "“{app}” uygulaması kapalı veya burada yüklü değil",
   "refused": "reddedildi",

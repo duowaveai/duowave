@@ -35,8 +35,8 @@ const tl: PartialTranslation<typeof ru> = {
     modelAway: 'Offline ang computer na may boses. Pwede kang pumili ng Model kapag bumalik na ito.',
     modelNone: 'Walang Model sa computer na pwedeng gamitin ng boses na ito, kaya ang backup na boses ang nagsasalita.',
     modelNoRoom: (list: string, free: string) => `Hindi kakasya sa disk: ${list}. ${free} GB ang libre.`,
+    ownHereOnly: 'Sa Turbo na computer nire-record ang sariling boses. Buksan ang DuoWave doon: “Mga Setting” → “Deevi”.',
 
-    ownHereOnly: 'Ang sariling boses ay nire-record sa Turbo computer. Buksan ang DuoWave doon: “Mga Setting” → “Boses at pandinig”.',
     ownRowSub: 'Boses mula sa recording mo',
     ownCount: (n: number) => `Mga boses na nakuha: ${n}`,
     ownCreate: 'Gumawa ng sariling boses',
@@ -71,7 +71,7 @@ const tl: PartialTranslation<typeof ru> = {
     onbOwnAbout: 'Pwedeng sumagot ang Speaker gamit ang boses mo: basahin nang malakas ang isang minutong teksto, at matatapos ang boses sa isang minuto.',
     onbOwnCreate: 'Gumawa ng sariling boses',
     onbOwnOn: 'Tapos: nagsasalita ang Speaker gamit ang boses mo.',
-    onbOwnStationMissed: (problem: string) => `Handa na ang boses, pero hindi lumipat ang Speaker: ${problem}. Ilipat ito sa “Mga Setting” → “Boses at pandinig”.`,
+    onbOwnStationMissed: (problem: string) => `Handa na ang boses, pero hindi lumipat ang Speaker: ${problem}. Ilipat ito sa “Mga Setting” → “Deevi”.`,
 };
 
 export default tl;

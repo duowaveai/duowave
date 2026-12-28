@@ -97,7 +97,7 @@ const words: PartialTranslation<typeof ru> = {
     planNow: 'hiện tại',
     planThen: 'sẽ thành',
     backTitle: 'Cách trả lại như cũ',
-    backPanel: 'Trong Bảng điều khiển: “Cài đặt” → “Loa” → “Trả Loa về trạng thái gốc”. Loa khởi động lại và về trạng thái gốc.',
+    backPanel: 'Trong Bảng điều khiển: “Cài đặt” → “Thiết bị”, cửa sổ của Loa, “Ai trả lời” → “Loa”. Loa trả lời như lúc ban đầu.',
     backCommand: 'Không cần Bảng điều khiển — một lệnh từ bất kỳ máy tính nào:',
     aloneCommand: 'Bạn cũng có thể làm không cần máy tính. Đăng nhập vào Loa qua SSH và gõ dòng này ở đó. Loa tự tải DuoWave và hỏi «có».',
     panelMoves: 'Bảng điều khiển chuyển cùng DuoWave:',
@@ -187,7 +187,7 @@ const words: PartialTranslation<typeof ru> = {
         'Khóa API sẽ được lưu trên Loa. SSH của nó hiện đang mở không mật khẩu — nếu có thiết bị lạ vào mạng của bạn, hãy đóng nó theo wiki trước khi nhập khóa.',
     noteLocal:
         'Mô hình trên máy tính trả lời khi máy bật. Khi máy ngủ, Loa sẽ dùng mô hình đám mây dự phòng nếu có, không thì chính Loa trả lời.',
-    noteDefault: 'Nếu không có mô hình, Loa trả lời tất cả trong chế độ “Loa + AI của bạn”, nên không hỏng gì. Bạn có thể nối sau: “Cài đặt” → “Mô hình”.',
+    noteDefault: 'Nếu không có mô hình, Loa trả lời tất cả trong chế độ “Loa + AI của bạn”, nên không hỏng gì. Bạn có thể nối sau: “Cài đặt” → “Suy nghĩ”.',
     noModel: 'Tạm thời không đổi gì, DuoWave đã được nối. Bạn có thể bật AI của mình bất cứ lúc nào trên Màn hình chính: “Loa + AI của bạn”.',
     keyLabel: 'Khóa API',
     keyPlaceholder: 'Dán khóa API: sk-…, AQVN…',

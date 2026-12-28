@@ -25,7 +25,7 @@ const words: PartialTranslation<typeof ru> = {
     saveAndEnter: 'Lưu và đăng nhập',
     enter: 'Đăng nhập',
     setupNoteCode: 'Bạn đang cài đặt từ một máy tính khác với máy đang chạy DuoWave, nên cần mã. Mật khẩu được lưu trong cơ sở dữ liệu của DuoWave dưới dạng mã băm.',
-    setupNote: 'Mật khẩu được lưu trong cơ sở dữ liệu của DuoWave dưới dạng mã băm. Bạn có thể thêm người và quyền của họ sau: “Cài đặt” → “Người và truy cập”.',
+    setupNote: 'Mật khẩu được lưu trong cơ sở dữ liệu của DuoWave dưới dạng mã băm. Bạn có thể thêm người và quyền của họ sau: “Cài đặt” → “Con người và quyền truy cập”.',
     loginNote: 'Bảng điều khiển sẽ ghi nhớ thiết bị này trong một tháng.',
     codeTitle: 'Mã từ Ứng dụng',
     codeLead: 'Bạn đang đăng nhập từ bên ngoài Ngôi nhà. Mở ứng dụng mã trên điện thoại và nhập mã DuoWave.',

@@ -126,12 +126,12 @@ export function CharAvatar({
     title: string;
     src?: string | null;
     color?: string | null;
-    size?: 32 | 44;
+    size?: 32 | 44 | 56;
 }) {
     const url = useMediaUrl(src);
     if (station) {
         return (
-            <span class={`k-set-char-ava${size === 44 ? ' is-lg' : ''}`} aria-hidden="true">
+            <span class={`k-set-char-ava${size === 56 ? ' is-xl' : size === 44 ? ' is-lg' : ''}`} aria-hidden="true">
                 <VoiceMark />
             </span>
         );
@@ -140,7 +140,7 @@ export function CharAvatar({
     const tint = safeColor(color);
     return (
         <span
-            class={`k-set-char-ava${size === 44 ? ' is-lg' : ''}${tint && !url ? ' is-tinted' : ''}`}
+            class={`k-set-char-ava${size === 56 ? ' is-xl' : size === 44 ? ' is-lg' : ''}${tint && !url ? ' is-tinted' : ''}`}
             style={tint ? { '--k-set-char-tint': tint } : undefined}
             aria-hidden="true"
         >

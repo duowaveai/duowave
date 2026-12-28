@@ -35,8 +35,8 @@ const id: PartialTranslation<typeof ru> = {
     modelAway: 'Komputer dengan suara ini sedang offline. Anda bisa memilih model saat komputer itu kembali.',
     modelNone: 'Komputer tidak punya model yang bisa membunyikan suara ini, jadi suara cadangan yang bicara.',
     modelNoRoom: (list: string, free: string) => `Ini tidak muat di disk: ${list}. ${free} GB tersedia.`,
+    ownHereOnly: 'Suara sendiri direkam di komputer Turbo. Buka DuoWave di sana: “Pengaturan” → “Deevi”.',
 
-    ownHereOnly: 'Suara sendiri direkam di komputer Turbo. Buka DuoWave di sana: "Pengaturan" → "Suara dan pendengaran".',
     ownRowSub: 'Suara dari rekaman Anda',
     ownCount: (n: number) => `Suara direkam: ${n}`,
     ownCreate: 'Buat suara Anda',
@@ -71,7 +71,7 @@ const id: PartialTranslation<typeof ru> = {
     onbOwnAbout: 'Speaker bisa menjawab dengan suara Anda: bacakan teks selama satu menit, dan suaranya siap dalam semenit.',
     onbOwnCreate: 'Buat suara Anda',
     onbOwnOn: 'Selesai: speaker bicara dengan suara Anda.',
-    onbOwnStationMissed: (problem: string) => `Suara siap, tetapi speaker tidak berganti: ${problem}. Ganti di "Pengaturan" → "Suara dan pendengaran".`,
+    onbOwnStationMissed: (problem: string) => `Suaranya sudah siap, tetapi speaker belum beralih: ${problem}. Ganti di “Pengaturan” → “Deevi”.`,
 };
 
 export default id;

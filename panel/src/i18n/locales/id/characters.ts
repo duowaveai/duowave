@@ -11,7 +11,6 @@ const id: PartialTranslation<typeof ru> = {
     voice: 'Suara',
     brain: 'Model',
     memory: 'Ingatan',
-    memorySub: 'Apa yang diingatnya tentang rumah: orang, barang, jeda.',
     manner: 'Gayanya',
     word: 'Kata',
     alice: 'Speaker',
@@ -31,11 +30,9 @@ const id: PartialTranslation<typeof ru> = {
     newVersionTitle: 'Versi baru tersedia',
     newVersionSub: 'Lihat apa yang berubah di kepribadiannya, lalu perbarui.',
     allCharacters: 'Semua karakter',
-    allCharactersSub: 'Pilih yang lain, pasang dari katalog, atau buat sendiri.',
     fromNextQuestion: 'Berubah mulai pertanyaan berikutnya.',
     fineTuning: 'Penyetelan halus',
     fineTuningSub: 'Setiap pengatur mengubah satu sifat gayanya.',
-    toneStep: (title: string, step: string) => `${title}: ${step}`,
     mannerApplied: 'Gayanya diterapkan. Berlaku mulai pertanyaan berikutnya.',
     textTitle: 'Teks kepribadian',
     textAbout: 'Siapa dia dan bagaimana cara bicaranya. Anda bisa mengoreksinya dengan kata-kata Anda sendiri.',
@@ -47,15 +44,10 @@ const id: PartialTranslation<typeof ru> = {
     wordFind: 'Cari kata',
     wordOnNow: (word: string) => `Speaker merespons “${word}”.`,
     wordOffNow: 'Kata nonaktif. Speaker merespons kata miliknya sendiri.',
-    computerWordListening: 'DuoWave merespons kata ini.',
-    computerWordOff: 'Nonaktif. Bicara dengan kunci atau tekan mikrofon.',
     computerWordNone: 'Tidak punya kata sendiri. Anda bisa mencarinya di katalog.',
     computerWordOnNow: (word: string) => `DuoWave merespons “${word}”.`,
     computerWordOn: 'Kata aktif.',
     computerWordOffNow: 'Kata nonaktif. Bicara dengan kunci atau tekan mikrofon.',
-    legacyMore: 'Lainnya di karakter',
-    legacyVoiceSub: 'Siapa yang bicara, model suara, dan suara sendiri.',
-    legacyBrainSub: 'AI mana yang menjawab dan berapa lama ia berpikir.',
 
     // All characters
     installed: 'Terpasang',
@@ -80,7 +72,7 @@ const id: PartialTranslation<typeof ru> = {
     voiceInstalling: 'Suara sendirinya sedang dipasang',
     voiceUnsupported: 'Suara sendirinya tidak bisa dipakai di sini',
     voiceNone: 'Tidak punya suara sendiri',
-    voiceNoneSub: 'Suara yang dipilih di halaman “Karakter dan suara” yang bicara.',
+    voiceNoneSub: 'Suara yang dipilih di halaman “Deevi” yang bicara.',
     voiceFallbackSimilar: (title: string) => `Untuk sementara suara serupa yang bicara, “${title}”.`,
     voiceFallbackReserve: 'Untuk sementara suara cadangan yang bicara.',
 
@@ -137,6 +129,13 @@ const id: PartialTranslation<typeof ru> = {
     apply: 'Terapkan',
     edit: 'Edit',
     ownDescription: 'Siapa pembantu saat menjawab Anda: siapa dia dan bagaimana cara bicaranya.',
+    // The built-in character: its card and its regulators, by their ids at the gateway
+    builtInAbout: 'Asisten suara DuoWave. Humor, kehangatan, dan panjang jawaban Anda yang pilih.',
+    builtInTones: {
+        irony: { title: 'Ironi', options: ['tanpa bercanda', 'sedikit', 'jenaka'] },
+        warmth: { title: 'Kehangatan', options: ['kalem', 'ramah', 'seperti sahabat'] },
+        detail: { title: 'Kerincian', options: ['ringkas', 'biasa', 'rinci'] },
+    },
 };
 
 export default id;

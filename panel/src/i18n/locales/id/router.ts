@@ -135,7 +135,6 @@ const id: PartialTranslation<typeof ru> = {
     widgetQueuedRow: 'di antrean',
     // «Spending» (screens/spend.tsx): «Character» → “Thinking” → «Spending»
     spendTitle: 'Pengeluaran',
-    spendBack: 'Model',
     spendRowSub: 'Berapa yang dipakai tiap layanan',
     spendToday: (usd: string, tokens: string) => `hari ini ${usd} · ${tokens}`,
     spendTodayNone: 'tidak ada model yang dipanggil hari ini',

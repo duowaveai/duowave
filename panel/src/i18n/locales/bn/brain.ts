@@ -8,7 +8,6 @@ const bn: PartialTranslation<typeof ru> = {
     accounts: 'AI অ্যাকাউন্ট',
     which: 'কে ভাবে',
     where: 'কোথায় চলে',
-    tryTitle: 'পরীক্ষা করুন',
     reading: 'AI অ্যাকাউন্ট পড়া হচ্ছে',
     modelsCount: (n: number) => `${n} ${plural(n, { one: 'মডেল', other: 'মডেল' })}`,
 
@@ -60,7 +59,6 @@ const bn: PartialTranslation<typeof ru> = {
     adminChooses: 'শুধু অ্যাডমিনই মডেল বেছে নিতে পারেন।',
     applied: 'সংরক্ষিত। পরের প্রশ্ন থেকে কাজ করবে।',
     smartNeedsFast: 'আগে দ্রুত মডেলটি বেছে নিন',
-    oneTitle: 'মডেল',
     hintFast: 'দ্রুত',
     hintSmart: 'স্মার্ট',
     hintCheaper: 'সস্তা',
@@ -68,8 +66,6 @@ const bn: PartialTranslation<typeof ru> = {
     hintCloud: 'ক্লাউডে',
     modelAbout: 'Deevi-এর জন্য কে ভাবে।',
     whoAnswers: 'কে উত্তর দেয়',
-    autoHint: 'DuoWave বেছে নেওয়া পর্যন্ত তালিকাগুলো বন্ধ থাকে। নিজে বাছতে এটি বন্ধ করুন।',
-    oneForAllHint: 'সব কিছুর জন্য একটি মডেল: স্মার্ট মডেলের ঘরে “দ্রুতের মতো” বাছুন।',
     combo: {
         search: 'মডেল খুঁজুন',
         more: (n: number) => `আরও ${n}`,
@@ -252,15 +248,11 @@ const bn: PartialTranslation<typeof ru> = {
     // «Модель решений» (docs/plans/sense-decision-models.md, stage А8): the row under the fast and the smart one, its
     // window and the decision models in an account's window.
     decider: 'সিদ্ধান্ত মডেল',
-    deciderAbout: 'একটি বাক্য নিয়ে ছোট প্রশ্নের উত্তর দ্রুত দেয়: নিজে উত্তর দেবে, এজেন্টকে দেবে না স্ক্রিনকে। এটি না থাকলে দ্রুত মডেলই তা করে।',
-    deciderNone: 'নেই',
-    deciderNoneSub: 'দ্রুত মডেল সিদ্ধান্ত নেয়',
     deciderRowNone: 'বাক্য নিয়ে ছোট প্রশ্নের সিদ্ধান্ত দ্রুত মডেল নেয়',
     deciderRowAll: 'পরীক্ষা হয়েছে। নিজেই সিদ্ধান্ত নেয়',
     deciderRowSome: 'কিছু প্রশ্নের সিদ্ধান্ত নিজে নেয়, বাকিগুলোর দ্রুত মডেল',
     deciderRowFailed: 'পরীক্ষায় পাশ করেনি। দ্রুত মডেল সিদ্ধান্ত নেয়',
     deciderChecking: 'পরীক্ষা চলছে',
-    deciderChoice: 'কোন মডেল',
     deciderEmpty: 'এখনো কোনো সিদ্ধান্ত মডেল নেই। TypeSafe আর OpenRouter-এ এগুলো পাওয়া যায়। নিজের সার্ভার হলে মডেলের নাম তার অ্যাকাউন্টের উইন্ডোতে লিখুন।',
     deciderCloud: 'ক্লাউডে। বাক্যগুলো এই সার্ভিসে যাবে',
     deciderHome: 'বাড়িতে, বাক্যগুলো বাড়ি থেকে বেরোয় না',

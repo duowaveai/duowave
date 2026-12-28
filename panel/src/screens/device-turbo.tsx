@@ -1,8 +1,9 @@
-// A Turbo's window opened from the hub (docs/plans/one-interface-devices.md, stage D4; boards `DevTurbo` and the first
-// column of `DevSub`). The state line when it sleeps or is away, «Что берёт на себя» as four switches and «Ещё берёт»,
-// «Сам компьютер» (its character's voice model, what stands in when it sleeps, what is plugged into it, its version,
-// the connection and the order among the Turbos), «Опасное». Its own models, voices, keep-awake and update are set on
-// that computer (the note for later, section 3, item 2); RAM and storage are not shown (item 3).
+// A Turbo's window opened from the hub (docs/plans/one-interface-devices.md, stage D4; docs/plans/settings-simple.md).
+// In sight: the state line when it sleeps or is away, «Что берёт на себя» as four switches and «Ещё берёт». In
+// «Дополнительно»: «Сам компьютер» (its character's voice model, what stands in when it sleeps, what is plugged into it,
+// its version, the connection and the order among the Turbos, «Сделать хабом») and «Опасное». Its own models, voices,
+// keep-awake and update are set on that computer (the note for later, section 3, item 2); RAM and storage are not shown
+// (item 3). The home's relay and a phone have three rows each: short windows, no fold.
 
 import { useEffect, useState } from 'preact/hooks';
 
@@ -11,6 +12,7 @@ import type { Ability, BrainView, HelperView, HelpersView, HomeDevice, HomeDevic
 import { ABILITY_ICONS, abilityTitle, applyHelpers, awayTitle, placeTitle, useHelpers } from '../helpers';
 import { formatList, tr } from '../i18n';
 import { Lines } from '../kit/areas/set-home';
+import { More } from '../kit/more';
 import { DangerRow, IconButton, Note, Row, Section, SkeletonRows, State, Tile, Toggle } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
@@ -146,6 +148,15 @@ export function TurboWindow({ device, devices, sub, onClose }: { device: HomeDev
         helper.allowed === false && !device.kept && tr.helpers.blocked(awayTitle(view.away)),
     ].filter((note): note is string => !!note);
     const lines = connectionLines(helper, view);
+    // The hub takes nothing from it though it answers: it is this hub itself, or a Turbo listed twice. Said in sight.
+    const odd = helper.state === 'self' || helper.state === 'twin';
+    const link = (
+        <Row
+            title={t.link}
+            value={helper.state === 'up' ? placeLine(helper.kind, !!helper.link) : <State tone={stateTone(helper)}>{stateWords(helper)}</State>}
+            onClick={() => setOpen('link')}
+        />
+    );
     return (
         <>
             <DevWindow
@@ -171,29 +182,28 @@ export function TurboWindow({ device, devices, sub, onClose }: { device: HomeDev
                         {note}
                     </Note>
                 ))}
+                {odd && <Section group>{link}</Section>}
                 <DevSection title={t.takes}>
                     <TakesRows helper={helper} settable={settable} busy={change.busy} onGive={give} onMore={() => setOpen('more')} />
                 </DevSection>
                 {change.error && <Note tone="danger">{change.error}</Note>}
-                <DevSection title={t.ownComputer}>
-                    {can('station.view') && <Row title={t.models} onClick={() => setOpen('models')} />}
-                    {can('connectors.view') && <Row title={t.ifSleeps} value={backup ?? undefined} onClick={() => setOpen('fall')} />}
-                    <Row title={t.plugged} onClick={() => setOpen('plugged')} />
-                    {helper.version && <Row title={t.version} value={`DuoWave ${helper.version}`} onClick={() => setOpen('version')} />}
-                    <Row
-                        title={t.link}
-                        value={helper.state === 'up' ? placeLine(helper.kind, !!helper.link) : <State tone={stateTone(helper)}>{stateWords(helper)}</State>}
-                        onClick={() => setOpen('link')}
-                    />
-                    <TurboHubRow helper={helper} />
-                </DevSection>
-                {settable && (
-                    <DevDanger>
-                        <DangerRow disabled={change.busy} onClick={() => void remove()}>
-                            {t.removeFromHome}
-                        </DangerRow>
-                    </DevDanger>
-                )}
+                <More id="turbo" inside={t.foldTurbo} open={!!sub}>
+                    <DevSection title={t.ownComputer}>
+                        {can('station.view') && <Row title={t.models} onClick={() => setOpen('models')} />}
+                        {can('connectors.view') && <Row title={t.ifSleeps} value={backup ?? undefined} onClick={() => setOpen('fall')} />}
+                        <Row title={t.plugged} onClick={() => setOpen('plugged')} />
+                        {helper.version && <Row title={t.version} value={`DuoWave ${helper.version}`} onClick={() => setOpen('version')} />}
+                        {!odd && link}
+                        <TurboHubRow helper={helper} />
+                    </DevSection>
+                    {settable && (
+                        <DevDanger>
+                            <DangerRow disabled={change.busy} onClick={() => void remove()}>
+                                {t.removeFromHome}
+                            </DangerRow>
+                        </DevDanger>
+                    )}
+                </More>
             </DevWindow>
             {open === 'more' && <WithoutSheet helper={helper} onClose={() => setOpen(null)} />}
             {open === 'models' && (

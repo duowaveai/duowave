@@ -1,6 +1,6 @@
-// «Модель» (docs/plans/one-interface.md, stage 6; board `SetModel`): who thinks over the answers. AI accounts — the
-// services with their keys and sign-ins, a model found on this computer, «Добавить»; which model answers — the fast
-// one, the smart one, the backup and how long Claude thinks; where it runs now; the spend; a question to the model and
+// «Мышление» (docs/plans/settings-simple.md): who thinks over the answers. In sight: who answers and who decides fast, both
+// in one window; the AI accounts, the services with their keys and sign-ins, a model found on this computer, «Добавить»; the
+// spend. In «Дополнительно»: the backup, how long Claude thinks, «Чутьё», where it runs now, a question to the model and
 // what it knows now. Every account and every choice opens its window. Keys never come to the panel, only their tail.
 
 import type { ComponentChildren } from 'preact';
@@ -11,12 +11,12 @@ import { BRANDS, type BrandId } from '../brand-icons';
 import { placeIcon, placeTitle, useHelpers } from '../helpers';
 import { useHomeDevices, useOwnHealth, useThisDevice } from '../home-devices';
 import { formatNumber, locale, tr } from '../i18n';
-import { useFineMode } from '../shell/dev';
 import { modelName } from './model-name';
 import { type ComboGroup, type ComboOption, ModelCombo } from './model-combo';
 import { inviteCode } from '../invite-code';
-import { KChat, KCheck, KClock, KDevices, KInfo, KKey, KPlus, KShield, type KIcon } from '../kit/icons';
-import { Button, Chip, ChipButton, Chips, DangerRow, Field, Input, Note, Progress, Row, RowGroup, Section, SkeletonRows, State, StatusDot, Tile, Toggle, type Tone } from '../kit/parts';
+import { KBulb, KChat, KCheck, KClock, KDevices, KInfo, KKey, KPlus, KShield, type KIcon } from '../kit/icons';
+import { More } from '../kit/more';
+import { Button, Chip, ChipButton, Chips, DangerRow, Field, Input, Note, Progress, Row, RowGroup, Section, SkeletonRows, State, StatusDot, Tile, type Tone } from '../kit/parts';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
 import { useWhereChoice } from './where-choice';
@@ -47,7 +47,7 @@ function SaidNote({ said }: { said?: Said }) {
     return null;
 }
 
-// The board draws these two and the kit has not: the fast model (a bolt) and the smart one (a spark).
+// The board draws it and the kit has not: who answers (a spark).
 const lineIcon =
     (d: string): KIcon =>
     ({ size = 18, class: cls }) => (
@@ -55,7 +55,6 @@ const lineIcon =
             <path d={d} />
         </svg>
     );
-const KBolt = lineIcon('M13 3L5 13h6l-1 8 8-10h-6l1-8z');
 const KSpark = lineIcon('M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8L12 4z');
 /** A fork in the road: the decision model says which way a phrase goes. */
 const KFork = lineIcon('M12 21v-7M12 14L6 8V3M12 14l6-6V3');
@@ -113,9 +112,9 @@ function modelsOf(provider: ProviderView, presets: ProviderPreset[]): string[] {
 
 /**
  * The line under a model in a list (owner 19.12, variant Б): fast or smart as its service advises, where it thinks
- * (at home it is free and needs no internet), and in the fine settings its id as the service names it.
+ * (at home it is free and needs no internet), and its id as the service names it.
  */
-function modelHint(provider: ProviderView, model: string, presets: ProviderPreset[], fine: boolean): string {
+function modelHint(provider: ProviderView, model: string, presets: ProviderPreset[]): string {
     const t = tr.brain;
     const preset = presets.find((entry) => entry.id === provider.preset);
     const suggested = advisedOf(provider, preset);
@@ -124,7 +123,7 @@ function modelHint(provider: ProviderView, model: string, presets: ProviderPrese
     const parts = [
         ...(suggested?.fast === model ? [t.hintFast] : suggested?.smart === model ? [t.hintSmart] : provider.preset === 'claude' && cheaper === model ? [t.hintCheaper] : []),
         home ? t.hintHome : t.hintCloud,
-        ...(fine && modelName(model) !== model ? [model] : []),
+        ...(modelName(model) !== model ? [model] : []),
     ];
     const line = parts.join(' · ');
     return line.charAt(0).toLocaleUpperCase() + line.slice(1);
@@ -295,7 +294,7 @@ interface Opt {
  * the smart one; for the backup the items without a model from blankBackups and the launch settings' model. Then every
  * provider's models; a chosen model missing from its provider's list comes first.
  */
-function optionsOf(view: BrainView, profile: 'fast' | 'smart' | 'backup', fine = false): { blank: Opt[]; groups: Array<{ id: string; title: string; options: Opt[] }> } {
+function optionsOf(view: BrainView, profile: 'fast' | 'smart' | 'backup'): { blank: Opt[]; groups: Array<{ id: string; title: string; options: Opt[] }> } {
     const t = tr.brain;
     const { providers, presets, choice, env } = view;
     const backup = choice.backup ?? null;
@@ -327,7 +326,7 @@ function optionsOf(view: BrainView, profile: 'fast' | 'smart' | 'backup', fine =
             return {
                 id: provider.id,
                 title: provider.title,
-                options: [...extra, ...models].map((model) => ({ value: pickValue({ provider: provider.id, model }), title: modelName(model), sub: modelHint(provider, model, presets, fine) })),
+                options: [...extra, ...models].map((model) => ({ value: pickValue({ provider: provider.id, model }), title: modelName(model), sub: modelHint(provider, model, presets) })),
             };
         })
         .filter((group) => group.options.length > 0);
@@ -445,17 +444,11 @@ function Steps({ children }: { children: ComponentChildren }) {
     return <div class="k-set-main-steps">{children}</div>;
 }
 
-/**
- * The page «Модель» without its title: the accounts, the models, where it runs, the spend (`spend`, a section the page
- * gives) and «Проверить». `first` — the first steps' «Кто думает»: without «Проверить».
- */
-/**
- * `part` (docs/plans/simpler-hub.md, stage 5): `main` is «Мышление» without the models by role, `roles` only them (the
- * page «Модели по ролям» under «Тонкие настройки»); `all` both, as the first steps and a Turbo's window show it.
- */
-export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; first?: boolean } = {}) {
+/** «Мышление» without its title. `spend` — the row of the spend, a section the page gives. */
+export function BrainTab({ spend }: { spend?: ComponentChildren } = {}) {
     const panel = usePanel();
     const t = tr.brain;
+    const w = tr.setPages;
     const [view, setView] = useState<BrainView | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [notes, setNotes] = useState<Record<string, Said>>({});
@@ -463,7 +456,7 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
     /** What the person picked in a list, while its answer is on its way (`apply`). */
     const [picked, setPicked] = useState<Record<string, string | undefined>>({});
     /** The one window open now (one at a time): an account, a choice, «Добавить», a question, what the AI knows. */
-    const [open, setOpen] = useState<{ kind: 'provider'; id: string } | { kind: 'one' | 'fast' | 'smart' | 'backup' | 'effort' | 'decider' | 'add' | 'ask' | 'now'; from?: 'one' } | null>(null);
+    const [open, setOpen] = useState<{ kind: 'provider'; id: string } | { kind: 'one' | 'backup' | 'effort' | 'add' | 'ask' | 'now' } | null>(null);
     /** The decision model of «Чутьё» (docs/plans/sense-decision-models.md, stage А8): the model, its checks by question. */
     const [decider, setDecider] = useState<DeciderView | null>(null);
     /** A decision model's name as typed in an account's window, until it is added. */
@@ -482,7 +475,6 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
     const [found, setFound] = useState<LocalBrainView[]>([]);
     const mayManage = can('connectors.manage');
     const mayChoose = can('models.manage');
-    const fine = useFineMode();
     const where = useWhereThinks();
     // «Где работает» as a choice (stage 10, item 6): with more than this computer to think, a window to pick the device.
     const thinksWhere = useWhereChoice('model');
@@ -535,12 +527,6 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
         setKeyDraft(null);
         setNotes((all) => ({ accounts: all.accounts }));
     };
-    /** The fast or the smart one's window opened from «Модель» goes back there. */
-    const backToOne = () => {
-        setOpen({ kind: 'one' });
-        setNotes((all) => ({ accounts: all.accounts }));
-    };
-
     /**
      * A choice to the gateway. `value` — what the person picked in the list: it stays shown while the answer is on its
      * way, instead of the old choice coming back until then.
@@ -1108,83 +1094,140 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
         );
     };
 
-    // «Модель» (owner 19.12, sketch variant Б): «Выбирает DuoWave» as a switch, then the fast and the smart one as two
-    // rows, each with its model in a drop-down list; «Как быстрая» in the smart one's list is one model for all. The
-    // backup's row under them: everything about who thinks in one window, the lists shut until wanted.
+    // «Кто думает»: one window for both questions. Who answers: DuoWave chooses, or one model always; who decides fast: a
+    // decision model or the fast one. The fast and the smart model apart, and what the decision model decides, are in its fold.
     const one = oneWords(view);
     const auto = one.picked === 'auto';
+    const split = one.picked === 'split';
     const fastList = comboOf(view, 'fast');
     const smartList = comboOf(view, 'smart');
     const autoModel = auto && choice.fast ? modelName(choice.fast.model) : null;
+    const canAuto = choice.autoFast !== undefined;
+    // «Модель решений» (docs/plans/sense-decision-models.md, stage А8): those of the connected accounts.
+    const deciding = providers.filter((provider) => (provider.decisionModels ?? []).length > 0);
+    const decidesBy = decider?.model ?? null;
     const oneWindow = (
-        <Sheet title={t.oneTitle} about={t.modelAbout} onClose={close}>
-            <RowGroup>
-                <Row
-                    title={t.optAuto}
-                    sub={autoModel ? `${t.optAutoNow(autoModel)}. ${t.optAutoSub}.` : `${t.optAutoSub}.`}
-                    end={
-                        <Toggle
-                            checked={auto}
-                            label={t.optAuto}
-                            disabled={!mayChoose || !!busy.fast}
-                            busy={!!busy.fast}
-                            onChange={(on) =>
-                                void (on
-                                    ? apply('fast', { fast: 'auto', smart: 'auto' }, 'auto')
-                                    : apply('fast', { fast: choice.fast ?? null, smart: choice.smart ?? null }))
-                            }
-                        />
-                    }
-                />
-            </RowGroup>
+        <Sheet title={w.whoThinks} about={w.whoThinksWindow} icon={<KSpark size={20} />} onClose={close}>
             <Section title={t.whoAnswers}>
-                <div class={`k-group bm-picks${auto ? ' is-dim' : ''}`}>
-                    <div class="bm-pick">
-                        <span class="bm-pick-t">
-                            <b>{t.fast}</b>
-                            <span>{t.fastAbout}</span>
-                        </span>
-                        <ModelCombo
-                            label={t.fastTitle}
-                            value={shown('fast', choice.fast ? pickValue(choice.fast) : '')}
-                            blank={fastList.blank}
-                            groups={fastList.groups}
-                            disabled={!mayChoose || auto || !!busy.fast}
-                            onPick={(value) => void choose('fast', parsePick(value), value)}
+                <Options label={t.whoAnswers}>
+                    {canAuto && (
+                        <OptionRow
+                            checked={auto}
+                            title={t.optAuto}
+                            sub={autoModel ? `${t.optAutoNow(autoModel)}. ${w.autoSub}` : w.autoSub}
+                            disabled={!mayChoose || !!busy.fast}
+                            onPick={() => void apply('fast', { fast: 'auto', smart: 'auto' }, 'auto')}
                         />
-                    </div>
-                    <div class="bm-pick">
-                        <span class="bm-pick-t">
-                            <b>{t.smart}</b>
-                            <span>{!choice.fast && !auto ? t.smartNeedsFast : t.smartAbout}</span>
-                        </span>
-                        <ModelCombo
-                            label={t.smartTitle}
-                            value={shown('smart', choice.smart ? pickValue(choice.smart) : '')}
-                            blank={smartList.blank}
-                            groups={smartList.groups}
-                            disabled={!mayChoose || auto || !!busy.smart || !choice.fast}
-                            onPick={(value) => void choose('smart', parsePick(value), value)}
-                        />
-                    </div>
-                </div>
-                <p class="k-small bm-hint">{auto ? t.autoHint : t.oneForAllHint}</p>
+                    )}
+                    <OptionRow
+                        checked={!auto && !split && !!choice.fast}
+                        title={w.oneAlways}
+                        sub={w.oneAlwaysSub}
+                        disabled={!mayChoose || !!busy.fast || (!choice.fast && fastList.groups.length === 0)}
+                        onPick={() => {
+                            const first = choice.fast ?? parsePick(fastList.groups[0]?.options[0]?.value ?? '');
+                            if (first) void apply('fast', { fast: first, smart: null });
+                        }}
+                    />
+                    {split && <OptionRow checked title={w.twoModels} sub={`${t.fast}: ${pickWords(view, 'fast')}. ${t.smart}: ${pickWords(view, 'smart')}.`} onPick={() => undefined} />}
+                </Options>
+                {!auto && !split && (
+                    <ModelCombo
+                        label={w.oneAlways}
+                        value={shown('fast', choice.fast ? pickValue(choice.fast) : '')}
+                        blank={fastList.blank}
+                        groups={fastList.groups}
+                        disabled={!mayChoose || !!busy.fast}
+                        onPick={(value) => void choose('fast', parsePick(value), value)}
+                    />
+                )}
             </Section>
-            <RowGroup>
-                <Row
-                    compact
-                    icon={
-                        <Tile>
-                            <KShield size={16} />
-                        </Tile>
-                    }
-                    title={t.backup}
-                    sub={t.backupSub}
-                    value={<span class="k-set-main-clip">{backupWords(choice)}</span>}
-                    onClick={mayChoose || can('connectors.view') ? () => setOpen({ kind: 'backup', from: 'one' }) : undefined}
-                />
-            </RowGroup>
+            <Section title={w.whoDecides}>
+                <p class="k-sub">{w.whoDecidesAbout}</p>
+                <Options label={w.whoDecides}>
+                    {deciding.flatMap((provider) =>
+                        (provider.decisionModels ?? []).map((model) => (
+                            <OptionRow
+                                key={`${provider.id}:${model}`}
+                                checked={decidesBy?.provider === provider.id && decidesBy.model === model}
+                                title={model}
+                                sub={`${provider.title} · ${provider.cloud ? t.deciderCloud : t.deciderHome}`}
+                                disabled={!mayChoose || busy.decider}
+                                onPick={() => void chooseDecider({ provider: provider.id, model })}
+                            />
+                        )),
+                    )}
+                    <OptionRow checked={!decidesBy} title={t.fastTitle} sub={w.fastDecidesSub} disabled={!mayChoose || busy.decider} onPick={() => void chooseDecider(null)} />
+                </Options>
+                {decidesBy && <p class="k-small">{deciderRowWords(decider)}</p>}
+                {deciding.length === 0 && <Note>{t.deciderEmpty}</Note>}
+                <SaidNote said={notes.decider} />
+            </Section>
             <SaidNote said={notes.choice} />
+            <More id="who-thinks" inside={w.moreWho} open={split}>
+                <Section title={w.apart}>
+                    <div class={`k-group bm-picks${auto ? ' is-dim' : ''}`}>
+                        <div class="bm-pick">
+                            <span class="bm-pick-t">
+                                <b>{t.fast}</b>
+                                <span>{t.fastAbout}</span>
+                            </span>
+                            <ModelCombo
+                                label={t.fastTitle}
+                                value={shown('fast', choice.fast ? pickValue(choice.fast) : '')}
+                                blank={fastList.blank}
+                                groups={fastList.groups}
+                                disabled={!mayChoose || auto || !!busy.fast}
+                                onPick={(value) => void choose('fast', parsePick(value), value)}
+                            />
+                        </div>
+                        <div class="bm-pick">
+                            <span class="bm-pick-t">
+                                <b>{t.smart}</b>
+                                <span>{!choice.fast && !auto ? t.smartNeedsFast : t.smartAbout}</span>
+                            </span>
+                            <ModelCombo
+                                label={t.smartTitle}
+                                value={shown('smart', choice.smart ? pickValue(choice.smart) : '')}
+                                blank={smartList.blank}
+                                groups={smartList.groups}
+                                disabled={!mayChoose || auto || !!busy.smart || !choice.fast}
+                                onPick={(value) => void choose('smart', parsePick(value), value)}
+                            />
+                        </div>
+                    </div>
+                    {auto && (
+                        <div class="k-set-main-links">
+                            <Button disabled={!mayChoose || !!busy.fast} onClick={() => void apply('fast', { fast: choice.fast ?? null, smart: choice.smart ?? null })}>
+                                {w.chooseMyself}
+                            </Button>
+                        </div>
+                    )}
+                </Section>
+                {decider?.model && (
+                    <Section title={t.deciderChecks}>
+                        <RowGroup>
+                            {decider.kinds.map((kind) => (
+                                <Row
+                                    key={kind.kind}
+                                    compact
+                                    title={t.deciderKinds[kind.kind] ?? kind.kind}
+                                    sub={deciderKindWords(kind, decider.checking)}
+                                    value={kind.mode === 'on' ? <StatusDot tone="ok" /> : undefined}
+                                />
+                            ))}
+                        </RowGroup>
+                        <p class="k-small">{t.deciderChecksSub}</p>
+                        {mayChoose && (
+                            <div class="k-set-main-links">
+                                <Button busy={busy.deciderCheck || decider.checking} disabled={busy.deciderCheck || decider.checking} onClick={() => void checkDecider()}>
+                                    {t.deciderCheckAgain}
+                                </Button>
+                            </div>
+                        )}
+                    </Section>
+                )}
+            </More>
         </Sheet>
     );
 
@@ -1206,142 +1249,26 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
         </Sheet>
     );
 
-    // «Модель решений» (stage А8): the decision models of the connected accounts and «Нет»; under the choice, what the
-    // chosen one decides now, question by question, as its checks said.
-    const deciding = providers.filter((provider) => (provider.decisionModels ?? []).length > 0);
-    const decidesBy = decider?.model ?? null;
-    const deciderWindow = (
-        <Sheet title={t.decider} about={t.deciderAbout} onClose={close}>
-            <Options label={t.deciderChoice}>
-                <OptionRow checked={!decidesBy} title={t.deciderNone} sub={t.deciderNoneSub} disabled={!mayChoose || busy.decider} onPick={() => void chooseDecider(null)} />
-                {deciding.flatMap((provider) =>
-                    (provider.decisionModels ?? []).map((model) => (
-                        <OptionRow
-                            key={`${provider.id}:${model}`}
-                            checked={decidesBy?.provider === provider.id && decidesBy.model === model}
-                            title={model}
-                            sub={`${provider.title} · ${provider.cloud ? t.deciderCloud : t.deciderHome}`}
-                            disabled={!mayChoose || busy.decider}
-                            onPick={() => void chooseDecider({ provider: provider.id, model })}
-                        />
-                    )),
-                )}
-            </Options>
-            {deciding.length === 0 && <Note>{t.deciderEmpty}</Note>}
-            {decider?.model && (
-                <Section title={t.deciderChecks}>
-                    <RowGroup>
-                        {decider.kinds.map((kind) => (
-                            <Row
-                                key={kind.kind}
-                                compact
-                                title={t.deciderKinds[kind.kind] ?? kind.kind}
-                                sub={deciderKindWords(kind, decider.checking)}
-                                value={kind.mode === 'on' ? <StatusDot tone="ok" /> : undefined}
-                            />
-                        ))}
-                    </RowGroup>
-                    <p class="k-small">{t.deciderChecksSub}</p>
-                    {mayChoose && (
-                        <div class="k-set-main-links">
-                            <Button busy={busy.deciderCheck || decider.checking} disabled={busy.deciderCheck || decider.checking} onClick={() => void checkDecider()}>
-                                {t.deciderCheckAgain}
-                            </Button>
-                        </div>
-                    )}
-                </Section>
-            )}
-            <SaidNote said={notes.decider} />
-        </Sheet>
-    );
-
     const openProvider = open?.kind === 'provider' ? providers.find((provider) => provider.id === open.id) : undefined;
 
     return (
         <>
-            <div class="k-set-main-picks">
-                <Section title={t.which} group>
-                    {fine ? (
-                        <>
-                            <Row
-                                compact
-                                icon={
-                                    <Tile>
-                                        <KBolt size={16} />
-                                    </Tile>
-                                }
-                                title={t.fast}
-                                value={<span class="k-set-main-clip">{pickWords(view, 'fast')}</span>}
-                                onClick={mayChoose ? () => setOpen({ kind: 'one' }) : undefined}
-                            />
-                            <Row
-                                compact
-                                icon={
-                                    <Tile>
-                                        <KSpark size={16} />
-                                    </Tile>
-                                }
-                                title={t.smart}
-                                sub={!choice.fast && !env.usable ? t.smartNeedsFast : undefined}
-                                value={<span class="k-set-main-clip">{pickWords(view, 'smart')}</span>}
-                                onClick={mayChoose && choice.fast ? () => setOpen({ kind: 'one' }) : undefined}
-                            />
-                        </>
-                    ) : (
-                        <Row
-                            icon={
-                                <Tile>
-                                    <KSpark size={16} />
-                                </Tile>
-                            }
-                            title={t.one}
-                            sub={one.sub}
-                            value={<span class="k-set-main-clip">{one.value}</span>}
-                            onClick={mayChoose ? () => setOpen({ kind: 'one' }) : undefined}
-                        />
-                    )}
-                    {/* «Модель решений»: shown once an account has such models or one is chosen, and always in the fine
-                        settings, where its window says which accounts have them. */}
-                    {(fine || deciding.length > 0 || decidesBy) && (
-                        <Row
-                            icon={
-                                <Tile>
-                                    <KFork size={16} />
-                                </Tile>
-                            }
-                            title={t.decider}
-                            sub={deciderRowWords(decider)}
-                            value={<span class="k-set-main-clip">{decidesBy ? decidesBy.model : t.deciderNone}</span>}
-                            onClick={mayChoose || can('connectors.view') ? () => setOpen({ kind: 'decider' }) : undefined}
-                        />
-                    )}
-                    <Row
-                        icon={
-                            <Tile>
-                                <KShield size={16} />
-                            </Tile>
-                        }
-                        title={t.backup}
-                        sub={t.backupSub}
-                        value={<span class="k-set-main-clip">{backupWords(choice)}</span>}
-                        onClick={mayChoose || can('connectors.view') ? () => setOpen({ kind: 'backup' }) : undefined}
-                    />
-                    {/* Only Claude thinks before its first word: the step shows while a Claude model answers (fine settings). */}
-                    {fine && anthropic && (
-                        <Row
-                            icon={
-                                <Tile>
-                                    <KClock size={16} />
-                                </Tile>
-                            }
-                            title={t.depth}
-                            sub={t.depthSub}
-                            value={effortName}
-                            onClick={mayChoose ? () => setOpen({ kind: 'effort' }) : undefined}
-                        />
-                    )}
-                </Section>
-            </div>
+            <Section label={t.which} group>
+                <Row
+                    icon={<Tile><KSpark size={16} /></Tile>}
+                    title={w.whoThinks}
+                    sub={w.whoThinksSub}
+                    value={<span class="k-set-main-clip">{auto ? t.optAuto : one.value}</span>}
+                    onClick={mayChoose || can('connectors.view') ? () => setOpen({ kind: 'one' }) : undefined}
+                />
+                <Row
+                    icon={<Tile><KFork size={16} /></Tile>}
+                    title={w.whoDecides}
+                    sub={w.whoDecidesSub}
+                    value={<span class="k-set-main-clip">{decidesBy ? decidesBy.model : t.fastTitle}</span>}
+                    onClick={mayChoose || can('connectors.view') ? () => setOpen({ kind: 'one' }) : undefined}
+                />
+            </Section>
             {!mayChoose && <Note>{t.adminChooses}</Note>}
 
             <Section title={t.accounts}>
@@ -1404,65 +1331,55 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
                 <SaidNote said={notes.accounts} />
             </Section>
 
-            {!mayChoose && <Note>{t.adminChooses}</Note>}
-
-            {where && (
-                <div class="k-set-main-picks">
-                    <Section title={t.where} group>
-                        <Row
-                            icon={
-                                <Tile>
-                                    <KDevices size={16} />
-                                </Tile>
-                            }
-                            title={where.title}
-                            sub={where.sub}
-                            value={where.tone ? <State tone={where.tone}>{tr.brain.notChosen}</State> : where.value && <span class="k-set-main-clip">{where.value}</span>}
-                            onClick={thinksWhere.offered ? thinksWhere.open : where.device ? () => panel.go('settings', 'devices', where.device) : undefined}
-                        />
-                    </Section>
-                    {thinksWhere.window}
-                </div>
-            )}
-
             {/* «Расход» (docs/plans/router-and-works.md, stage 6б): what the models cost, next to where they are chosen. */}
             {spend}
 
-            {!first && (canAsk || canKnow) && (
-                <Section title={t.tryTitle} group>
-                    {canAsk && (
+            <More id="thinking" inside={w.moreThinking}>
+                <Section title={w.modelsTitle} group>
+                    <Row
+                        icon={<Tile><KShield size={16} /></Tile>}
+                        title={t.backupTitle}
+                        sub={t.backupSub}
+                        value={<span class="k-set-main-clip">{backupWords(choice)}</span>}
+                        onClick={mayChoose || can('connectors.view') ? () => setOpen({ kind: 'backup' }) : undefined}
+                    />
+                    {/* Only Claude thinks before its first word: the step shows while a Claude model answers. */}
+                    {anthropic && (
                         <Row
-                            icon={
-                                <Tile>
-                                    <KChat size={16} />
-                                </Tile>
-                            }
-                            title={t.askTitle}
-                            sub={t.askSub}
-                            onClick={() => setOpen({ kind: 'ask' })}
+                            icon={<Tile><KClock size={16} /></Tile>}
+                            title={t.depth}
+                            sub={t.depthSub}
+                            value={effortName}
+                            onClick={mayChoose ? () => setOpen({ kind: 'effort' }) : undefined}
                         />
                     )}
-                    {canKnow && (
-                        <Row
-                            icon={
-                                <Tile>
-                                    <KInfo size={16} />
-                                </Tile>
-                            }
-                            title={t.nowTitle}
-                            sub={t.nowSub}
-                            onClick={() => setOpen({ kind: 'now' })}
-                        />
+                    {can('journal.view') && (
+                        <Row icon={<Tile><KBulb size={16} /></Tile>} title={tr.hub.senseRow} sub={tr.one.pages.sense.lead} onClick={() => panel.go('settings', 'sense')} />
                     )}
                 </Section>
-            )}
+                {(where || canAsk || canKnow) && (
+                    <Section title={w.whereAndHow} group>
+                        {where && (
+                            <Row
+                                icon={<Tile><KDevices size={16} /></Tile>}
+                                title={w.whereThinks}
+                                sub={`${where.title}. ${where.sub}`}
+                                value={where.tone ? <State tone={where.tone}>{tr.brain.notChosen}</State> : where.value && <span class="k-set-main-clip">{where.value}</span>}
+                                onClick={thinksWhere.offered ? thinksWhere.open : where.device ? () => panel.go('settings', 'devices', where.device) : undefined}
+                            />
+                        )}
+                        {canAsk && <Row icon={<Tile><KChat size={16} /></Tile>} title={t.askTitle} sub={t.askSub} onClick={() => setOpen({ kind: 'ask' })} />}
+                        {canKnow && <Row icon={<Tile><KInfo size={16} /></Tile>} title={t.nowTitle} sub={t.nowSub} onClick={() => setOpen({ kind: 'now' })} />}
+                    </Section>
+                )}
+            </More>
+            {thinksWhere.window}
 
             {openProvider && providerWindow(openProvider)}
             {open?.kind === 'one' && oneWindow}
             {open?.kind === 'effort' && effortWindow}
-            {open?.kind === 'decider' && deciderWindow}
             {open?.kind === 'backup' && (
-                <Sheet title={t.backupTitle} about={t.backupAbout} onClose={open.from ? backToOne : close}>
+                <Sheet title={t.backupTitle} about={t.backupAbout} onClose={close}>
                     <BackupPicker view={view} onView={setView} />
                 </Sheet>
             )}

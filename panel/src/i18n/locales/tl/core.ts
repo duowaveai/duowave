@@ -206,7 +206,7 @@ const tl: PartialTranslation<typeof ru> = {
     hopAliceAnswers: 'Sinasagot ng Speaker ang tanong',
     whoDash: '—',
     whyNothingToAnswer: 'walang sasagot',
-    noteChooseBrain: 'Walang napiling AI: pumili sa “Mga Setting” → “Model”.',
+    noteChooseBrain: 'Walang napiling AI: pumili sa “Mga Setting” → “Pag-iisip”.',
     whoAliceVoice: 'Boses ng Speaker',
     whyAliceVoice: 'sa iyo ang text, binibigkas ito ng cloud ng Speaker',
     hopStationVoice: 'Tunog ang sagot sa sarili mong Boses mula sa Speaker',

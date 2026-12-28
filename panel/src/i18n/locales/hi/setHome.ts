@@ -198,7 +198,7 @@ const hi: PartialTranslation<typeof ru> = {
     stepInstallButton: 'कैसे इंस्टॉल करें',
     stepCode: 'वहाँ यह कोड डालें',
     stepCodeUntil: (time: string) => `कोड ${time} तक चलेगा`,
-    stepCodeWait: 'दूसरे कंप्यूटर पर DuoWave खोलें और «मेरे पास स्पीकर या DuoWave घर है» चुनें। इसका कोड यहाँ दिखेगा।',
+    stepCodeWait: 'दूसरे कंप्यूटर पर DuoWave खोलें और “DuoWave हब पहले से है?” → “कनेक्ट करें” चुनें। इसका कोड यहाँ दिखेगा।',
     stepCodeFrom: (name: string) => `«${name}» जुड़ना चाहता है`,
     stepChoose: 'चुनें कि वह क्या संभालता है',
     stepChooseSub: 'इसे बाद में डिवाइस के पेज पर बदला जा सकता है',

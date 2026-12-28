@@ -16,7 +16,7 @@ use crate::core::requests::{Place, RequestHandle, RequestKind, RequestPhase, Req
 use crate::dialog::{DialogContext, TalkKey};
 use crate::door::{Expects, Failure, Kind, Outcome, Phrase, WaitWhy};
 use crate::talk::reader::{Act, Read, Verdict};
-use crate::talk::{Brain, Parts, TalkEvent, Turn, Via, Why, NO_MODEL};
+use crate::talk::{Brain, Parts, TalkEvent, Turn, Via, Why};
 
 use super::card;
 use super::out::{ask_and_end, work_of, Ended, Out};
@@ -121,9 +121,10 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
     let device = turn.origin.device.clone();
     if !parts.dialog.enabled() {
         // No model: its words, then the end, as the talk layer refuses.
-        out.say(NO_MODEL);
-        out.end_said(Outcome::Failed, Some(Failure::NoModel), String::new(), Some(NO_MODEL.to_string()));
-        return Ended { outcome: Outcome::Failed, said: String::new(), work: None, error: Some(NO_MODEL.into()) };
+        let words = crate::tr!(plugins::no_model_chosen);
+        out.say(&words);
+        out.end_said(Outcome::Failed, Some(Failure::NoModel), String::new(), Some(words.clone()));
+        return Ended { outcome: Outcome::Failed, said: String::new(), work: None, error: Some(words) };
     }
     let key = super::agent::history_key(parts.talk.key_of(turn, principal), agent, settings);
     // As the model reads it and the short memory keeps it: with the result it points at.

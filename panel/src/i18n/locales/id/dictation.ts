@@ -10,8 +10,6 @@ const id: PartialTranslation<typeof ru> = {
     reading: 'Membaca pengaturan dikte',
     notHere: 'Dikte bekerja di aplikasi DuoWave di komputer ini.',
 
-    onTitle: 'Dikte di program apa pun',
-    onText: 'Tahan tombolnya dan bicaralah: teks masuk ke tempat kursor berada.',
 
     trustTitle: 'Izinkan DuoWave menyisipkan teks',
     trustText: 'macOS meminta izin Aksesibilitas. Tanpa izin itu teks tetap di clipboard, bukan di kolom.',
@@ -48,7 +46,6 @@ const id: PartialTranslation<typeof ru> = {
     sideAltSub: 'Mudah ditahan dengan ibu jari.',
     sideFnSub: 'Tombol fn atau 🌐 di pojok kiri bawah.',
 
-    hearingSection: 'Pengenalan',
     languageTitle: 'Bahasa',
     languageSub: 'Bahasa yang Anda diktekan.',
     languageHome: (name: string) => `Sama seperti di rumah (${name})`,
@@ -65,7 +62,6 @@ const id: PartialTranslation<typeof ru> = {
     whyNotReady: 'Model pengenalan masih diunduh atau dimuat.',
     whyNoCloud: 'Cloud untuk pengenalan belum diatur.',
     setUpCloud: 'Atur cloud',
-    openHearing: 'Buka “Bicara dan pendengaran”',
     neverFallsBack: 'Jika pilihan itu tidak mendengar, dikte memberitahunya dan tidak pernah pindah ke cloud sendiri.',
 
     micTitle: 'Mikrofon',
@@ -77,19 +73,17 @@ const id: PartialTranslation<typeof ru> = {
     micMissing: 'Mikrofon yang dipilih tidak ada sekarang: yang otomatis yang mendengarkan.',
     micNone: 'Tidak ada mikrofon yang ditemukan.',
 
-    soundsSection: 'Suara',
     sounds: 'Suara dikte',
     soundsSub: 'Marimba singkat saat mikrofon terbuka dan tertutup.',
     soundVolume: 'Volume',
     soundVolumeOf: (percent: number) => `${percent}%`,
-    soundOutput: 'Diputar di',
+    soundOutput: 'Tempat memutar bunyi',
     soundOutputSystem: 'Sama seperti sistem',
     soundOutputMissing: 'Perangkat yang dipilih tidak ada sekarang. Suara diputar di tempat yang ditentukan sistem.',
     mute: 'Bisukan komputer',
     muteSub:
         'Selama mikrofon terbuka, musik dan video senyap. Lalu suaranya kembali. Suara yang Anda bisukan sendiri dibiarkan apa adanya.',
 
-    optionsSection: 'Cara kerja',
     pill: 'Tampilkan pil',
     pillSub: 'Bilah kecil di bagian atas layar menunjukkan bahwa DuoWave mendengarkan dan ke mana teksnya pergi.',
     commands: 'Perintah suara',
@@ -98,7 +92,6 @@ const id: PartialTranslation<typeof ru> = {
     typingSub: 'Untuk program yang tidak menerima tempel: teks diketik huruf demi huruf. Ini lebih lambat.',
 
     trySection: 'Coba',
-    tryRow: 'Coba dengan suara Anda sendiri',
     tryRowSub: 'Teksnya tidak ke mana-mana. Anda melihat seberapa cepat teksnya dikenali.',
     tryWindow: 'Coba dikte',
     tryHow: (key: string) => `Tahan ${key} dan bacalah sebuah frasa. Atau tekan “Bicara”.`,

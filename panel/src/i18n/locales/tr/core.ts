@@ -206,7 +206,7 @@ const tr: PartialTranslation<typeof ru> = {
     hopAliceAnswers: 'Soruya hoparlör cevap veriyor',
     whoDash: '—',
     whyNothingToAnswer: 'cevap verecek bir şey yok',
-    noteChooseBrain: 'Yapay zekâ seçilmemiş: “Ayarlar” → “Model” bölümünden birini seçin.',
+    noteChooseBrain: 'Yapay zekâ seçilmedi: “Ayarlar” → “Düşünme” bölümünde birini seçin.',
     whoAliceVoice: 'Hoparlörün sesi',
     whyAliceVoice: 'metin sizin, hoparlörün bulutu seslendiriyor',
     hopStationVoice: 'Cevap kendi sesinizle hoparlörden geliyor',

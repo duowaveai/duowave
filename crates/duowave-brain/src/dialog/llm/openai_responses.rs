@@ -31,9 +31,18 @@ pub const NAMESPACE: &str = "duowave";
 const NO_INSTRUCTIONS: &str = "Answer the message.";
 
 /// Said when the plan's limit is reached.
-pub const LIMIT_PHRASE: &str = "Лимит подписки ChatGPT исчерпан. Выберите в пульте другую модель или подождите.";
+fn limit_phrase() -> String {
+    format!(
+        "{} {}",
+        crate::tr!(services::title_subscription_limit, title = "ChatGPT"),
+        crate::tr!(services::choose_another_model)
+    )
+}
+
 /// Said when ChatGPT does not take the sign-in any more.
-pub const SIGN_IN_PHRASE: &str = "ChatGPT не принял вход. Войдите снова в пульте, в «Модели».";
+fn sign_in_phrase() -> String {
+    crate::tr!(services::with_refused_signin, with = "ChatGPT")
+}
 
 pub struct OpenAiResponsesLlm {
     settings: LlmSettings,
@@ -206,11 +215,9 @@ fn failure(settings: &LlmSettings, status: Option<u16>, error: &Value) -> anyhow
                     return super::limits::failure(cell, &limit, code_status, code);
                 }
             }
-            anyhow::Error::new(SpokenFailure { phrase: LIMIT_PHRASE.into(), detail })
+            anyhow::Error::new(SpokenFailure { phrase: limit_phrase(), detail })
         }
-        "subscription_sharing_invalid_user" => {
-            anyhow::Error::new(SpokenFailure { phrase: SIGN_IN_PHRASE.into(), detail })
-        }
+        "subscription_sharing_invalid_user" => anyhow::Error::new(SpokenFailure { phrase: sign_in_phrase(), detail }),
         _ => anyhow!(detail),
     }
 }
@@ -226,7 +233,7 @@ fn refused(settings: &LlmSettings, status: u16, text: &str) -> anyhow::Error {
     };
     if status == 401 && error.get("code").and_then(Value::as_str).is_none_or(|code| code.starts_with("http_")) {
         return anyhow::Error::new(SpokenFailure {
-            phrase: SIGN_IN_PHRASE.into(),
+            phrase: sign_in_phrase(),
             detail: format!("ChatGPT: HTTP 401: {}", head(text, 200)),
         });
     }
@@ -408,6 +415,9 @@ mod tests {
     use reqwest::header::CONTENT_TYPE;
 
     use super::*;
+
+    const LIMIT: &str = "Лимит подписки ChatGPT закончился. Выберите в пульте другую модель или подождите.";
+    const SIGN_IN: &str = "ChatGPT не принял вход. Войдите снова в пульте, в «Мышлении».";
     use crate::config::{DialogProvider, ModelPair};
     use crate::dialog::llm::{Access, AccessSource, LlmApi, LlmTool, ToolResult};
 
@@ -665,7 +675,7 @@ mod tests {
         let request = LlmRequest { messages: vec![LlmMessage::User("Привет".into())], ..LlmRequest::default() };
         let error = events(&llm, request.clone()).await.unwrap_err();
         let spoken = error.downcast_ref::<SpokenFailure>().expect("said in words");
-        assert_eq!(spoken.phrase, LIMIT_PHRASE);
+        assert_eq!(spoken.phrase, LIMIT);
         assert!(spoken.detail.contains("subscription_sharing_usage_limit_exceeded"), "{}", spoken.detail);
         assert_eq!((access.limited.load(Ordering::SeqCst), access.ok.load(Ordering::SeqCst)), (1, 0));
 
@@ -673,10 +683,10 @@ mod tests {
         *stub.refusal.lock().unwrap() =
             Some((429, json!({"error": {"code": "subscription_sharing_usage_limit_exceeded"}}).to_string()));
         let error = events(&llm, request.clone()).await.unwrap_err();
-        assert_eq!(error.downcast_ref::<SpokenFailure>().map(|f| f.phrase.as_str()), Some(LIMIT_PHRASE));
+        assert_eq!(error.downcast_ref::<SpokenFailure>().map(|f| f.phrase.as_str()), Some(LIMIT));
         *stub.refusal.lock().unwrap() = Some((401, r#"{"detail":"Unauthorized"}"#.into()));
         let error = events(&llm, request.clone()).await.unwrap_err();
-        assert_eq!(error.downcast_ref::<SpokenFailure>().map(|f| f.phrase.as_str()), Some(SIGN_IN_PHRASE));
+        assert_eq!(error.downcast_ref::<SpokenFailure>().map(|f| f.phrase.as_str()), Some(SIGN_IN));
         *stub.refusal.lock().unwrap() = Some((
             400,
             json!({"error": {"code": "subscription_sharing_unsupported_capability", "param": "tools"}}).to_string(),

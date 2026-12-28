@@ -96,7 +96,7 @@ const en: Translation<typeof ru> = {
     voiceTakenFromUnknown: 'The voice was taken from the best seconds of your recordings. Listen to how it sounds:',
     speaksYourVoiceSpeaker: 'The speaker now talks in your voice.',
     speaksYourVoiceVoice: 'DuoWave now talks in your voice.',
-    restoreOld: 'To go back to the previous one, choose it in “Settings” → “Voice and hearing”.',
+    restoreOld: 'To go back to the previous one, choose it in “Settings” → “Deevi”.',
     restoreOldComputer: 'To go back to the previous one, choose it in “This computer” → “Models and voices on it”.',
     hubVoiceAlice: 'The voice is on at this computer. The speaker still talks in Alice’s voice.',
     hubVoiceNotGiven: 'The voice is on at this computer. The speaker takes it once the computer gives it a voice: “This computer” → “Plugged in and shared”.',

@@ -15,7 +15,7 @@ import { available, here, useAvailability, whyNot, type FeatureId } from '../ava
 import { IconCheck, IconPlus } from '../icons';
 import { locale, tr } from '../i18n';
 import { deviceTitle } from '../home-devices';
-import { ControlRow, Done, KSpeakerPill } from '../kit/areas/set-home';
+import { ChoiceGroup, ChoiceRow, ControlRow, Done, KSpeakerPill } from '../kit/areas/set-home';
 import { KCheck } from '../kit/icons';
 import { Button, Card, CardActions, CardHead, Chip, ChipButton, Chips, DangerRow, Field, Input, Note, Row, Section, Segments, Tile, Toggle } from '../kit/parts';
 import { Reach, dotClass, isReachable, reachOf } from '../presence';
@@ -26,7 +26,8 @@ import { syncStationName } from '../station-name';
 import { ask } from '../ui/confirm';
 import { Sheet, WinSection, useDialogFocus } from '../ui/sheet';
 import { ConnectSheet, RestoreSheet, UninstallSheet } from './connect';
-import {  modeWord } from './room-card';
+import { modeWord } from './room-card';
+import { useFaceName } from '../face/state';
 
 /** Имя, с которым колонка приходит в первый раз (StationsService.admit). */
 const DEFAULT_NAME = 'Колонка';
@@ -195,7 +196,7 @@ function sinceAt(at: string): string {
  * speaker reconnects in the new mode. A mode this build has not got answers with the gateway's words; «Ваш ИИ» with
  * Alice's voice asks first; a move the gateway made itself is said with «Остаться»; in «Вместе» — «Слух Яндекса».
  */
-export function StationModeRow() {
+export function StationModeRow({ page = false }: { page?: boolean } = {}) {
     const panel = usePanel();
     const health = panel.health;
     const t = tr.home;
@@ -216,6 +217,7 @@ export function StationModeRow() {
     /** A mode this build has not got: its reason instead of the switch. */
     const [unavailable, setUnavailable] = useState<string | null>(null);
     const mayPick = can('station.mode');
+    const face = useFaceName(panel.version, tr.onbTry.wake.computer, can('station.view'));
     // For the timer: the fresh flags, not those of its making.
     const quiet = useRef(true);
     quiet.current = !busy && !reconnecting;
@@ -301,16 +303,34 @@ export function StationModeRow() {
     const line = busy ? t.switching : reconnecting ? t.reconnecting : [note, !mayPick ? t.adminSwitches.trim() : '', !available('mode.own') && !auto ? (whyNot('mode.own') ?? '') : ''].filter(Boolean).join(' ');
     return (
         <>
-            <ControlRow title={tr.setHome.whoAnswers} sub={line || undefined}>
-                <Segments<PanelMode>
-                    role="group"
-                    label={t.modeGroup}
-                    value={mode ?? 'gateway'}
-                    items={MODES.map((option) => ({ id: option.value, label: modeWord(option.value), disabled: !mayPick || busy }))}
-                    onChange={(next) => void pick(next)}
-                />
-            </ControlRow>
-            {mode === 'gateway' && yandexEar !== undefined && (
+            {page ? (
+                <Section title={tr.setPages.divi.whoAnswers}>
+                    <ChoiceGroup label={tr.setPages.divi.whoAnswers}>
+                        {MODES.map(({ value }) => (
+                            <ChoiceRow
+                                key={value}
+                                checked={(mode ?? 'gateway') === value}
+                                disabled={!mayPick || busy}
+                                title={modeWord(value)}
+                                sub={{ relay: tr.setPages.divi.relaySub, gateway: tr.setPages.divi.gatewaySub(face), own: tr.setPages.divi.ownSub(face) }[value]}
+                                onPick={() => value !== mode && void pick(value)}
+                            />
+                        ))}
+                    </ChoiceGroup>
+                    {line && <p class="k-sub">{line}</p>}
+                </Section>
+            ) : (
+                <ControlRow title={tr.setHome.whoAnswers} sub={line || undefined}>
+                    <Segments<PanelMode>
+                        role="group"
+                        label={t.modeGroup}
+                        value={mode ?? 'gateway'}
+                        items={MODES.map((option) => ({ id: option.value, label: modeWord(option.value), disabled: !mayPick || busy }))}
+                        onChange={(next) => void pick(next)}
+                    />
+                </ControlRow>
+            )}
+            {!page && mode === 'gateway' && yandexEar !== undefined && (
                 <Row title={t.yandexEar} sub={t.yandexEarNote} end={<Toggle checked={yandexEar} label={t.yandexEar} disabled={!mayPick || earBusy} onChange={(on) => void switchEar(on)} />} />
             )}
             {(auto && mode === auto.to) || unavailable || warn || error ? (
@@ -341,7 +361,7 @@ export function StationModeRow() {
                             <p class="k-h3">{t.warnTitle}</p>
                             <p class="k-text">{t.warnText}</p>
                             <div class="k-set-home-actions">
-                                <Button size="sm" onClick={() => panel.go('settings', 'voice')}>
+                                <Button size="sm" onClick={() => panel.go('settings', 'persona')}>
                                     {t.pickOwnVoice}
                                 </Button>
                                 <Button size="sm" onClick={() => void doSwitch('own')}>

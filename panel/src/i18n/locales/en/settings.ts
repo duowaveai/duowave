@@ -19,9 +19,8 @@ const en: Translation<typeof ru> = {
     title: 'Settings',
     tabLook: 'Appearance',
 
-    deskTitle: 'Desk',
     shortcutsBar: 'Shortcuts bar',
-    shortcutsBarAbout: 'app icons on the desk, open in one tap',
+    shortcutsBarAbout: 'App icons on the desk, open in one tap',
     shortcutsBarOnPhrase: 'show shortcuts',
     shortcutsBarOffPhrase: 'hide shortcuts',
 
@@ -49,8 +48,7 @@ const en: Translation<typeof ru> = {
     householdMember: 'As household: everything except settings',
     householdGuest: 'As a guest: music, timers, weather, talk',
     agentByVoice: 'Agent tasks by voice',
-    agentByVoiceAbout:
-        'Safe tasks have no folder, such as finding or comparing. Who can allow a risky step is set below.',
+    agentByVoiceAbout: 'Safe tasks have no folder, such as finding or comparing. Who can allow a risky step is chosen apart.',
     agentByVoiceNo: 'Not allowed',
     agentByVoiceSafe: 'Only safe ones',
     agentByVoiceAll: 'Any',
@@ -162,9 +160,6 @@ const en: Translation<typeof ru> = {
     signOut: 'Sign out',
     signOutEverywhere: 'Sign out everywhere',
     // «People and access» in tabs (docs/plans/simpler-hub.md, decision 39)
-    tabPeople: 'People',
-    tabOutside: 'Outside',
-    tabPermissions: 'Permissions',
     permissionsMissing: (n: number) => `Not allowed: ${n}`,
     passwordTitle: 'Password',
     signOutTitle: 'Where you are signed in',

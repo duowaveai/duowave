@@ -3,7 +3,9 @@
 // AI tool (Claude Code and the agents of catalog cards), a system of works (bb, T3 Code). One anatomy for all: the head
 // with the mark, the name and the state, sections of rows, a key row with «Заменить», fields with the dark ring,
 // «Опасное» with the red row, and the save bar «Есть несохранённое · Отменить · Сохранить». Switches and choices act at
-// once; only text waits for the button. The list that opens them is screens/set/connections.tsx.
+// once; only text waits for the button. An agent, an AI tool and a system of works have what is wrong first, then «Что
+// поручать …?», and the rest in «Дополнительно» (docs/plans/settings-simple.md). The list that opens them is
+// screens/set/connections.tsx.
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
@@ -35,6 +37,7 @@ import { noteTalkChange } from '../chat/state';
 import { tr } from '../i18n';
 import { formatDate } from '../i18n/format';
 import { KClose, KPlus } from '../kit/icons';
+import { More } from '../kit/more';
 import { Button, Chip, DangerRow, Field, IconButton, Input, Note, Row, State, Tile, Toggle, type Tone } from '../kit/parts';
 import { timeAgo } from '../time';
 import { APP_EMOJI } from '../app-icons';
@@ -48,6 +51,7 @@ import { onComputer } from '../voice-input';
 import { byMode } from '../words';
 import { usePanel } from '../shell/context';
 import { AccountApps } from './account-apps';
+import { DevState, DevStateButton } from './device-parts';
 import { NewsSheet } from './news';
 import '../kit/areas/set-agent.css';
 
@@ -910,9 +914,10 @@ export function canLine(system: WorkSystemView): string {
 // ─── An agent connected by address and key ────────────────────
 
 /**
- * The window of a connected agent (docs/plans/own-agent/first-version.md): where it is, its model, how it is called by
- * voice, which works it gets, and «Отключить» (its key to DuoWave stops working). The built-in agent («Агент») has no
- * «Отключить» here: its page turns it off and removes it.
+ * The window of a connected agent (docs/plans/own-agent/first-version.md). In sight: which works it gets and «Брать
+ * задачи». In «Дополнительно»: where it is, its model, how it is called by voice, when it speaks by itself, what it may
+ * without a question, and «Отключить» (its key to DuoWave stops working). The built-in agent («Агент») has no «Отключить»
+ * here: its page, first in the window, turns it off and removes it.
  */
 export function AgentLinkWindow({
     link,
@@ -996,15 +1001,9 @@ export function AgentLinkWindow({
             meta={<State tone={link.home ? 'ok' : 'warn'}>{link.home ? t.atHome : t.viaInternet}</State>}
             onClose={onClose}
         >
-            {link.own && onOpenPage ? (
+            {link.own && onOpenPage && (
                 <WinSection group>
                     <Row title={t.ownPage} sub={t.ownPageSub} onClick={onOpenPage} />
-                </WinSection>
-            ) : (
-                <WinSection title={t.agentWhere} group>
-                    <Row title={t.agentAddress} sub={link.address} compact />
-                    {link.model && <Row title={t.agentModel} sub={link.model} compact />}
-                    {link.names.length > 0 && <Row title={t.agentNames} sub={link.names.join(', ')} compact />}
                 </WinSection>
             )}
             {system && <AssignChoice system={system} setup={setup} onAssigned={onAssigned} />}
@@ -1018,32 +1017,42 @@ export function AgentLinkWindow({
                     />
                 </WinSection>
             )}
-            <AgentSpeaks link={link} />
-            {always.length > 0 && (
-                <WinSection title={t.agentAlways} group>
-                    <Note>{t.agentAlwaysSub}</Note>
-                    {always.map((tool) => (
-                        <Row
-                            key={tool.key}
-                            title={tool.title}
-                            sub={tool.sub || undefined}
-                            compact
-                            end={
-                                <Button disabled={busy} onClick={() => void forget(tool.key)}>
-                                    {t.agentAlwaysTake}
-                                </Button>
-                            }
-                        />
-                    ))}
-                </WinSection>
-            )}
-            {!link.own && mayLink && (
-                <WinSection title={tr.ui.danger} group>
-                    <DangerRow disabled={busy} onClick={() => void disconnect()}>
-                        {link.kind === 'other' ? t.agentDisconnectOtherRow : t.agentDisconnectRow(link.title)}
-                    </DangerRow>
-                </WinSection>
-            )}
+            <More id="agent-link" inside={link.own ? t.foldAgentOwn : t.foldAgent}>
+                {!(link.own && onOpenPage) && (
+                    <WinSection title={t.agentWhere} group>
+                        <Row title={t.agentAddress} sub={link.address} compact />
+                        {link.model && <Row title={t.agentModel} sub={link.model} compact />}
+                        {link.names.length > 0 && <Row title={t.agentNames} sub={link.names.join(', ')} compact />}
+                    </WinSection>
+                )}
+                <AgentSpeaks link={link} />
+                {always.length > 0 && (
+                    <WinSection title={t.agentAlways} group>
+                        <Note>{t.agentAlwaysSub}</Note>
+                        {always.map((tool) => (
+                            <Row
+                                key={tool.key}
+                                title={tool.title}
+                                sub={tool.sub || undefined}
+                                compact
+                                end={
+                                    <Button disabled={busy} onClick={() => void forget(tool.key)}>
+                                        {t.agentAlwaysTake}
+                                    </Button>
+                                }
+                            />
+                        ))}
+                    </WinSection>
+                )}
+                {!link.own && mayLink && (
+                    <WinSection title={tr.ui.danger} group>
+                        <DangerRow disabled={busy} onClick={() => void disconnect()}>
+                            {link.kind === 'other' ? t.agentDisconnectOtherRow : t.agentDisconnectRow(link.title)}
+                        </DangerRow>
+                    </WinSection>
+                )}
+            </More>
+            {/* Under the fold: it is in sight whether the fold is open or not. */}
             <Problem text={error} />
         </Sheet>
     );
@@ -1153,9 +1162,9 @@ function AgentSpeaks({ link }: { link: AgentLinkView }) {
     return (
         <>
             {freedom && <RadioRows legend={t.freedomLegend} value={freedom} options={options} disabled={busy || !mayEdit} onChange={choose} />}
-            {/* The home's quiet hours and the agent's watches and reminders: on «Время и расписание». */}
+            {/* The home's quiet hours and the agent's watches and reminders: on «ДиВи», the page «Дела по времени». */}
             <WinSection group>
-                <Row title={tr.time.toTime} sub={tr.time.toTimeSub} onClick={() => panel.go('settings', 'time')} />
+                <Row title={tr.time.toTime} sub={tr.time.toTimeSub} onClick={() => panel.go('settings', 'persona', 'schedule')} />
             </WinSection>
             {spent && (
                 <WinSection title={t.dayTitle} group>
@@ -1217,7 +1226,7 @@ function AgentSpeaks({ link }: { link: AgentLinkView }) {
 
 /**
  * The window of a system of works (docs/plans/work-systems.md, stage 4): besides DuoWave, bb, T3 Code and the systems
- * of catalog cards start works. Whether it is ready, what it can, and «Что поручать …?».
+ * of catalog cards start works. In sight: why it is not ready, and «Что поручать …?»; in «Дополнительно»: what it can.
  */
 export function SystemWindow({
     system,
@@ -1239,12 +1248,14 @@ export function SystemWindow({
             meta={<State tone={ready ? 'ok' : 'danger'}>{ready ? t.systemReady : t.systemNotReady}</State>}
             onClose={onClose}
         >
-            <p class="k-lead">{t.systemsAbout}</p>
             {!ready && system.ready.why && <Note tone="warn">{system.ready.why}</Note>}
-            <WinSection title={t.systemCanTitle} group>
-                <Row title={canLine(system)} compact />
-            </WinSection>
             <AssignChoice system={system} setup={setup} onAssigned={onAssigned} />
+            <More id="system" inside={t.foldSystem}>
+                <WinSection title={t.systemCanTitle} group>
+                    <Row title={canLine(system)} compact />
+                </WinSection>
+                <p class="k-sub">{t.systemsAbout}</p>
+            </More>
         </Sheet>
     );
 }
@@ -1263,7 +1274,7 @@ function facts(harness: HarnessView): Array<{ title: string; value: string }> {
     else if (not?.why === 'unknown') rows.push({ title: t.factVersion, value: not.detail ? t.protocol(not.detail) : t.versionUnknown });
     else if (ready.version) rows.push({ title: t.factVersion, value: ready.version });
     let signIn: string | null = null;
-    if (not?.why === 'no-key') signIn = t.noKey;
+    if (not?.why === 'no-key') signIn = t.factNoKey;
     else if (ready.signedIn === true) signIn = ready.pays === 'key' ? t.signedInKey : ready.pays === 'plan' ? t.signedInPlan : t.signedIn;
     else if (ready.signedIn === null && !harness.builtin && !not) signIn = t.signInThere(harness.title);
     else if (ready.signedIn === false) signIn = harness.ownSignin ? t.signedOutShort : t.signedOut(harness.title);
@@ -1343,10 +1354,49 @@ export function OpenSignin({ id, done, onSigned }: { id: string; done: boolean; 
     );
 }
 
+/** The program's own sign-in is what is missing, and DuoWave can open it: the button stands with the problem. */
+const signsInHere = (harness: HarnessView): boolean => harness.ready.not?.why === 'signed-out' && !!harness.ownSignin && (harness.auth ?? 'terminal') === 'terminal';
+
 /**
- * The window of an AI tool. Claude Code: what pays for it («Как в терминале» or «По ключу API», at once), its key,
- * where its program is, and its plugin for the terminal. A card's agent: where its program is and its terms; an agent
- * that asks nothing before commands says so.
+ * What an AI tool is waiting for, first in its window with its button: the program (its command, or where it is), a newer
+ * version, the sign-in, the key. `onField` leads to a field inside «Дополнительно».
+ */
+function ToolNeeds({ harness, onField, onSigned }: { harness: HarnessView; onField: (field: 'key' | 'path') => void; onSigned: () => void }) {
+    const t = tr.connectors;
+    const not = harness.ready.not;
+    if (!not) return null;
+    switch (not.why) {
+        case 'missing':
+            return (
+                <>
+                    <DevState title={t.needProgram} text={not.install ? t.installLead : t.needProgramText} action={<Button onClick={() => onField('path')}>{t.needProgramWhere}</Button>} />
+                    {not.install && <CopyBlock text={not.install} label={t.installTitle} rows={1} />}
+                </>
+            );
+        case 'old':
+            return <DevState title={t.needUpdate} text={t.versionOld(not.version ?? '?', not.need ?? '?')} />;
+        case 'no-key':
+            return <DevState title={t.noKey} action={<DevStateButton onClick={() => onField('key')}>{t.needKeyEnter}</DevStateButton>} />;
+        case 'signed-out': {
+            const here = signsInHere(harness);
+            return (
+                <DevState
+                    title={t.needSignin}
+                    text={not.hint ?? (here ? t.needSigninHere : t.needSigninThere(harness.title))}
+                    action={here && <OpenSignin id={harness.id} done={false} onSigned={onSigned} />}
+                />
+            );
+        }
+        default:
+            return <DevState title={t.needOther} text={not.detail ?? (not.why === 'unknown' ? t.versionUnknown : undefined)} />;
+    }
+}
+
+/**
+ * The window of an AI tool. In sight: what it is waiting for (`ToolNeeds`), its plugin's update, «Что поручать …?», and
+ * that an agent asks nothing before commands. In «Дополнительно», for Claude Code: what pays for it («Как в терминале» or
+ * «По ключу API», at once) and its key; for all: whether it is ready, the sign-in anew, its plugin for the terminal, where
+ * its program is and its terms.
  */
 export function HarnessWindow({
     harness,
@@ -1367,11 +1417,19 @@ export function HarnessWindow({
     const [busy, setBusy] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [providers, setProviders] = useState<ProviderView[]>([]);
+    // A problem's button leads to a field in the fold: each press opens the fold anew, and the cursor goes into the field.
+    const [asked, setAsked] = useState<{ field: 'key' | 'path'; turn: number } | null>(null);
+    const field = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (!asked) return;
+        field.current?.scrollIntoView({ block: 'center' });
+        field.current?.querySelector('input')?.focus({ preventScroll: true });
+    }, [asked]);
     const ok = !harness.ready.not;
     const builtin = harness.builtin;
     const auth = harness.auth ?? 'terminal';
     const card = harness.card;
-    const install = harness.ready.not?.why === 'missing' ? harness.ready.not.install : undefined;
+    const byHand = builtin || !!card?.sessions;
     useEffect(() => {
         if (!builtin) return;
         let alive = true;
@@ -1425,89 +1483,89 @@ export function HarnessWindow({
             onClose={onClose}
             footer={dirty || busy === 'save' ? <SaveBar dirty={dirty} busy={busy === 'save'} what={t.unsaved} onRevert={revert} onSave={save} /> : undefined}
         >
+            <ToolNeeds harness={harness} onField={(next) => setAsked((was) => ({ field: next, turn: (was?.turn ?? 0) + 1 }))} onSigned={() => void readAgain()} />
+            {byHand && <PluginOld harness={harness} onUpdated={() => onChanged({ ...harness, pluginOld: undefined })} />}
             <p class="k-lead">{harness.description ?? (builtin ? t.claudeLead : t.toolLead)}</p>
             {setup && <AssignChoice system={{ id: harness.id, title: harness.title }} setup={setup} onAssigned={onAssigned} />}
             {card?.asks === false && <Note tone="warn">{t.noQuestions}</Note>}
-            <WinSection title={t.factsTitle} group>
-                {facts(harness).map((fact) => (
-                    <Row key={fact.title} title={fact.title} sub={fact.value} compact />
-                ))}
-            </WinSection>
-            {harness.ownSignin && auth === 'terminal' && <OpenSignin id={harness.id} done={harness.ready.signedIn === true} onSigned={() => void readAgain()} />}
-            {install && (
-                <WinSection title={t.installTitle}>
-                    <p class="k-sub">{t.installLead}</p>
-                    <CopyBlock text={install} label={t.installTitle} rows={1} />
-                </WinSection>
-            )}
-            {harness.ready.not?.why === 'signed-out' && harness.ready.not.hint && <Note>{harness.ready.not.hint}</Note>}
-            {builtin && (
-                <>
-                    <RadioRows
-                        legend={t.authTitle(harness.title)}
-                        value={auth}
-                        disabled={busy !== null}
-                        onChange={(next) => act('auth', () => api.setClaudeCode({ auth: next as 'terminal' | 'key' }))}
-                        options={[
-                            { value: 'terminal', title: t.authTerminal, sub: t.authTerminalSub(harness.title) },
-                            { value: 'key', title: t.authKey, sub: t.authKeySub },
-                        ]}
-                    />
-                    {!harness.auth && harness.ready.signedIn === false && <p class="k-sub">{t.authChoose}</p>}
-                    {auth === 'key' && (
-                        <>
-                            <KeySection label={t.keyApi} mask={{ set: !!harness.keySet }} value={key} onInput={setKey} />
-                            {providers.length > 0 && (
-                                <div class="k-set-agent-actions">
-                                    {providers.map((provider) => (
-                                        <Button key={provider.id} size="sm" disabled={busy !== null} onClick={() => act(`from:${provider.id}`, () => api.setClaudeCode({ keyFrom: provider.id }))}>
-                                            {t.keyFrom(provider.title)}
-                                        </Button>
-                                    ))}
+            <More key={asked?.turn} id="tool" inside={builtin ? t.foldTool : t.foldToolCard} open={!!asked}>
+                {builtin && (
+                    <>
+                        <RadioRows
+                            legend={t.authTitle(harness.title)}
+                            value={auth}
+                            disabled={busy !== null}
+                            onChange={(next) => act('auth', () => api.setClaudeCode({ auth: next as 'terminal' | 'key' }))}
+                            options={[
+                                { value: 'terminal', title: t.authTerminal, sub: t.authTerminalSub(harness.title) },
+                                { value: 'key', title: t.authKey, sub: t.authKeySub },
+                            ]}
+                        />
+                        {!harness.auth && harness.ready.signedIn === false && <p class="k-sub">{t.authChoose}</p>}
+                        {auth === 'key' && (
+                            <>
+                                <div ref={asked?.field === 'key' ? field : undefined}>
+                                    <KeySection label={t.keyApi} mask={{ set: !!harness.keySet }} value={key} onInput={setKey} />
                                 </div>
-                            )}
-                        </>
-                    )}
-                </>
-            )}
-            <Field label={t.pathLabel} note={t.pathHint}>
-                {(id) => (
-                    <Input
-                        id={id}
-                        autocomplete="off"
-                        spellcheck={false}
-                        placeholder={card?.program.name ?? t.pathPlaceholder}
-                        value={path}
-                        onInput={(event) => setPath(event.currentTarget.value)}
-                    />
+                                {providers.length > 0 && (
+                                    <div class="k-set-agent-actions">
+                                        {providers.map((provider) => (
+                                            <Button key={provider.id} size="sm" disabled={busy !== null} onClick={() => act(`from:${provider.id}`, () => api.setClaudeCode({ keyFrom: provider.id }))}>
+                                                {t.keyFrom(provider.title)}
+                                            </Button>
+                                        ))}
+                                    </div>
+                                )}
+                            </>
+                        )}
+                    </>
                 )}
-            </Field>
-            {card?.terms && (
-                <a class="k-link k-sub" href={card.terms} target="_blank" rel="noopener noreferrer">
-                    {t.terms(harness.title)}
-                </a>
-            )}
-            {(builtin || card?.sessions) && <ByHand harness={harness} onUpdated={() => onChanged({ ...harness, pluginOld: undefined })} />}
+                <WinSection title={t.factsTitle} group>
+                    {facts(harness).map((fact) => (
+                        <Row key={fact.title} title={fact.title} sub={fact.value} compact />
+                    ))}
+                </WinSection>
+                {harness.ownSignin && auth === 'terminal' && !signsInHere(harness) && (
+                    <OpenSignin id={harness.id} done={harness.ready.signedIn === true} onSigned={() => void readAgain()} />
+                )}
+                {byHand && <ByHand harness={harness} />}
+                <div ref={asked?.field === 'path' ? field : undefined}>
+                    <Field label={t.pathLabel} note={t.pathHint}>
+                        {(id) => (
+                            <Input
+                                id={id}
+                                autocomplete="off"
+                                spellcheck={false}
+                                placeholder={card?.program.name ?? t.pathPlaceholder}
+                                value={path}
+                                onInput={(event) => setPath(event.currentTarget.value)}
+                            />
+                        )}
+                    </Field>
+                </div>
+                {card?.terms && (
+                    <a class="k-link k-sub" href={card.terms} target="_blank" rel="noopener noreferrer">
+                        {t.terms(harness.title)}
+                    </a>
+                )}
+            </More>
+            {/* Under the fold: it is in sight whether the fold is open or not. */}
             <Problem text={error} />
         </Sheet>
     );
 }
 
 /**
- * A program whose sessions you begin yourself in the terminal (docs/plans/agent-sessions.md): Claude Code, or one of a
- * catalog card. DuoWave's plugin for it tells DuoWave of them. You put it in yourself with the commands and take it out
- * the same way; `inside` is what is left to do in the program itself. A plugin older than the one the gateway writes
- * (`pluginOld`, heard from its hooks) is offered an update: DuoWave runs the commands, and when it cannot, shows them.
+ * The program has a DuoWave plugin older than the one the gateway writes (`pluginOld`, heard from its hooks): said in
+ * sight, with an update. DuoWave runs the commands, and when it cannot, shows them.
  */
-function ByHand({ harness, onUpdated }: { harness: HarnessView; onUpdated: () => void }) {
+function PluginOld({ harness, onUpdated }: { harness: HarnessView; onUpdated: () => void }) {
     const t = tr.connectors;
     const { id, title, pluginOld: old } = harness;
-    const [plugin, setPlugin] = useState<SessionPluginView | null>(null);
+    const [commands, setCommands] = useState<string[] | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
     const [updating, setUpdating] = useState(false);
     const [updated, setUpdated] = useState(false);
-    const [updateByHand, setUpdateByHand] = useState(false);
     const update = async () => {
         setUpdating(true);
         setProblem(null);
@@ -1526,12 +1584,53 @@ function ByHand({ harness, onUpdated }: { harness: HarnessView; onUpdated: () =>
         }
         // Not updated from here: the commands to run by hand.
         try {
-            setPlugin(plugin ?? (await api.sessionPlugin(id)));
-            setUpdateByHand(true);
+            setCommands((await api.sessionPlugin(id)).update);
         } catch (e) {
             setProblem(problemOf(e));
         }
     };
+    if (updated)
+        return (
+            <p class="k-field-note" role="status">
+                {t.byHandUpdated(title)}
+            </p>
+        );
+    if (!old) return null;
+    return (
+        <>
+            <DevState
+                title={t.byHandOldLine}
+                text={t.byHandOld(title, old.heard, old.need)}
+                action={
+                    !commands && (
+                        <DevStateButton busy={updating} onClick={() => void update()}>
+                            {t.byHandUpdate}
+                        </DevStateButton>
+                    )
+                }
+            />
+            {commands && (
+                <>
+                    <p class="k-field-note">{t.byHandUpdateByHand}</p>
+                    <CopyBlock text={commands.join('\n')} label={t.byHandUpdate} rows={linesOf(commands)} />
+                </>
+            )}
+            <Problem text={problem} />
+        </>
+    );
+}
+
+/**
+ * A program whose sessions you begin yourself in the terminal (docs/plans/agent-sessions.md): Claude Code, or one of a
+ * catalog card. DuoWave's plugin for it tells DuoWave of them. You put it in yourself with the commands and take it out
+ * the same way; `inside` is what is left to do in the program itself. Its update is `PluginOld`.
+ */
+function ByHand({ harness }: { harness: HarnessView }) {
+    const t = tr.connectors;
+    const { id, title } = harness;
+    const [plugin, setPlugin] = useState<SessionPluginView | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
     const show = () => {
         setBusy(true);
         setProblem(null);
@@ -1543,31 +1642,6 @@ function ByHand({ harness, onUpdated }: { harness: HarnessView; onUpdated: () =>
     return (
         <WinSection title={t.byHandTitle}>
             <p class="k-sub">{t.byHandAbout(title)}</p>
-            {old && !updated && (
-                <>
-                    <p class="k-field-note" role="alert">
-                        {t.byHandOld(title, old.heard, old.need)}
-                    </p>
-                    {!updateByHand && (
-                        <div class="k-set-agent-actions">
-                            <Button size="sm" busy={updating} onClick={() => void update()}>
-                                {t.byHandUpdate}
-                            </Button>
-                        </div>
-                    )}
-                </>
-            )}
-            {updated && (
-                <p class="k-field-note" role="status">
-                    {t.byHandUpdated(title)}
-                </p>
-            )}
-            {updateByHand && plugin && !updated && (
-                <>
-                    <p class="k-field-note">{t.byHandUpdateByHand}</p>
-                    <CopyBlock text={plugin.update.join('\n')} label={t.byHandUpdate} rows={linesOf(plugin.update)} />
-                </>
-            )}
             {!plugin && (
                 <div class="k-set-agent-actions">
                     <Button size="sm" busy={busy} onClick={show}>

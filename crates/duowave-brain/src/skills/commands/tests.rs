@@ -125,6 +125,36 @@ fn the_packs_keep_an_apostrophe_in_a_word_the_talk_parts_it() {
     assert_eq!(crate::skills::text::normalize("What's the weather?"), "what s the weather");
 }
 
+/// A polite word of a language can be its «yes» too: «ya» in Indonesian, «जी» in Hindi. Beside a command it goes, alone
+/// it is the answer. Every yes and no of every talk pack is still there with the language's own commands held.
+#[test]
+fn a_yes_of_polite_words_alone_stays() {
+    let locales = format!("{}/../../gateway/locales", env!("CARGO_MANIFEST_DIR"));
+    let read = |kind: &str, code: &str| std::fs::read_to_string(format!("{locales}/{kind}/{code}.json"));
+    let mut seen = 0;
+    for file in std::fs::read_dir(format!("{locales}/talk")).unwrap() {
+        let code = file.unwrap().path().file_stem().unwrap().to_string_lossy().into_owned();
+        let Ok(commands) = read("commands", &code) else { continue };
+        let packs = [leaked(&commands), ru(), en()];
+        let talk: Value = serde_json::from_str(&read("talk", &code).unwrap()).unwrap();
+        for list in ["yes", "no"] {
+            for word in talk["work"]["allow"][list].as_array().unwrap_or_else(|| panic!("{code}: no {list}")) {
+                let word = word.as_str().unwrap();
+                assert!(
+                    !engine::normalize_with(word, &packs).is_empty(),
+                    "{code}: the {list} «{word}» is read as nothing"
+                );
+            }
+        }
+        seen += 1;
+    }
+    assert_eq!(seen, 14);
+    let id = [leaked(&read("commands", "id").unwrap()), en()];
+    assert_eq!(engine::normalize_with("Ya!", &id), "ya");
+    assert_eq!(engine::normalize_with("Tolong nyalakan lampu ya", &id), "nyalakan lampu");
+    assert_eq!(engine::normalize_with("пожалуйста, стоп", &[ru()]), "стоп");
+}
+
 #[test]
 fn the_wake_word_said_first_goes() {
     let wake = engine::wake_regex(&["Джарвис", "Jarvis"]);

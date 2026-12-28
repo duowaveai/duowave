@@ -161,7 +161,7 @@ const uk: PartialTranslation<typeof ru> = {
     smartProfileWith: (model: string, title: string) => `Розумний профіль: ${model} · ${title}`,
     smartProfile: 'Розумна модель з налаштувань',
     ownModel: 'Власна модель',
-    addProviderFirst: 'Спочатку додайте акаунт ШІ в «Налаштування» → «Модель».',
+    addProviderFirst: 'Спершу додайте акаунт ШІ в «Налаштування» → «Мислення».',
     providerAndModel: 'Акаунт ШІ з налаштувань і його модель',
     provider: 'Постачальник',
     model: 'Модель',

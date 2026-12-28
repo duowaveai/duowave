@@ -8,7 +8,6 @@ const es: PartialTranslation<typeof ru> = {
     accounts: 'Cuentas de IA',
     which: 'Quién piensa',
     where: 'Dónde funciona',
-    tryTitle: 'Probar',
     reading: 'Leyendo las cuentas de IA',
     modelsCount: (n: number) => `${n} ${plural(n, { one: 'modelo', other: 'modelos' })}`,
 
@@ -60,7 +59,6 @@ const es: PartialTranslation<typeof ru> = {
     adminChooses: 'Solo el administrador puede elegir modelos.',
     applied: 'Guardado. Funciona a partir de la siguiente pregunta.',
     smartNeedsFast: 'Elige primero el rápido',
-    oneTitle: 'Modelo',
     hintFast: 'rápido',
     hintSmart: 'inteligente',
     hintCheaper: 'más barato',
@@ -68,8 +66,6 @@ const es: PartialTranslation<typeof ru> = {
     hintCloud: 'en la nube',
     modelAbout: 'Quién piensa por Deevi.',
     whoAnswers: 'Quién responde',
-    autoHint: 'Mientras DuoWave elige, las listas están cerradas. Apágalo para elegir tú.',
-    oneForAllHint: 'Un modelo para todo: elige «Igual que el rápido» para el inteligente.',
     combo: {
         search: 'Buscar un modelo',
         more: (n: number) => `${n} más`,
@@ -252,15 +248,11 @@ const es: PartialTranslation<typeof ru> = {
     // «Модель решений» (docs/plans/sense-decision-models.md, stage А8): the row under the fast and the smart one, its
     // window and the decision models in an account's window.
     decider: 'Modelo de decisión',
-    deciderAbout: 'Responde rápido a preguntas cortas sobre una frase: responder él mismo, entregarla al agente o a la pantalla. Sin él, esto lo hace el modelo rápido.',
-    deciderNone: 'Ninguno',
-    deciderNoneSub: 'Decide el modelo rápido',
     deciderRowNone: 'Las preguntas cortas sobre una frase las decide el modelo rápido',
     deciderRowAll: 'Verificado. Decide él mismo',
     deciderRowSome: 'Decide algunas preguntas, el resto lo decide el modelo rápido',
     deciderRowFailed: 'No pasó la verificación. Decide el modelo rápido',
     deciderChecking: 'Se está verificando',
-    deciderChoice: 'Qué modelo',
     deciderEmpty: 'Todavía no hay modelos de decisión. TypeSafe y OpenRouter los tienen. Para tu propio servidor, escribe el nombre del modelo en la ventana de su cuenta.',
     deciderCloud: 'En la nube. Las frases irán a este servicio',
     deciderHome: 'En casa, las frases no salen del hogar',

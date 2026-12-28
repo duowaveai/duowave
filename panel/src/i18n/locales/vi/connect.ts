@@ -251,7 +251,7 @@ const vi: PartialTranslation<typeof ru> = {
     manualBefore: 'Loa sẽ lấy script từ Hub và làm điều mà nút bấm làm: sao chép, hai địa chỉ, kiểm tra, khởi động lại. Quay lui mà không cần Hub:',
     manualAfter: '. Sau khi khởi động lại, Loa sẽ xuất hiện trong danh sách và chờ bạn phê duyệt.',
     whoTitle: 'Ai sẽ trả lời?',
-    whoHint: 'Nghe thử và chọn. Bạn có thể đổi bất cứ lúc nào ở trang “Nhân vật” trong Cài đặt',
+    whoHint: 'Nghe thử và chọn. Bạn có thể đổi bất cứ lúc nào ở trang “Deevi” trong Cài đặt',
     pillYandex: 'Loa',
     connectedNote: 'Loa đã được kết nối. Cho tới khi bạn chọn khác, Loa trả lời như trước.',
     readyTitle: 'Xong',

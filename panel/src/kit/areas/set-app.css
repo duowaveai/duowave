@@ -1,0 +1,110 @@
+/* «Приложение» (docs/plans/settings-simple.md): the pictures of «Вид» and the space of the speaker the hub is on. */
+.k-look-modes {
+    display: flex;
+    gap: 16px;
+}
+.k-look-mode {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 196px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--k-sub);
+    font: inherit;
+    cursor: pointer;
+    text-align: center;
+}
+.k-look-mode[aria-checked='true'] {
+    color: var(--k-text);
+}
+.k-look-pic {
+    display: flex;
+    overflow: hidden;
+    border-radius: 14px;
+    box-shadow: 0 0 0 1px var(--k-line);
+    transition: box-shadow 0.15s ease;
+}
+.k-look-pic > span {
+    display: block;
+    width: 100%;
+    overflow: hidden;
+}
+.k-look-pic svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+/* Half of the light desk, half of the dark one: each picture keeps the size of a whole one. */
+.k-look-pic.is-split > span {
+    width: 50%;
+}
+.k-look-pic.is-split svg {
+    width: 200%;
+}
+.k-look-pic.is-split > span + span svg {
+    margin-left: -100%;
+}
+.k-look-mode:hover .k-look-pic {
+    box-shadow: 0 0 0 1px var(--k-sub);
+}
+.k-look-mode[aria-checked='true'] .k-look-pic {
+    box-shadow:
+        0 0 0 2px var(--k-ground),
+        0 0 0 4px var(--k-text);
+}
+.k-look-mode:focus-visible {
+    outline: none;
+}
+.k-look-mode:focus-visible .k-look-pic {
+    box-shadow:
+        0 0 0 2px var(--k-ground),
+        0 0 0 4px var(--k-text);
+}
+.k-look-name {
+    display: block;
+    padding-top: 8px;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+}
+@media (max-width: 760px) {
+    .k-look-modes {
+        gap: 10px;
+    }
+    .k-look-name {
+        font-size: 13px;
+        line-height: 18px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .k-look-pic {
+        transition: none;
+    }
+}
+
+/* How much of a store is taken: a thin bar beside the words. */
+.k-free {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.k-free-bar {
+    width: 150px;
+    height: 6px;
+    flex: none;
+    overflow: hidden;
+    border-radius: var(--k-r-pill);
+    background: var(--k-chip);
+}
+.k-free-bar > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--k-text);
+}
+@media (max-width: 760px) {
+    .k-free-bar {
+        width: 72px;
+    }
+}

@@ -12,6 +12,11 @@ const device: PartialTranslation<typeof ru> = {
     checkLink: 'Verificar a conexão',
     repair: 'Conectar de novo',
     since: (time) => `desde ${time}`,
+    // «Дополнительно» at the bottom of a window (kit/more.tsx): what is inside
+    foldHub: 'Modelos nele, outras casas, hubs de fora, versão',
+    foldSpeaker: 'Nome, voz, atualização, voltar ao original',
+    foldTurbo: 'Modelos nele, se ele dormir, versão, conexão, remover da casa',
+    foldThis: 'Modelos nele, microfone e tecla, versão, outras casas, sair da casa',
 
     asleepSince: (time) => `Dormindo desde ${time}`,
     asleep: 'Dormindo',
@@ -34,6 +39,9 @@ const device: PartialTranslation<typeof ru> = {
     blockedTitle: 'Não deixamos entrar',
     blockedText: 'O alto-falante não responde até você deixá-lo entrar de novo.',
     letAgain: 'Deixar entrar de novo',
+    voicePast: 'A voz do alto-falante não passa pelo DuoWave',
+    keyRefused: 'O alto-falante não aceita este hub',
+    hubUnreached: 'O alto-falante não consegue se conectar ao hub',
     hubAwayTitle: 'O hub está offline',
 
     lineAsleep: (name) => `${name} está dormindo`,
@@ -248,7 +256,7 @@ const device: PartialTranslation<typeof ru> = {
     mainTitle: 'Qual dispositivo é o principal',
     mainLead: 'O hub lidera a conversa e guarda os personagens, a memória e os apps. Os outros o ajudam.',
     mainMove: 'Tornar o hub',
-    mainNoCopy: 'Um alto-falante com uma cópia da casa vira o hub aqui. Um computador vira o hub na própria janela dele: toque nele em “Dispositivos” e procure “Tornar o hub”.',
+    mainNoCopy: 'Um alto-falante com cópia da casa vira o hub aqui. Um computador vira o hub na janela dele: toque nele em “Dispositivos”, abra “Mais” e encontre “Tornar o hub”.',
     mainHere: 'hub',
 
     addSpeaker: 'Adicionar um alto-falante',
@@ -267,7 +275,7 @@ const device: PartialTranslation<typeof ru> = {
     changeVoice: 'A voz do alto-falante vai para a sua casa',
     changeVoiceSub: 'Música e casa inteligente ficam com o alto-falante',
     changeBack: 'Dá para desfazer com um botão',
-    changeBackSub: 'Na janela do alto-falante, «Zona de perigo»',
+    changeBackSub: 'Na janela do alto-falante, abra “Mais” e depois “Zona de perigo”',
     rootPassword: 'Senha de root',
     rootPasswordNote: 'Só é preciso se o alto-falante pedir.',
     progress: 'Progresso',

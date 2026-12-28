@@ -9,7 +9,8 @@ import { AccessCatalog, ApiError, RequestView, SessionSnapshot, Station, Thinkin
 import { CAPABILITY_TITLES } from '../capabilities';
 import { tr } from '../i18n';
 import '../kit/areas/set-home.css';
-import { Button, Chip, Note, Row, Section, Segments, SkeletonRows, State } from '../kit/parts';
+import { KClock } from '../kit/icons';
+import { Button, Chip, Note, Row, Section, Segments, SkeletonRows, State, Tile } from '../kit/parts';
 import { clock, timeAgo } from '../time';
 import { ask } from '../ui/confirm';
 import { toneClass, type Tone } from './dash-model';
@@ -188,8 +189,8 @@ function JournalRow({ request, station, titles, open, onToggle }: { request: Req
     );
 }
 
-/** How long to keep the journal: a choice for whoever may change the settings; shorter — asked first. */
-function KeepChoice({ days, onChanged }: { days: number; onChanged: (days: number) => void }) {
+/** How long the journal is kept: the choice in segments for whoever may change the settings; shorter — asked first. */
+function useKeep(days: number, onChanged: (days: number) => void) {
     const t = tr.journal;
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -210,17 +211,42 @@ function KeepChoice({ days, onChanged }: { days: number; onChanged: (days: numbe
             setBusy(false);
         }
     };
+    const segments = () => (
+        <Segments<string>
+            role="group"
+            size="sm"
+            label={t.keepAria}
+            value={String(days)}
+            items={options.map((option) => ({ id: String(option.days), label: option.label, disabled: busy || !can('settings.edit') }))}
+            onChange={(id) => void pick(Number(id))}
+        />
+    );
+    return { segments, error };
+}
+
+/** «Хранить историю» as a row of «Приватность»: the gateway says how long it keeps now. */
+export function KeepRow() {
+    const [days, setDays] = useState<number | null>(null);
+    const { segments, error } = useKeep(days ?? 0, setDays);
+    useEffect(() => {
+        api.requests({ limit: 1 }).then(
+            (page) => setDays(page.keepDays),
+            () => undefined,
+        );
+    }, []);
     return (
-        <Section title={t.keepLabel}>
-            <Segments<string>
-                role="group"
-                label={t.keepAria}
-                value={String(days)}
-                items={options.map((option) => ({ id: String(option.days), label: option.label, disabled: busy }))}
-                onChange={(id) => void pick(Number(id))}
-            />
+        <>
+            <div class="k-row k-set-home-wrap">
+                <Tile>
+                    <KClock size={16} />
+                </Tile>
+                <span class="k-row-main">
+                    <span class="k-row-t">{tr.journal.keepLabel}</span>
+                </span>
+                <div class="k-set-home-control">{days !== null && segments()}</div>
+            </div>
             {error && <Note tone="danger">{error}</Note>}
-        </Section>
+        </>
     );
 }
 
@@ -291,20 +317,12 @@ function Requests({ live, stations, titles }: { live: RequestView[]; stations: S
                     </div>
                 )}
             </Section>
-            {keepDays !== null && can('settings.edit') && (
-                <KeepChoice
-                    days={keepDays}
-                    onChanged={(days) => {
-                        setKeepDays(days);
-                        void load();
-                    }}
-                />
-            )}
         </>
     );
 }
 
-/** «История разговоров»: the speaker's connection, the requests and what DuoWave cannot do yet. */
+/** «История разговоров»: the speaker's connection, the requests and what DuoWave cannot do yet. How long it is kept is a
+ * row of «Приватность» (`KeepRow`). */
 export function JournalScreen({ debug, catalog, live, stations }: Props) {
     const t = tr.journal;
     const allowed = can('journal.view');

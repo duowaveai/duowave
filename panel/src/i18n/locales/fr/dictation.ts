@@ -10,8 +10,6 @@ const fr: PartialTranslation<typeof ru> = {
     reading: 'Lecture des paramètres de dictée',
     notHere: 'La dictée fonctionne dans l’application DuoWave sur cet ordinateur.',
 
-    onTitle: 'Dicter dans n’importe quel programme',
-    onText: 'Maintenez la touche et parlez : le texte va là où est le curseur.',
 
     trustTitle: 'Laissez DuoWave insérer le texte',
     trustText: 'macOS demande l’autorisation Accessibilité. Sans elle, le texte reste dans le presse-papiers au lieu du champ.',
@@ -48,7 +46,6 @@ const fr: PartialTranslation<typeof ru> = {
     sideAltSub: 'Facile à maintenir avec le pouce.',
     sideFnSub: 'La touche fn ou 🌐 en bas à gauche.',
 
-    hearingSection: 'Reconnaissance',
     languageTitle: 'Langue',
     languageSub: 'La langue dans laquelle vous dictez.',
     languageHome: (name: string) => `Comme à la maison (${name})`,
@@ -65,7 +62,6 @@ const fr: PartialTranslation<typeof ru> = {
     whyNotReady: 'Le modèle de reconnaissance se télécharge ou se charge encore.',
     whyNoCloud: 'Aucun cloud n’est configuré pour la reconnaissance.',
     setUpCloud: 'Configurer le cloud',
-    openHearing: 'Ouvrir « Parole et écoute »',
     neverFallsBack: 'Si le choix n’entend pas, la dictée le dit et ne va jamais dans le cloud toute seule.',
 
     micTitle: 'Microphone',
@@ -77,19 +73,17 @@ const fr: PartialTranslation<typeof ru> = {
     micMissing: 'Le micro choisi n’est pas là : c’est le micro automatique qui écoute.',
     micNone: 'Aucun microphone trouvé.',
 
-    soundsSection: 'Sons',
     sounds: 'Sons de dictée',
     soundsSub: 'Un petit marimba quand le micro s’ouvre et se ferme.',
     soundVolume: 'Volume',
     soundVolumeOf: (percent: number) => `${percent}\u00a0%`,
-    soundOutput: 'Lire sur',
+    soundOutput: 'Où jouer les sons',
     soundOutputSystem: 'Comme dans le système',
     soundOutputMissing: 'L’appareil choisi n’est pas là. Le son se joue là où le système le dit.',
     mute: 'Couper le son de l’ordinateur',
     muteSub:
         'Pendant que le micro est ouvert, musique et vidéos restent silencieux. Puis le son revient. Le son que vous avez coupé vous-même reste tel quel.',
 
-    optionsSection: 'Fonctionnement',
     pill: 'Afficher la pastille',
     pillSub: 'Une petite barre en haut de l’écran montre que DuoWave écoute et où le texte est allé.',
     commands: 'Commandes vocales',
@@ -98,7 +92,6 @@ const fr: PartialTranslation<typeof ru> = {
     typingSub: 'Pour les programmes où le coller ne passe pas : le texte est tapé lettre par lettre. C’est plus lent.',
 
     trySection: 'Essayer',
-    tryRow: 'Essayer avec votre propre voix',
     tryRowSub: 'Le texte ne va nulle part. Vous voyez à quelle vitesse il a été reconnu.',
     tryWindow: 'Essayer la dictée',
     tryHow: (key: string) => `Maintenez ${key} et lisez une phrase. Ou appuyez sur « Parler ».`,

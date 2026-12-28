@@ -49,10 +49,7 @@ const tl: PartialTranslation<typeof ru> = {
     pausedUntil: (time: string) => `Naka-pause hanggang ${time}`,
     pausedManual: 'Naka-pause hanggang tanggalin mo ang pause',
 
-    tabOverview: 'Overview',
-    tabHouse: 'Home',
     tabWishes: 'Mga Wish',
-    tabNight: 'Sa gabi',
     tabSettings: 'Mga Setting',
     tabsLabel: 'Mga bahagi ng Alaala',
     // «Пожелания» (docs/plans/always-on.md, section 9)
@@ -79,21 +76,14 @@ const tl: PartialTranslation<typeof ru> = {
     untilOn: 'Hanggang tanggalin ko',
     pauseNote: 'Ang pause ay humihinto lang sa pagtanda ng bago. Ang alam na nila, nananatili sa mga tauhan.',
 
-    whatsInMemory: 'Ano ang nasa Alaala',
-    statHome: 'Home',
-    statHomeAbout: 'Mga tao, alagang hayop, kwarto at gawi.',
     statPersonal: 'Sarili ng mga tauhan',
     statPersonalAbout: 'Mga opinyon, impression at ang diary.',
-    statTalks: 'Mga usapan',
-    statTalksAbout: 'Guardado nang word for word sa loob ng 7 araw, tapos ang gist na lang ang natitira.',
-    usedTitle: 'Espasyo',
     usedOf: (used: string, limit: string) => `${used} sa ${limit}`,
     usedPercent: (share: string) => `${share} % ang gagamitin`,
     outTitle: 'Ano ang lumalabas sa home',
     outText: 'Walang inilalabas ang Alaala mismo. Naka-save ang mga entry sa home mo. Tulad ng lagi, ang usapan ay pumupunta sa Model ng mga sagot, at ang Trabaho sa gabi sa Model ng Alaala. Pinipili ito sa tab na “Mga Setting”.',
 
     newTitle: 'Bago',
-    wholeHouse: 'Ang buong home',
     emptyStation:
         'Wala pa. Sabihin sa Speaker: “Tandaan: allergic si Masha sa mani.” O kuwento mo ang tungkol sa home sa isang usapan, at matatandaan ito ng tauhan mag-isa.',
     emptyComputer:
@@ -177,14 +167,13 @@ const tl: PartialTranslation<typeof ru> = {
     confirmAbout: 'Totoo ito: ang entry ay magiging salita mo, at hihinto ang mga tauhan sa pagsabi nito bilang hula.',
     guessMark: 'hula',
 
-    howTitle: 'Paano ito tumatanda',
-    inPassing: 'Tumanda sa daan',
-    inPassingAbout:
-        'Mag-isa mismo na isinusulat ng tauhan ang dapat tandaan tungkol sa home. Kapag naka-off, tumatanda lang siya pagkatapos ng salitang “tandaan”.',
+    howTitle: 'Paano ito nakakaalala',
+    inPassing: 'Tandaan kahit hindi hinihiling',
+    inPassingAbout: 'Isinusulat ang mga dapat tandaan tungkol sa home. Kung naka-off, pagkatapos lang ng salitang “tandaan”.',
     needRight: 'Ang may karapatan lang na “Baguhin ang Alaala” ang pwedeng baguhin ito.',
     keepTitle: 'Pag-iingat',
-    keepTalks: 'Mga usapan word for word',
-    keepTalksAbout: 'Iniingat sa loob ng 7 araw. Tapos ang natatandaan mula sa kanila na lang ang natitira.',
+    keepTalks: 'Mga usapan, salita por salita',
+    keepTalksAbout: 'Naka-save nang 7 araw, pagkatapos ay buod na lang ang natitira.',
     keepSpace: 'Espasyo',
     keepSpaceAbout: (limit: string) => `Hanggang ${limit}. Kapag naubos ang espasyo, walang bagong mase-save hanggang mag-bura ka.`,
     keepWho: 'Sino ang nakakaalam',

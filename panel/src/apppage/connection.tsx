@@ -1,20 +1,21 @@
 // The page of a service the home connects to (docs/plans/app-windows.md, stage 6): what agents get from it, how one
 // signs in, its steps for a key of one's own right on the page, and one press that connects it and opens the sign-in.
-// Once it is connected the same page says whether it works and what it can do; the tools one by one, the keys and the
-// hint to the model stand in the server's window (screens/mcp.tsx) behind «Инструменты и доступ».
+// Once it is connected the same page says whether it works, whether agents may use it, what one can ask for and what it
+// asks before. What is rarely needed stands in the folds at the end (docs/plans/settings-simple.md): before, a key of
+// one's own, the hint to the model and «О подключении»; after, «О подключении» and «Инструменты и доступ», the server's
+// window (screens/mcp.tsx) with the tools one by one, who else may use it, the keys, the hint and the sign-in anew.
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { type McpPreset, type McpServer, type McpServerInput, type McpView, api, can, problemOf } from '../api';
 import { formatDate, tr } from '../i18n';
-import { KAgent, KCloud, KComputer, KDownload, KHome, KInfo, KKey, KLock, KPower, KShield, KShieldCheck, KSliders, KTrash, KUser } from '../kit/icons';
+import { KAgent, KCloud, KComputer, KDownload, KHome, KInfo, KKey, KLock, KPower, KShield, KShieldCheck, KSliders, KText, KTrash, KUser } from '../kit/icons';
 import { Button, Input, Note, Row, RowGroup, Toggle } from '../kit/parts';
 import { ConnectionMark } from '../screens/connectors';
 import { McpServerWindow, windowsWait } from '../screens/mcp';
 import { AreaInput, TextInput, cardFrom, hostOf, mcpState, openSignIn, ownKeyOf, serverFrom, useValues, whereOf } from '../screens/mcp-parts';
 import { usePanel } from '../shell/context';
-import { useFineMode } from '../shell/dev';
 import { ask } from '../ui/confirm';
 import { ActRow, Beside, CopyLine, Facts, Fold, Folds, Line, Part, Table, useFolds, type Fact } from './parts';
 import { Frame, type Main } from './shared';
@@ -52,7 +53,6 @@ export function ConnectionPage({
     const m = tr.mcp;
     const h = tr.hub;
     const panel = usePanel();
-    const fine = useFineMode();
     const folds = useFolds();
     const mayManage = can('connectors.manage');
     const [view, setView] = useState<McpView | null>(null);
@@ -427,16 +427,18 @@ export function ConnectionPage({
                         <Line icon={KDownload} title={t.loadsProgram} sub={m.firstRunDownload(card.install.package, card.install.runner)} />
                     </RowGroup>
                 )}
-                {!server && fine && (
-                    <div class="k-ap-fields">
-                        <AreaInput label={m.modelNoteField} value={value('note')} onInput={(next) => set('note', next)} />
-                    </div>
-                )}
                 {!server && (form || guide) && <p class="k-ap-small">{m.secretsNote}</p>}
                 <Folds>
                     {!server && guide && !keyOnly && mayManage && (
                         <Fold folds={folds} id="key" icon={KKey} title={m.ownKey} sub={t.keyOptional}>
                             {keySteps(connectButton)}
+                        </Fold>
+                    )}
+                    {!server && card && mayManage && (
+                        <Fold folds={folds} id="note" icon={KText} title={m.modelNote} sub={t.noteOptional}>
+                            <div class="k-ap-fields">
+                                <AreaInput label={m.modelNoteField} value={value('note')} onInput={(next) => set('note', next)} />
+                            </div>
                         </Fold>
                     )}
                     <Fold folds={folds} id="about" icon={KInfo} title={t.aboutConnection} sub={from}>

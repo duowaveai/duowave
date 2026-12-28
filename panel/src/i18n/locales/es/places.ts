@@ -15,7 +15,7 @@ const es: PartialTranslation<typeof ru> = {
     modeTitle: 'Quién responde',
 
     backAskTitle: '¿Devolver el altavoz al estado de fábrica?',
-    backAskText: 'El altavoz responderá a todo, como antes de DuoWave: tu propio personaje, voz y habilidades se silenciarán. Para recuperarlos, elige «Altavoz + tu IA» o «Tu IA» en Ajustes → Hogar.',
+    backAskText: 'El altavoz responderá a todo, como antes de DuoWave: tu propio personaje, voz y habilidades se silenciarán. Para recuperarlos, elige «Altavoz + tu IA» o «Tu IA» en Ajustes → Deevi.',
     backAskOk: 'Devolver el altavoz al estado de fábrica',
     backDone: 'El altavoz funciona por su cuenta. Para recuperar lo tuyo, usa el modo de arriba.',
     backTitle: 'Devolver el altavoz al estado de fábrica',

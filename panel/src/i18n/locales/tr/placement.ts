@@ -167,8 +167,7 @@ const tr: PartialTranslation<typeof ru> = {
     settings: 'Ayarlar',
     settingsOnPcMini: 'Hub bilgisayarda çalışır ve ayarlar da orada saklanır.',
     settingsOnStationMini: 'Ayarlar hoparlörde saklanır ve bilgisayarsız değişir. Bilgisayar onları kendi pencerelerinde düzenler ve kopyalarını tutar.',
-    cloudAssumed:
-        'Şemada bulut, anahtarlar bağlıymış gibi gösteriliyor. “Ses ve dinleme” sayfasında bulut dinlemeyi ve sesi bağlayınca çalışacak.',
+    cloudAssumed: 'Şema, bulutu anahtarlar bağlıymış gibi gösterir. Bulut, “Konuşma” sayfasında bulut duymasını, “Deevi” sayfasında da bir bulut sesini bağladığınızda çalışır.',
     whoSection: 'Kim ne yapıyor',
     whatWillBe: 'Ne olacak',
     link: 'Bağlantı',

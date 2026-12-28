@@ -129,7 +129,7 @@ const es: PartialTranslation<typeof ru> = {
     helperStays: 'La memoria, los personajes, las apps y los ajustes se quedan en el altavoz, compartidos por todo el hogar. Si el ordenador se duerme, el altavoz sigue funcionando.',
     helperPassword: (name: string) => `Contraseña del panel del altavoz «${name}»`,
     helperPasswordHint: 'la que configuraste en el altavoz',
-    helperLinkNote: 'El ordenador y el altavoz se comunican solo dentro de tu red del hogar. Para desconectarlos, ve a «Ajustes» → «Hogar» → «Dispositivos».',
+    helperLinkNote: 'El ordenador y el altavoz se comunican solo dentro de tu red del hogar. Para desconectarlos, ve a «Ajustes» → «Dispositivos».',
     helperYes: 'Unirse al hogar',
     helperNo: 'No, este es un hogar nuevo',
     // A code instead of the panel password (stages 2–3 of the home-setup-flow plan)
@@ -194,7 +194,7 @@ const es: PartialTranslation<typeof ru> = {
     statusKeepNote: 'Déjalo como está: la fila se vuelve gris y ya no mantiene la tarjeta en el inicio',
     statusKept: 'dejado como está',
     statusKeepUndo: 'Deshacer',
-    statusFirewallThere: 'En el ordenador Turbo: Ajustes → Este ordenador → «Permitir en el firewall».',
+    statusFirewallThere: 'En el ordenador Turbo, abre «Hogar» y pulsa «Permitir en el firewall».',
     statusWindowsVoice:
         'Puedes dejarlo como está: las respuestas usan la voz del altavoz. Para devolver la voz del personaje, apaga Smart App Control: Seguridad de Windows → Control de apps y navegador → Smart App Control. Esto debilita la protección de Windows contra programas desconocidos, así que tú decides.',
     statusWindowsVoiceThere:

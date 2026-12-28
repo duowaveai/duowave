@@ -97,7 +97,7 @@ const de: PartialTranslation<typeof ru> = {
     planNow: 'jetzt',
     planThen: 'wird',
     backTitle: 'So setzen Sie zurück',
-    backPanel: 'In der Steuerzentrale: „Einstellungen“ → „Lautsprecher“ → „Lautsprecher zurücksetzen“. Der Lautsprecher startet neu und ist wieder im Ausgangszustand.',
+    backPanel: 'In der Steuerzentrale: „Einstellungen“ → „Geräte“, das Fenster des Lautsprechers, „Wer antwortet“ → „Lautsprecher“. Er antwortet wieder wie im Ausgangszustand.',
     backCommand: 'Ohne Steuerzentrale — ein Befehl von einem beliebigen Computer:',
     aloneCommand: 'Es geht auch ohne Computer. Melden Sie sich per SSH am Lautsprecher an und geben Sie dort diese Zeile ein. Der Lautsprecher lädt DuoWave selbst herunter und fragt nach „ja“.',
     panelMoves: 'Die Steuerzentrale zieht mit DuoWave um:',
@@ -187,7 +187,7 @@ const de: PartialTranslation<typeof ru> = {
         'Der Schlüssel wird auf dem Lautsprecher gespeichert. Dessen SSH ist gerade ohne Passwort offen — wenn fremde Geräte in Ihr Netzwerk kommen, schließen Sie es laut Wiki, bevor Sie den Schlüssel eingeben.',
     noteLocal:
         'Das Modell auf dem Computer antwortet, solange er an ist. Schläft er, nimmt der Lautsprecher das Backup-Modell aus der Cloud, falls es eines gibt, sonst antwortet der Lautsprecher selbst.',
-    noteDefault: 'Ohne Modell antwortet in „Lautsprecher + Ihre KI“ der Lautsprecher auf alles, damit nichts kaputtgeht. Verbinden können Sie später: „Einstellungen“ → „Modell“.',
+    noteDefault: 'Ohne Modell antwortet in „Lautsprecher + Ihre KI“ der Lautsprecher auf alles, damit nichts kaputtgeht. Verbinden können Sie später: „Einstellungen“ → „Denken“.',
     noModel: 'Vorerst ändert sich nichts, DuoWave ist verbunden. Ihre KI können Sie jederzeit auf dem Startbildschirm einschalten: „Lautsprecher + Ihre KI“.',
     keyLabel: 'Schlüssel',
     keyPlaceholder: 'Schlüssel einfügen: sk-…, AQVN…',

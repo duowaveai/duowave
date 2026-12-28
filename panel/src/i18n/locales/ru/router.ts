@@ -134,7 +134,6 @@ export default {
     widgetQueuedRow: 'в очереди',
     // «Расход» (screens/spend.tsx): «Настройки» → «Модель» → «Расход»
     spendTitle: 'Расход',
-    spendBack: 'Модель',
     spendRowSub: 'Сколько ушло у каждого сервиса',
     spendToday: (usd: string, tokens: string) => `сегодня ${usd} · ${tokens}`,
     spendTodayNone: 'сегодня моделей не звали',

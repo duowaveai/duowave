@@ -572,6 +572,7 @@ impl PluginHost {
             Arc::new(engine)
         };
         bundled::lay_out(&config.packages_dir, &db, &bundled);
+        bundled::sweep(&config.packages_dir, &bundled::left_out());
         // A built-in of an earlier build this one has not (dropped, or renamed to a random id) goes whole: no twin
         // stays that the panel cannot remove. Only when this build brings its own: none — nobody's goes.
         if !bundled.is_empty() {
@@ -827,7 +828,12 @@ impl PluginHost {
     /// whose package is gone stops. The version in force of a plugin that is on stays while it is on disk.
     pub fn rescan(&self) {
         let found = registry::scan(&self.config.packages_dir);
-        let choices = registry::choices(&self.db);
+        let mut choices = registry::choices(&self.db);
+        // A built-in whose files this build goes without (a station's: bundled.rs, `left_out`) is no app here: its row
+        // waits for a move of the hub to a computer.
+        choices.retain(|id, choice| {
+            found.contains_key(id) || !matches!(Origin::of(&choice.source), Origin::System | Origin::Bundled)
+        });
         let placement = (self.placement)();
         let ids: Vec<String> = found.keys().chain(choices.keys()).cloned().collect();
         {
@@ -5945,6 +5951,22 @@ mod tests {
         let left = settings.get(&PACKAGE_SETTINGS, None).unwrap();
         assert_eq!(left.keys().collect::<Vec<_>>(), ["my-radio"]);
         assert!(!dir.path().join("radio").exists() && dir.path().join("my-radio").is_dir());
+    }
+
+    /// A station's program goes without the files of some built-ins (bundled.rs, `left_out`): their rows, with the
+    /// choice in them, are for a computer, and here there is no such app. Any other package without its files is told.
+    #[tokio::test]
+    async fn a_built_in_without_its_files_is_no_app_here_and_its_choice_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::memory());
+        for (id, source) in [("folders", registry::SOURCE_BUNDLED), ("arthur", registry::SOURCE_CATALOG)] {
+            registry::set_installed(&db, id, source, true, None).unwrap();
+            registry::set_enabled(&db, id, true, None, None).unwrap();
+        }
+        let host = host_on(dir.path(), db.clone(), false, Placement::Station).host;
+        assert!(host.plugin("folders").is_none() && !host.is_switched_on("folders"));
+        assert!(host.is_switched_on("arthur"));
+        assert!(registry::choices(&db)["folders"].enabled);
     }
 
     #[tokio::test]

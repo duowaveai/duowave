@@ -626,18 +626,21 @@ pub fn plugins(db: &Db) -> rusqlite::Result<BTreeMap<String, PluginState>> {
 /// The other side's plugins' state, for the packages this side has too: on or off as there, their data as there. A
 /// package this side does not have is passed by — its code never travels — and one only this side has stays as it is.
 /// «Has»: a row of its own here, or built into this gateway (a station's first start has no rows yet: the built-ins
-/// are laid out after the package is applied, and keep the choice they find, bundled.rs). A system package stays on.
+/// are laid out after the package is applied, and keep the choice they find, bundled.rs). The built-ins a station's
+/// program goes without (`left_out`) count too: their state waits there for the way back. A system package stays on.
 fn apply_plugins(
     connection: &rusqlite::Connection,
     plugins: &BTreeMap<String, PluginState>,
 ) -> rusqlite::Result<usize> {
-    use crate::plugins::registry::SOURCE_SYSTEM;
+    use crate::plugins::bundled;
+    use crate::plugins::registry::{SOURCE_BUNDLED, SOURCE_SYSTEM};
     let rows: BTreeMap<String, String> = connection
         .prepare("SELECT id, source FROM packages")?
         .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
+    let left_out = bundled::left_out().into_iter().map(|id| (id, SOURCE_BUNDLED));
     let built_in: BTreeMap<String, &'static str> =
-        crate::plugins::bundled::packages().into_iter().map(|package| (package.id, package.source)).collect();
+        bundled::packages().into_iter().map(|package| (package.id, package.source)).chain(left_out).collect();
     let mut carried = 0;
     for (id, state) in plugins {
         let source = match (rows.get(id), built_in.get(id)) {
@@ -1516,6 +1519,8 @@ mod tests {
 
     /// The built-in «Список покупок»: its id is random (packages/bundled.json).
     const SHOPPING: &str = "p-d31a99a7e5b1";
+    /// «Что дальше».
+    const WHATS_NEXT: &str = "p-e59ba6aee1e0";
     use crate::core::events::EventBus;
     use crate::core::identity::home::HOME_KEY;
     use crate::settings::definitions::{
@@ -2326,6 +2331,23 @@ mod tests {
             .unwrap();
         assert_eq!(source, crate::plugins::registry::SOURCE_BUNDLED);
         assert_eq!(state_of(&fresh, "pc-only").0, None);
+    }
+
+    /// «Что дальше» only a computer runs, and a station's program goes without its files (bundled.rs, `left_out`).
+    /// Switched off on one computer, it is off on another after the hub was on a station between them.
+    #[test]
+    fn the_state_of_an_app_only_a_computer_runs_waits_on_the_station_for_the_way_back() {
+        let (pc, pc_secrets, _) = gateway();
+        plugin(&pc, WHATS_NEXT, false, &[("u1", r#"{"refused":2}"#)]);
+        let mut there = export(&pc, &pc_secrets, "pc").unwrap();
+        there.plugins = Some(plugins(&pc).unwrap());
+        let (station, station_secrets, _) = gateway();
+        import(&station, &station_secrets, &there, true).unwrap();
+        let mut back = export(&station, &station_secrets, "station").unwrap();
+        back.plugins = Some(plugins(&station).unwrap());
+        let (other, other_secrets, _) = gateway();
+        import(&other, &other_secrets, &back, false).unwrap();
+        assert_eq!(state_of(&other, WHATS_NEXT), (Some(false), vec![("u1".into(), r#"{"refused":2}"#.into())]));
     }
 
     /// The plugins' pictures go with a move: to the station as many as fit its 5 MB, the newest first; a picture of a

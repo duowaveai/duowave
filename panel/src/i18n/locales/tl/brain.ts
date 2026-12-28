@@ -8,7 +8,6 @@ const tl: PartialTranslation<typeof ru> = {
     accounts: 'Mga AI account',
     which: 'Sino ang nag-iisip',
     where: 'Saan tumatakbo',
-    tryTitle: 'Subukan',
     reading: 'Binabasa ang mga AI account',
     modelsCount: (n: number) => `${n} ${plural(n, { one: 'Model', other: 'mga Model' })}`,
 
@@ -60,7 +59,6 @@ const tl: PartialTranslation<typeof ru> = {
     adminChooses: 'Admin lang ang pwedeng pumili ng mga Model.',
     applied: 'Na-save. Gagana ito sa susunod na tanong.',
     smartNeedsFast: 'Piliin muna ang mabilis',
-    oneTitle: 'Model',
     hintFast: 'mabilis',
     hintSmart: 'matalino',
     hintCheaper: 'mas mura',
@@ -68,8 +66,6 @@ const tl: PartialTranslation<typeof ru> = {
     hintCloud: 'sa cloud',
     modelAbout: 'Sino ang nag-iisip para kay Deevi.',
     whoAnswers: 'Sino ang sumasagot',
-    autoHint: 'Habang pinipili ng DuoWave, nakasara ang mga listahan. I-off ito para pumili ka nang mag-isa.',
-    oneForAllHint: 'Isang Model para sa lahat: piliin ang “Katulad ng mabilis” para sa matalino.',
     combo: {
         search: 'Maghanap ng Model',
         more: (n: number) => `${n} pa`,
@@ -252,15 +248,11 @@ const tl: PartialTranslation<typeof ru> = {
     // «Модель решений» (docs/plans/sense-decision-models.md, stage А8): the row under the fast and the smart one, its
     // window and the decision models in an account's window.
     decider: 'Decision Model',
-    deciderAbout: 'Mabilis na sumasagot sa maiikling tanong tungkol sa isang parirala: sagutin mismo, ipasa sa Agent o sa screen. Kapag wala ito, ang mabilis na Model ang gumagawa nito.',
-    deciderNone: 'Wala',
-    deciderNoneSub: 'Ang mabilis na Model ang nagdedesisyon',
     deciderRowNone: 'Ang mabilis na Model ang nagdedesisyon sa maiikling tanong tungkol sa parirala',
     deciderRowAll: 'Na-check na. Ito ang nagdedesisyon',
     deciderRowSome: 'Ito ang nagdedesisyon sa ilang tanong, ang mabilis na Model sa iba pa',
     deciderRowFailed: 'Hindi pumasa sa check. Ang mabilis na Model ang nagdedesisyon',
     deciderChecking: 'Chine-check',
-    deciderChoice: 'Aling Model',
     deciderEmpty: 'Wala pang Decision Model. Mayroon nito ang TypeSafe at OpenRouter. Para sa sarili mong server, i-type ang pangalan ng Model sa window ng account nito.',
     deciderCloud: 'Sa cloud. Pupunta sa service na ito ang mga parirala',
     deciderHome: 'Sa bahay, hindi lumalabas ng bahay ang mga parirala',

@@ -167,8 +167,7 @@ const fr: PartialTranslation<typeof ru> = {
     settings: 'Paramètres',
     settingsOnPcMini: 'Le hub tourne sur l’ordinateur, et les paramètres y sont conservés aussi.',
     settingsOnStationMini: 'Les paramètres sont conservés sur l’enceinte et changent sans l’ordinateur. L’ordinateur les modifie dans ses fenêtres et garde des copies.',
-    cloudAssumed:
-        'Le schéma montre le cloud comme si les clés étaient déjà connectées. Il fonctionnera dès que vous connecterez l’écoute et la voix du cloud sur la page « Voix et écoute ».',
+    cloudAssumed: 'Le schéma montre le cloud comme si les clés étaient déjà connectées. Il fonctionnera quand vous aurez connecté l’écoute dans le cloud sur la page « Conversation » et une voix du cloud sur la page « Deevi ».',
     whoSection: 'Qui fait quoi',
     whatWillBe: 'Ce qui va se passer',
     link: 'Lien',

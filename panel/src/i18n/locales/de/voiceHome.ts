@@ -35,8 +35,8 @@ const words: PartialTranslation<typeof ru> = {
     modelAway: 'Der Computer mit der Stimme ist offline. Das Modell können Sie auswählen, sobald er wieder da ist.',
     modelNone: 'Auf dem Computer gibt es kein Modell, auf dem diese Stimme klingen kann, darum spricht die Ersatzstimme.',
     modelNoRoom: (list: string, free: string) => `Diese passen nicht auf die Festplatte: ${list}. ${free} GB frei.`,
+    ownHereOnly: 'Die eigene Stimme wird auf dem Turbo-Computer aufgenommen. Öffnen Sie DuoWave dort: „Einstellungen“ → „Deevi“.',
 
-    ownHereOnly: 'Die eigene Stimme wird auf dem Turbo-Computer aufgenommen. Öffnen Sie DuoWave dort: „Einstellungen“ → „Stimme und Hören“.',
     ownRowSub: 'Eine Stimme aus Ihrer Aufnahme',
     ownCount: (n: number) => `Aufgenommene Stimmen: ${n}`,
     ownCreate: 'Eigene Stimme erstellen',
@@ -71,7 +71,7 @@ const words: PartialTranslation<typeof ru> = {
     onbOwnAbout: 'Der Lautsprecher kann mit Ihrer Stimme antworten: Lesen Sie eine Minute Text laut vor, und die Stimme ist in einer Minute fertig.',
     onbOwnCreate: 'Eigene Stimme erstellen',
     onbOwnOn: 'Fertig: Der Lautsprecher spricht mit Ihrer Stimme.',
-    onbOwnStationMissed: (problem: string) => `Die Stimme ist fertig, aber der Lautsprecher hat nicht umgeschaltet: ${problem}. Schalten Sie ihn um unter „Einstellungen“ → „Stimme und Hören“.`,
+    onbOwnStationMissed: (problem: string) => `Die Stimme ist fertig, aber der Lautsprecher hat nicht umgeschaltet: ${problem}. Schalten Sie ihn unter „Einstellungen“ → „Deevi“ um.`,
 };
 
 export default words;

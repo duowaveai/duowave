@@ -10,7 +10,7 @@ const pt: PartialTranslation<typeof ru> = {
     dwInviteWhy: 'Digite antes de entrar: o presente de convite só é dado no seu primeiro login no site.',
     dwNoCode: 'Conectar sem código',
 
-    keyUnknown: 'Não reconheci o serviço desta chave. Adicione-a em “Configurações” → “Modelo”, onde você mesmo pode escolher o serviço.',
+    keyUnknown: 'Não reconheci o serviço desta chave. Adicione-a em “Configurações” → “Raciocínio”, onde você mesmo pode escolher o serviço.',
     keyUnknownNote: 'Não reconheci o serviço pela chave. Digite o endereço dele — qualquer um compatível com OpenAI funciona.',
     keyUrlLabel: 'Endereço do serviço',
     keyUrlPlaceholder: 'https://api.example.com/v1',
@@ -19,11 +19,11 @@ const pt: PartialTranslation<typeof ru> = {
     keyNeedsUrl: 'Digite o endereço do serviço: ele começa com https://.',
 
     localAgain: 'Verificar de novo',
-    localFoundNote: (model: string) => `${model} responde, e as perguntas nunca saem de casa. Escolhemos para você; para trocar, vá em “Configurações” → “Modelo”.`,
+    localFoundNote: (model: string) => `${model} responde, e as perguntas nunca saem de casa. Escolhemos para você; para trocar, vá em “Configurações” → “Raciocínio”.`,
     localFoundBackup: (model: string, title: string) =>
-        `${model} responde. Quando o modelo deste computador fica em silêncio, a pergunta vai para o reserva, “${title}”, pela internet. Para trocar, vá em “Configurações” → “Modelo”.`,
+        `${model} responde. Quando o modelo deste computador fica em silêncio, a pergunta vai para o reserva, “${title}”, pela internet. Para trocar, vá em “Configurações” → “Raciocínio”.`,
     localFoundSmart: (model: string, title: string) =>
-        `${model} responde; perguntas difíceis vão para “${title}” pela internet. Para trocar, vá em “Configurações” → “Modelo”.`,
+        `${model} responde; perguntas difíceis vão para “${title}” pela internet. Para trocar, vá em “Configurações” → “Raciocínio”.`,
     noBackup: 'Sem reserva',
 
     step: {

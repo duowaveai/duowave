@@ -11,7 +11,6 @@ const en: Translation<typeof ru> = {
     voice: 'Voice',
     brain: 'Model',
     memory: 'Memory',
-    memorySub: 'What it remembers about the home: people, things, the pause.',
     manner: 'Manner',
     word: 'Word',
     alice: 'Speaker',
@@ -31,11 +30,9 @@ const en: Translation<typeof ru> = {
     newVersionTitle: 'A new version is out',
     newVersionSub: 'See what changes in the personality, then update.',
     allCharacters: 'All characters',
-    allCharactersSub: 'Choose another one, install one from the catalog or build your own.',
     fromNextQuestion: 'It changes from the next question.',
     fineTuning: 'Fine tuning',
     fineTuningSub: 'Each regulator changes one trait of the manner.',
-    toneStep: (title: string, step: string) => `${title}: ${step}`,
     mannerApplied: 'The manner is applied. It works from the next question.',
     textTitle: 'Personality text',
     textAbout: 'Who it is and how it speaks. You can correct it in your own words.',
@@ -47,15 +44,10 @@ const en: Translation<typeof ru> = {
     wordFind: 'Find a word',
     wordOnNow: (word: string) => `The speaker answers to “${word}”.`,
     wordOffNow: 'The word is off. The speaker answers to its own word.',
-    computerWordListening: 'DuoWave answers to this word.',
-    computerWordOff: 'Off. Speak with the key or press the microphone.',
     computerWordNone: 'No word of its own. You can find one in the catalog.',
     computerWordOnNow: (word: string) => `DuoWave answers to “${word}”.`,
     computerWordOn: 'The word is on.',
     computerWordOffNow: 'The word is off. Speak with the key or press the microphone.',
-    legacyMore: 'More of the character',
-    legacyVoiceSub: 'Who speaks, the voice model and an own voice.',
-    legacyBrainSub: 'Which AI answers and how long it thinks.',
 
     // All characters
     installed: 'Installed',
@@ -80,7 +72,7 @@ const en: Translation<typeof ru> = {
     voiceInstalling: 'Its own voice is installing',
     voiceUnsupported: 'Its own voice won’t work here',
     voiceNone: 'No voice of its own',
-    voiceNoneSub: 'The voice chosen on the page “Character and voice” speaks.',
+    voiceNoneSub: 'The voice chosen on the page “Deevi” speaks.',
     voiceFallbackSimilar: (title: string) => `For now a similar voice speaks, “${title}”.`,
     voiceFallbackReserve: 'For now a spare voice speaks.',
 
@@ -137,6 +129,13 @@ const en: Translation<typeof ru> = {
     apply: 'Apply',
     edit: 'Edit',
     ownDescription: 'Who the assistant is when it answers you: who it is and how it speaks.',
+    // The built-in character: its card and its regulators, by their ids at the gateway
+    builtInAbout: 'DuoWave’s voice assistant. You choose the humor, the warmth and the length of answers.',
+    builtInTones: {
+        irony: { title: 'Irony', options: ['no jokes', 'a little', 'playful'] },
+        warmth: { title: 'Warmth', options: ['reserved', 'friendly', 'like a friend'] },
+        detail: { title: 'Detail', options: ['brief', 'usual', 'detailed'] },
+    },
 };
 
 export default en;

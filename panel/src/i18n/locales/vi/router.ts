@@ -135,7 +135,6 @@ const words: PartialTranslation<typeof ru> = {
     widgetQueuedRow: 'trong hàng đợi',
     // «Spending» (screens/spend.tsx): «Character» → “Thinking” → «Spending»
     spendTitle: 'Chi tiêu',
-    spendBack: 'Mô hình',
     spendRowSub: 'Mỗi dịch vụ đã dùng bao nhiêu',
     spendToday: (usd: string, tokens: string) => `hôm nay ${usd} · ${tokens}`,
     spendTodayNone: 'hôm nay chưa gọi mô hình nào',

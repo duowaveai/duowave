@@ -41,9 +41,9 @@ const words: PartialTranslation<typeof ru> = {
     stepVerifying: 'فائلوں کی جانچ ہو رہی ہے',
     stepTrying: 'جانچ رہا ہے کہ ماڈل گرافکس کارڈ پر جواب دیتا ہے یا نہیں',
     downloadNote: (model: string, size: string) =>
-        `صرف ${model} اور اس کا ماحول اترتا ہے، ${size}۔ سماعت، آواز اور سوچ وہی ہیں جو پہلے DuoWave میں چنی گئی ہیں۔ جب ماڈل کام کرتا ہے تو تقریباً 2.5 GB حافظہ لیتا ہے؛ بغیر کمانڈ کے وہ سو جاتا ہے، کب — نیچے چنا جاتا ہے۔`,
+        `صرف ${model} اور اس کا ماحول ڈاؤن لوڈ ہوگا، ${size}۔ سماعت، آواز اور سوچ وہی ہیں جو DuoWave میں پہلے سے چنی ہوئی ہیں۔ کام کے دوران ماڈل تقریباً 2.5 GB میموری لیتا ہے۔ کمانڈ نہ ملے تو سو جاتا ہے، اور کتنی دیر بعد، یہ بعد میں ”مزید“ میں چنا جاتا ہے۔`,
     downloadCardNote: (model: string, size: string) =>
-        `صرف ${model} اور اس کا ماحول اترتا ہے، ${size}۔ سماعت، آواز اور سوچ وہی ہیں جو پہلے DuoWave میں چنی گئی ہیں۔ ماڈل گرافکس کارڈ پر چلتا ہے اور اس کی میموری لیتا ہے؛ بغیر کمانڈ کے وہ سو جاتا ہے، کب، یہ نیچے چنا جاتا ہے۔`,
+        `صرف ${model} اور اس کا ماحول ڈاؤن لوڈ ہوگا، ${size}۔ سماعت، آواز اور سوچ وہی ہیں جو DuoWave میں پہلے سے چنی ہوئی ہیں۔ ماڈل گرافکس کارڈ پر چلتا ہے اور اس کی میموری لیتا ہے۔ کمانڈ نہ ملے تو سو جاتا ہے، اور کتنی دیر بعد، یہ بعد میں ”مزید“ میں چنا جاتا ہے۔`,
     machine: (chip: string, memory: number) => `${chip}، ${memory} GB حافظہ`,
     machineChip: 'Mac',
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}، ${cardMemory} GB گرافکس میموری، ${memory} GB RAM`,
@@ -81,18 +81,14 @@ const words: PartialTranslation<typeof ru> = {
     permissionHint: 'اگر سسٹم نے نہیں پوچھا تو کھلنے والی System Settings میں DuoWave آن کریں۔ Screen Recording شاید DuoWave دوبارہ شروع ہونے کے بعد ہی کام کرے۔',
 
     // Shared with DuoWave
-    sharedSection: 'DuoWave کے ساتھ مشترک',
     thinkingTitle: 'اسکرین کے لیے سوچ',
-    thinkingNone: 'کوئی ماڈل نہیں چنا: «ماڈل» میں ایک چنیں۔',
+    thinkingNone: 'کوئی ماڈل نہیں چنا گیا۔ ”سوچ“ میں ایک چنیں۔',
     online: 'انٹرنیٹ پر',
     noPictures: 'یہ ماڈل تصویریں نہیں دیکھتا۔ اسکرین کنٹرول کے لیے ایسا ماڈل چاہیے جو دیکھتا ہو۔',
-    hearingVoice: 'سماعت اور جواب کی آواز',
-    hearingVoiceSub: 'وہی جو «آواز اور سماعت» میں ہیں۔',
     open: 'کھولیں',
 
     // How to call it
     callSection: 'اسے کیسے بلائیں',
-    keyTitle: 'اس کی اپنی کلید',
     keySub: 'اسے دبائے رکھیں اور بولیں: جملہ فوراً اسکرین کے لیے کمانڈ بن جاتا ہے۔',
     keyChange: 'بدلیں',
     keyTaken: 'یہ کلید کوئی دوسرا پروگرام پکڑے ہوئے ہے: کوئی اور چنیں۔',
@@ -115,7 +111,6 @@ const words: PartialTranslation<typeof ru> = {
     commandTryHint: 'اصل اسکرین پر ایک قدم: ماڈل جہاں دباتا، وہاں نشان لگے گا، کچھ نہیں دبایا جائے گا',
 
     // Safety
-    safetySection: 'حفاظت',
     mayTitle: 'اسکرین پر کیا جا سکتا ہے',
     maySub: 'بھیجنا، خریدنا یا مٹانا: صرف آپ کے «ہاں» سے۔',
     lastShotTitle: 'آخری اسکرین شاٹ',
@@ -166,7 +161,6 @@ const words: PartialTranslation<typeof ru> = {
     keyNeedsModifierPc: 'Ctrl، Alt یا Win والا مجموعہ چاہیے۔',
     keyUnknown: 'یہ کلید نہیں لی جا سکتی۔',
     keyDefault: (label: string) => `جیسے پہلے تھا: ${label}`,
-    keyHint: 'جب تک بولیں دبائے رکھیں۔ چھوڑا — DuoWave شروع کرتا ہے۔',
 
     // The switch
     experimental: 'تجرباتی فیچر',
@@ -206,13 +200,11 @@ const words: PartialTranslation<typeof ru> = {
     setupDone: 'ہو گیا',
     setupLater: 'بعد میں',
     cardOffSub: 'کہیں کہ اسکرین پر کیا کرنا ہے، اور DuoWave خود کرتا ہے: دباتا، لکھتا، کھسکاتا ہے۔',
-    cardEnable: 'آن کریں',
     cardLeft: (n: number) => `${n} ${steps(n)} باقی`,
     cardContinue: 'جاری رکھیں',
     cardReadySub: (key: string) => `${key} دبائیں اور کہیں کہ کیا کرنا ہے۔ یا «شروع کریں» دبائیں۔`,
     cardReadyNoKeySub: '«شروع کریں» دبائیں اور کہیں کہ کیا کرنا ہے۔',
     cardStart: 'شروع کریں',
-    cardOff: 'بند کریں',
     cardTrial: 'بیٹا',
     exampleStep1: 'Mail کھول رہا ہے',
     exampleStep2: '«New Message» دبا رہا ہے',

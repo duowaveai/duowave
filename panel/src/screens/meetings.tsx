@@ -1,17 +1,17 @@
 // «Настройки» → «Встречи» (docs/plans/hearing-core-and-apps.md, stage 3): call notes on this computer. The page shows
 // only when the DuoWave app here gave its ears (voice/meetings.ts, `meetingsShown`); everything on it goes to this
-// computer's own gateway, past the pass. In order: the recording (a button, or the meeting going on with its live
-// transcript), the recorded meetings, how to record, what hears, the microphone, the notes. A meeting opens deeper, at
-// `#/settings/meetings/<id>`: its notes, its transcript, its folder, its removal.
+// computer's own gateway, past the pass. In order: what is missing, the picture or the meeting going on with its live
+// transcript, the switch with «Начать запись», the last recordings; what hears, the microphone and the kind of notes are
+// in «Дополнительно» (docs/plans/settings-simple.md). A meeting opens deeper, at `#/settings/meetings/<id>`: its notes,
+// its transcript, its folder, its removal.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { type MeetingLine, type MeetingListed, type MeetingsSettings, type MeetingWhole, type DictationHearingState, ApiError, api, problemOf } from '../api';
-import { useNarrow } from '../chat/state';
+import { type MeetingLine, type MeetingListed, type MeetingsSettings, type MeetingWhole, ApiError, api, problemOf } from '../api';
 import { formatDate, tr } from '../i18n';
-import { Back } from '../kit/frame';
-import { KStop, KTrash, type KIcon, type KIconProps } from '../kit/icons';
-import { Button, Chip, Note, Row, RowGroup, Section, Select, SkeletonRows, Tile, Toggle } from '../kit/parts';
+import { KEdit, KStop, KTrash, type KIcon, type KIconProps } from '../kit/icons';
+import { More } from '../kit/more';
+import { Banner, Button, Chip, Note, Row, RowGroup, Section, Select, SkeletonRows, Tile, Toggle } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
 import { VIA } from '../via';
@@ -21,9 +21,8 @@ import { type Live, lengthOf, liveNext, liveOf, minutesOf, notesBlocks, notesBod
 import { CloudSpeechWindow } from './cloud-speech';
 import { HowExample } from './how-example';
 import { languageName } from './local-asr';
-import { FeatureSwitch } from './set/feature';
-import { SetPage } from './set/page';
-import { RadioRows } from './voice-input';
+import { DeafBanner, FeatureRow, HearingWindow, MicrophoneWindow, Picked, hearingName, hearsLine, micNow } from './set/feature';
+import { SetPage, pageTitle } from './set/page';
 import '../kit/areas/set-voice.css';
 import '../kit/areas/set-meetings.css';
 
@@ -48,8 +47,6 @@ export const KMeetings: KIcon = ({ size = 18, class: cls }: KIconProps) => (
     </svg>
 );
 
-/** «Микрофон»: «Автоматически» stands for none chosen. */
-const AUTO = '__auto';
 /** The live transcript shows the last lines: a long meeting's whole text is in its page. */
 const LIVE_LINES = 200;
 
@@ -62,18 +59,6 @@ function whenOf(iso: string): string {
 
 function titleOf(meeting: MeetingListed): string {
     return meeting.title ?? tr.meetings.untitled(whenOf(meeting.started));
-}
-
-/** What hears with a choice now, or why not: dictation's words, the same hearing. */
-function hearsLine(state: DictationHearingState, where: 'home' | 'cloud'): string {
-    const t = tr.dictation;
-    if (state.ready) {
-        if (!state.model) return where === 'home' ? t.hearingHome : t.hearingCloud;
-        return where === 'home' ? t.hearsHome(state.model) : t.hearsCloud(state.model);
-    }
-    if (state.why === 'noHome') return t.whyNoHome;
-    if (state.why === 'notReady') return t.whyNotReady;
-    return t.whyNoCloud;
 }
 
 /** The clock of the meeting going on, a tick a second. */
@@ -93,14 +78,23 @@ export function MeetingsSetPage() {
     return id ? <MeetingPage key={id} id={id} /> : <MeetingsMain />;
 }
 
+/** As many recordings as stand in sight; the rest open in place. */
+const RECENT = 3;
+
+/** How many settings of the fold are not as they came (`Meetings::default` of the gateway). */
+const changedOf = (settings: MeetingsSettings, supported: boolean): number =>
+    [supported && !settings.systemSound, settings.microphone, settings.language, settings.hearing !== 'home', settings.template !== 'standard_meeting'].filter(Boolean).length;
+
 function MeetingsMain() {
     const t = tr.meetings;
+    const s = tr.setFeatures;
     const panel = usePanel();
     const view = useMeetings();
     const [live, setLive] = useState<Live | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
-    const [cloudOpen, setCloudOpen] = useState(false);
+    const [open, setOpen] = useState<'hearing' | 'cloud' | 'microphone' | null>(null);
+    const [whole, setWhole] = useState(false);
     const app = !!view?.app;
     const now = useNow(!!live);
 
@@ -121,6 +115,16 @@ function MeetingsMain() {
         () => void readMeetings(),
     );
 
+    // What stands first on the page while the notes are on: a hearing that is not ready. The line goes by itself.
+    const on = app && view?.settings.on !== false;
+    const side = view?.settings.hearing ?? 'home';
+    const deaf = on && !!view && !view[side].ready;
+    useEffect(() => {
+        if (!deaf) return;
+        const timer = window.setInterval(() => void readMeetings(), 2_000);
+        return () => window.clearInterval(timer);
+    }, [deaf]);
+
     if (!view) {
         return (
             <SetPage id="meetings">
@@ -137,7 +141,6 @@ function MeetingsMain() {
     }
 
     const settings = view.settings;
-    const hearing = settings.hearing === 'home' ? view.home : view.cloud;
     const systemSound = settings.systemSound && view.systemSound.supported;
     const change = async (patch: Partial<MeetingsSettings>, what: string): Promise<void> => {
         setBusy(what);
@@ -177,236 +180,206 @@ function MeetingsMain() {
             setBusy(null);
         }
     };
-    const microphones = view.microphones;
-    const missing = !!settings.microphone && !microphones.some((microphone) => microphone.id === settings.microphone);
+    const microphone = micNow(settings.microphone, view.microphones);
     const systemSoundWhy = view.os === 'mac' ? t.systemSoundMac : view.os === 'linux' ? t.systemSoundLinux : t.systemSoundNo;
+    const listed = view.meetings.filter((meeting) => meeting.state !== 'recording' || meeting.id !== live?.id);
+    const name = pageTitle('meetings');
 
-    const on = settings.on !== false;
     return (
         <SetPage id="meetings">
-            {!live && <HowExample kind="meetings" />}
-            {/* The feature's switch first, with what it takes (docs/plans/simpler-hub.md, decision 16 and H8). */}
-            <FeatureSwitch title={tr.one.pages.meetings.title} size={tr.hub.sharedHearing} on={on} busy={busy === 'on'} onChange={(next) => void change({ on: next }, 'on')} />
-            {on && (
-            <Section title={t.recordSection}>
-                {live ? (
-                    <LiveMeeting live={live} now={now} busy={busy === 'stop'} onStop={() => void stop()} />
-                ) : (
-                    <RowGroup>
-                        <Row
-                            icon={
-                                <Tile>
-                                    <KMeetings size={16} />
-                                </Tile>
-                            }
-                            title={t.start}
-                            sub={hearing.ready ? (systemSound ? t.startSub : t.startSubMic) : hearsLine(hearing, settings.hearing)}
-                            end={
-                                <Button kind="dark" busy={busy === 'start'} disabled={!hearing.ready} onClick={() => void start()}>
-                                    {t.start}
-                                </Button>
-                            }
-                        />
-                    </RowGroup>
-                )}
-            </Section>
-            )}
+            {deaf && <DeafBanner state={view[side]} where={side} onCloud={side === 'cloud' ? () => setOpen('cloud') : undefined} />}
+            {on && !view.writer && <WriterNone />}
 
-            {problem && <Note tone="danger">{problem}</Note>}
+            {on && live ? <LiveMeeting live={live} now={now} busy={busy === 'stop'} onStop={() => void stop()} /> : <HowExample kind="meetings" />}
+            {/* The feature's switch with what it takes (docs/plans/simpler-hub.md, decision 16 and H8), and beside it the
+                recording: what is recorded is said before the press. */}
+            <RowGroup label={name}>
+                <FeatureRow
+                    icon={<KMeetings size={16} />}
+                    title={name}
+                    sub={on && (systemSound ? t.startSub : t.startSubMic)}
+                    size={tr.hub.sharedHearing}
+                    on={on}
+                    busy={busy === 'on'}
+                    onChange={(next) => void change({ on: next }, 'on')}
+                >
+                    {on && !live && (
+                        <Button kind="dark" size="sm" busy={busy === 'start'} disabled={deaf} onClick={() => void start()}>
+                            {t.start}
+                        </Button>
+                    )}
+                </FeatureRow>
+                <Row
+                    icon={
+                        <Tile>
+                            <KEdit size={16} />
+                        </Tile>
+                    }
+                    title={t.notesAtEnd}
+                    sub={
+                        // Who writes them, and that the transcript leaves this computer for it: before the switch is turned.
+                        view.writer ? (
+                            <>
+                                {view.writer.model ? t.writer(view.writer.model) : t.writerAny} {view.writer.inCloud && t.writerCloud}
+                                <span class="k-row-note">{t.notesAtEndSub}</span>
+                            </>
+                        ) : (
+                            t.notesAtEndSub
+                        )
+                    }
+                    end={<Toggle checked={settings.notesAtEnd} label={t.notesAtEnd} busy={busy === 'notesAtEnd'} onChange={(next) => void change({ notesAtEnd: next }, 'notesAtEnd')} />}
+                />
+            </RowGroup>
 
-            <Section title={t.listSection}>
-                {view.meetings.length ? (
-                    <RowGroup label={t.listSection}>
-                        {view.meetings
-                            .filter((meeting) => meeting.state !== 'recording' || meeting.id !== live?.id)
-                            .map((meeting) => (
-                                <Row
-                                    key={meeting.id}
-                                    title={titleOf(meeting)}
-                                    sub={`${meeting.title ? `${whenOf(meeting.started)} · ` : ''}${t.minutes(minutesOf(meeting.lengthMs))}`}
-                                    value={
-                                        meeting.writing ? (
-                                            <Chip tone="outline">{t.writingChip}</Chip>
-                                        ) : meeting.state === 'cut' ? (
-                                            <Chip tone="warn">{t.stateCut}</Chip>
-                                        ) : meeting.state === 'recording' ? (
-                                            <Chip tone="warn">{t.stateRecording}</Chip>
-                                        ) : meeting.notes ? (
-                                            <Chip tone="ok">{t.notesChip}</Chip>
-                                        ) : undefined
-                                    }
-                                    chevron
-                                    onClick={() => panel.openItem('settings', 'meetings', meeting.id, {})}
-                                />
-                            ))}
+            <Section
+                title={s.recent}
+                aside={
+                    listed.length > RECENT && (
+                        <button type="button" class="k-link k-link-button" aria-expanded={whole} onClick={() => setWhole(!whole)}>
+                            {whole ? s.fewer : s.all(listed.length)}
+                        </button>
+                    )
+                }
+            >
+                {listed.length ? (
+                    <RowGroup label={s.recent}>
+                        {(whole ? listed : listed.slice(0, RECENT)).map((meeting) => (
+                            <Row
+                                key={meeting.id}
+                                title={titleOf(meeting)}
+                                sub={`${meeting.title ? `${whenOf(meeting.started)} · ` : ''}${t.minutes(minutesOf(meeting.lengthMs))}`}
+                                value={
+                                    meeting.writing ? (
+                                        <Chip tone="outline">{t.writingChip}</Chip>
+                                    ) : meeting.state === 'cut' ? (
+                                        <Chip tone="warn">{t.stateCut}</Chip>
+                                    ) : meeting.state === 'recording' ? (
+                                        <Chip tone="warn">{t.stateRecording}</Chip>
+                                    ) : meeting.notes ? (
+                                        <Chip tone="ok">{t.notesChip}</Chip>
+                                    ) : undefined
+                                }
+                                onClick={() => panel.openItem('settings', 'meetings', meeting.id, {})}
+                            />
+                        ))}
                     </RowGroup>
                 ) : (
                     <p class="k-set-voice-note">{t.listEmpty}</p>
                 )}
-                <p class="k-set-voice-note">{t.kept}</p>
             </Section>
 
-            {on && (
-            <>
-            <Section title={t.settingsSection} group>
-                <Row
-                    title={t.systemSound}
-                    sub={view.systemSound.supported ? `${t.systemSoundSub}${view.os === 'mac' ? ` ${t.systemSoundAsk}` : ''}` : systemSoundWhy}
-                    end={
-                        <Toggle
-                            checked={systemSound}
-                            label={t.systemSound}
-                            disabled={!view.systemSound.supported}
-                            busy={busy === 'systemSound'}
-                            onChange={(on) => void change({ systemSound: on }, 'systemSound')}
+            {problem && <Note tone="danger">{problem}</Note>}
+            <More id="meetings" inside={s.moreMeetings} changed={changedOf(settings, view.systemSound.supported)}>
+                <Section title={t.recordSection}>
+                    <RowGroup>
+                        <Row
+                            title={t.systemSound}
+                            sub={view.systemSound.supported ? `${t.systemSoundSub}${view.os === 'mac' ? ` ${t.systemSoundAsk}` : ''}` : systemSoundWhy}
+                            end={
+                                <Toggle
+                                    checked={systemSound}
+                                    label={t.systemSound}
+                                    disabled={!view.systemSound.supported}
+                                    busy={busy === 'systemSound'}
+                                    onChange={(next) => void change({ systemSound: next }, 'systemSound')}
+                                />
+                            }
                         />
-                    }
-                />
-                <div class="k-row k-set-voice-wrap">
-                    <span class="k-row-main">
-                        <span class="k-row-t">{t.languageTitle}</span>
-                        <span class="k-row-s">{t.languageSub}</span>
-                    </span>
-                    <span class="k-row-end">
-                        <Select
-                            aria-label={t.languageTitle}
-                            value={settings.language ?? ''}
-                            disabled={busy === 'language'}
-                            onChange={(event) => void change({ language: (event.currentTarget as HTMLSelectElement).value || null }, 'language')}
-                        >
-                            <option value="">{tr.dictation.languageHomeUnknown}</option>
-                            {DICTATION_LANGUAGES.map((code) => (
-                                <option key={code} value={code}>
-                                    {languageName(code)}
-                                </option>
-                            ))}
-                        </Select>
-                    </span>
-                </div>
-            </Section>
-
-            <Section title={t.hearingTitle}>
-                <RadioRows
-                    label={t.hearingTitle}
-                    value={settings.hearing}
-                    disabled={busy === 'hearing' || !!live}
-                    onPick={(next) => void change({ hearing: next }, 'hearing')}
-                    items={[
-                        {
-                            id: 'home',
-                            title: tr.dictation.hearingHome,
-                            sub: hearsLine(view.home, 'home'),
-                            under:
-                                !view.home.ready && !VIA ? (
-                                    <div class="k-set-voice-under is-inner">
-                                        <div>
-                                            <Button
-                                                size="sm"
-                                                onClick={(event) => {
-                                                    event.stopPropagation();
-                                                    panel.go('settings', 'voice');
-                                                }}
-                                            >
-                                                {tr.dictation.openHearing}
-                                            </Button>
-                                        </div>
-                                    </div>
-                                ) : undefined,
-                        },
-                        {
-                            id: 'cloud',
-                            title: (
-                                <span class="k-set-voice-pair">
-                                    {tr.dictation.hearingCloud} <Chip tone="warn">{tr.dictation.hearingCloudChip}</Chip>
-                                </span>
-                            ),
-                            sub: hearsLine(view.cloud, 'cloud'),
-                            under:
-                                !view.cloud.ready && !VIA ? (
-                                    <div class="k-set-voice-under is-inner">
-                                        <div>
-                                            <Button
-                                                size="sm"
-                                                onClick={(event) => {
-                                                    event.stopPropagation();
-                                                    setCloudOpen(true);
-                                                }}
-                                            >
-                                                {tr.dictation.setUpCloud}
-                                            </Button>
-                                        </div>
-                                    </div>
-                                ) : undefined,
-                        },
-                    ]}
-                />
-                <p class="k-set-voice-note">{t.hearingNote}</p>
-            </Section>
-
-            <Section title={t.micTitle}>
-                <RadioRows
-                    label={t.micTitle}
-                    value={settings.microphone ? (missing ? null : settings.microphone) : AUTO}
-                    disabled={busy === 'microphone' || !!live}
-                    onPick={(next) => void change({ microphone: next === AUTO ? null : next }, 'microphone')}
-                    items={[
-                        { id: AUTO, title: tr.dictation.micAuto, sub: tr.dictation.micAutoSub },
-                        ...microphones.map((microphone) => ({ id: microphone.id, title: microphone.name })),
-                    ]}
-                />
-                {missing && <p class="k-set-voice-note is-warn">{tr.dictation.micMissing}</p>}
-            </Section>
-
-            <Section title={t.notesSection} group>
-                <div class="k-row k-set-voice-wrap">
-                    <span class="k-row-main">
-                        <span class="k-row-t">{t.templateTitle}</span>
-                        <span class="k-row-s">{t.templateSub}</span>
-                    </span>
-                    <span class="k-row-end">
-                        <TemplateSelect
-                            templates={view.templates}
-                            value={settings.template}
-                            disabled={busy === 'template'}
-                            onPick={(template) => void change({ template }, 'template')}
+                        <Row
+                            title={t.micTitle}
+                            sub={microphone.missing && <span class="k-row-s is-warn">{tr.dictation.micMissing}</span>}
+                            value={<Picked>{microphone.name}</Picked>}
+                            disabled={!!live}
+                            onClick={() => setOpen('microphone')}
                         />
-                    </span>
-                </div>
-                <Row
-                    title={t.notesAtEnd}
-                    sub={t.notesAtEndSub}
-                    end={<Toggle checked={settings.notesAtEnd} label={t.notesAtEnd} busy={busy === 'notesAtEnd'} onChange={(on) => void change({ notesAtEnd: on }, 'notesAtEnd')} />}
-                />
-            </Section>
-            <WriterLine writer={view.writer} onOpen={() => panel.go('settings', 'model')} />
+                    </RowGroup>
+                    <p class="k-set-voice-note">{t.kept}</p>
+                </Section>
 
-            {cloudOpen && <CloudSpeechWindow part="hearing" onClose={() => setCloudOpen(false)} onChanged={() => void readMeetings()} />}
-            </>
+                <Section title={s.transcriptAndNotes} group>
+                    <div class="k-row k-set-voice-wrap">
+                        <span class="k-row-main">
+                            <span class="k-row-t">{t.languageTitle}</span>
+                            <span class="k-row-s">{t.languageSub}</span>
+                        </span>
+                        <span class="k-row-end">
+                            <Select
+                                aria-label={t.languageTitle}
+                                value={settings.language ?? ''}
+                                disabled={busy === 'language'}
+                                onChange={(event) => void change({ language: (event.currentTarget as HTMLSelectElement).value || null }, 'language')}
+                            >
+                                <option value="">{tr.dictation.languageHomeUnknown}</option>
+                                {DICTATION_LANGUAGES.map((code) => (
+                                    <option key={code} value={code}>
+                                        {languageName(code)}
+                                    </option>
+                                ))}
+                            </Select>
+                        </span>
+                    </div>
+                    {/* The gateway has only this computer and the cloud for call notes: no «Как в разговоре» here. */}
+                    <Row
+                        title={tr.dictation.hearingTitle}
+                        sub={hearsLine(view[side], side)}
+                        value={<Picked>{hearingName(side)}</Picked>}
+                        disabled={!!live}
+                        onClick={() => setOpen('hearing')}
+                    />
+                    <div class="k-row k-set-voice-wrap">
+                        <span class="k-row-main">
+                            <span class="k-row-t">{t.templateTitle}</span>
+                            <span class="k-row-s">{t.templateSub}</span>
+                        </span>
+                        <span class="k-row-end">
+                            <TemplateSelect
+                                templates={view.templates}
+                                value={settings.template}
+                                disabled={busy === 'template'}
+                                onPick={(template) => void change({ template }, 'template')}
+                            />
+                        </span>
+                    </div>
+                </Section>
+            </More>
+
+            {open === 'hearing' && (
+                <HearingWindow
+                    value={side}
+                    view={view}
+                    note={t.hearingNote}
+                    problem={problem}
+                    busy={busy === 'hearing' || !!live}
+                    onPick={(next) => next !== 'talk' && void change({ hearing: next }, 'hearing')}
+                    onCloud={() => setOpen('cloud')}
+                    onClose={() => setOpen(null)}
+                />
             )}
+            {open === 'microphone' && (
+                <MicrophoneWindow
+                    chosen={settings.microphone}
+                    microphones={view.microphones}
+                    problem={problem}
+                    busy={busy === 'microphone' || !!live}
+                    onPick={(id) => void change({ microphone: id }, 'microphone')}
+                    onClose={() => setOpen(null)}
+                />
+            )}
+            {open === 'cloud' && <CloudSpeechWindow part="hearing" onClose={() => setOpen(null)} onChanged={() => void readMeetings()} />}
         </SetPage>
     );
 }
 
-/** Who writes the notes, and whether the transcript leaves this computer for them. */
-function WriterLine({ writer, onOpen }: { writer?: { model?: string; inCloud: boolean }; onOpen: () => void }) {
-    const t = tr.meetings;
-    if (!writer)
-        return (
-            <div class="k-set-meet-writer">
-                <p class="k-set-voice-note is-warn">{t.writerNone}</p>
-                {!VIA && (
-                    <Button size="sm" onClick={onOpen}>
-                        {t.openModel}
-                    </Button>
-                )}
-            </div>
-        );
+/** «Мышление» writes the notes, and it is not set up: the way there. */
+function WriterNone() {
+    const panel = usePanel();
     return (
-        <div class="k-set-meet-writer">
-            <p class="k-set-voice-note">
-                {writer.model ? t.writer(writer.model) : t.writerAny} {writer.inCloud && t.writerCloud}
-            </p>
-        </div>
+        <Banner
+            tone="warn"
+            icon={<KEdit size={16} />}
+            title={tr.meetings.writerNone}
+            actions={!VIA && <Button onClick={() => panel.go('settings', 'thinking')}>{tr.setFeatures.openPage(pageTitle('thinking'))}</Button>}
+        />
     );
 }
 
@@ -503,7 +476,6 @@ function NotesText({ text }: { text: string }) {
 function MeetingPage({ id }: { id: string }) {
     const t = tr.meetings;
     const panel = usePanel();
-    const small = useNarrow();
     const view = useMeetings();
     const [whole, setWhole] = useState<MeetingWhole | null | undefined>(undefined);
     const [template, setTemplate] = useState<string | null>(null);
@@ -538,18 +510,15 @@ function MeetingPage({ id }: { id: string }) {
     }, [copied]);
 
     const back = () => panel.openItem('settings', 'meetings', null, {});
-    const head = !small && <Back label={t.back} onClick={back} />;
     if (whole === undefined)
         return (
             <div class="k-page">
-                {head}
                 <SkeletonRows rows={4} label={t.reading} />
             </div>
         );
     if (whole === null)
         return (
             <div class="k-page">
-                {head}
                 <Note>{t.notFound}</Note>
             </div>
         );
@@ -600,7 +569,6 @@ function MeetingPage({ id }: { id: string }) {
 
     return (
         <div class="k-page">
-            {head}
             <div class="k-set-meet-title">
                 <h1 class="k-h1">{titleOf(whole)}</h1>
                 <p class="k-sub">
@@ -621,7 +589,7 @@ function MeetingPage({ id }: { id: string }) {
                         {whole.text && <Button onClick={() => void copy()}>{copied ? t.copied : t.copyNotes}</Button>}
                     </div>
                 )}
-                {!view?.writer && <WriterLine writer={undefined} onOpen={() => panel.go('settings', 'model')} />}
+                {!view?.writer && <WriterNone />}
                 {view?.writer?.inCloud && <p class="k-set-voice-note">{t.writerCloud}</p>}
             </Section>
 

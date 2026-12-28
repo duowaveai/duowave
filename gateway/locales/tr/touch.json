@@ -38,7 +38,7 @@
   "screen_control_s_rights": "Ekran kontrolünün hakları bir nesne olmalı.",
   "field_number_from": "{field}: 1 ile {max} arası bir sayı.",
   "apps_list_of": "apps: uygulama kurallarının listesi.",
-  "screen_control_is_off": "Ekran kontrolü kapalı: «Ayarlar» → «Ekran kontrolü» bölümünden açın.",
+  "screen_control_is_off": "Ekran kontrolü kapalı: «Ayarlar» → «Özellikler» → «ScreenWave» bölümünden açın.",
   "this_computer_s": "Bu bilgisayarın ses kanalı çalışmıyor: DuoWave uygulamasının mikrofonu gerekli.",
   "model_server": "{model} sunucusu yanıt vermeyi kesti.",
   "model_server_did": "{model} sunucusu başlatılamadı: {error}",

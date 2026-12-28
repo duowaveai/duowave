@@ -12,6 +12,11 @@ const device: PartialTranslation<typeof ru> = {
     checkLink: 'I-check ang koneksyon',
     repair: 'Ikonekta muli',
     since: (time) => `mula ${time}`,
+    // «Дополнительно» at the bottom of a window (kit/more.tsx): what is inside
+    foldHub: 'Mga Model dito, ibang home, mga Hub sa labas, version',
+    foldSpeaker: 'Pangalan, boses, update, ibalik sa stock',
+    foldTurbo: 'Mga Model dito, kung makatulog ito, version, koneksyon, tanggalin sa home',
+    foldThis: 'Mga Model dito, mikropono at key, version, ibang home, umalis sa home',
 
     asleepSince: (time) => `Natutulog mula ${time}`,
     asleep: 'Natutulog',
@@ -34,6 +39,9 @@ const device: PartialTranslation<typeof ru> = {
     blockedTitle: 'Hindi pinapapasok',
     blockedText: 'Hindi sasagot ang Speaker hangga\'t hindi mo ito pinapayagang pumasok muli.',
     letAgain: 'Papasukin muli',
+    voicePast: 'Hindi dumadaan sa DuoWave ang boses ng Speaker',
+    keyRefused: 'Hindi tinatanggap ng Speaker ang Hub na ito',
+    hubUnreached: 'Hindi maabot ng Speaker ang Hub',
     hubAwayTitle: 'Offline ang Hub',
 
     lineAsleep: (name) => `Natutulog si ${name}`,
@@ -248,7 +256,7 @@ const device: PartialTranslation<typeof ru> = {
     mainTitle: 'Aling device ang pangunahin',
     mainLead: 'Pinamumunuan ng Hub ang usapan at nag-iingat ng mga character, alaala at mga App. Tinutulungan siya ng iba.',
     mainMove: 'Gawing Hub',
-    mainNoCopy: 'Ang Speaker na may kopya ng home ay ginagawang Hub dito. Ang computer ay ginagawang Hub sa sarili nitong window: i-tap ito sa “Devices” at hanapin ang “Gawing Hub”.',
+    mainNoCopy: 'Dito ginagawang Hub ang Speaker na may kopya ng home. Sa sarili nitong window naman ginagawang Hub ang computer: i-tap ito sa “Mga Device”, buksan ang “Higit pa” at hanapin ang “Gawing Hub”.',
     mainHere: 'Hub',
 
     addSpeaker: 'Magdagdag ng Speaker',
@@ -267,7 +275,7 @@ const device: PartialTranslation<typeof ru> = {
     changeVoice: 'Pupunta ang boses ng Speaker sa home mo',
     changeVoiceSub: 'Nananatili sa Speaker ang musika at smart home',
     changeBack: 'Puwedeng i-undo sa isang button',
-    changeBackSub: 'Sa window ng Speaker, «Danger zone»',
+    changeBackSub: 'Sa window ng Speaker, buksan ang “Higit pa”, tapos ang “Danger zone”',
     rootPassword: 'Root password',
     rootPasswordNote: 'Kailangan lang kung hihingin ito ng Speaker.',
     progress: 'Progreso',

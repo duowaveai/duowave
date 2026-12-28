@@ -41,9 +41,9 @@ const words: PartialTranslation<typeof ru> = {
     stepVerifying: 'ফাইল যাচাই হচ্ছে',
     stepTrying: 'মডেল গ্রাফিক্স কার্ডে উত্তর দেয় কি না দেখা হচ্ছে',
     downloadNote: (model: string, size: string) =>
-        `শুধু ${model} ও তার পরিবেশ নামবে, ${size}। শোনা, ভয়েস আর চিন্তা — DuoWave-এ যেগুলো আগে থেকে বেছে নেওয়া। মডেল চলাকালীন প্রায় ২.৫ GB মেমোরি নেয়; কমান্ড না থাকলে ঘুমিয়ে পড়ে — কখন, তা নিচে বেছে নেওয়া যায়।`,
+        `শুধু ${model} আর তার পরিবেশ ডাউনলোড হবে, ${size}। শোনা, ভয়েস আর চিন্তা DuoWave-এ আগে থেকে যা বেছে নেওয়া আছে তা-ই থাকে। কাজ করার সময় মডেল প্রায় 2.5 GB মেমোরি নেয়। কমান্ড না পেলে ঘুমিয়ে পড়ে, আর কতক্ষণ পরে, তা পরে “আরও”-তে বেছে নেওয়া যায়।`,
     downloadCardNote: (model: string, size: string) =>
-        `শুধু ${model} ও তার পরিবেশ নামবে, ${size}। শোনা, ভয়েস আর চিন্তা — DuoWave-এ যেগুলো আগে থেকে বেছে নেওয়া। মডেল গ্রাফিক্স কার্ডে চলে আর তার মেমোরি নেয়; কমান্ড না থাকলে ঘুমিয়ে পড়ে, কখন, তা নিচে বেছে নেওয়া যায়।`,
+        `শুধু ${model} আর তার পরিবেশ ডাউনলোড হবে, ${size}। শোনা, ভয়েস আর চিন্তা DuoWave-এ আগে থেকে যা বেছে নেওয়া আছে তা-ই থাকে। মডেল গ্রাফিক্স কার্ডে চলে আর তার মেমোরি নেয়। কমান্ড না পেলে ঘুমিয়ে পড়ে, আর কতক্ষণ পরে, তা পরে “আরও”-তে বেছে নেওয়া যায়।`,
     machine: (chip: string, memory: number) => `${chip}, ${memory} GB মেমোরি`,
     machineChip: 'Mac',
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB গ্রাফিক্স মেমোরি, ${memory} GB মেমোরি`,
@@ -81,18 +81,14 @@ const words: PartialTranslation<typeof ru> = {
     permissionHint: 'সিস্টেম না জিজ্ঞেস করলে, খোলা সিস্টেম সেটিংসে DuoWave চালু করুন। স্ক্রিন রেকর্ডিং DuoWave আবার চালু হওয়ার পরে কাজ করতে পারে।',
 
     // Shared with DuoWave
-    sharedSection: 'DuoWave-এর সঙ্গে শেয়ার্ড',
     thinkingTitle: 'স্ক্রিনের জন্য চিন্তা',
-    thinkingNone: 'কোনো মডেল বেছে নেওয়া হয়নি: «মডেল»-এ একটি বেছে নিন।',
+    thinkingNone: 'কোনো মডেল বেছে নেওয়া নেই। “চিন্তা”-তে একটি বেছে নিন।',
     online: 'ইন্টারনেটে',
     noPictures: 'এই মডেল ছবি দেখতে পায় না। স্ক্রিন নিয়ন্ত্রণের জন্য এমন মডেল লাগবে যা পারে।',
-    hearingVoice: 'শোনা আর উত্তরের ভয়েস',
-    hearingVoiceSub: '«ভয়েস ও শোনা»-র মতোই।',
     open: 'খুলুন',
 
     // How to call it
     callSection: 'কীভাবে ডাকবেন',
-    keyTitle: 'নিজের কী',
     keySub: 'চেপে ধরে বলুন: কথাটা সঙ্গে সঙ্গে স্ক্রিনের কমান্ড হয়ে যায়।',
     keyChange: 'বদলান',
     keyTaken: 'এই কী অন্য প্রোগ্রাম ধরে রেখেছে: অন্যটি বেছে নিন।',
@@ -115,7 +111,6 @@ const words: PartialTranslation<typeof ru> = {
     commandTryHint: 'আসল স্ক্রিনে এক ধাপ: মডেল কী চাপত, তা স্ক্রিনে চিহ্নিত হবে, কিছুই চাপা হবে না',
 
     // Safety
-    safetySection: 'নিরাপত্তা',
     mayTitle: 'স্ক্রিনে কী করা যাবে',
     maySub: 'পাঠানো, কেনা বা মোছা: শুধু আপনার «হ্যাঁ»-তে।',
     lastShotTitle: 'শেষ স্ক্রিনশট',
@@ -166,7 +161,6 @@ const words: PartialTranslation<typeof ru> = {
     keyNeedsModifierPc: 'Ctrl, Alt বা Win-সহ কম্বিনেশন লাগবে।',
     keyUnknown: 'এই কী নেওয়া যায় না।',
     keyDefault: (label: string) => `আগের মতো: ${label}`,
-    keyHint: 'বলার সময় চেপে ধরুন। ছাড়লেই DuoWave শুরু করে।',
 
     // The switch
     experimental: 'পরীক্ষামূলক ফিচার',
@@ -206,13 +200,11 @@ const words: PartialTranslation<typeof ru> = {
     setupDone: 'হয়ে গেছে',
     setupLater: 'পরে',
     cardOffSub: 'স্ক্রিনে কী করতে হবে বলুন, DuoWave নিজে করবে: চাপবে, লিখবে, স্ক্রল করবে।',
-    cardEnable: 'চালু করুন',
     cardLeft: (n: number) => `${n} ${steps(n)} বাকি`,
     cardContinue: 'চালিয়ে যান',
     cardReadySub: (key: string) => `${key} চেপে বলুন কী করতে হবে। অথবা «শুরু» চাপুন।`,
     cardReadyNoKeySub: '«শুরু» চেপে বলুন কী করতে হবে।',
     cardStart: 'শুরু',
-    cardOff: 'বন্ধ করুন',
     cardTrial: 'বিটা',
     exampleStep1: 'মেল খুলছে',
     exampleStep2: '«নতুন মেসেজ» চাপছে',

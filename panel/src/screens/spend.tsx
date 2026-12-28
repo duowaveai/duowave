@@ -18,6 +18,7 @@ import { formatDate, formatNumber, tr } from '../i18n';
 import { Back } from '../kit/frame';
 import { KCheck, type KIcon } from '../kit/icons';
 import { Button, ChipButton, Chips, Field, Input, Note, PageHead, Row, RowGroup, Section, Segments, SkeletonRows, Tile } from '../kit/parts';
+import { More } from '../kit/more';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
 import { Sheet, WinRow, WinSection } from '../ui/sheet';
@@ -331,12 +332,14 @@ export function SpendPage({ back, onBack }: { back?: string; onBack?: () => void
                 <>
                     {period !== 'day' && <Days rows={stats.rows} />}
                     <Seats rows={stats.rows} picked={seat} onPick={setSeat} />
-                    <Models rows={stats.rows} onPrice={(provider, model, billing) => setPricing({ provider, model, billing })} />
                 </>
             )}
-            {/* Nothing in the period is said above already, it is not said twice. */}
+            {/* Nothing in the period is said above already, it is not said twice. A seat picked above opens its deals. */}
             {!(stats && stats.total.deals === 0) && (
-                <Deals from={days.from} withDay={period !== 'day'} seats={stats ? groupBy(stats.rows, (of) => of.seat ?? '').map((group) => group.key) : []} seat={seat} onSeat={setSeat} />
+                <More id="spend" inside={tr.setPages.moreSpend} open={seat !== null}>
+                    {stats && <Models rows={stats.rows} onPrice={(provider, model, billing) => setPricing({ provider, model, billing })} />}
+                    <Deals from={days.from} withDay={period !== 'day'} seats={stats ? groupBy(stats.rows, (of) => of.seat ?? '').map((group) => group.key) : []} seat={seat} onSeat={setSeat} />
+                </More>
             )}
             {pricing && <PriceSheet {...pricing} onClose={() => setPricing(null)} />}
         </div>
@@ -717,31 +720,39 @@ function PriceSheet({ provider, model, billing, onClose }: { provider: string; m
 
 // ─── The row on «Модель» ─────────────────────────────────────────────────────────────────────────────────────────
 
-/** «Расход» on «Модель» (board `SetModel`): how much went today, and the page of the spend behind it. */
+/** «Расход» on «Мышление»: what went today, the last week as small bars, and the page of the spend behind it. */
 export function SpendRow({ onOpen }: { onOpen: () => void }) {
     const panel = usePanel();
-    const [today, setToday] = useState<RouterStats | null>(null);
+    const [week, setWeek] = useState<{ stats: RouterStats; days: string[] } | null>(null);
     usePoll({
         version: panel.version,
         every: 60_000,
         read: (signal) => {
-            const day = utcDay(gatewayNow(panel.feed.skew));
+            const now = gatewayNow(panel.feed.skew);
+            const days = Array.from({ length: 7 }, (_, at) => utcDay(now - (6 - at) * 86_400_000));
             return api
-                .routerStats(['billing'], day, day, signal)
-                .then((fresh) => !signal.aborted && setToday(fresh))
+                .routerStats(['day', 'billing'], days[0], days[6], signal)
+                .then((stats) => !signal.aborted && setWeek({ stats, days }))
                 .catch(() => undefined);
         },
     });
+    const byDay = new Map((week ? groupBy(week.stats.rows, (of) => of.day ?? '') : []).map((day) => [day.key, day]));
+    const today = week ? byDay.get(week.days[6]) : undefined;
     // All at home — «дома», all by a plan — «≈ $…»; else dollars.
-    const billing = today ? (groupBy(today.rows, () => '')[0]?.billing ?? null) : null;
     const sub =
-        today === null
+        week === null
             ? tr.router.spendRowSub
-            : today.total.deals === 0
+            : !today || today.sums.deals === 0
               ? tr.router.spendTodayNone
-              : tr.router.spendToday(moneyOfSums(today.total, billing).main, tr.router.tokens(tokensShort(allTokens(today.total.tokens))));
+              : tr.router.spendToday(moneyOfSums(today.sums, today.billing).main, tr.router.tokens(tokensShort(allTokens(today.sums.tokens))));
+    const byUsd = [...byDay.values()].some((day) => day.sums.usdMicro > 0);
+    const measure = (day: string): number => {
+        const sums = byDay.get(day)?.sums;
+        return !sums ? 0 : byUsd ? sums.usdMicro : allTokens(sums.tokens);
+    };
+    const most = Math.max(1, ...(week?.days ?? []).map(measure));
     return (
-        <Section title={tr.router.spendTitle} group>
+        <Section label={tr.router.spendTitle} group>
             <Row
                 icon={
                     <Tile>
@@ -750,6 +761,15 @@ export function SpendRow({ onOpen }: { onOpen: () => void }) {
                 }
                 title={tr.router.spendTitle}
                 sub={sub}
+                end={
+                    week && byDay.size > 0 ? (
+                        <span class="k-spend-week" aria-hidden="true">
+                            {week.days.map((day) => (
+                                <span key={day} style={{ height: `${Math.max(8, (measure(day) / most) * 100)}%` }} />
+                            ))}
+                        </span>
+                    ) : undefined
+                }
                 onClick={onOpen}
             />
         </Section>

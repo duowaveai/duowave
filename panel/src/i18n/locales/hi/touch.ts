@@ -41,9 +41,9 @@ const hi: PartialTranslation<typeof ru> = {
     stepVerifying: 'फ़ाइलें जाँच रहा है',
     stepTrying: 'जाँच रहा है कि मॉडल ग्राफ़िक्स कार्ड पर जवाब देता है या नहीं',
     downloadNote: (model: string, size: string) =>
-        `सिर्फ़ ${model} और उसका एनवायरनमेंट उतरता है, ${size}। सुनने, आवाज़ और सोचने के लिए वही मॉडल हैं जो DuoWave में पहले से चुने हैं। काम करते समय मॉडल लगभग 2.5 GB मेमोरी लेता है; बिना कमांड के वह सो जाता है, कब — यह नीचे चुना जाता है।`,
+        `सिर्फ़ ${model} और उसका एनवायरनमेंट डाउनलोड होगा, ${size}। सुनना, आवाज़ और सोच वही हैं जो DuoWave में पहले से चुने हैं। काम करते समय मॉडल करीब 2.5 GB मेमोरी लेता है। कमांड न मिले तो सो जाता है, और कितनी देर बाद, यह बाद में “और विकल्प” में चुना जाता है।`,
     downloadCardNote: (model: string, size: string) =>
-        `सिर्फ़ ${model} और उसका एनवायरनमेंट उतरता है, ${size}। सुनने, आवाज़ और सोचने के लिए वही मॉडल हैं जो DuoWave में पहले से चुने हैं। मॉडल ग्राफ़िक्स कार्ड पर चलता है और उसकी मेमोरी लेता है; बिना कमांड के वह सो जाता है, कब, यह नीचे चुना जाता है।`,
+        `सिर्फ़ ${model} और उसका एनवायरनमेंट डाउनलोड होगा, ${size}। सुनना, आवाज़ और सोच वही हैं जो DuoWave में पहले से चुने हैं। मॉडल ग्राफ़िक्स कार्ड पर चलता है और उसकी मेमोरी लेता है। कमांड न मिले तो सो जाता है, और कितनी देर बाद, यह बाद में “और विकल्प” में चुना जाता है।`,
     machine: (chip: string, memory: number) => `${chip}, ${memory} GB मेमोरी`,
     machineChip: 'Mac',
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB ग्राफ़िक्स मेमोरी, ${memory} GB मेमोरी`,
@@ -81,18 +81,14 @@ const hi: PartialTranslation<typeof ru> = {
     permissionHint: 'अगर सिस्टम ने नहीं पूछा, तो खुले हुए System Settings में DuoWave चालू करें। Screen Recording शायद DuoWave के दोबारा शुरू होने के बाद ही काम करे।',
 
     // Shared with DuoWave
-    sharedSection: 'DuoWave से साझा',
     thinkingTitle: 'स्क्रीन के लिए सोच',
-    thinkingNone: 'कोई मॉडल नहीं चुना: «मॉडल» में एक चुनें।',
+    thinkingNone: 'कोई मॉडल नहीं चुना गया। “सोच” में एक चुनें।',
     online: 'इंटरनेट पर',
     noPictures: 'यह मॉडल तस्वीरें नहीं देख सकता। स्क्रीन कंट्रोल के लिए ऐसा मॉडल चाहिए जो देख सके।',
-    hearingVoice: 'सुनने और जवाब की आवाज़',
-    hearingVoiceSub: 'वही जो «आवाज़ और सुनना» में हैं।',
     open: 'खोलें',
 
     // How to call it
     callSection: 'कैसे बुलाएँ',
-    keyTitle: 'इसकी अपनी कुंजी',
     keySub: 'इसे दबाकर रखें और बोलें: वाक्य तुरंत स्क्रीन के लिए कमांड बन जाता है।',
     keyChange: 'बदलें',
     keyTaken: 'यह कुंजी कोई दूसरा प्रोग्राम पकड़े हुए है: दूसरी चुनें।',
@@ -115,7 +111,6 @@ const hi: PartialTranslation<typeof ru> = {
     commandTryHint: 'असली स्क्रीन पर एक स्टेप: मॉडल जो दबाता, वह स्क्रीन पर दिखेगा, कुछ नहीं दबेगा',
 
     // Safety
-    safetySection: 'सुरक्षा',
     mayTitle: 'स्क्रीन पर क्या चलेगा',
     maySub: 'भेजना, ख़रीदना या डिलीट करना: सिर्फ़ आपके «हाँ» से।',
     lastShotTitle: 'आखिरी स्क्रीनशॉट',
@@ -143,7 +138,7 @@ const hi: PartialTranslation<typeof ru> = {
     rightActSub: 'उन ऐप में जिनका नीचे अपना नियम नहीं है।',
     rightOpen: 'ऐप खोलना',
     rightDangerous: 'भेजना, ख़रीदना, डिलीट करना',
-    rightDangerousSub: 'सिर्फ़ अनुमति से। अनुमति कौन दे सकता है, यह “सेटिंग्स” → “लोग और पहुँच” में चुना जाता है।',
+    rightDangerousSub: 'सिर्फ़ अनुमति से। अनुमति कौन दे सकता है, यह “सेटिंग्स” → “लोग और एक्सेस” में चुना जाता है।',
     rightOnline: 'इंटरनेट पर मॉडल को स्क्रीन दिखाना',
     rightOnlineSub: 'जब सोच इस कंप्यूटर के बाहर चलती है, तो स्क्रीनशॉट वहीं जाते हैं।',
     passwords: 'पासवर्ड और कार्ड की जानकारी',
@@ -166,7 +161,6 @@ const hi: PartialTranslation<typeof ru> = {
     keyNeedsModifierPc: 'इसमें Ctrl, Alt या Win वाला कॉम्बिनेशन चाहिए।',
     keyUnknown: 'यह कुंजी नहीं ली जा सकती।',
     keyDefault: (label: string) => `पहले जैसा: ${label}`,
-    keyHint: 'बोलते समय दबाकर रखें। छोड़ा, और DuoWave शुरू करता है।',
 
     // The switch
     experimental: 'एक्सपेरिमेंटल फ़ीचर',
@@ -206,13 +200,11 @@ const hi: PartialTranslation<typeof ru> = {
     setupDone: 'हो गया',
     setupLater: 'बाद में',
     cardOffSub: 'बोलें कि स्क्रीन पर क्या करना है, और DuoWave खुद कर देगा: दबाएगा, टाइप करेगा, स्क्रॉल करेगा।',
-    cardEnable: 'चालू करें',
     cardLeft: (n: number) => `${n} ${steps(n)} बाक़ी`,
     cardContinue: 'जारी रखें',
     cardReadySub: (key: string) => `${key} दबाएँ और बोलें कि क्या करना है। या «शुरू करें» दबाएँ।`,
     cardReadyNoKeySub: '«शुरू करें» दबाएँ और बोलें कि क्या करना है।',
     cardStart: 'शुरू करें',
-    cardOff: 'बंद करें',
     cardTrial: 'बीटा',
     exampleStep1: 'Mail खोल रहा है',
     exampleStep2: '«नया मैसेज» दबा रहा है',

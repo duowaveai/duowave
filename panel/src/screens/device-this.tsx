@@ -1,8 +1,10 @@
-// The window «Этот компьютер» on a second computer (docs/plans/one-interface-devices.md, stage D7; board `DevThis`):
-// the same window as a Turbo's, opened on the computer itself. What the hub takes from it is the hub's (through the
-// pass); its own things are set at its own gateway past the pass (`ownApi`): its models and voices, keep-awake, what
-// is plugged into it and what it shares, its version, its name, the connection key and the other homes it helps.
-// «Выйти из дома» lets the hub go. RAM and storage are not shown (the note for later, section 3, item 3).
+// The window «Этот компьютер» on a second computer (docs/plans/one-interface-devices.md, stage D7;
+// docs/plans/settings-simple.md): the same window as a Turbo's, opened on the computer itself. In sight: whether it helps
+// the hub («Помогать хабу», «Что давать») and what the hub takes from it. In «Дополнительно»: its own things, its
+// connection with the home and «Выйти из дома», which lets the hub go. What the hub takes is the hub's (through the
+// pass); its own things are set at its own gateway past the pass (`ownApi`): its models and voices, the microphone and the
+// key, keep-awake, what is plugged into it and what it shares, its version, its name, the connection key and the other
+// homes it helps. RAM and storage are not shown (the note for later, section 3, item 3).
 
 import { useState } from 'preact/hooks';
 
@@ -13,6 +15,7 @@ import { useOwnHealth, usePluggedTurn } from '../home-devices';
 import { formatList, tr } from '../i18n';
 import { KHomeIcon } from '../kit/areas/set-home';
 import { KKey } from '../kit/icons';
+import { More } from '../kit/more';
 import { Button, DangerRow, Note, Row, Section, SkeletonRows, State, Tile, Toggle } from '../kit/parts';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
@@ -125,59 +128,61 @@ export function ThisWindow({ device, devices, sub, onClose }: { device?: HomeDev
                 ]}
                 onClose={onClose}
             >
+                {switchable && (
+                    <Section group>
+                        <Row
+                            title={t.helpHub}
+                            sub={helpLine}
+                            end={<Toggle checked={helping} label={t.helpHub} busy={helpBusy} onChange={(on) => void setHelping(on)} />}
+                        />
+                        <Row title={tr.helpers.clientGives} onClick={() => setOpen('gives')} />
+                    </Section>
+                )}
+                {helpError && <Note tone="danger">{helpError}</Note>}
                 {helper && view && (
                     <DevSection title={t.takes}>
                         <TakesRows helper={helper} settable={settable} busy={change.busy} onGive={give} onMore={() => setOpen('more')} />
                     </DevSection>
                 )}
                 {change.error && <Note tone="danger">{change.error}</Note>}
-                <DevSection title={t.ownComputer}>
-                    {can('models.manage') && <Row title={t.models} onClick={() => setOpen('models')} />}
-                    <Row title={t.micKey} value={key} onClick={() => setOpen('mic')} />
-                    {awake.shown && (
-                        <Row
-                            title={tr.setHome.keepAwake}
-                            sub={t.keepAwakeTurboSub}
-                            end={<Toggle checked={awake.on} label={tr.setHome.keepAwake} busy={awake.busy} disabled={!can('settings.edit')} onChange={awake.set} />}
-                        />
-                    )}
-                    {can('connectors.view') && <Row title={t.pluggedShares} onClick={() => setOpen('shares')} />}
-                    {can('station.view') && <Row title={t.version} value={own?.build?.version ? `DuoWave ${own.build.version}` : undefined} onClick={() => setOpen('version')} />}
-                </DevSection>
-                <DevSection title={t.homeLink}>
-                    {switchable && (
-                        <>
+                <More id="this" inside={t.foldThis} open={!!sub}>
+                    <DevSection title={t.ownComputer}>
+                        {can('models.manage') && <Row title={t.models} onClick={() => setOpen('models')} />}
+                        <Row title={t.micKey} value={key} onClick={() => setOpen('mic')} />
+                        {awake.shown && (
                             <Row
-                                title={t.helpHub}
-                                sub={helpLine}
-                                end={<Toggle checked={helping} label={t.helpHub} busy={helpBusy} onChange={(on) => void setHelping(on)} />}
+                                title={tr.setHome.keepAwake}
+                                sub={t.keepAwakeTurboSub}
+                                end={<Toggle checked={awake.on} label={tr.setHome.keepAwake} busy={awake.busy} disabled={!can('settings.edit')} onChange={awake.set} />}
                             />
-                            <Row title={tr.helpers.clientGives} onClick={() => setOpen('gives')} />
-                        </>
+                        )}
+                        {can('connectors.view') && <Row title={t.pluggedShares} onClick={() => setOpen('shares')} />}
+                        {can('station.view') && <Row title={t.version} value={own?.build?.version ? `DuoWave ${own.build.version}` : undefined} onClick={() => setOpen('version')} />}
+                    </DevSection>
+                    <DevSection title={t.homeLink}>
+                        {hubName && <Row title={t.hub} value={hubName} onClick={() => setOpen('hub')} />}
+                        {can('users.manage') && (
+                            <Row
+                                icon={
+                                    <Tile>
+                                        <KKey size={16} />
+                                    </Tile>
+                                }
+                                title={t.key}
+                                value={t.keyShow}
+                                onClick={() => setOpen('key')}
+                            />
+                        )}
+                        {clients !== null && <Row title={t.otherHomes} value={others.length ? t.helpsCount(others.length) : t.helpsNobody} onClick={() => setOpen('homes')} />}
+                        {dials && can('users.manage') && <Row title={tr.dial.hubsRow} value={dials.length ? tr.dial.hubsCount(dials.length) : tr.dial.hubsNone} onClick={() => setOpen('dials')} />}
+                    </DevSection>
+                    {leaveError && <Note tone="danger">{leaveError}</Note>}
+                    {home && can('connectors.manage') && (
+                        <DevDanger>
+                            <DangerRow onClick={() => void leave()}>{t.leaveHome}</DangerRow>
+                        </DevDanger>
                     )}
-                    {hubName && <Row title={t.hub} value={hubName} onClick={() => setOpen('hub')} />}
-                    {can('users.manage') && (
-                        <Row
-                            icon={
-                                <Tile>
-                                    <KKey size={16} />
-                                </Tile>
-                            }
-                            title={t.key}
-                            value={t.keyShow}
-                            onClick={() => setOpen('key')}
-                        />
-                    )}
-                    {clients !== null && <Row title={t.otherHomes} value={others.length ? t.helpsCount(others.length) : t.helpsNobody} onClick={() => setOpen('homes')} />}
-                    {dials && can('users.manage') && <Row title={tr.dial.hubsRow} value={dials.length ? tr.dial.hubsCount(dials.length) : tr.dial.hubsNone} onClick={() => setOpen('dials')} />}
-                </DevSection>
-                {helpError && <Note tone="danger">{helpError}</Note>}
-                {leaveError && <Note tone="danger">{leaveError}</Note>}
-                {home && can('connectors.manage') && (
-                    <DevDanger>
-                        <DangerRow onClick={() => void leave()}>{t.leaveHome}</DangerRow>
-                    </DevDanger>
-                )}
+                </More>
             </DevWindow>
             {open === 'more' && helper && <WithoutSheet helper={helper} onClose={() => setOpen(null)} />}
             {open === 'models' && <ComputerModels own onClose={() => setOpen(null)} />}
@@ -187,10 +192,10 @@ export function ThisWindow({ device, devices, sub, onClose }: { device?: HomeDev
                     <ComputerEar />
                     <Section group>
                         <Row
-                            title={tr.one.pages.voice.title}
+                            title={tr.one.pages.talk.title}
                             onClick={() => {
                                 onClose();
-                                panel.go('settings', 'voice');
+                                panel.go('settings', 'talk');
                             }}
                         />
                     </Section>
@@ -435,7 +440,7 @@ export function ComputerModels({ own = false, onClose }: { own?: boolean; onClos
                         title={t.modelsForAnswers}
                         onClick={() => {
                             onClose();
-                            panel.go('settings', 'model');
+                            panel.go('settings', 'thinking');
                         }}
                     />
                 </Section>

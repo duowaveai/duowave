@@ -38,7 +38,7 @@
   "screen_control_s_rights": "Dapat object ang mga karapatan ng Screen control.",
   "field_number_from": "{field}: numero mula 1 hanggang {max}.",
   "apps_list_of": "apps: listahan ng mga rule ng app.",
-  "screen_control_is_off": "Naka-off ang Screen control: i-on ito sa “Mga Setting” → “Screen control”.",
+  "screen_control_is_off": "Naka-off ang Screen control: i-on ito sa “Mga Setting” → “Mga Feature” → “ScreenWave”.",
   "this_computer_s": "Hindi tumatakbo ang voice channel ng computer na ito: kailangan ang mikropono ng DuoWave App.",
   "model_server": "Hindi na sumasagot ang server ng {model}.",
   "model_server_did": "Hindi na-start ang server ng {model}: {error}",

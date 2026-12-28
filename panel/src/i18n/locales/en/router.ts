@@ -135,7 +135,6 @@ const en: Translation<typeof ru> = {
     widgetQueuedRow: 'in the queue',
     // «Spending» (screens/spend.tsx): «Character» → “Thinking” → «Spending»
     spendTitle: 'Spending',
-    spendBack: 'Model',
     spendRowSub: 'How much went to each service',
     spendToday: (usd: string, tokens: string) => `today ${usd} · ${tokens}`,
     spendTodayNone: 'no models called today',

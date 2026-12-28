@@ -49,10 +49,7 @@ const words: PartialTranslation<typeof ru> = {
     pausedUntil: (time: string) => `${time} तक रोका हुआ`,
     pausedManual: 'रोका हुआ, जब तक आप इसे हटाएँ नहीं',
 
-    tabOverview: 'ओवरव्यू',
-    tabHouse: 'घर',
     tabWishes: 'इच्छाएँ',
-    tabNight: 'रात भर',
     tabSettings: 'सेटिंग्स',
     tabsLabel: 'मेमोरी के हिस्से',
     // «Пожелания» (docs/plans/always-on.md, section 9)
@@ -79,21 +76,14 @@ const words: PartialTranslation<typeof ru> = {
     untilOn: 'जब तक मैं हटाऊँ',
     pauseNote: 'रोक सिर्फ़ नई चीज़ें याद रखना रोकती है। जो पहले से पता है, वह किरदार याद रखते हैं।',
 
-    whatsInMemory: 'मेमोरी में क्या है',
-    statHome: 'घर',
-    statHomeAbout: 'लोग, पालतू जानवर, कमरे और आदतें।',
     statPersonal: 'किरदारों का अपना',
     statPersonalAbout: 'राय, एहसास और डायरी।',
-    statTalks: 'बातचीत',
-    statTalksAbout: '7 दिन तक शब्द-दर-शब्द रखी जाती हैं, फिर सिर्फ़ सार रहता है।',
-    usedTitle: 'जगह',
     usedOf: (used: string, limit: string) => `${limit} में से ${used}`,
     usedPercent: (share: string) => `${share} % भरा है`,
     outTitle: 'घर से बाहर क्या जाता है',
     outText: 'मेमोरी खुद कुछ बाहर नहीं भेजती। एंट्री आपके घर में रखी जाती हैं। बातचीत हमेशा की तरह जवाबों के मॉडल तक जाती है, और रात का काम मेमोरी मॉडल तक। मॉडल आप “सेटिंग्स” टैब में चुनते हैं।',
 
     newTitle: 'नया',
-    wholeHouse: 'पूरा घर',
     emptyStation:
         'अभी कुछ नहीं। स्पीकर से कहें: “याद रखो: माशा को नट्स से एलर्जी है।” या बातचीत में घर के बारे में बताएँ, किरदार खुद याद रख लेगा।',
     emptyComputer:
@@ -178,13 +168,12 @@ const words: PartialTranslation<typeof ru> = {
     guessMark: 'अंदाज़ा',
 
     howTitle: 'कैसे याद रखता है',
-    inPassing: 'साथ-साथ याद रखें',
-    inPassingAbout:
-        'किरदार खुद लिख लेता है जो घर के बारे में याद रखने लायक़ हो। बंद होने पर वह सिर्फ़ “याद रखो” शब्द के बाद याद रखता है।',
+    inPassing: 'बिना कहे याद रखें',
+    inPassingAbout: 'घर के बारे में जो याद रखने लायक है, उसे लिख लेता है। वरना सिर्फ़ “याद रखो” कहने पर।',
     needRight: 'यह सिर्फ़ वही बदल सकता है जिसे “मेमोरी बदलें” का अधिकार है।',
     keepTitle: 'स्टोरेज',
-    keepTalks: 'बातचीत शब्द-दर-शब्द',
-    keepTalksAbout: '7 दिन तक रखी जाती हैं। फिर सिर्फ़ वही रहता है जो उनसे याद किया गया।',
+    keepTalks: 'बातचीत हूबहू',
+    keepTalksAbout: '7 दिन रखी जाती है, फिर सिर्फ़ सार रहता है।',
     keepSpace: 'जगह',
     keepSpaceAbout: (limit: string) => `${limit} तक। जगह खत्म होने पर कुछ नया तब तक नहीं लिखा जाएगा जब तक आप कुछ मिटाएँ नहीं।`,
     keepWho: 'कौन जानता है',

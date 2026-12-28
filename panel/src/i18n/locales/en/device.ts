@@ -13,6 +13,12 @@ const device: Translation<typeof ru> = {
     repair: 'Connect again',
     since: (time) => `since ${time}`,
 
+    // «Дополнительно» at the bottom of a window (kit/more.tsx): what is inside
+    foldHub: 'Models on it, other homes, hubs outside, version',
+    foldSpeaker: 'Name, voice, update, return to stock',
+    foldTurbo: 'Models on it, if it falls asleep, version, connection, remove from the home',
+    foldThis: 'Models on it, microphone and key, version, other homes, leave the home',
+
     asleepSince: (time) => `Asleep since ${time}`,
     asleep: 'Asleep',
     offlineSince: (time) => `Offline since ${time}`,
@@ -34,6 +40,9 @@ const device: Translation<typeof ru> = {
     blockedTitle: 'Kept out',
     blockedText: 'The speaker does not answer until you let it in again.',
     letAgain: 'Let in again',
+    voicePast: 'The speaker’s voice goes past DuoWave',
+    keyRefused: 'The speaker does not accept this hub',
+    hubUnreached: 'The speaker cannot reach the hub',
     hubAwayTitle: 'The hub is offline',
 
     lineAsleep: (name) => `${name} is asleep`,
@@ -248,7 +257,7 @@ const device: Translation<typeof ru> = {
     mainTitle: 'Which device is the main one',
     mainLead: 'The hub leads the talk and keeps the characters, the memory and the apps. The others help it.',
     mainMove: 'Make it the hub',
-    mainNoCopy: 'A speaker with a copy of the home becomes the hub here. A computer becomes the hub in its own window: tap it in “Devices” and find “Make the hub”.',
+    mainNoCopy: 'A speaker with a copy of the home becomes the hub here. A computer becomes the hub in its own window: tap it in “Devices”, open “More” and find “Make the hub”.',
     mainHere: 'hub',
 
     addSpeaker: 'Add a speaker',
@@ -267,7 +276,7 @@ const device: Translation<typeof ru> = {
     changeVoice: 'The speaker’s voice goes to your home',
     changeVoiceSub: 'Music and the smart home stay with the speaker',
     changeBack: 'It can be undone with one button',
-    changeBackSub: 'In the speaker’s window, «Danger zone»',
+    changeBackSub: 'In the speaker’s window open «More», then «Danger zone»',
     rootPassword: 'Root password',
     rootPasswordNote: 'Only needed if the speaker asks for it.',
     progress: 'Progress',

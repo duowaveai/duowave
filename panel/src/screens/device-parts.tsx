@@ -2,8 +2,9 @@
 // `DevHub`, `DevTurbo`, `DevSpeaker`, `DevThis`, `DevSub`) and the words of a device the list and the window share.
 // From top to bottom: the head (the device's icon, its name, its mark «хаб», «Турбо» or «слышит», its state with a
 // dot, «Ещё», the close button), the state line when something is wrong (one sentence, what it means, one dark
-// button), the main block, rows with a value that open a sub-window in the window's place with «Назад», «Опасное»
-// last. A sub-window is an ordinary window opened from the device's window: ui/sheet.tsx stacks them.
+// button), the main block, and «Дополнительно» (kit/more.tsx, docs/plans/settings-simple.md) with the rest: rows with a
+// value that open a sub-window in the window's place with «Назад», «Опасное» last in it. A sub-window is an ordinary
+// window opened from the device's window: ui/sheet.tsx stacks them.
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';

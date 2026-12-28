@@ -161,7 +161,7 @@ const bn: PartialTranslation<typeof ru> = {
     smartProfileWith: (model: string, title: string) => `স্মার্ট প্রোফাইল: ${model} · ${title}`,
     smartProfile: 'সেটিংসের স্মার্ট মডেল',
     ownModel: 'নিজের মডেল',
-    addProviderFirst: 'আগে “সেটিংস” → “মডেল”-এ একটি AI অ্যাকাউন্ট যোগ করুন।',
+    addProviderFirst: 'আগে “সেটিংস” → “চিন্তা”-তে একটি AI অ্যাকাউন্ট যোগ করুন।',
     providerAndModel: 'সেটিংসের AI অ্যাকাউন্ট ও তার মডেল',
     provider: 'প্রোভাইডার',
     model: 'মডেল',

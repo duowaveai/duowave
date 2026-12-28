@@ -52,7 +52,6 @@ use crate::core::identity::permissions::STATION_SAY;
 use crate::locale;
 use crate::platform::http::{ok, ApiError, ApiResult, Caller, Uses};
 use crate::sense;
-use crate::settings::SettingsService;
 use crate::speech::audio::opus::Decoder;
 use crate::speech::audio::opus_frames::LengthPrefixed;
 use crate::speech::SpeechService;
@@ -70,7 +69,7 @@ const LAST_READ: Duration = Duration::from_secs(60);
 /// One Opus packet's samples: 20 ms. A lost packet (an empty one) is this much silence.
 const PACKET: usize = RATE as usize / 50;
 
-crate::route_needs!(Arc<SpeechService>, Arc<SettingsService>, Arc<PhoneTalks>);
+crate::route_needs!(Arc<SpeechService>, Arc<PhoneTalks>);
 
 pub fn routes<S: RouteNeeds>() -> Router<S> {
     Router::new()
@@ -219,7 +218,6 @@ impl Drop for Closing {
 /// `POST /api/v1/listen/live`.
 pub async fn live(
     Uses(speech): Uses<Arc<SpeechService>>,
-    Uses(settings): Uses<Arc<SettingsService>>,
     Uses(talks): Uses<Arc<PhoneTalks>>,
     caller: Caller,
     Query(query): Query<LiveQuery>,
@@ -230,13 +228,7 @@ pub async fn live(
     let part = if query.talk() { query.talk_part()? } else { None };
     let hear: Arc<dyn Hear> = Arc::new(HomeHearing(speech));
     if !hear.ready() {
-        // The page of «Слух» goes by the way the household talks, as `listen` says it.
-        let page = if crate::ear::input::on_computer(&settings) {
-            crate::tr!(services::microphone)
-        } else {
-            crate::tr!(services::speaker)
-        };
-        return Err(ApiError::new(StatusCode::CONFLICT, crate::tr!(services::hearing_is_off, page = page)));
+        return Err(ApiError::new(StatusCode::CONFLICT, crate::tr!(services::hearing_is_off)));
     }
     if !query.talk() {
         return Ok(open(LiveEars::hub(), hear, format, body, &principal.id));

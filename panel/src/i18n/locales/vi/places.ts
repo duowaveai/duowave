@@ -15,7 +15,7 @@ const words: PartialTranslation<typeof ru> = {
     modeTitle: 'Ai trả lời',
 
     backAskTitle: 'Trả Loa về mặc định?',
-    backAskText: 'Loa sẽ trả lời mọi thứ như trước khi có DuoWave: nhân vật, Giọng nói và Kỹ năng của bạn sẽ ngừng hoạt động. Để lấy lại, chọn “Loa + AI của bạn” hoặc “AI của bạn” trong Cài đặt → Ngôi nhà.',
+    backAskText: 'Loa sẽ trả lời mọi thứ như trước khi có DuoWave: nhân vật, Giọng nói và Kỹ năng của bạn sẽ ngừng hoạt động. Để lấy lại, chọn “Loa + AI của bạn” hoặc “AI của bạn” trong Cài đặt → Deevi.',
     backAskOk: 'Trả Loa về mặc định',
     backDone: 'Loa đang tự chạy. Để lấy lại phần của bạn, dùng chế độ ở trên.',
     backTitle: 'Trả Loa về mặc định',
@@ -199,7 +199,7 @@ const words: PartialTranslation<typeof ru> = {
     pageMicSub: 'cách nói chuyện, khả năng nghe, kiểm tra',
     pageStation: 'Loa',
     pageStationSub: 'tên, chế độ, khả năng nghe, chạy ở đâu',
-    pageAccess: 'Con người và truy cập',
+    pageAccess: 'Con người và quyền truy cập',
     pageAccessSub: 'ai đăng nhập, mật khẩu, đăng nhập riêng của bạn',
     pageLook: 'Giao diện',
     pageLookSub: 'chủ đề, sáng và tối',

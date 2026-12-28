@@ -11,7 +11,6 @@ const uk: PartialTranslation<typeof ru> = {
     voice: 'Голос',
     brain: 'Модель',
     memory: 'Пам’ять',
-    memorySub: 'Що пам’ятає про дім: люди, речі, пауза.',
     manner: 'Манера',
     word: 'Слово',
     alice: 'Колонка',
@@ -31,11 +30,9 @@ const uk: PartialTranslation<typeof ru> = {
     newVersionTitle: 'Є нова версія',
     newVersionSub: 'Подивіться, що зміниться в характері, і оновіть.',
     allCharacters: 'Усі персонажі',
-    allCharactersSub: 'Оберіть іншого, установіть з каталогу або створіть свого.',
     fromNextQuestion: 'Змінюється з наступного питання.',
     fineTuning: 'Тонке налаштування',
     fineTuningSub: 'Кожен регулятор змінює одну рису манери.',
-    toneStep: (title: string, step: string) => `${title}: ${step}`,
     mannerApplied: 'Манеру застосовано. Вона діє з наступного питання.',
     textTitle: 'Текст характеру',
     textAbout: 'Хто він і як говорить. Це можна виправити своїми словами.',
@@ -47,16 +44,11 @@ const uk: PartialTranslation<typeof ru> = {
     wordFind: 'Знайти слово',
     wordOnNow: (word: string) => `Колонка відгукується на «${word}».`,
     wordOffNow: 'Слово вимкнено. Колонка відгукується на власне слово.',
-    computerWordListening: 'DuoWave відгукується на це слово.',
-    computerWordOff: 'Вимкнено. Говоріть із клавішею або натисніть мікрофон.',
     computerWordNone: 'Свого слова немає. Його можна знайти в каталозі.',
     computerWordOnNow: (word: string) => `DuoWave відгукується на «${word}».`,
     computerWordOn: 'Слово увімкнено.',
     computerWordOffNow: 'Слово вимкнено. Говоріть із клавішею або натисніть мікрофон.',
     // Прежняя рамка (свой пульт Турбо): глубже на странице персонажа
-    legacyMore: 'Ще в персонажа',
-    legacyVoiceSub: 'Хто говорить, модель голосу і власний голос.',
-    legacyBrainSub: 'Який ШІ відповідає і скільки думає.',
 
     // All characters
     installed: 'Установлені',
@@ -81,7 +73,7 @@ const uk: PartialTranslation<typeof ru> = {
     voiceInstalling: 'Власний голос установлюється',
     voiceUnsupported: 'Власний голос тут не підійде',
     voiceNone: 'Власного голосу немає',
-    voiceNoneSub: 'Говорить голос, обраний на сторінці «Персонаж і голос».',
+    voiceNoneSub: 'Говорить голос, обраний на сторінці «ДіВі».',
     voiceFallbackSimilar: (title: string) => `Поки звучить схожий голос «${title}».`,
     voiceFallbackReserve: 'Поки звучить запасний голос.',
 
@@ -138,6 +130,13 @@ const uk: PartialTranslation<typeof ru> = {
     apply: 'Застосувати',
     edit: 'Редагувати',
     ownDescription: 'Хто помічник, коли відповідає вам: хто він і як говорить.',
+    // The built-in character: its card and its regulators, by their ids at the gateway
+    builtInAbout: 'Голосова помічниця DuoWave. Гумор, теплоту й довжину відповіді обираєте ви.',
+    builtInTones: {
+        irony: { title: 'Іронія', options: ['без жартів', 'у міру', 'з іскринкою'] },
+        warmth: { title: 'Теплота', options: ['стримано', 'дружньо', 'як подруга'] },
+        detail: { title: 'Докладність', options: ['по суті', 'звичайно', 'розгорнуто'] },
+    },
 };
 
 export default uk;

@@ -35,8 +35,8 @@ const hi: PartialTranslation<typeof ru> = {
     modelAway: 'आवाज़ वाला कंप्यूटर ऑफ़लाइन है। जब वह वापस आए, तब आप मॉडल चुन सकते हैं।',
     modelNone: 'कंप्यूटर पर ऐसा कोई मॉडल नहीं है जिस पर यह आवाज़ चल सके, इसलिए बैकअप आवाज़ बोलती है।',
     modelNoRoom: (list: string, free: string) => `ये डिस्क पर जगह नहीं लेते: ${list}। ${free} GB खाली है।`,
+    ownHereOnly: 'अपनी आवाज़ Turbo कंप्यूटर पर रिकॉर्ड होती है। उस पर DuoWave खोलें: “सेटिंग्स” → “Deevi”।',
 
-    ownHereOnly: 'अपनी आवाज़ Turbo कंप्यूटर पर रिकॉर्ड होती है। उस पर DuoWave खोलें: “सेटिंग्स” → “आवाज़ और सुनना”.',
     ownRowSub: 'आपकी रिकॉर्डिंग से बनी आवाज़',
     ownCount: (n: number) => `ली गई आवाज़ें: ${n}`,
     ownCreate: 'अपनी आवाज़ बनाएँ',
@@ -71,7 +71,7 @@ const hi: PartialTranslation<typeof ru> = {
     onbOwnAbout: 'स्पीकर आपकी आवाज़ में जवाब दे सकता है: एक मिनट का टेक्स्ट ज़ोर से पढ़ें, और आवाज़ एक मिनट में तैयार।',
     onbOwnCreate: 'अपनी आवाज़ बनाएँ',
     onbOwnOn: 'हो गया: स्पीकर अब आपकी आवाज़ में बोलता है।',
-    onbOwnStationMissed: (problem: string) => `आवाज़ तैयार है, पर स्पीकर नहीं बदला: ${problem}। इसे “सेटिंग्स” → “आवाज़ और सुनना” में बदलें।`,
+    onbOwnStationMissed: (problem: string) => `आवाज़ तैयार है, लेकिन स्पीकर उस पर नहीं बदला: ${problem}। इसे “सेटिंग्स” → “Deevi” में बदलें।`,
 };
 
 export default hi;

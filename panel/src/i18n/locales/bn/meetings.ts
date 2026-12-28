@@ -28,9 +28,8 @@ const bn: PartialTranslation<typeof ru> = {
     savingFailed: (problem: string) => `রেকর্ডিং ডিস্কে সেভ হচ্ছে না: ${problem}`,
     you: 'আপনি',
     others: 'অন্যরা',
+    systemSound: 'কম্পিউটারের শব্দ রেকর্ড করুন',
 
-    settingsSection: 'কীভাবে রেকর্ড হবে',
-    systemSound: 'কম্পিউটারের শব্দ',
     systemSoundSub: 'Zoom, Meet, Telegram আর অন্য কলে অন্যদের কথা। এটা ছাড়া শুধু আপনার মাইক্রোফোন রেকর্ড হয়।',
     systemSoundMac: 'Mac নিজের শব্দ macOS 14.6 থেকে রেকর্ড করে। এই Mac-এ শুধু মাইক্রোফোন রেকর্ড হবে।',
     systemSoundLinux: 'Linux-এ কম্পিউটারের শব্দ এখনো রেকর্ড হয় না। শুধু মাইক্রোফোন রেকর্ড হয়।',
@@ -44,7 +43,7 @@ const bn: PartialTranslation<typeof ru> = {
 
     notesSection: 'নোট',
     templateTitle: 'নোটের ধরন',
-    templateSub: 'Thinking মিটিংটা কীভাবে সাজাবে: কী নিয়ে কথা হলো, কী ঠিক হলো, কে কী করবে।',
+    templateSub: '“চিন্তা” মিটিংটা কীভাবে সাজাবে: কী নিয়ে কথা হলো, কী ঠিক হলো, কে কী করবে।',
     templates: {
         standard_meeting: 'সাধারণ মিটিং',
         daily_standup: 'দৈনিক স্ট্যান্ড-আপ',
@@ -52,15 +51,13 @@ const bn: PartialTranslation<typeof ru> = {
         retrospective: 'রেট্রোস্পেক্টিভ',
         client_call: 'ক্লায়েন্ট কল',
     },
-    notesAtEnd: 'মিটিংয়ের ঠিক পরেই নোট',
+    notesAtEnd: 'মিটিংয়ের পরেই নোট লিখুন',
     notesAtEndSub: 'নাহলে মিটিংয়ের “নোট বানান” দিয়ে নোট বানানো হয়।',
-    writer: (model: string) => `Thinking নোট লিখছে: ${model}।`,
-    writerAny: 'Thinking নোট লিখছে।',
+    writer: (model: string) => `“চিন্তা” নোট লিখছে: ${model}।`,
+    writerAny: '“চিন্তা” নোট লিখছে।',
     writerCloud: 'এটা একটা ক্লাউড মডেল: নোটের জন্য ট্রান্সক্রিপ্ট সেখানে যায়।',
-    writerNone: 'Thinking নোট লেখে, আর এখনো সেটআপ হয়নি।',
-    openModel: '“মডেল” খুলুন',
+    writerNone: '“চিন্তা” নোট লেখে, আর এখনো সেটআপ হয়নি।',
 
-    listSection: 'রেকর্ড করা মিটিং',
     listEmpty: 'এখনো কোনো মিটিং নেই। কল শুরু হলে রেকর্ড চালু করুন।',
     untitled: (when: string) => `মিটিং ${when}`,
     minutes: (n: number) => `${n} মিনিট`,
@@ -70,7 +67,6 @@ const bn: PartialTranslation<typeof ru> = {
     writingChip: 'নোট লেখা হচ্ছে',
     kept: 'শব্দ, ট্রান্সক্রিপ্ট আর নোট এই কম্পিউটারে, DuoWave-এর ডেটা ফোল্ডারে রাখা থাকে।',
 
-    back: 'মিটিং',
     notFound: 'এমন কোনো মিটিং নেই।',
     cut: 'রেকর্ডিং থেমে গেছে: শেষ হওয়ার আগেই অ্যাপ বন্ধ হয়ে গিয়েছিল। শেষ সেভ পর্যন্ত সব রাখা আছে।',
     makeNotes: 'নোট বানান',

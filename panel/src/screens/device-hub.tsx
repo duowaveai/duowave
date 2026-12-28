@@ -1,18 +1,20 @@
-// The hub's window (docs/plans/one-interface-devices.md, stage D3; board `DevHub`): what it does (who hears, thinks,
-// speaks and does the agent's works, each row to its page or to the Turbo that gives it), the computer itself (its
-// models and voices, keep-awake, start at login, the home on a phone, its version, what is plugged into it, other
-// homes), and «Дому можно добавить сил» while it is the only device. The words «хаб» and «Турбо» do not appear while
-// the home has one device. RAM and storage of a computer are not shown (the note for later, section 3, item 3).
-// The hub on a speaker opens the speaker's window (device-speaker.tsx).
+// The hub's window (docs/plans/one-interface-devices.md, stage D3; docs/plans/settings-simple.md). In sight: what is
+// wrong now, what it does (who hears, thinks, speaks and does the agent's works, each row to its page or to the Turbo
+// that gives it) and the home on a phone. In «Дополнительно»: its models and voices, keep-awake, start at login, how to
+// talk, what is plugged into it, other homes, hubs outside, where the hub runs, its version, and «Дому можно добавить
+// сил» while it is the only device. Its mark «хаб» stands only when the home has a second device. RAM and storage of a
+// computer are not shown (the note for later, section 3, item 3). The hub on a speaker opens the speaker's window
+// (device-speaker.tsx).
 
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 
 import { api, can } from '../api';
 import type { Ability, HomeDevice, HomeDevices, HomeStatusRow } from '../api';
 import { ABILITY_ICONS, readHelpers, useHelpers } from '../helpers';
 import { tr } from '../i18n';
 import { KPlus } from '../kit/icons';
-import { Button, Row, Tile, Toggle } from '../kit/parts';
+import { More } from '../kit/more';
+import { Button, Row, Section, Tile, Toggle } from '../kit/parts';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
 import { VIA } from '../via';
@@ -26,9 +28,10 @@ import { ComputerModels, OtherHomesWindow } from './device-this';
 import { DialHubsWindow } from './dial';
 import { useHomeStatus } from './home-status';
 import { Updates } from './house';
+import { HubPlaceSection, useHub } from './hub-move';
 import { useTalkChoiceHere } from './voice-input';
 
-type Sub = 'models' | 'phone' | 'version' | 'plugged' | 'homes' | 'name' | 'talk' | 'dials';
+type Sub = 'models' | 'phone' | 'version' | 'plugged' | 'homes' | 'name' | 'talk' | 'dials' | 'where';
 
 /** The first problem of the home's state (`GET /api/v1/home/status`) and where its fix is. */
 function firstProblem(rows: HomeStatusRow[] | undefined): HomeStatusRow | undefined {
@@ -42,6 +45,7 @@ export function HubWindow({ device, devices, mine, sub, onClose, onOpen }: { dev
     const status = useHomeStatus();
     const awake = useKeepAwake();
     const login = useLaunchAtLogin();
+    const [place] = useHub();
     const talkHere = useTalkChoiceHere() && can('station.view') && devices.devices.some((entry) => entry.kind === 'station');
     const [open, setOpen] = useSub<Sub>((sub as Sub) ?? null);
     const several = devices.devices.length > 1;
@@ -110,6 +114,17 @@ export function HubWindow({ device, devices, mine, sub, onClose, onOpen }: { dev
     };
     const AgentIcon = ABILITY_ICONS.works;
     const adds = can('stations.manage') || can('connectors.manage');
+    const power = !several && adds && (
+        <div class="k-dev-more">
+            <span class="k-dev-more-main">
+                <span class="k-dev-more-t">{t.addPowerTitle}</span>
+                <span class="k-dev-more-s">{t.addPowerText}</span>
+            </span>
+            <Button kind="dark" icon={<KPlus size={16} />} onClick={() => go('settings', 'devices', 'add')}>
+                {tr.setHome.addDevice}
+            </Button>
+        </div>
+    );
     return (
         <>
             <DevWindow
@@ -140,42 +155,41 @@ export function HubWindow({ device, devices, mine, sub, onClose, onOpen }: { dev
                         />
                     )}
                 </DevSection>
-                {computer && (
-                    <DevSection title={t.ownComputer}>
-                        {can('station.view') && !VIA && <Row title={t.models} onClick={() => setOpen('models')} />}
-                        {awake.shown && (
-                            <Row
-                                title={tr.setHome.keepAwake}
-                                sub={t.keepAwakeHubSub}
-                                end={<Toggle checked={awake.on} label={tr.setHome.keepAwake} busy={awake.busy} disabled={!can('settings.edit')} onChange={awake.set} />}
-                            />
-                        )}
-                        {login.shown && (
-                            <Row
-                                title={tr.setMain.launchAtLogin}
-                                end={<Toggle checked={login.on} label={tr.setMain.launchAtLogin} busy={login.busy} disabled={!can('settings.edit')} onChange={login.set} />}
-                            />
-                        )}
-                        {talkHere && <Row title={t.talk} value={onComputer() ? tr.setHome.talkComputer : tr.setHome.talkStation} onClick={() => setOpen('talk')} />}
-                        {can('settings.edit') && !VIA && <Row title={t.phone} value={t.phoneValue} onClick={() => setOpen('phone')} />}
-                        {can('station.view') && (
-                            <Row title={t.version} value={panel.health?.build?.version ? `DuoWave ${panel.health.build.version}` : undefined} onClick={() => setOpen('version')} />
-                        )}
-                        {several && <Row title={t.plugged} onClick={() => setOpen('plugged')} />}
-                        {!VIA && placement?.role === 'pc' && <Row title={tr.device.otherHomes} onClick={() => setOpen('homes')} />}
-                        {!VIA && placement?.role === 'pc' && can('users.manage') && <Row title={tr.dial.hubsRow} onClick={() => setOpen('dials')} />}
-                    </DevSection>
+                {computer && can('settings.edit') && !VIA && (
+                    <Section group>
+                        <Row title={t.phone} value={t.phoneValue} onClick={() => setOpen('phone')} />
+                    </Section>
                 )}
-                {!several && adds && (
-                    <div class="k-dev-more">
-                        <span class="k-dev-more-main">
-                            <span class="k-dev-more-t">{t.addPowerTitle}</span>
-                            <span class="k-dev-more-s">{t.addPowerText}</span>
-                        </span>
-                        <Button kind="dark" icon={<KPlus size={16} />} onClick={() => go('settings', 'devices', 'add')}>
-                            {tr.setHome.addDevice}
-                        </Button>
-                    </div>
+                {computer ? (
+                    <More id="hub" inside={t.foldHub} open={!!sub}>
+                        <DevSection title={t.ownComputer}>
+                            {can('station.view') && !VIA && <Row title={t.models} onClick={() => setOpen('models')} />}
+                            {awake.shown && (
+                                <Row
+                                    title={tr.setHome.keepAwake}
+                                    sub={t.keepAwakeHubSub}
+                                    end={<Toggle checked={awake.on} label={tr.setHome.keepAwake} busy={awake.busy} disabled={!can('settings.edit')} onChange={awake.set} />}
+                                />
+                            )}
+                            {login.shown && (
+                                <Row
+                                    title={tr.setMain.launchAtLogin}
+                                    end={<Toggle checked={login.on} label={tr.setMain.launchAtLogin} busy={login.busy} disabled={!can('settings.edit')} onChange={login.set} />}
+                                />
+                            )}
+                            {talkHere && <Row title={t.talk} value={onComputer() ? tr.setHome.talkComputer : tr.setHome.talkStation} onClick={() => setOpen('talk')} />}
+                            {several && <Row title={t.plugged} onClick={() => setOpen('plugged')} />}
+                            {!VIA && placement?.role === 'pc' && <Row title={tr.device.otherHomes} onClick={() => setOpen('homes')} />}
+                            {!VIA && placement?.role === 'pc' && can('users.manage') && <Row title={tr.dial.hubsRow} onClick={() => setOpen('dials')} />}
+                            {place && <Row title={t.hubWhere} onClick={() => setOpen('where')} />}
+                            {can('station.view') && (
+                                <Row title={t.version} value={panel.health?.build?.version ? `DuoWave ${panel.health.build.version}` : undefined} onClick={() => setOpen('version')} />
+                            )}
+                        </DevSection>
+                        {power}
+                    </More>
+                ) : (
+                    power
                 )}
             </DevWindow>
             {open === 'models' && <ComputerModels onClose={() => setOpen(null)} />}
@@ -196,6 +210,11 @@ export function HubWindow({ device, devices, mine, sub, onClose, onOpen }: { dev
             )}
             {open === 'homes' && <OtherHomesWindow onClose={() => setOpen(null)} />}
             {open === 'dials' && <DialHubsWindow onClose={() => setOpen(null)} />}
+            {open === 'where' && (
+                <DevSub title={t.hubWhere} onClose={() => setOpen(null)}>
+                    <HubPlaceSection />
+                </DevSub>
+            )}
             {open === 'name' && gatewayName && (
                 <HubNameWindow
                     name={gatewayName}

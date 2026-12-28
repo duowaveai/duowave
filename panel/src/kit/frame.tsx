@@ -454,6 +454,8 @@ export interface FrameNavEntry {
     icon: ComponentType<{ size?: number }>;
     /** A caption above this entry starts a new group: «Агент», «Дом», «Система». */
     group?: string;
+    /** Starts a set of its own with no caption: a framed set on a phone; on a computer a gap when `gap` says so. */
+    apart?: 'phone' | 'gap';
     end?: ComponentChildren;
     /** What `end` says, for the entry's name: «новая версия» of a dot. */
     said?: string;
@@ -483,12 +485,12 @@ export function FrameNav({
     label: string;
     /** Above the groups: the person and «Найти настройку» (docs/plans/simpler-hub.md, H2 and H3). */
     top?: ComponentChildren;
-    /** Below them: «Тонкие настройки» and «Выйти». */
+    /** Below them: «Выйти». */
     bottom?: ComponentChildren;
 }) {
     const sets: FrameNavEntry[][] = [];
     for (const entry of entries) {
-        if (entry.group || sets.length === 0) sets.push([]);
+        if (entry.group || entry.apart || sets.length === 0) sets.push([]);
         sets[sets.length - 1].push(entry);
     }
     return (
@@ -497,6 +499,7 @@ export function FrameNav({
             {sets.map((set) => (
                 <div key={set[0].id} class="k-nav-block">
                     {set[0].group && <span class="k-nav-group">{set[0].group}</span>}
+                    {!set[0].group && set[0].apart === 'gap' && <span class="k-nav-gap" aria-hidden="true" />}
                     <div class="k-nav-set">
                         {set.map((entry) => {
                             const { icon: Icon } = entry;

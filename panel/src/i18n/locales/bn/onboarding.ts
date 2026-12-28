@@ -129,7 +129,7 @@ const bn: PartialTranslation<typeof ru> = {
     helperStays: 'স্মৃতি, চরিত্র, অ্যাপ ও সেটিংস স্পিকারেই থাকে, পুরো বাড়ির জন্য একসাথে। কম্পিউটার ঘুমিয়ে গেলেও স্পিকার চলতে থাকে।',
     helperPassword: (name: string) => `স্পিকার “${name}”-এর প্যানেল পাসওয়ার্ড`,
     helperPasswordHint: 'স্পিকারে যেটি আপনি সেট করেছিলেন',
-    helperLinkNote: 'কম্পিউটার ও স্পিকার শুধু আপনার বাড়ির নেটওয়ার্কের ভেতরেই কথা বলে। বিচ্ছিন্ন করতে: “সেটিংস” → “বাড়ি” → “ডিভাইস”。',
+    helperLinkNote: 'কম্পিউটার ও স্পিকার শুধু আপনার বাড়ির নেটওয়ার্কের ভেতরেই কথা বলে। বিচ্ছিন্ন করতে: “সেটিংস” → “ডিভাইস”।',
     helperYes: 'বাড়িতে যোগ দিন',
     helperNo: 'না, এটি নতুন বাড়ি',
     // A code instead of the panel password (stages 2–3 of the home-setup-flow plan)
@@ -194,7 +194,7 @@ const bn: PartialTranslation<typeof ru> = {
     statusKeepNote: 'যেমন আছে তেমনই রাখুন: সারিটি ধূসর হবে আর ডেস্ক-এ কার্ডটি আর ধরে রাখবে না',
     statusKept: 'যেমন ছিল তেমনই রাখা হলো',
     statusKeepUndo: 'পূর্বাবস্থায় ফিরুন',
-    statusFirewallThere: 'Turbo কম্পিউটারে: সেটিংস → এই কম্পিউটার → “ফায়ারওয়ালে অনুমতি দিন”。',
+    statusFirewallThere: 'Turbo কম্পিউটারে “বাড়ি” খুলে “ফায়ারওয়ালে অনুমতি দিন” চাপুন।',
     statusWindowsVoice:
         "যেমন আছে তেমনই রাখতে পারেন: উত্তর স্পিকারের ভয়েসে শোনায়। চরিত্রের ভয়েস ফিরিয়ে আনতে Smart App Control বন্ধ করুন: Windows Security → App & browser control → Smart App Control। এতে অচেনা প্রোগ্রামের বিরুদ্ধে Windows-এর সুরক্ষা দুর্বল হয়, তাই সিদ্ধান্ত আপনার।",
     statusWindowsVoiceThere:

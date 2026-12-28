@@ -6,7 +6,6 @@ export default {
     accounts: 'Аккаунты ИИ',
     which: 'Кто думает',
     where: 'Где работает',
-    tryTitle: 'Проверить',
     reading: 'Читаю аккаунты ИИ',
 
     // Аккаунты
@@ -61,7 +60,6 @@ export default {
     smartNeedsFast: 'Сначала выберите быструю',
 
     // Окна выбора
-    oneTitle: 'Модель',
     hintFast: 'быстрая',
     hintSmart: 'умная',
     hintCheaper: 'дешевле',
@@ -70,8 +68,6 @@ export default {
     // «Модель» as one window (owner 19.12, sketch variant Б): a switch, two rows with drop-down lists, the backup.
     modelAbout: 'Кто думает за ДиВи.',
     whoAnswers: 'Кто отвечает',
-    autoHint: 'Пока выбирает DuoWave, списки закрыты. Выключите, чтобы выбрать самому.',
-    oneForAllHint: 'Одна модель на всё: в «Умной» выберите «Как быстрая».',
     combo: {
         search: 'Найти модель',
         more: (n: number) => `Ещё ${n}`,
@@ -257,15 +253,11 @@ export default {
     // «Модель решений» (docs/plans/sense-decision-models.md, этап А8): строка под быстрой и умной, её окно и модели
     // решений в окне аккаунта.
     decider: 'Модель решений',
-    deciderAbout: 'Быстро отвечает на короткие вопросы о фразе: ответить самому, отдать агенту или экрану. Без неё это делает быстрая модель.',
-    deciderNone: 'Нет',
-    deciderNoneSub: 'Решает быстрая модель',
     deciderRowNone: 'Короткие вопросы о фразе решает быстрая модель',
     deciderRowAll: 'Проверена. Решает сама',
     deciderRowSome: 'Часть вопросов решает сама, остальные быстрая модель',
     deciderRowFailed: 'Не прошла проверку. Решает быстрая модель',
     deciderChecking: 'Проверяется',
-    deciderChoice: 'Какая модель',
     deciderEmpty: 'Моделей решений пока нет. Они есть у TypeSafe и OpenRouter. У своего сервера имя модели вписывают в окне его аккаунта.',
     deciderCloud: 'В облаке. Фразы будут уходить этому сервису',
     deciderHome: 'Дома, фразы не уходят из дома',

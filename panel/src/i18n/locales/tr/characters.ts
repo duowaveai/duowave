@@ -11,7 +11,6 @@ const tr: PartialTranslation<typeof ru> = {
     voice: 'Ses',
     brain: 'Model',
     memory: 'Hafıza',
-    memorySub: 'Evi ne hatırlıyor: insanlar, eşyalar, duraklama.',
     manner: 'Üslup',
     word: 'Kelime',
     alice: 'Hoparlör',
@@ -31,11 +30,9 @@ const tr: PartialTranslation<typeof ru> = {
     newVersionTitle: 'Yeni bir sürüm çıktı',
     newVersionSub: 'Kişilikte neyin değişeceğine bakın, sonra güncelleyin.',
     allCharacters: 'Tüm karakterler',
-    allCharactersSub: 'Bir başkasını seçin, katalogdan yükleyin veya kendiniz oluşturun.',
     fromNextQuestion: 'Sonraki sorudan itibaren değişir.',
     fineTuning: 'İnce ayar',
     fineTuningSub: 'Her ayar, üslubun bir özelliğini değiştirir.',
-    toneStep: (title: string, step: string) => `${title}: ${step}`,
     mannerApplied: 'Üslup uygulandı. Sonraki sorudan itibaren geçerli olur.',
     textTitle: 'Kişilik metni',
     textAbout: 'Kim olduğu ve nasıl konuştuğu. Kendi sözlerinizle düzeltebilirsiniz.',
@@ -47,15 +44,10 @@ const tr: PartialTranslation<typeof ru> = {
     wordFind: 'Kelime bul',
     wordOnNow: (word: string) => `Hoparlör “${word}” kelimesine cevap verir.`,
     wordOffNow: 'Kelime kapalı. Hoparlör kendi kelimesine cevap verir.',
-    computerWordListening: 'DuoWave bu kelimeye cevap verir.',
-    computerWordOff: 'Kapalı. Anahtarla konuşun ya da mikrofona basın.',
     computerWordNone: 'Kendi kelimesi yok. Katalogda bulabilirsiniz.',
     computerWordOnNow: (word: string) => `DuoWave “${word}” kelimesine cevap verir.`,
     computerWordOn: 'Kelime açık.',
     computerWordOffNow: 'Kelime kapalı. Anahtarla konuşun ya da mikrofona basın.',
-    legacyMore: 'Karakterde daha fazla',
-    legacyVoiceSub: 'Kim konuşuyor, ses modeli ve kendi sesi.',
-    legacyBrainSub: 'Hangi yapay zekâ cevap veriyor ve ne kadar düşünüyor.',
 
     // All characters
     installed: 'Yüklü',
@@ -80,7 +72,7 @@ const tr: PartialTranslation<typeof ru> = {
     voiceInstalling: 'Kendi sesi yükleniyor',
     voiceUnsupported: 'Kendi sesi burada çalışmaz',
     voiceNone: 'Kendi sesi yok',
-    voiceNoneSub: '“Karakter ve ses” sayfasında seçilen ses konuşuyor.',
+    voiceNoneSub: '“Deevi” sayfasında seçilen ses konuşuyor.',
     voiceFallbackSimilar: (title: string) => `Şimdilik benzer bir ses konuşuyor: “${title}”.`,
     voiceFallbackReserve: 'Şimdilik yedek bir ses konuşuyor.',
 
@@ -137,6 +129,13 @@ const tr: PartialTranslation<typeof ru> = {
     apply: 'Uygula',
     edit: 'Düzenle',
     ownDescription: 'Yardımcı size kim olarak cevap veriyor: kim olduğu ve nasıl konuştuğu.',
+    // The built-in character: its card and its regulators, by their ids at the gateway
+    builtInAbout: 'DuoWave’in sesli asistanı. Mizahı, sıcaklığı ve yanıtların uzunluğunu siz seçersiniz.',
+    builtInTones: {
+        irony: { title: 'İroni', options: ['şakasız', 'biraz', 'esprili'] },
+        warmth: { title: 'Sıcaklık', options: ['mesafeli', 'samimi', 'arkadaş gibi'] },
+        detail: { title: 'Ayrıntı', options: ['kısa', 'normal', 'ayrıntılı'] },
+    },
 };
 
 export default tr;

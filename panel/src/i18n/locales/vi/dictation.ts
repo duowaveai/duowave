@@ -10,8 +10,6 @@ const vi: PartialTranslation<typeof ru> = {
     reading: 'Đang đọc cài đặt nhập bằng giọng nói',
     notHere: 'Nhập bằng giọng nói hoạt động trong Ứng dụng DuoWave trên máy tính này.',
 
-    onTitle: 'Nhập bằng giọng nói trong mọi chương trình',
-    onText: 'Giữ phím và nói: chữ sẽ vào đúng nơi con trỏ đang ở.',
 
     trustTitle: 'Cho DuoWave chèn chữ',
     trustText: 'macOS hỏi quyền Trợ năng. Không có quyền đó, chữ sẽ nằm trong bảng nhớ tạm thay vì trong ô.',
@@ -48,7 +46,6 @@ const vi: PartialTranslation<typeof ru> = {
     sideAltSub: 'Dễ giữ bằng ngón cái.',
     sideFnSub: 'Phím fn hoặc 🌐 ở góc dưới bên trái.',
 
-    hearingSection: 'Nhận dạng',
     languageTitle: 'Ngôn ngữ',
     languageSub: 'Ngôn ngữ bạn dùng để nói.',
     languageHome: (name: string) => `Như ở Ngôi nhà (${name})`,
@@ -65,7 +62,6 @@ const vi: PartialTranslation<typeof ru> = {
     whyNotReady: 'Mô hình nhận dạng vẫn đang tải xuống hoặc đang mở.',
     whyNoCloud: 'Chưa thiết lập đám mây để nhận dạng.',
     setUpCloud: 'Thiết lập đám mây',
-    openHearing: 'Mở “Nói chuyện và nhận dạng”',
     neverFallsBack: 'Nếu lựa chọn không nghe được, nhập bằng giọng nói sẽ báo và không bao giờ tự chuyển sang đám mây.',
 
     micTitle: 'Micrô',
@@ -77,19 +73,17 @@ const vi: PartialTranslation<typeof ru> = {
     micMissing: 'Micrô đã chọn hiện không có: micrô tự động sẽ nghe.',
     micNone: 'Không tìm thấy micrô nào.',
 
-    soundsSection: 'Âm thanh',
     sounds: 'Âm thanh nhập bằng giọng nói',
     soundsSub: 'Một tiếng marimba ngắn khi micrô bật và tắt.',
     soundVolume: 'Âm lượng',
     soundVolumeOf: (percent: number) => `${percent}%`,
-    soundOutput: 'Phát trên',
+    soundOutput: 'Nơi phát âm thanh',
     soundOutputSystem: 'Như trong hệ thống',
     soundOutputMissing: 'Thiết bị đã chọn hiện không có. Âm thanh phát nơi hệ thống chọn.',
     mute: 'Tắt tiếng máy tính',
     muteSub:
         'Khi micrô bật, nhạc và video im lặng. Sau đó âm thanh quay lại. Âm thanh bạn tự tắt thì giữ nguyên.',
 
-    optionsSection: 'Cách hoạt động',
     pill: 'Hiện thanh nổi',
     pillSub: 'Một thanh nhỏ ở đầu màn hình cho biết DuoWave đang nghe và chữ đã đi đâu.',
     commands: 'Lệnh bằng giọng nói',
@@ -98,7 +92,6 @@ const vi: PartialTranslation<typeof ru> = {
     typingSub: 'Dành cho chương trình không nhận dán: chữ được gõ từng ký tự. Chậm hơn.',
 
     trySection: 'Thử',
-    tryRow: 'Thử bằng giọng nói của bạn',
     tryRowSub: 'Chữ không đi đâu cả. Bạn thấy nó được nhận dạng nhanh thế nào.',
     tryWindow: 'Thử nhập bằng giọng nói',
     tryHow: (key: string) => `Giữ ${key} và đọc một câu. Hoặc bấm “Nói”.`,

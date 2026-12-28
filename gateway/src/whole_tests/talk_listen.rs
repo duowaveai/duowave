@@ -50,22 +50,20 @@ async fn hears_the_panels_phrase_only_with_the_right_and_hear_on() {
     let phrase = Bytes::from(wav(16_000, 1, &vec![0; 16_000]));
     let status = |result: ApiResult<Heard>| result.err().map(|error| error.status);
     assert_eq!(
-        status(listen(Uses::of(&app), Uses::of(&app), guest(), Query(Piece::default()), phrase.clone()).await),
+        status(listen(Uses::of(&app), guest(), Query(Piece::default()), phrase.clone()).await),
         Some(StatusCode::FORBIDDEN)
     );
     assert_eq!(
-        status(
-            listen(Uses::of(&app), Uses::of(&app), admin(), Query(Piece::default()), Bytes::from_static(b"RIFF")).await
-        ),
+        status(listen(Uses::of(&app), admin(), Query(Piece::default()), Bytes::from_static(b"RIFF")).await),
         Some(StatusCode::BAD_REQUEST)
     );
     let long = Bytes::from(wav(16_000, 1, &vec![0; 16_000 * 16]));
     assert_eq!(
-        status(listen(Uses::of(&app), Uses::of(&app), admin(), Query(Piece::default()), long).await),
+        status(listen(Uses::of(&app), admin(), Query(Piece::default()), long).await),
         Some(StatusCode::BAD_REQUEST)
     );
     assert_eq!(
-        status(listen(Uses::of(&app), Uses::of(&app), admin(), Query(Piece::default()), phrase).await),
+        status(listen(Uses::of(&app), admin(), Query(Piece::default()), phrase).await),
         Some(StatusCode::CONFLICT),
         "«Слух» off"
     );

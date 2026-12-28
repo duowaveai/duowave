@@ -10,7 +10,7 @@ const tr: PartialTranslation<typeof ru> = {
     dwInviteWhy: 'Giriş yapmadan önce girin: davet hediyesi yalnızca sitedeki ilk girişinizde verilir.',
     dwNoCode: 'Kodsuz bağla',
 
-    keyUnknown: 'Bu anahtardan hizmeti tanıyamadım. “Ayarlar” → “Model” bölümüne ekleyin; orada hizmeti kendiniz seçebilirsiniz.',
+    keyUnknown: 'Bu anahtardan hizmeti tanıyamadım. “Ayarlar” → “Düşünme” bölümüne ekleyin; orada hizmeti kendiniz seçebilirsiniz.',
     keyUnknownNote: 'Bu anahtardan hizmeti tanıyamadım. Adresini girin — OpenAI uyumlu herhangi biri olur.',
     keyUrlLabel: 'Hizmet adresi',
     keyUrlPlaceholder: 'https://api.example.com/v1',
@@ -19,11 +19,11 @@ const tr: PartialTranslation<typeof ru> = {
     keyNeedsUrl: 'Hizmet adresini girin: https:// ile başlar.',
 
     localAgain: 'Yeniden kontrol et',
-    localFoundNote: (model: string) => `${model} cevap veriyor ve sorular evden hiç çıkmıyor. Sizin için seçtik; değiştirmek için “Ayarlar” → “Model” bölümüne gidin.`,
+    localFoundNote: (model: string) => `${model} cevap veriyor ve sorular evden hiç çıkmıyor. Sizin için seçtik; değiştirmek için “Ayarlar” → “Düşünme” bölümüne gidin.`,
     localFoundBackup: (model: string, title: string) =>
-        `${model} cevap veriyor. Bu bilgisayardaki model cevap vermezse soru, internet üzerinden “${title}” adlı yedeğe gider. Değiştirmek için “Ayarlar” → “Model” bölümüne gidin.`,
+        `${model} cevap veriyor. Bu bilgisayardaki model cevap vermezse soru, internet üzerinden “${title}” adlı yedeğe gider. Değiştirmek için “Ayarlar” → “Düşünme” bölümüne gidin.`,
     localFoundSmart: (model: string, title: string) =>
-        `${model} cevap veriyor; zor sorular internet üzerinden “${title}” modeline gider. Değiştirmek için “Ayarlar” → “Model” bölümüne gidin.`,
+        `${model} cevap veriyor; zor sorular internet üzerinden “${title}” modeline gider. Değiştirmek için “Ayarlar” → “Düşünme” bölümüne gidin.`,
     noBackup: 'Yedeksiz',
 
     step: {

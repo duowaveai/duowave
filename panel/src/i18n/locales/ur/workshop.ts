@@ -161,7 +161,7 @@ const ur: PartialTranslation<typeof ru> = {
     smartProfileWith: (model: string, title: string) => `سمارٹ پروفائل: ${model} · ${title}`,
     smartProfile: 'ترتیبات کا سمجھدار ماڈل',
     ownModel: 'اپنا ماڈل',
-    addProviderFirst: 'پہلے “ترتیبات” → “ماڈل” میں AI اکاؤنٹ شامل کریں۔',
+    addProviderFirst: 'پہلے ”ترتیبات“ ← ”سوچ“ میں ایک AI اکاؤنٹ شامل کریں۔',
     providerAndModel: 'ترتیبات کا AI اکاؤنٹ اور اس کا ماڈل',
     provider: 'پرووائیڈر',
     model: 'ماڈل',

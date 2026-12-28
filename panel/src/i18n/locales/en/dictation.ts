@@ -10,8 +10,6 @@ const en: Translation<typeof ru> = {
     reading: 'Reading the dictation settings',
     notHere: 'Dictation works in the DuoWave app on this computer.',
 
-    onTitle: 'Dictation in any program',
-    onText: 'Hold the key and speak: the text goes where the cursor is.',
 
     trustTitle: 'Let DuoWave insert text',
     trustText: 'macOS asks for the Accessibility permission. Without it the text stays in the clipboard instead of the field.',
@@ -48,7 +46,6 @@ const en: Translation<typeof ru> = {
     sideAltSub: 'Easy to hold with the thumb.',
     sideFnSub: 'The fn or 🌐 key in the bottom left corner.',
 
-    hearingSection: 'Recognition',
     languageTitle: 'Language',
     languageSub: 'The language you dictate in.',
     languageHome: (name: string) => `As at home (${name})`,
@@ -65,7 +62,6 @@ const en: Translation<typeof ru> = {
     whyNotReady: 'The recognition model is still downloading or loading.',
     whyNoCloud: 'No cloud is set up for recognition.',
     setUpCloud: 'Set up the cloud',
-    openHearing: 'Open “Talk and hearing”',
     neverFallsBack: 'If the choice cannot hear, dictation says so and never goes to the cloud by itself.',
 
     micTitle: 'Microphone',
@@ -77,19 +73,17 @@ const en: Translation<typeof ru> = {
     micMissing: 'The chosen microphone is not here now: the automatic one listens.',
     micNone: 'No microphones found.',
 
-    soundsSection: 'Sounds',
     sounds: 'Dictation sounds',
     soundsSub: 'A short marimba when the microphone opens and closes.',
     soundVolume: 'Volume',
     soundVolumeOf: (percent: number) => `${percent}%`,
-    soundOutput: 'Play on',
+    soundOutput: 'Where to play sounds',
     soundOutputSystem: 'As in the system',
     soundOutputMissing: 'The chosen device is not here now. The sound plays where the system says.',
     mute: 'Mute the computer',
     muteSub:
         'While the microphone is open, music and video stay quiet. Then the sound comes back. Sound you muted yourself stays as it is.',
 
-    optionsSection: 'How it works',
     pill: 'Show the pill',
     pillSub: 'A small bar at the top of the screen shows that DuoWave listens and where the text went.',
     commands: 'Voice commands',
@@ -98,7 +92,6 @@ const en: Translation<typeof ru> = {
     typingSub: 'For programs that take no paste: the text is typed letter by letter. It is slower.',
 
     trySection: 'Try it',
-    tryRow: 'Try it with your own voice',
     tryRowSub: 'The text goes nowhere. You see how fast it was recognised.',
     tryWindow: 'Try dictation',
     tryHow: (key: string) => `Hold ${key} and read a phrase. Or press “Speak”.`,

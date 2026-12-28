@@ -25,7 +25,7 @@ const words: PartialTranslation<typeof ru> = {
     availableVersion: 'Sürüm mevcut: ',
     noFeed: 'Yayın akışı ayarlanmamış: DuoWave güncellemeleri denetlemez.',
     checking: 'Yeni sürüm denetleniyor…',
-    noNewVersions: (ago) => `Yeni sürüm yok · ${ago} denetlendi`,
+    noNewVersions: (ago: string) => `Yeni sürüm yok, ${ago} kontrol edildi`,
     notChecked: 'Henüz denetlenmedi.',
     installing: 'Kuruluyor. DuoWave yeniden başlayacak ve birkaç saniye içinde geri dönecek.',
     trialTrying: (version, until) =>

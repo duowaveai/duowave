@@ -41,9 +41,9 @@ const uk: PartialTranslation<typeof ru> = {
     stepVerifying: 'Звіряю файли',
     stepTrying: 'Перевіряю, чи відповідає модель на відеокарті',
     downloadNote: (model: string, size: string) =>
-        `Завантажується лише ${model} і середовище для нього, ${size}. Слух, голос і мислення — ті, що вже вибрані в DuoWave. Поки модель працює, вона займає близько 2,5 ГБ пам’яті, а без команд засинає: коли — вибирається нижче.`,
+        `Завантажується лише ${model} і середовище для неї, ${size}. Слух, голос і мислення ті самі, що вже вибрані в DuoWave. Поки модель працює, вона займає близько 2,5 ГБ ОЗП. Без команд вона засинає, а через скільки, можна вибрати потім у «Додатково».`,
     downloadCardNote: (model: string, size: string) =>
-        `Завантажується лише ${model} і середовище для нього, ${size}. Слух, голос і мислення — ті, що вже вибрані в DuoWave. Модель працює на відеокарті й займає її пам’ять, а без команд засинає: коли — вибирається нижче.`,
+        `Завантажується лише ${model} і середовище для неї, ${size}. Слух, голос і мислення ті самі, що вже вибрані в DuoWave. Модель працює на відеокарті й займає її пам’ять. Без команд вона засинає, а через скільки, можна вибрати потім у «Додатково».`,
     machine: (chip: string, memory: number) => `${chip}, ${memory} ГБ пам’яті`,
     machineChip: 'Mac',
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} ГБ відеопам’яті, ${memory} ГБ пам’яті`,
@@ -81,18 +81,14 @@ const uk: PartialTranslation<typeof ru> = {
     permissionHint: 'Якщо система не спитала, увімкніть DuoWave у «Системних налаштуваннях», що відкрилися. Запис екрана може запрацювати лише після перезапуску DuoWave.',
 
     // Shared with DuoWave
-    sharedSection: 'Бере з DuoWave',
     thinkingTitle: 'Мислення для екрана',
-    thinkingNone: 'Модель не вибрана: виберіть її в «Моделі».',
+    thinkingNone: 'Модель не вибрано. Виберіть її на сторінці «Мислення».',
     online: 'через інтернет',
     noPictures: 'Ця модель не бачить картинки. Для керування екраном потрібна модель, яка їх бачить.',
-    hearingVoice: 'Слух і голос відповіді',
-    hearingVoiceSub: 'Ті самі, що в «Голос і слух».',
     open: 'Відкрити',
 
     // How to call it
     callSection: 'Як кликати',
-    keyTitle: 'Своя клавіша',
     keySub: 'Тримайте її й говоріть: фраза одразу стає командою для екрана.',
     keyChange: 'Змінити',
     keyTaken: 'Цю клавішу тримає інша програма: виберіть іншу.',
@@ -115,7 +111,6 @@ const uk: PartialTranslation<typeof ru> = {
     commandTryHint: 'Один крок на справжньому екрані: те, що модель натиснула б, позначиться на екрані, нічого не натиснеться',
 
     // Safety
-    safetySection: 'Безпека',
     mayTitle: 'Що можна на екрані',
     maySub: 'Надіслати, купити чи видалити — лише з вашого «так».',
     lastShotTitle: 'Останній знімок екрана',
@@ -166,7 +161,6 @@ const uk: PartialTranslation<typeof ru> = {
     keyNeedsModifierPc: 'Потрібна комбінація з Ctrl, Alt чи Win.',
     keyUnknown: 'Цю клавішу не можна взяти.',
     keyDefault: (label: string) => `Як було: ${label}`,
-    keyHint: 'Тримайте, поки говорите. Відпустили — DuoWave починає.',
 
     // The switch
     experimental: 'Експериментальна функція',
@@ -206,13 +200,11 @@ const uk: PartialTranslation<typeof ru> = {
     setupDone: 'Готово',
     setupLater: 'Пізніше',
     cardOffSub: 'Скажіть, що зробити на екрані, і DuoWave зробить сам: натисне, надрукує, прокрутить.',
-    cardEnable: 'Увімкнути',
     cardLeft: (n: number) => `${plural(n, { one: 'Залишився', few: 'Залишилося', many: 'Залишилося', other: 'Залишилося' })} ${n} ${steps(n)}`,
     cardContinue: 'Продовжити',
     cardReadySub: (key: string) => `Натисніть ${key} і скажіть, що зробити. Або натисніть «Почати».`,
     cardReadyNoKeySub: 'Натисніть «Почати» і скажіть, що зробити.',
     cardStart: 'Почати',
-    cardOff: 'Вимкнути',
     cardTrial: 'Бета',
     exampleStep1: 'Відкриваю Пошту',
     exampleStep2: 'Натискаю «Написати»',

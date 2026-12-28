@@ -12,6 +12,11 @@ const device: PartialTranslation<typeof ru> = {
     checkLink: 'Kiểm tra kết nối',
     repair: 'Kết nối lại',
     since: (time) => `từ ${time}`,
+    // «Дополнительно» at the bottom of a window (kit/more.tsx): what is inside
+    foldHub: 'Mô hình trên đó, các ngôi nhà khác, Hub bên ngoài, phiên bản',
+    foldSpeaker: 'Tên, giọng nói, cập nhật, trả về ban đầu',
+    foldTurbo: 'Mô hình trên đó, nếu nó ngủ, phiên bản, kết nối, xóa khỏi ngôi nhà',
+    foldThis: 'Mô hình trên đó, micrô và phím, phiên bản, các ngôi nhà khác, rời ngôi nhà',
 
     asleepSince: (time) => `Đang ngủ từ ${time}`,
     asleep: 'Đang ngủ',
@@ -34,6 +39,9 @@ const device: PartialTranslation<typeof ru> = {
     blockedTitle: 'Đã chặn',
     blockedText: 'Loa không trả lời cho đến khi bạn cho nó vào lại.',
     letAgain: 'Cho vào lại',
+    voicePast: 'Giọng nói của loa không đi qua DuoWave',
+    keyRefused: 'Loa không chấp nhận Hub này',
+    hubUnreached: 'Loa không kết nối được với Hub',
     hubAwayTitle: 'Hub đang ngoại tuyến',
 
     lineAsleep: (name) => `${name} đang ngủ`,
@@ -248,7 +256,7 @@ const device: PartialTranslation<typeof ru> = {
     mainTitle: 'Thiết bị nào là thiết bị chính',
     mainLead: 'Hub dẫn dắt cuộc trò chuyện và lưu nhân vật, Bộ nhớ và ứng dụng. Các thiết bị khác giúp nó.',
     mainMove: 'Đặt làm Hub',
-    mainNoCopy: 'Loa có bản sao của Ngôi nhà được đặt làm Hub tại đây. Máy tính được đặt làm Hub trong cửa sổ của nó: nhấn vào nó trong “Thiết bị” và tìm “Đặt làm Hub”.',
+    mainNoCopy: 'Loa có bản sao của ngôi nhà được đặt làm Hub ở đây. Máy tính được đặt làm Hub trong cửa sổ của nó: chạm vào máy trong “Thiết bị”, mở “Xem thêm” và tìm “Đặt làm Hub”.',
     mainHere: 'Hub',
 
     addSpeaker: 'Thêm Loa',
@@ -267,7 +275,7 @@ const device: PartialTranslation<typeof ru> = {
     changeVoice: 'Giọng nói của Loa đi về Ngôi nhà của bạn',
     changeVoiceSub: 'Nhạc và nhà thông minh vẫn ở Loa',
     changeBack: 'Có thể hoàn tác bằng một nút',
-    changeBackSub: 'Trong cửa sổ của Loa, mục «Vùng nguy hiểm»',
+    changeBackSub: 'Trong cửa sổ của loa, mở “Xem thêm”, rồi “Vùng nguy hiểm”',
     rootPassword: 'Mật khẩu root',
     rootPasswordNote: 'Chỉ cần khi Loa hỏi.',
     progress: 'Tiến trình',

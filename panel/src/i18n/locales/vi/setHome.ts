@@ -198,7 +198,7 @@ const vi: PartialTranslation<typeof ru> = {
     stepInstallButton: 'Cách cài',
     stepCode: 'Nhập mã này ở đó',
     stepCodeUntil: (time: string) => `Mã có hiệu lực đến ${time}`,
-    stepCodeWait: 'Mở DuoWave trên máy tính thứ hai và chọn «Tôi có Loa hoặc Ngôi nhà DuoWave». Mã của nó sẽ hiện ở đây.',
+    stepCodeWait: 'Mở DuoWave trên máy tính thứ hai và chọn “Đã có Hub DuoWave?” → “Kết nối”. Mã của nó sẽ hiện ở đây.',
     stepCodeFrom: (name: string) => `«${name}» xin vào`,
     stepChoose: 'Chọn việc nó nhận',
     stepChooseSub: 'Bạn có thể đổi sau ở trang của thiết bị',

@@ -1,0 +1,51 @@
+/* «Дополнительно» (kit/more.tsx): the one fold at the bottom of a page or a window. */
+.k-more { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.k-more-head {
+    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 16px; border: 0;
+    border-radius: var(--k-r-card); background: transparent; box-shadow: inset 0 0 0 1px var(--k-line);
+    color: var(--k-text); font: inherit; text-align: left; cursor: pointer;
+}
+.k-more-head:hover { background: var(--k-chip); }
+.k-more-head:focus-visible { outline: 2px solid var(--k-text); outline-offset: 2px; }
+.k-more-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.k-more-title { font-size: 15px; line-height: 21px; font-weight: 500; }
+.k-more-inside { color: var(--k-sub); font-size: 13px; line-height: 18px; }
+.k-more-chev { flex: none; color: var(--k-sub); transition: rotate 0.18s ease; }
+.k-more.is-open .k-more-chev { rotate: 180deg; }
+.k-more-body { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.k-win .k-more-body { gap: 18px; }
+
+/* The row the search led to: a dark ring that fades by itself. */
+.k-row.is-found, .k-found { border-radius: 12px; animation: k-found 2.6s ease-out 1; }
+@keyframes k-found {
+    0%, 60% { box-shadow: inset 0 0 0 2px var(--k-text); }
+    100% { box-shadow: inset 0 0 0 2px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .k-more-chev { transition: none; }
+    .k-row.is-found, .k-found { animation-timing-function: steps(1, end); }
+}
+
+/* The list of the settings: a gap before the rows that lead out, a short value on a phone, what the search found. */
+.k-nav-gap { flex: none; display: block; height: 1px; margin: 10px 12px; background: var(--k-line-soft); }
+.k-nav-value { color: var(--k-sub); font-size: 14px; line-height: 20px; font-weight: 400; }
+.k-nav-hits { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.k-nav-hit {
+    flex-shrink: 0; display: flex; flex-direction: column; width: 100%; padding: 8px 12px; border: 0; border-radius: 10px; background: transparent;
+    color: var(--k-text); font: inherit; text-align: left; cursor: pointer;
+}
+.k-nav-hit:hover, .k-nav-hit:focus-visible { background: var(--k-hover); }
+.k-nav-hit:focus-visible { outline: 2px solid var(--k-text); outline-offset: -2px; }
+.k-nav-hit-t { font-size: 14px; line-height: 20px; font-weight: 500; }
+.k-nav-hit-s { color: var(--k-sub); font-size: 12px; line-height: 17px; }
+.k-page-back { margin-bottom: -6px; }
+@media (max-width: 760px) {
+    .k-nav-gap { display: none; }
+    .k-nav-hit { min-height: 52px; justify-content: center; border-bottom: 1px solid var(--k-line-soft); border-radius: 0; }
+    .k-page-back { margin-bottom: 0; }
+}
+
+/* «Расход» on «Мышление»: the last seven days, today at the right end. */
+.k-spend-week { display: inline-flex; align-items: flex-end; gap: 4px; height: 26px; }
+.k-spend-week > span { width: 7px; min-height: 2px; border-radius: 3px; background: color-mix(in srgb, var(--k-text) 34%, transparent); }
+.k-spend-week > span:last-child { background: var(--k-text); }

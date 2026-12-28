@@ -49,10 +49,7 @@ const fr: PartialTranslation<typeof ru> = {
     pausedUntil: (time: string) => `En pause jusqu’à ${time}`,
     pausedManual: 'En pause jusqu’à ce que vous leviez la pause',
 
-    tabOverview: 'Aperçu',
-    tabHouse: 'Maison',
     tabWishes: 'Souhaits',
-    tabNight: 'Pendant la nuit',
     tabSettings: 'Paramètres',
     tabsLabel: 'Parties de la mémoire',
     // «Пожелания» (docs/plans/always-on.md, section 9)
@@ -79,21 +76,14 @@ const fr: PartialTranslation<typeof ru> = {
     untilOn: 'Jusqu’à ce que je la lève',
     pauseNote: 'La pause arrête seulement la mémorisation du nouveau. Ce qui est déjà connu, les personnages le gardent.',
 
-    whatsInMemory: 'Ce que contient la mémoire',
-    statHome: 'Maison',
-    statHomeAbout: 'Personnes, animaux, pièces et habitudes.',
     statPersonal: 'Le propre des personnages',
     statPersonalAbout: 'Opinions, impressions et le journal.',
-    statTalks: 'Discussions',
-    statTalksAbout: 'Gardées mot pour mot pendant 7 jours, puis seule l’essence reste.',
-    usedTitle: 'Espace',
     usedOf: (used: string, limit: string) => `${used} sur ${limit}`,
     usedPercent: (share: string) => `${share} % occupés`,
     outTitle: 'Ce qui quitte la maison',
     outText: 'La mémoire elle-même n’envoie rien au dehors. Les entrées restent chez vous. Une discussion va au modèle des réponses, comme toujours, et le travail de la nuit au modèle de mémoire. Vous le choisissez dans l’onglet « Paramètres ».',
 
     newTitle: 'Nouveau',
-    wholeHouse: 'Toute la maison',
     emptyStation:
         'Rien pour l’instant. Dites à l’enceinte : « Souviens-toi : Masha est allergique aux noix. » Ou parlez de la maison dans une discussion, et le personnage retient tout seul.',
     emptyComputer:
@@ -178,13 +168,12 @@ const fr: PartialTranslation<typeof ru> = {
     guessMark: 'une supposition',
 
     howTitle: 'Comment il retient',
-    inPassing: 'Retenir au passage',
-    inPassingAbout:
-        'Le personnage note tout seul ce qui vaut la peine d’être retenu sur la maison. Quand c’est éteint, il ne retient qu’après le mot « souviens-toi ».',
+    inPassing: 'Retenir sans qu’on le demande',
+    inPassingAbout: 'Note ce qui mérite d’être retenu sur la maison. Sinon, seulement après les mots « souviens-toi ».',
     needRight: 'Seuls ceux qui ont le droit « Modifier la mémoire » peuvent changer cela.',
     keepTitle: 'Conservation',
-    keepTalks: 'Discussions mot pour mot',
-    keepTalksAbout: 'Gardées 7 jours. Puis seul ce qui en a été retenu reste.',
+    keepTalks: 'Conversations mot pour mot',
+    keepTalksAbout: 'Gardées 7 jours, puis il ne reste que l’essentiel.',
     keepSpace: 'Espace',
     keepSpaceAbout: (limit: string) => `Jusqu’à ${limit}. Quand l’espace est plein, plus rien de nouveau n’est écrit tant que vous n’effacez rien.`,
     keepWho: 'Qui sait',

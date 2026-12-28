@@ -198,7 +198,7 @@ const uk: PartialTranslation<typeof ru> = {
     stepInstallButton: 'Як установити',
     stepCode: 'Уведіть там цей код',
     stepCodeUntil: (time: string) => `Код діє до ${time}`,
-    stepCodeWait: 'Відкрийте DuoWave на другому комп’ютері й виберіть «Є колонка або дім DuoWave». Тут з’явиться її код.',
+    stepCodeWait: 'Відкрийте DuoWave на другому комп’ютері й виберіть «Уже маєте хаб DuoWave?» → «Підключитися». Тут з’явиться її код.',
     stepCodeFrom: (name: string) => `Проситься «${name}»`,
     stepChoose: 'Виберіть, що він бере на себе',
     stepChooseSub: 'Це можна змінити потім на сторінці пристрою',

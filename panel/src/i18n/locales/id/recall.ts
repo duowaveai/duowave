@@ -49,10 +49,7 @@ const id: PartialTranslation<typeof ru> = {
     pausedUntil: (time: string) => `Dijeda sampai ${time}`,
     pausedManual: 'Dijeda sampai Anda mengangkat jeda',
 
-    tabOverview: 'Ringkasan',
-    tabHouse: 'Rumah',
     tabWishes: 'Keinginan',
-    tabNight: 'Semalam',
     tabSettings: 'Pengaturan',
     tabsLabel: 'Bagian ingatan',
     // «Пожалания» (docs/plans/always-on.md, section 9)
@@ -79,21 +76,14 @@ const id: PartialTranslation<typeof ru> = {
     untilOn: 'Sampai saya mengangkatnya',
     pauseNote: 'Jeda hanya menghentikan pengingatan hal baru. Yang sudah diketahui tetap diingat karakter.',
 
-    whatsInMemory: 'Isi ingatan',
-    statHome: 'Rumah',
-    statHomeAbout: 'Orang, hewan peliharaan, ruangan dan kebiasaan.',
     statPersonal: 'Milik karakter',
     statPersonalAbout: 'Pendapat, kesan dan buku harian.',
-    statTalks: 'Obrolan',
-    statTalksAbout: 'Disimpan kata demi kata selama 7 hari, lalu hanya intinya yang tersisa.',
-    usedTitle: 'Ruang',
     usedOf: (used: string, limit: string) => `${used} dari ${limit}`,
     usedPercent: (share: string) => `Terpakai ${share} %`,
     outTitle: 'Apa yang keluar dari rumah',
     outText: 'Ingatan sendiri tidak mengirim apa pun keluar. Entri disimpan di rumah Anda. Obrolan tetap pergi ke model jawaban seperti biasa, dan pekerjaan malam ke model ingatan. Anda memilihnya di tab «Pengaturan».',
 
     newTitle: 'Baru',
-    wholeHouse: 'Seluruh rumah',
     emptyStation:
         'Belum ada apa-apa. Katakan ke speaker: "Ingat: Masha alergi kacang." Atau ceritakan tentang rumah dalam obrolan, dan karakter mengingatnya sendiri.',
     emptyComputer:
@@ -178,13 +168,12 @@ const id: PartialTranslation<typeof ru> = {
     guessMark: 'tebakan',
 
     howTitle: 'Cara mengingat',
-    inPassing: 'Ingat sambil lewat',
-    inPassingAbout:
-        'Karakter sendiri mencatat apa yang layak diingat tentang rumah. Saat ini mati, ia hanya mengingat setelah kata "ingat".',
+    inPassing: 'Ingat tanpa diminta',
+    inPassingAbout: 'Mencatat hal tentang rumah yang perlu diingat. Jika tidak, hanya setelah kata “ingat”.',
     needRight: 'Hanya yang punya hak "Ubah ingatan" yang bisa mengubah ini.',
     keepTitle: 'Penyimpanan',
-    keepTalks: 'Obrolan kata demi kata',
-    keepTalksAbout: 'Disimpan selama 7 hari. Lalu hanya yang diingat darinya yang tersisa.',
+    keepTalks: 'Percakapan kata demi kata',
+    keepTalksAbout: 'Disimpan 7 hari, setelah itu hanya intinya.',
     keepSpace: 'Ruang',
     keepSpaceAbout: (limit: string) => `Sampai ${limit}. Saat ruang habis, hal baru tidak dicatat sampai Anda menghapus sesuatu.`,
     keepWho: 'Siapa yang tahu',

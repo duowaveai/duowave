@@ -38,7 +38,7 @@
   "screen_control_s_rights": "Screen control के अधिकार एक object होने चाहिए।",
   "field_number_from": "{field}: 1 से {max} तक कोई नंबर।",
   "apps_list_of": "apps: ऐप नियमों की सूची।",
-  "screen_control_is_off": "Screen control बंद है: इसे «सेटिंग्स» → «Screen control» में चालू करें।",
+  "screen_control_is_off": "Screen control बंद है: इसे «सेटिंग्स» → «फ़ीचर» → «ScreenWave» में चालू करें।",
   "this_computer_s": "इस कंप्यूटर का आवाज़ चैनल नहीं चल रहा: DuoWave ऐप का माइक चाहिए।",
   "model_server": "{model} सर्वर ने जवाब देना बंद कर दिया।",
   "model_server_did": "{model} सर्वर शुरू नहीं हुआ: {error}",

@@ -28,9 +28,8 @@ const hi: PartialTranslation<typeof ru> = {
     savingFailed: (problem: string) => `रिकॉर्डिंग डिस्क पर सेव नहीं हो रही: ${problem}`,
     you: 'आप',
     others: 'दूसरे लोग',
+    systemSound: 'कंप्यूटर की आवाज़ रिकॉर्ड करें',
 
-    settingsSection: 'कैसे रिकॉर्ड करें',
-    systemSound: 'कंप्यूटर की आवाज़',
     systemSoundSub: 'Zoom, Meet, Telegram और दूसरी कॉल में दूसरों की आवाज़ें। इसके बिना सिर्फ़ आपका माइक्रोफ़ोन रिकॉर्ड होता है।',
     systemSoundMac: 'Mac अपनी आवाज़ macOS 14.6 से रिकॉर्ड करता है। इस Mac पर सिर्फ़ माइक्रोफ़ोन रिकॉर्ड होगा।',
     systemSoundLinux: 'Linux पर कंप्यूटर की आवाज़ अभी रिकॉर्ड नहीं होती। सिर्फ़ माइक्रोफ़ोन रिकॉर्ड होगा।',
@@ -44,7 +43,7 @@ const hi: PartialTranslation<typeof ru> = {
 
     notesSection: 'नोट्स',
     templateTitle: 'नोट्स का प्रकार',
-    templateSub: 'Thinking मीटिंग को कैसे सजाता है: क्या चर्चा हुई, क्या तय हुआ, कौन क्या करेगा।',
+    templateSub: '“सोच” मीटिंग को कैसे सजाता है: क्या चर्चा हुई, क्या तय हुआ, कौन क्या करेगा।',
     templates: {
         standard_meeting: 'सामान्य मीटिंग',
         daily_standup: 'डेली स्टैंड-अप',
@@ -52,15 +51,13 @@ const hi: PartialTranslation<typeof ru> = {
         retrospective: 'रेट्रोस्पेक्टिव',
         client_call: 'क्लाइंट कॉल',
     },
-    notesAtEnd: 'मीटिंग के बाद तुरंत नोट्स',
+    notesAtEnd: 'मीटिंग के तुरंत बाद नोट्स लिखें',
     notesAtEndSub: 'वरना उन्हें मीटिंग पर “नोट्स बनाएँ” से बनाया जाता है।',
-    writer: (model: string) => `नोट्स Thinking लिखता है: ${model}।`,
-    writerAny: 'नोट्स Thinking लिखता है।',
+    writer: (model: string) => `नोट्स “सोच” लिखता है: ${model}।`,
+    writerAny: 'नोट्स “सोच” लिखता है।',
     writerCloud: 'यह क्लाउड मॉडल है: नोट्स के लिए ट्रांसक्रिप्ट उसी को जाता है।',
-    writerNone: 'नोट्स Thinking लिखता है, और वह अभी सेट अप नहीं है।',
-    openModel: '“मॉडल” खोलें',
+    writerNone: 'नोट्स “सोच” लिखता है, और वह अभी सेट अप नहीं है।',
 
-    listSection: 'रिकॉर्ड की हुई मीटिंग',
     listEmpty: 'अभी कोई मीटिंग नहीं। कॉल शुरू होने पर रिकॉर्डिंग शुरू करें।',
     untitled: (when: string) => `मीटिंग ${when}`,
     minutes: (n: number) => `${n} मिनट`,
@@ -70,7 +67,6 @@ const hi: PartialTranslation<typeof ru> = {
     writingChip: 'नोट्स लिखे जा रहे हैं',
     kept: 'आवाज़, ट्रांसक्रिप्ट और नोट्स इसी कंप्यूटर पर, DuoWave के डेटा फ़ोल्डर में रखे जाते हैं।',
 
-    back: 'मीटिंग',
     notFound: 'ऐसी कोई मीटिंग नहीं है।',
     cut: 'रिकॉर्डिंग बीच में रुक गई: ऐप खत्म होने से पहले बंद हो गया। आख़िरी सेव पॉइंट तक सब सेव है।',
     makeNotes: 'नोट्स बनाएँ',

@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { api, can, ownApi, problemOf } from '../api';
+import { api, can, problemOf } from '../api';
 import type { Ability, HelperView, HelpersView, VoiceInput, WhereRow } from '../api';
 import {
     ABILITIES,
@@ -36,7 +36,6 @@ import { SaveBar, Sheet, WinSection } from '../ui/sheet';
 import { noteVoiceInput, onComputer, useOnComputer } from '../voice-input';
 import { BackupChoice } from './brain';
 import { fallOf, turboOf } from './turbo-model';
-import { HubPlaceSection } from './hub-move';
 
 /** Abilities this panel knows (a newer gateway may list more). */
 const known = (helper: HelperView) => helper.abilities.filter((ability) => ability.id in ABILITY_ICONS);
@@ -207,42 +206,39 @@ export function connectionLines(helper: HelperView, view: HelpersView): Line[] {
 
 // ─── «Что уходит из дома» ────────────────────────────────────────
 
-/**
- * «Что уходит из дома» (a page of «Приватность»): what stands in when a Turbo sleeps — «Думает» is «Запасная», «Слышит»
- * and «Говорит» are what the hub uses instead (a cloud on a key, Yandex, Alice or nobody, turbo-model.ts); without a
- * Turbo — who does it now — and the regulator «Что может уходить из дома».
- */
-export function AwayPage() {
-    const panel = usePanel();
+/** The regulator «Что может уходить из дома»: the first thing on «Приватность». */
+export function AwayChoice() {
     const { view, older, error } = useHelpers();
     const change = useHelpersChange();
     const manage = can('connectors.manage');
-    const station = panel.health?.placement?.role === 'station';
     if (older) return <Note>{tr.helpers.olderGateway}</Note>;
     if (!view) return error ? <Note tone="danger">{error}</Note> : <SkeletonRows rows={3} label={tr.helpers.reading} />;
     return (
-        <>
-            <FallSection view={view} station={station} />
-            <Section title={tr.helpers.awayTitle}>
-                <ChoiceGroup label={tr.helpers.awayTitle}>
-                    {AWAYS.map((value) => (
-                        <ChoiceRow
-                            key={value}
-                            checked={view.away === value}
-                            disabled={!manage || change.busy}
-                            title={awayTitle(value)}
-                            sub={awayLine(value)}
-                            onPick={() => view.away !== value && void change.run(() => api.setAway(value))}
-                        />
-                    ))}
-                </ChoiceGroup>
-                {change.error && <Note tone="danger">{change.error}</Note>}
-                {!manage && <p class="k-sub">{tr.helpers.awayAdminOnly}</p>}
-                {!onComputer() && <p class="k-sub">{tr.helpers.awayYandex}</p>}
-            </Section>
-            <HubPlaceSection />
-        </>
+        <Section title={tr.helpers.awayTitle}>
+            <ChoiceGroup label={tr.helpers.awayTitle}>
+                {AWAYS.map((value) => (
+                    <ChoiceRow
+                        key={value}
+                        checked={view.away === value}
+                        disabled={!manage || change.busy}
+                        title={awayTitle(value)}
+                        sub={awayLine(value)}
+                        onPick={() => view.away !== value && void change.run(() => api.setAway(value))}
+                    />
+                ))}
+            </ChoiceGroup>
+            {change.error && <Note tone="danger">{change.error}</Note>}
+            {!manage && <p class="k-sub">{tr.helpers.awayAdminOnly}</p>}
+            {!onComputer() && <p class="k-sub">{tr.helpers.awayYandex}</p>}
+        </Section>
     );
+}
+
+/** What stands in when a Turbo sleeps, in the fold of «Приватность». */
+export function FallPart() {
+    const panel = usePanel();
+    const { view } = useHelpers();
+    return view && <FallSection view={view} station={panel.health?.placement?.role === 'station'} />;
 }
 
 /**

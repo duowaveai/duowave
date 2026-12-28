@@ -8,7 +8,6 @@ const tr: PartialTranslation<typeof ru> = {
     accounts: 'Yapay zekâ hesapları',
     which: 'Kim düşünüyor',
     where: 'Nerede çalışır',
-    tryTitle: 'Deneyin',
     reading: 'Yapay zekâ hesapları okunuyor',
     modelsCount: (n: number) => `${n} ${plural(n, { one: 'model', other: 'model' })}`,
 
@@ -60,7 +59,6 @@ const tr: PartialTranslation<typeof ru> = {
     adminChooses: 'Modelleri yalnızca yönetici seçebilir.',
     applied: 'Kaydedildi. Bir sonraki sorudan itibaren geçerli.',
     smartNeedsFast: 'Önce hızlı olanı seçin',
-    oneTitle: 'Model',
     hintFast: 'hızlı',
     hintSmart: 'akıllı',
     hintCheaper: 'daha ucuz',
@@ -68,8 +66,6 @@ const tr: PartialTranslation<typeof ru> = {
     hintCloud: 'bulutta',
     modelAbout: 'Deevi için kim düşünüyor.',
     whoAnswers: 'Kim yanıtlıyor',
-    autoHint: 'DuoWave seçerken listeler kapalı. Kendiniz seçmek için kapatın.',
-    oneForAllHint: 'Her şey için bir model: akıllıya “Hızlı ile aynı” seçeneğini seçin.',
     combo: {
         search: 'Model bul',
         more: (n: number) => `${n} tane daha`,
@@ -252,15 +248,11 @@ const tr: PartialTranslation<typeof ru> = {
     // «Модель решений» (docs/plans/sense-decision-models.md, stage А8): the row under the fast and the smart one, its
     // window and the decision models in an account's window.
     decider: 'Karar modeli',
-    deciderAbout: 'Bir cümleyle ilgili kısa soruları hızlıca yanıtlar: kendisi mi yanıtlasın, Ajana mı yoksa ekrana mı devretsin. Onsuz bunu hızlı model yapar.',
-    deciderNone: 'Yok',
-    deciderNoneSub: 'Hızlı model karar veriyor',
     deciderRowNone: 'Bir cümleyle ilgili kısa sorularda hızlı model karar veriyor',
     deciderRowAll: 'Kontrol edildi. Kendisi karar veriyor',
     deciderRowSome: 'Bazı sorularda kendisi, kalanlarda hızlı model karar veriyor',
     deciderRowFailed: 'Kontrolü geçemedi. Hızlı model karar veriyor',
     deciderChecking: 'Kontrol ediliyor',
-    deciderChoice: 'Hangi model',
     deciderEmpty: 'Henüz karar modeli yok. TypeSafe ve OpenRouter’da var. Kendi sunucunuz için modelin adını onun hesap penceresine yazın.',
     deciderCloud: 'Bulutta. Cümleler bu hizmete gidecek',
     deciderHome: 'Evde, cümleler evden çıkmaz',

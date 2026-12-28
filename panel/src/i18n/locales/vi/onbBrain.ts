@@ -10,7 +10,7 @@ const vi: PartialTranslation<typeof ru> = {
     dwInviteWhy: 'Nhập mã trước khi đăng nhập: quà mời chỉ được tặng ở lần đăng nhập đầu tiên trên trang.',
     dwNoCode: 'Kết nối không cần mã',
 
-    keyUnknown: 'Tôi không nhận ra dịch vụ từ khóa này. Thêm nó trong “Cài đặt” → “Mô hình”, nơi bạn có thể tự chọn dịch vụ.',
+    keyUnknown: 'Tôi không nhận ra dịch vụ từ khóa này. Thêm nó trong “Cài đặt” → “Suy nghĩ”, nơi bạn có thể tự chọn dịch vụ.',
     keyUnknownNote: 'Tôi không nhận ra dịch vụ từ khóa. Hãy nhập địa chỉ của nó — bất kỳ dịch vụ nào tương thích OpenAI đều được.',
     keyUrlLabel: 'Địa chỉ dịch vụ',
     keyUrlPlaceholder: 'https://api.example.com/v1',
@@ -19,11 +19,11 @@ const vi: PartialTranslation<typeof ru> = {
     keyNeedsUrl: 'Nhập địa chỉ dịch vụ: nó bắt đầu bằng https://.',
 
     localAgain: 'Kiểm tra lại',
-    localFoundNote: (model: string) => `${model} trả lời, và câu hỏi không rời khỏi nhà. Chúng tôi đã chọn nó cho bạn; để đổi, vào “Cài đặt” → “Mô hình”.`,
+    localFoundNote: (model: string) => `${model} trả lời, và câu hỏi không rời khỏi nhà. Chúng tôi đã chọn nó cho bạn; để đổi, vào “Cài đặt” → “Suy nghĩ”.`,
     localFoundBackup: (model: string, title: string) =>
-        `${model} trả lời. Khi mô hình trên máy tính này im lặng, câu hỏi sẽ chuyển sang mô hình dự phòng “${title}” qua internet. Để đổi, vào “Cài đặt” → “Mô hình”.`,
+        `${model} trả lời. Khi mô hình trên máy tính này im lặng, câu hỏi sẽ chuyển sang mô hình dự phòng “${title}” qua internet. Để đổi, vào “Cài đặt” → “Suy nghĩ”.`,
     localFoundSmart: (model: string, title: string) =>
-        `${model} trả lời; câu hỏi khó chuyển sang “${title}” qua internet. Để đổi, vào “Cài đặt” → “Mô hình”.`,
+        `${model} trả lời; câu hỏi khó chuyển sang “${title}” qua internet. Để đổi, vào “Cài đặt” → “Suy nghĩ”.`,
     noBackup: 'Không dùng dự phòng',
 
     step: {

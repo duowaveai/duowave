@@ -129,7 +129,7 @@ const tr: PartialTranslation<typeof ru> = {
     helperStays: 'Hafıza, karakterler, uygulamalar ve ayarlar tüm evin ortak olarak kullandığı hoparlörde kalır. Bilgisayar uyku moduna geçerse hoparlör çalışmaya devam eder.',
     helperPassword: (name: string) => `“${name}” hoparlörünün Panel parolası`,
     helperPasswordHint: 'hoparlörde belirlediğiniz parola',
-    helperLinkNote: 'Bilgisayar ve hoparlör yalnızca ev ağınızın içinde konuşur. Bağlantıyı kesmek için “Ayarlar” → “Ev” → “Aygıtlar”a gidin.',
+    helperLinkNote: 'Bilgisayar ve hoparlör yalnızca ev ağınızın içinde konuşur. Bağlantıyı kesmek için “Ayarlar” → “Cihazlar” bölümüne gidin.',
     helperYes: 'Eve katıl',
     helperNo: 'Hayır, bu yeni bir ev',
     // A code instead of the panel password (stages 2–3 of the home-setup-flow plan)
@@ -194,7 +194,7 @@ const tr: PartialTranslation<typeof ru> = {
     statusKeepNote: 'Olduğu gibi bırakın: satır gri olur ve kartı artık Ana ekranda tutmaz',
     statusKept: 'olduğu gibi bırakıldı',
     statusKeepUndo: 'Geri al',
-    statusFirewallThere: 'Turbo bilgisayarında: Ayarlar → Bu bilgisayar → “Güvenlik duvarında izin ver”.',
+    statusFirewallThere: 'Turbo bilgisayarında “Ev” sayfasını açın ve “Güvenlik duvarında izin ver” düğmesine basın.',
     statusWindowsVoice:
         "Olduğu gibi bırakabilirsiniz: cevaplar hoparlörün sesiyle verilir. Karakterin sesini geri getirmek için Smart App Control’ü kapatın: Windows Güvenliği → Uygulama ve tarayıcı denetimi → Smart App Control. Bu, Windows’un bilinmeyen programlara karşı korumasını zayıflatır; karar sizin.",
     statusWindowsVoiceThere:

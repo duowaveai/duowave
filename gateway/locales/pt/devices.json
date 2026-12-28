@@ -24,7 +24,7 @@
   "this_computer": "este computador",
   "voice_channel_has": "O canal de voz parou.",
   "no_access_to": "Sem acesso ao microfone. Permita-o para o DuoWave: «Ajustes do Sistema» → «Privacidade e Segurança» → «Microfone».",
-  "there_is_nobody": "Ninguém para ouvir: a «Audição» não está configurada. Ela é escolhida em «Ajustes» → «Microfone».",
+  "there_is_nobody": "Ninguém para ouvir: a «Audição» não está configurada. Ela é escolhida em «Configurações» → «Conversa».",
   "waiting": "Aguardando.",
   "did_not_catch": "Não deu para entender.",
   "computer_is_in": "O computador está em uma conversa agora: verifique daqui a pouco.",

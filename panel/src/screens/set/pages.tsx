@@ -1,31 +1,30 @@
-// The list of the settings (docs/plans/simpler-hub.md, stage 5): six groups, «ДиВи», «Разговор», «Возможности»,
-// «Агент», «Дом», «Приложение», and «Тонкие настройки» at the bottom when they are on. «Диктовка», «Заметки встреч» and
-// «Управление экраном» show only in the DuoWave app on this computer; each page starts with its switch.
+// The list of the settings (docs/plans/settings-simple.md): nine pages in one list, «ДиВи» first, and two rows that lead
+// out, «Устройства» and «Подключения». What people change is in sight on a page, the rest is in its «Дополнительно».
+// Pages with no row of their own («Диктовка», «Журнал», «Для разработчиков») belong to one of the nine: their «‹» leads
+// back to it.
 
 import type { FunctionComponent } from 'preact';
 
 import { can } from '../../api';
-import { tr } from '../../i18n';
 import { dictationShown } from '../../voice/dictation';
 import { meetingsShown } from '../../voice/meetings';
 import { touchShown } from '../../voice/touch';
 import {
     KAgent,
+    KBulb,
     KCharacter,
     KClock,
     KCode,
     KDevices,
-    KGlobe,
     KMemory,
     KMenu,
     KMic,
     KModel,
-    KPalette,
     KPeople,
     KPlug,
     KShield,
     KSparkle,
-    KUpdates,
+    KWindow,
     type KIcon,
 } from '../../kit/icons';
 import { DictationSetPage, KDictation } from '../dictation';
@@ -34,43 +33,41 @@ import { KScreenOrb } from '../../kit/screen-orb';
 import { TouchSetPage } from '../touch';
 import { AccessSetPage } from './access';
 import { AgentPage } from './agent';
+import { AppSetPage } from './app';
 import { CharacterSetPage } from './character';
 import { DeveloperPage } from './developer';
-import { LanguageSetPage, LookSetPage } from './look';
+import { FeaturesPage } from './features';
 import { JournalSetPage } from './journal';
 import { MemoryPage } from './memory';
 import { MenuSetPage } from './menu';
 import { ModelPage } from './model';
 import { PrivacyPage } from './privacy';
 import { SensePage } from './sense';
-import { TimePage } from './time';
-import { UpdatesSetPage } from './updates';
-import { VoiceHearingPage } from './voice';
+import { TalkPage } from './voice';
 
 export type SetPageId =
     | 'persona'
     | 'thinking'
     | 'memory'
-    | 'time'
     | 'talk'
+    | 'agent'
+    | 'features'
+    | 'access'
+    | 'privacy'
+    | 'app'
+    | 'devices'
+    | 'connections'
+    // Pages inside one of the nine.
     | 'dictation'
     | 'meetings'
     | 'touch'
-    | 'agent'
-    | 'connections'
-    | 'devices'
-    | 'access'
-    | 'menu'
-    | 'look'
-    | 'language'
-    | 'privacy'
-    | 'updates'
     | 'journal'
-    | 'developer'
-    | 'sense';
+    | 'sense'
+    | 'menu'
+    | 'developer';
 
-/** The groups in the order of the list. */
-export const SET_GROUPS = ['divi', 'talk', 'features', 'agent', 'home', 'app', 'fine'] as const;
+/** The parts of the list in their order: DiVi with what it does, the rest of the app, the rows that lead out. */
+export const SET_GROUPS = ['divi', 'app', 'away'] as const;
 export type SetGroup = (typeof SET_GROUPS)[number];
 
 export interface SetPageDef {
@@ -82,45 +79,46 @@ export interface SetPageDef {
     shown: () => boolean;
     /** A row that leads elsewhere, not a page: «Подключения» opens «Мои», «Устройства» opens «Дом». */
     link?: 'mine' | 'home';
-    /** A page with no row of its own: reached from a row of another page («Чутьё» on «Агент»). */
-    unlisted?: boolean;
-    /** Items of the address that are pages of their own: on a phone their «‹» leads back to this page. `any`: every
-     * item is (a meeting by its id). */
+    /** The page this one belongs to: it has no row of its own, and its «‹» leads there. */
+    parent?: SetPageId;
+    /** Items of the address that are pages of their own: their «‹» leads back to this page. `any`: every item is (a
+     * meeting by its id). */
     deeper?: string[] | 'any';
 }
 
 /** Whether an item of the address is a page of its own inside `page`. */
 export const isDeeper = (page: SetPageDef, item: string): boolean => page.deeper === 'any' || !!page.deeper?.includes(item);
 
+/** Whether this home has anything on «Возможности»: the three features are the app's, on a computer. */
+export const featuresShown = (): boolean => dictationShown() || meetingsShown() || touchShown();
+
 /**
- * The settings (docs/plans/simpler-hub.md, decisions 15–17): 14 pages in six groups and two link rows; «Тонкие
- * настройки» add the group `fine`. Former ids lead here through shell/links.ts: `model` → `thinking`, `character` →
- * `persona`, `voice` → `talk` (its voice is on `persona`), `overview` and `devices` → «Дом», `connections` → «Мои».
+ * The settings: nine pages, two link rows and the pages inside. Former ids lead here through shell/links.ts: `time` →
+ * `persona`; `look`, `language` and `updates` → `app`; `model` → `thinking`, `character` → `persona`, `voice` → `talk`,
+ * `overview` and `devices` → «Дом», `connections` → «Мои».
  */
 export const SET_PAGES: SetPageDef[] = [
-    { id: 'persona', icon: KCharacter, group: 'divi', Page: CharacterSetPage, shown: () => can('station.view'), deeper: ['all'] },
+    // The character, the voice and the day with its quiet hours; what is done by the clock is a page inside it.
+    { id: 'persona', icon: KCharacter, group: 'divi', Page: CharacterSetPage, shown: () => can('station.view') || can('journal.view'), deeper: ['all', 'schedule'] },
     { id: 'thinking', icon: KModel, group: 'divi', Page: ModelPage, shown: () => can('station.view'), deeper: ['spend'] },
-    { id: 'memory', icon: KMemory, group: 'divi', Page: MemoryPage, shown: () => can('memory.view') },
-    // The home's clock: quiet hours, the time zone, what is done by the clock (owner, 22.12).
-    { id: 'time', icon: KClock, group: 'divi', Page: TimePage, shown: () => can('journal.view') || can('station.view') },
-    { id: 'talk', icon: KMic, group: 'talk', Page: VoiceHearingPage, shown: () => can('station.view') },
-    { id: 'dictation', icon: KDictation, group: 'features', Page: DictationSetPage, shown: dictationShown },
-    { id: 'meetings', icon: KMeetings, group: 'features', Page: MeetingsSetPage, shown: meetingsShown, deeper: 'any' },
-    { id: 'touch', icon: KScreenOrb, group: 'features', Page: TouchSetPage, shown: touchShown },
-    { id: 'agent', icon: KAgent, group: 'agent', Page: AgentPage, shown: () => can('connectors.view') },
-    { id: 'connections', icon: KPlug, group: 'agent', Page: NoPage, shown: () => can('connectors.view'), link: 'mine' },
+    { id: 'memory', icon: KMemory, group: 'divi', Page: MemoryPage, shown: () => can('memory.view'), deeper: ['house', 'wishes', 'night'] },
+    { id: 'talk', icon: KMic, group: 'divi', Page: TalkPage, shown: () => can('station.view') },
+    { id: 'agent', icon: KAgent, group: 'divi', Page: AgentPage, shown: () => can('connectors.view'), deeper: ['skills'] },
+    { id: 'features', icon: KSparkle, group: 'app', Page: FeaturesPage, shown: featuresShown },
+    { id: 'access', icon: KPeople, group: 'app', Page: AccessSetPage, shown: () => true, deeper: ['outside', 'permissions', 'networks', 'keys', 'links', 'me'] },
+    { id: 'privacy', icon: KShield, group: 'app', Page: PrivacyPage, shown: () => can('connectors.view') || can('journal.view'), deeper: ['egress'] },
+    { id: 'app', icon: KWindow, group: 'app', Page: AppSetPage, shown: () => true },
+    { id: 'devices', icon: KDevices, group: 'away', Page: NoPage, shown: () => true, link: 'home' },
+    { id: 'connections', icon: KPlug, group: 'away', Page: NoPage, shown: () => can('connectors.view'), link: 'mine' },
+    { id: 'dictation', icon: KDictation, group: 'app', Page: DictationSetPage, shown: dictationShown, parent: 'features' },
+    { id: 'meetings', icon: KMeetings, group: 'app', Page: MeetingsSetPage, shown: meetingsShown, parent: 'features', deeper: 'any' },
+    { id: 'touch', icon: KScreenOrb, group: 'app', Page: TouchSetPage, shown: touchShown, parent: 'features' },
+    { id: 'journal', icon: KClock, group: 'app', Page: JournalSetPage, shown: () => can('journal.view'), parent: 'privacy' },
     // «Чутьё»: what the night's «Чутьё учится» found and what is in use (docs/plans/agent-first-decisions.md, stage 7).
-    { id: 'sense', icon: KSparkle, group: 'agent', Page: SensePage, shown: () => can('journal.view'), unlisted: true },
-    { id: 'devices', icon: KDevices, group: 'home', Page: NoPage, shown: () => true, link: 'home' },
-    { id: 'access', icon: KPeople, group: 'home', Page: AccessSetPage, shown: () => true },
+    { id: 'sense', icon: KBulb, group: 'divi', Page: SensePage, shown: () => can('journal.view'), parent: 'thinking' },
     // Which apps stand at the left and at the bottom (docs/plans/app-places.md): for whoever has apps at all.
-    { id: 'menu', icon: KMenu, group: 'home', Page: MenuSetPage, shown: () => can('station.view') },
-    { id: 'look', icon: KPalette, group: 'app', Page: LookSetPage, shown: () => true },
-    { id: 'language', icon: KGlobe, group: 'app', Page: LanguageSetPage, shown: () => true },
-    { id: 'privacy', icon: KShield, group: 'app', Page: PrivacyPage, shown: () => can('connectors.view'), deeper: ['away', 'egress'] },
-    { id: 'updates', icon: KUpdates, group: 'app', Page: UpdatesSetPage, shown: () => can('station.view') },
-    { id: 'journal', icon: KClock, group: 'fine', Page: JournalSetPage, shown: () => can('journal.view') },
-    { id: 'developer', icon: KCode, group: 'fine', Page: DeveloperPage, shown: () => true, deeper: ['kit'] },
+    { id: 'menu', icon: KMenu, group: 'app', Page: MenuSetPage, shown: () => can('station.view'), parent: 'app' },
+    { id: 'developer', icon: KCode, group: 'app', Page: DeveloperPage, shown: () => true, parent: 'app', deeper: ['kit'] },
 ];
 
 /** A link row has no page: the frame never draws it. */
@@ -129,15 +127,3 @@ function NoPage() {
 }
 
 export const isSetPage = (id: string | undefined): id is SetPageId => !!id && SET_PAGES.some((page) => page.id === id);
-
-const GROUP_TITLES: Record<SetGroup, () => string> = {
-    divi: () => tr.hub.groupDivi,
-    talk: () => tr.hub.groupTalk,
-    features: () => tr.hub.groupFeatures,
-    agent: () => tr.hub.groupAgent,
-    home: () => tr.hub.groupHome,
-    app: () => tr.hub.groupApp,
-    fine: () => tr.hub.groupFine,
-};
-
-export const groupTitle = (group: SetGroup): string => GROUP_TITLES[group]();

@@ -25,7 +25,7 @@ const id: PartialTranslation<typeof ru> = {
     availableVersion: 'Versi tersedia: ',
     noFeed: 'Feed rilis belum diatur: DuoWave tidak memeriksa pembaruan.',
     checking: 'Memeriksa versi baru…',
-    noNewVersions: (ago) => `Tidak ada versi baru · diperiksa ${ago}`,
+    noNewVersions: (ago: string) => `Tidak ada versi baru, diperiksa ${ago}`,
     notChecked: 'Belum diperiksa.',
     installing: 'Memasang. DuoWave akan dimulai ulang dan kembali dalam beberapa detik.',
     trialTrying: (version, until) =>

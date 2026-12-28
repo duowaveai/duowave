@@ -38,7 +38,7 @@
   "screen_control_s_rights": "Die Rechte der Bildschirmsteuerung müssen ein Objekt sein.",
   "field_number_from": "{field}: eine Zahl von 1 bis {max}.",
   "apps_list_of": "apps: eine Liste von App-Regeln.",
-  "screen_control_is_off": "Die Bildschirmsteuerung ist aus: schalten Sie sie ein unter „Einstellungen“ → „Bildschirmsteuerung“.",
+  "screen_control_is_off": "Die Bildschirmsteuerung ist aus: schalten Sie sie ein unter „Einstellungen“ → „Funktionen“ → „ScreenWave“.",
   "this_computer_s": "Der Sprachkanal dieses Computers läuft nicht: das Mikrofon der DuoWave-App wird benötigt.",
   "model_server": "Der {model}-Server antwortet nicht mehr.",
   "model_server_did": "Der {model}-Server ist nicht gestartet: {error}",

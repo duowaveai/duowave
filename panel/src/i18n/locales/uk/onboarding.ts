@@ -129,7 +129,7 @@ const uk: PartialTranslation<typeof ru> = {
     helperStays: 'Пам’ять, персонажі, додатки й налаштування лишаються на колонці, спільні для всього дому. Якщо комп’ютер засне, колонка працює далі.',
     helperPassword: (name: string) => `Пароль панелі колонки «${name}»`,
     helperPasswordHint: 'той, що ви задали на колонці',
-    helperLinkNote: 'Комп’ютер і колонка спілкуються лише всередині вашої домашньої мережі. Відключити можна тут: «Налаштування» → «Дім» → «Пристрої».',
+    helperLinkNote: 'Комп’ютер і колонка спілкуються лише всередині вашої домашньої мережі. Відключити можна тут: «Налаштування» → «Пристрої».',
     helperYes: 'Приєднати до дому',
     helperNo: 'Ні, це новий дім',
     // A code instead of the panel password (stages 2–3 of the home-setup-flow plan)
@@ -194,7 +194,7 @@ const uk: PartialTranslation<typeof ru> = {
     statusKeepNote: 'Залишити як є: рядок стане сірим і більше не триматиме картку на головному екрані',
     statusKept: 'залишили так',
     statusKeepUndo: 'Повернути',
-    statusFirewallThere: 'На комп’ютері Turbo: Налаштування → Цей комп’ютер → «Дозволити в брандмауері».',
+    statusFirewallThere: 'На комп’ютері Turbo відкрийте «Дім» і натисніть «Дозволити в брандмауері».',
     statusWindowsVoice:
         'Можна залишити як є: відповіді звучать голосом колонки. Щоб повернути голос персонажа, вимкніть Smart App Control: Безпека Windows → Керування застосунками й браузером → Smart App Control. Це послабить захист Windows від незнайомих програм, тож вирішуйте самі.',
     statusWindowsVoiceThere:

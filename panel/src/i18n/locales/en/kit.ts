@@ -14,6 +14,9 @@ const en: Translation<typeof ru> = {
     },
     waitingWord: (n: number) => (n === 1 ? 'waits for you' : 'wait for you'),
     runningWords: (n: number) => `${n} running`,
+    // «Дополнительно» (kit/more.tsx): the fold at the bottom of a page or a window
+    fold: 'More',
+    foldChanged: (n: number) => `Changed: ${n}`,
     backTo: (label: string) => `Back: ${label}`,
     close: 'Close',
     more: 'More',

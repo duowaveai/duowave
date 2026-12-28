@@ -10,7 +10,7 @@ const tl: PartialTranslation<typeof ru> = {
     dwInviteWhy: 'I-enter ito bago mag-sign in: ang regalo sa imbitasyon ay ibinibigay lang sa pinakaunang sign-in mo sa site.',
     dwNoCode: 'I-connect nang walang code',
 
-    keyUnknown: 'Hindi ko makilala ang serbisyo mula sa key na ito. Idagdag ito sa “Mga Setting” → “Model”, kung saan pwede kang pumili mismo ng serbisyo.',
+    keyUnknown: 'Hindi ko makilala ang serbisyo mula sa key na ito. Idagdag ito sa “Mga Setting” → “Pag-iisip”, kung saan pwede kang pumili mismo ng serbisyo.',
     keyUnknownNote: 'Hindi ko makilala ang serbisyo mula sa key. I-enter ang address nito — gumagana ang anumang OpenAI-compatible.',
     keyUrlLabel: 'Address ng serbisyo',
     keyUrlPlaceholder: 'https://api.example.com/v1',
@@ -19,11 +19,11 @@ const tl: PartialTranslation<typeof ru> = {
     keyNeedsUrl: 'I-enter ang address ng serbisyo: nagsisimula ito sa https://.',
 
     localAgain: 'Suriing muli',
-    localFoundNote: (model: string) => `Sasagot ang ${model}, at hindi lumalabas ng bahay ang mga tanong. Pumili kami nito para sa iyo; para palitan, pumunta sa “Mga Setting” → “Model”.`,
+    localFoundNote: (model: string) => `Sasagot ang ${model}, at hindi lumalabas ng bahay ang mga tanong. Pumili kami nito para sa iyo; para palitan, pumunta sa “Mga Setting” → “Pag-iisip”.`,
     localFoundBackup: (model: string, title: string) =>
-        `Sasagot ang ${model}. Kapag hindi sumagot ang model sa computer na ito, pupunta ang tanong sa backup na “${title}” sa internet. Para palitan, pumunta sa “Mga Setting” → “Model”.`,
+        `Sasagot ang ${model}. Kapag hindi sumagot ang model sa computer na ito, pupunta ang tanong sa backup na “${title}” sa internet. Para palitan, pumunta sa “Mga Setting” → “Pag-iisip”.`,
     localFoundSmart: (model: string, title: string) =>
-        `Sasagot ang ${model}; ang mahihirap na tanong ay pupunta sa “${title}” sa internet. Para palitan, pumunta sa “Mga Setting” → “Model”.`,
+        `Sasagot ang ${model}; ang mahihirap na tanong ay pupunta sa “${title}” sa internet. Para palitan, pumunta sa “Mga Setting” → “Pag-iisip”.`,
     noBackup: 'Walang backup',
 
     step: {

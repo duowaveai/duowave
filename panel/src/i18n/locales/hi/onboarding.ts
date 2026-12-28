@@ -129,7 +129,7 @@ const hi: PartialTranslation<typeof ru> = {
     helperStays: 'मेमोरी, किरदार, ऐप और सेटिंग्स स्पीकर पर ही रहते हैं, पूरे घर के लिए शेयर। अगर कंप्यूटर सो जाए, तो स्पीकर काम करता रहता है।',
     helperPassword: (name: string) => `स्पीकर “${name}” का पैनल पासवर्ड`,
     helperPasswordHint: 'वही जो आपने स्पीकर पर सेट किया था',
-    helperLinkNote: 'कंप्यूटर और स्पीकर सिर्फ़ आपके होम नेटवर्क के अंदर बात करते हैं। डिस्कनेक्ट करने के लिए “सेटिंग्स” → “घर” → “डिवाइस” में जाएँ।',
+    helperLinkNote: 'कंप्यूटर और स्पीकर सिर्फ़ आपके होम नेटवर्क के अंदर बात करते हैं। डिस्कनेक्ट करने के लिए “सेटिंग्स” → “डिवाइस” में जाएँ।',
     helperYes: 'घर से जुड़ें',
     helperNo: 'नहीं, यह नया घर है',
     // A code instead of the panel password (stages 2–3 of the home-setup-flow plan)
@@ -194,7 +194,7 @@ const hi: PartialTranslation<typeof ru> = {
     statusKeepNote: 'ऐसा ही छोड़ें: लाइन ग्रे हो जाएगी और होम स्क्रीन पर कार्ड नहीं रोकेगी',
     statusKept: 'ऐसा ही छोड़ा गया',
     statusKeepUndo: 'वापस लें',
-    statusFirewallThere: 'Turbo कंप्यूटर पर: सेटिंग्स → यह कंप्यूटर → “फ़ायरवॉल में अनुमति दें”。',
+    statusFirewallThere: 'Turbo कंप्यूटर पर “घर” खोलें और “फ़ायरवॉल में अनुमति दें” दबाएँ।',
     statusWindowsVoice:
         "इसे ऐसा ही छोड़ सकते हैं: जवाब स्पीकर की आवाज़ में आते हैं। किरदार की आवाज़ वापस लाने के लिए Smart App Control बंद करें: Windows Security → App & browser control → Smart App Control। इससे Windows की अनजान प्रोग्रामों से सुरक्षा कमज़ोर हो जाती है, इसलिए फ़ैसला आपका है।",
     statusWindowsVoiceThere:

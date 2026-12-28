@@ -28,9 +28,8 @@ const de: PartialTranslation<typeof ru> = {
     savingFailed: (problem: string) => `Die Aufnahme wird nicht auf dem Datenträger gespeichert: ${problem}`,
     you: 'Sie',
     others: 'Andere',
+    systemSound: 'Ton des Computers aufnehmen',
 
-    settingsSection: 'So wird aufgenommen',
-    systemSound: 'Ton des Computers',
     systemSoundSub: 'Die Stimmen der anderen in Zoom, Meet, Telegram und anderen Anrufen. Ohne ihn wird nur Ihr Mikrofon aufgenommen.',
     systemSoundMac: 'Ein Mac nimmt seinen eigenen Ton ab macOS 14.6 auf. Auf diesem Mac wird nur das Mikrofon aufgenommen.',
     systemSoundLinux: 'Unter Linux wird der Ton des Computers noch nicht aufgenommen. Es wird nur das Mikrofon aufgenommen.',
@@ -44,7 +43,7 @@ const de: PartialTranslation<typeof ru> = {
 
     notesSection: 'Notizen',
     templateTitle: 'Art der Notizen',
-    templateSub: 'Wie Thinking das Meeting gliedert: worüber gesprochen wurde, was beschlossen wurde, wer was macht.',
+    templateSub: 'Wie „Denken“ das Meeting gliedert: worüber gesprochen wurde, was beschlossen wurde, wer was macht.',
     templates: {
         standard_meeting: 'Standard-Meeting',
         daily_standup: 'Daily Stand-up',
@@ -52,15 +51,13 @@ const de: PartialTranslation<typeof ru> = {
         retrospective: 'Retrospektive',
         client_call: 'Kundengespräch',
     },
-    notesAtEnd: 'Notizen direkt nach dem Meeting',
+    notesAtEnd: 'Notizen gleich nach dem Meeting schreiben',
     notesAtEndSub: 'Sonst entstehen sie über „Notizen erstellen“ beim Meeting.',
-    writer: (model: string) => `Thinking schreibt die Notizen: ${model}.`,
-    writerAny: 'Thinking schreibt die Notizen.',
+    writer: (model: string) => `„Denken“ schreibt die Notizen: ${model}.`,
+    writerAny: '„Denken“ schreibt die Notizen.',
     writerCloud: 'Es ist ein Cloud-Modell: Für die Notizen geht das Transkript an es.',
-    writerNone: 'Thinking schreibt die Notizen, und es ist noch nicht eingerichtet.',
-    openModel: '„Modell“ öffnen',
+    writerNone: '„Denken“ schreibt die Notizen, und es ist noch nicht eingerichtet.',
 
-    listSection: 'Aufgenommene Meetings',
     listEmpty: 'Noch keine Meetings. Starten Sie die Aufnahme, wenn ein Anruf beginnt.',
     untitled: (when: string) => `Meeting ${when}`,
     minutes: (n: number) => `${n} Min`,
@@ -70,7 +67,6 @@ const de: PartialTranslation<typeof ru> = {
     writingChip: 'Notizen werden geschrieben',
     kept: 'Ton, Transkript und Notizen bleiben auf diesem Computer, im Datenordner von DuoWave.',
 
-    back: 'Meetings',
     notFound: 'Dieses Meeting gibt es nicht.',
     cut: 'Die Aufnahme wurde abgebrochen: Die App wurde vor dem Ende geschlossen. Alles bis zum letzten Speicherpunkt ist erhalten.',
     makeNotes: 'Notizen erstellen',

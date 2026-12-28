@@ -198,7 +198,7 @@ const id: PartialTranslation<typeof ru> = {
     stepInstallButton: 'Cara memasang',
     stepCode: 'Masukkan kode ini di sana',
     stepCodeUntil: (time: string) => `Kode berlaku sampai ${time}`,
-    stepCodeWait: 'Buka DuoWave di komputer kedua dan pilih „Saya punya speaker atau rumah DuoWave“. Kodenya muncul di sini.',
+    stepCodeWait: 'Buka DuoWave di komputer kedua dan pilih “Sudah punya hub DuoWave?” → “Hubungkan”. Kodenya muncul di sini.',
     stepCodeFrom: (name: string) => `„${name}“ meminta bergabung`,
     stepChoose: 'Pilih apa yang dikerjakannya',
     stepChooseSub: 'Ini bisa diubah nanti di halaman perangkat',

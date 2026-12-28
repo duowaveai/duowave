@@ -41,9 +41,9 @@ const en: Translation<typeof ru> = {
     stepVerifying: 'Checking the files',
     stepTrying: 'Checking that the model answers on the graphics card',
     downloadNote: (model: string, size: string) =>
-        `Only ${model} and its environment come down, ${size}. The hearing, the voice and the thinking are the ones already chosen in DuoWave. While the model works it takes about 2.5 GB of memory; without commands it goes to sleep, when is chosen below.`,
+        `Only ${model} and its environment come down, ${size}. The hearing, the voice and the thinking are the ones already chosen in DuoWave. While the model works it takes about 2.5 GB of memory; without commands it goes to sleep, and when is chosen later in “More”.`,
     downloadCardNote: (model: string, size: string) =>
-        `Only ${model} and its environment come down, ${size}. The hearing, the voice and the thinking are the ones already chosen in DuoWave. The model works on the graphics card and takes its memory; without commands it goes to sleep, when is chosen below.`,
+        `Only ${model} and its environment come down, ${size}. The hearing, the voice and the thinking are the ones already chosen in DuoWave. The model works on the graphics card and takes its memory; without commands it goes to sleep, and when is chosen later in “More”.`,
     machine: (chip: string, memory: number) => `${chip}, ${memory} GB of memory`,
     machineChip: 'Mac',
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB of graphics memory, ${memory} GB of memory`,
@@ -81,18 +81,14 @@ const en: Translation<typeof ru> = {
     permissionHint: 'If the system did not ask, turn DuoWave on in the System Settings that opened. Screen Recording may work only after DuoWave restarts.',
 
     // Shared with DuoWave
-    sharedSection: 'Shared with DuoWave',
     thinkingTitle: 'Thinking for the screen',
-    thinkingNone: 'No model chosen: choose one in «Model».',
+    thinkingNone: 'No model is chosen. Choose one in “Thinking”.',
     online: 'over the internet',
     noPictures: 'This model does not see pictures. ScreenWave needs a model that does.',
-    hearingVoice: 'Hearing and the voice of answers',
-    hearingVoiceSub: 'The same as in «Voice and hearing».',
     open: 'Open',
 
     // How to call it
     callSection: 'How to call it',
-    keyTitle: 'Its own key',
     keySub: 'Tap it and ScreenWave takes one command after another until you tap again. Hold it and speak, and it is one command, like a walkie-talkie.',
     keyChange: 'Change',
     keyTaken: 'Another program holds this key: choose another one.',
@@ -116,7 +112,6 @@ const en: Translation<typeof ru> = {
     commandTryHint: 'One step on the real screen: what the model would press is marked on it, nothing is pressed',
 
     // Safety
-    safetySection: 'Safety',
     mayTitle: 'What is allowed on the screen',
     maySub: 'Sending, buying or deleting: only with your yes.',
     lastShotTitle: 'The last screenshot',
@@ -167,7 +162,6 @@ const en: Translation<typeof ru> = {
     keyNeedsModifierPc: 'It needs a combination with Ctrl, Alt or Win.',
     keyUnknown: 'This key cannot be taken.',
     keyDefault: (label: string) => `As before: ${label}`,
-    keyHint: 'Hold it while you speak. Let go, and DuoWave begins.',
 
     // The switch
     experimental: 'Experimental feature',
@@ -207,16 +201,14 @@ const en: Translation<typeof ru> = {
     setupDone: 'Done',
     setupLater: 'Later',
     cardOffSub: 'Say what to do on the screen, and DuoWave does it: presses, types, scrolls.',
-    cardEnable: 'Turn on',
     cardLeft: (n: number) => `${n} ${steps(n)} left`,
     cardContinue: 'Continue',
     cardReadySub: (key: string) => `Press ${key} and say what to do. Or press «Start».`,
     cardReadyNoKeySub: 'Press «Start» and say what to do.',
     cardStart: 'Start',
-    cardOff: 'Turn off',
     cardTrial: 'Beta',
     exampleStep1: 'Opening Mail',
-    exampleStep2: 'Pressing «New Message»',
+    exampleStep2: 'Pressing “New Message”',
     exampleCommand: 'Write a letter to Anna',
     exampleLabel: 'Example',
     layerCardClose: 'Close the note',

@@ -9,7 +9,6 @@ export default {
     voice: 'Голос',
     brain: 'Модель',
     memory: 'Память',
-    memorySub: 'Что помнит о доме: люди, вещи, пауза.',
     manner: 'Манера',
     word: 'Слово',
     alice: 'Алиса',
@@ -29,11 +28,9 @@ export default {
     newVersionTitle: 'Есть новая версия',
     newVersionSub: 'Посмотрите, что поменяется в характере, и обновите.',
     allCharacters: 'Все персонажи',
-    allCharactersSub: 'Выбрать другого, установить из каталога или собрать своего.',
     fromNextQuestion: 'Меняется со следующего вопроса.',
     fineTuning: 'Тонкая настройка',
     fineTuningSub: 'Каждый регулятор меняет одну черту манеры.',
-    toneStep: (title: string, step: string) => `${title}: ${step}`,
     mannerApplied: 'Манера применена. Она действует со следующего вопроса.',
     textTitle: 'Текст характера',
     textAbout: 'Кто он и как говорит. Его можно поправить своими словами.',
@@ -45,16 +42,11 @@ export default {
     wordFind: 'Найти слово',
     wordOnNow: (word: string) => `Колонка откликается на «${word}».`,
     wordOffNow: 'Слово выключено. Колонка откликается на «Алиса».',
-    computerWordListening: 'DuoWave откликается на это слово.',
-    computerWordOff: 'Выключено. Говорите по клавише или нажмите микрофон.',
     computerWordNone: 'Своего слова нет. Его можно найти в каталоге.',
     computerWordOnNow: (word: string) => `DuoWave откликается на «${word}».`,
     computerWordOn: 'Слово включено.',
     computerWordOffNow: 'Слово выключено. Говорите по клавише или нажмите микрофон.',
     // Прежняя рамка (свой пульт Турбо): глубже на странице персонажа
-    legacyMore: 'Ещё у персонажа',
-    legacyVoiceSub: 'Кто говорит, модель голоса и свой голос.',
-    legacyBrainSub: 'Какой ИИ отвечает и сколько думает.',
 
     // Все персонажи
     installed: 'Установлены',
@@ -79,7 +71,7 @@ export default {
     voiceInstalling: 'Свой голос ставится',
     voiceUnsupported: 'Свой голос здесь не пойдёт',
     voiceNone: 'Своего голоса нет',
-    voiceNoneSub: 'Говорит голос, выбранный на странице «Персонаж и голос».',
+    voiceNoneSub: 'Говорит голос, выбранный на странице «ДиВи».',
     voiceFallbackSimilar: (title: string) => `Пока звучит похожий голос «${title}».`,
     voiceFallbackReserve: 'Пока звучит запасной голос.',
 
@@ -136,4 +128,11 @@ export default {
     apply: 'Применить',
     edit: 'Изменить',
     ownDescription: 'Кем помощник вам отвечает: кто он, как говорит, в каком роде говорит о себе.',
+    // Встроенный персонаж: карточка и регуляторы, по их id на шлюзе
+    builtInAbout: 'Голосовой помощник DuoWave. Юмор, теплоту и длину ответа выбираете вы.',
+    builtInTones: {
+        irony: { title: 'Ирония', options: ['без шуток', 'в меру', 'с искоркой'] },
+        warmth: { title: 'Теплота', options: ['сдержанно', 'дружелюбно', 'как подруга'] },
+        detail: { title: 'Подробность', options: ['по делу', 'обычно', 'развёрнуто'] },
+    },
 };

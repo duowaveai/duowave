@@ -10,7 +10,7 @@ const en: Translation<typeof ru> = {
     dwInviteWhy: 'Enter it before signing in: the invitation gift is given only at your very first sign-in on the site.',
     dwNoCode: 'Connect without a code',
 
-    keyUnknown: 'I can’t tell the service from this key. Add it in “Settings” → “Model”, where you can pick the service yourself.',
+    keyUnknown: 'I can’t tell the service from this key. Add it in “Settings” → “Thinking”, where you can pick the service yourself.',
     keyUnknownNote: 'I can’t tell the service from the key. Enter its address — any OpenAI-compatible one works.',
     keyUrlLabel: 'Service address',
     keyUrlPlaceholder: 'https://api.example.com/v1',
@@ -19,11 +19,11 @@ const en: Translation<typeof ru> = {
     keyNeedsUrl: 'Enter the service address: it starts with https://.',
 
     localAgain: 'Check again',
-    localFoundNote: (model: string) => `${model} answers, and questions never leave home. We picked it for you; to change, go to “Settings” → “Model”.`,
+    localFoundNote: (model: string) => `${model} answers, and questions never leave home. We picked it for you; to change, go to “Settings” → “Thinking”.`,
     localFoundBackup: (model: string, title: string) =>
-        `${model} answers. When the model on this computer is silent, the question goes to the backup, “${title}”, over the internet. To change, go to “Settings” → “Model”.`,
+        `${model} answers. When the model on this computer is silent, the question goes to the backup, “${title}”, over the internet. To change, go to “Settings” → “Thinking”.`,
     localFoundSmart: (model: string, title: string) =>
-        `${model} answers; hard questions go to “${title}” over the internet. To change, go to “Settings” → “Model”.`,
+        `${model} answers; hard questions go to “${title}” over the internet. To change, go to “Settings” → “Thinking”.`,
     noBackup: 'No backup',
 
     step: {

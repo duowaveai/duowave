@@ -24,7 +24,7 @@
   "this_computer": "this computer",
   "voice_channel_has": "The voice channel has stopped.",
   "no_access_to": "No access to the microphone. Allow it for DuoWave: «System Settings» → «Privacy & Security» → «Microphone».",
-  "there_is_nobody": "There is nobody to listen: «Hearing» is not set up. It is chosen in «Settings» → «Microphone».",
+  "there_is_nobody": "There is nobody to listen: «Hearing» is not set up. It is chosen in «Settings» → «Talk».",
   "waiting": "Waiting.",
   "did_not_catch": "I could not make that out.",
   "computer_is_in": "The computer is in a talk now: check a little later.",

@@ -20,7 +20,7 @@ const en: Translation<typeof ru> = {
     onComputer: 'It plays on this computer.',
     saying: 'Saying…',
     saidHere: 'Said.',
-    noOwnVoiceHere: 'This computer has no voice of its own. Choose one in “Settings” → “Voice and hearing”.',
+    noOwnVoiceHere: 'This computer has no voice of its own. Choose one in “Settings” → “Deevi”.',
     rowTitle: 'Say a text',
     rowSub: 'DuoWave says what you write',
 };

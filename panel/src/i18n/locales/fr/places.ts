@@ -15,7 +15,7 @@ const fr: PartialTranslation<typeof ru> = {
     modeTitle: 'Qui répond',
 
     backAskTitle: 'Rendre l’enceinte à son état d’origine ?',
-    backAskText: 'L’enceinte répondra à tout, comme avant DuoWave : votre personnage, votre voix et vos compétences se tairont. Pour les retrouver, choisissez « Enceinte + votre IA » ou « Votre IA » dans Paramètres → Maison.',
+    backAskText: 'L’enceinte répondra à tout, comme avant DuoWave : votre personnage, votre voix et vos compétences se tairont. Pour les retrouver, choisissez « Enceinte + votre IA » ou « Votre IA » dans Paramètres → Deevi.',
     backAskOk: 'Rendre l’enceinte à son état d’origine',
     backDone: 'L’enceinte fonctionne seule. Pour retrouver la vôtre, utilisez le mode ci-dessus.',
     backTitle: 'Rendre l’enceinte à son état d’origine',

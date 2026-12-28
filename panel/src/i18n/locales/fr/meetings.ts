@@ -28,9 +28,8 @@ const fr: PartialTranslation<typeof ru> = {
     savingFailed: (problem: string) => `L’enregistrement n’est pas sauvegardé sur le disque : ${problem}`,
     you: 'Vous',
     others: 'Autres',
+    systemSound: 'Enregistrer le son de l’ordinateur',
 
-    settingsSection: 'Comment enregistrer',
-    systemSound: 'Son de l’ordinateur',
     systemSoundSub: 'Les voix des autres dans Zoom, Meet, Telegram et les autres appels. Sans lui, seul votre micro est enregistré.',
     systemSoundMac: 'Un Mac enregistre son propre son à partir de macOS 14.6. Sur ce Mac, seul le micro est enregistré.',
     systemSoundLinux: 'Sur Linux, le son de l’ordinateur n’est pas encore enregistré. Seul le micro est enregistré.',
@@ -44,7 +43,7 @@ const fr: PartialTranslation<typeof ru> = {
 
     notesSection: 'Notes',
     templateTitle: 'Type de notes',
-    templateSub: 'Comment Pensée organise la réunion : ce dont on a parlé, ce qui a été décidé, qui fait quoi.',
+    templateSub: 'Comment « Réflexion » organise la réunion : ce dont on a parlé, ce qui a été décidé, qui fait quoi.',
     templates: {
         standard_meeting: 'Réunion standard',
         daily_standup: 'Point quotidien',
@@ -52,15 +51,13 @@ const fr: PartialTranslation<typeof ru> = {
         retrospective: 'Rétrospective',
         client_call: 'Appel client',
     },
-    notesAtEnd: 'Notes juste après la réunion',
+    notesAtEnd: 'Rédiger les notes juste après la réunion',
     notesAtEndSub: 'Sinon, elles se font avec « Rédiger les notes » sur la réunion.',
-    writer: (model: string) => `Pensée rédige les notes : ${model}.`,
-    writerAny: 'Pensée rédige les notes.',
+    writer: (model: string) => `« Réflexion » rédige les notes : ${model}.`,
+    writerAny: '« Réflexion » rédige les notes.',
     writerCloud: 'C’est un modèle cloud : la transcription lui est envoyée pour les notes.',
-    writerNone: 'Pensée rédige les notes, mais elle n’est pas encore configurée.',
-    openModel: 'Ouvrir « Modèle »',
+    writerNone: '« Réflexion » rédige les notes, mais ce n’est pas encore configuré.',
 
-    listSection: 'Réunions enregistrées',
     listEmpty: 'Pas encore de réunions. Démarrez l’enregistrement quand un appel commence.',
     untitled: (when: string) => `Réunion ${when}`,
     minutes: (n: number) => `${n} min`,
@@ -70,7 +67,6 @@ const fr: PartialTranslation<typeof ru> = {
     writingChip: 'Rédaction des notes',
     kept: 'Le son, la transcription et les notes sont conservés sur cet ordinateur, dans le dossier de données de DuoWave.',
 
-    back: 'Réunions',
     notFound: 'Cette réunion n’existe pas.',
     cut: 'L’enregistrement a été interrompu : l’application s’est fermée avant la fin. Tout est conservé jusqu’au dernier point de sauvegarde.',
     makeNotes: 'Rédiger les notes',

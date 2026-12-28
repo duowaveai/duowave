@@ -251,7 +251,7 @@ const words: PartialTranslation<typeof ru> = {
     manualBefore: 'L’enceinte ira chercher le script sur le hub et fera ce que fait le bouton : copie, deux adresses, vérification, redémarrage. Retour en arrière sans le hub :',
     manualAfter: '. Après le redémarrage, l’enceinte apparaîtra dans la liste et attendra votre approbation.',
     whoTitle: 'Qui va répondre ?',
-    whoHint: 'Écoutez et choisissez. Vous pouvez changer à tout moment sur la page « Personnage » dans les paramètres',
+    whoHint: 'Écoutez et choisissez. Vous pouvez changer à tout moment sur la page « Deevi » dans les paramètres',
     pillYandex: 'Enceinte',
     connectedNote: 'L’enceinte est connectée. Tant que vous ne choisissez pas autrement, c’est l’enceinte qui répond, comme avant.',
     readyTitle: 'Terminé',

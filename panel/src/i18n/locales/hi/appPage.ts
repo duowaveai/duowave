@@ -302,6 +302,7 @@ const words: PartialTranslation<typeof ru> = {
     keyWhy: (service: string) => `${service} सिर्फ़ आपके अपने ऐप को एक्सेस देता है। इसे इन स्टेप से एक ही बार बनाना होता है।`,
     keyHere: 'कुंजियाँ यहाँ पेस्ट करें',
     keyOptional: 'उन कंपनियों के लिए जिनका इस सर्विस में अपना ऐप है',
+    noteOptional: 'आप लिख सकते हैं कि यह सर्विस घर में किसलिए है',
     openPortal: (site: string) => `${site} खोलें`,
     loadsProgram: 'एक प्रोग्राम डाउनलोड होगा',
     toolsAndAccess: 'टूल और एक्सेस',

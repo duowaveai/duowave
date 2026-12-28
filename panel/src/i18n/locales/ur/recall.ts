@@ -49,10 +49,7 @@ const ur: PartialTranslation<typeof ru> = {
     pausedUntil: (time: string) => `${time} تک روکا گیا`,
     pausedManual: 'روکا گیا ہے، جب تک آپ اسے نہ ہٹائیں',
 
-    tabOverview: 'جائزہ',
-    tabHouse: 'گھر',
     tabWishes: 'خواہشات',
-    tabNight: 'رات بھر',
     tabSettings: 'ترتیبات',
     tabsLabel: 'حافظے کے حصے',
     // «Пожелания» (docs/plans/always-on.md, section 9)
@@ -79,21 +76,14 @@ const ur: PartialTranslation<typeof ru> = {
     untilOn: 'جب تک میں نہ ہٹاؤں',
     pauseNote: 'روک صرف نئی باتیں یاد رکھنا بند کرتی ہے۔ جو پہلے سے جانتے ہیں، کردار وہ یاد رکھتے ہیں۔',
 
-    whatsInMemory: 'حافظے میں کیا ہے',
-    statHome: 'گھر',
-    statHomeAbout: 'لوگ، پالتو جانور، کمرے اور عادتیں۔',
     statPersonal: 'کرداروں کا اپنا',
     statPersonalAbout: 'رائے، تاثرات اور ڈائری۔',
-    statTalks: 'بات چیتیں',
-    statTalksAbout: '7 دن تک لفظ بہ لفظ رکھی جاتی ہیں، پھر صرف خلاصہ رہتا ہے۔',
-    usedTitle: 'جگہ',
     usedOf: (used: string, limit: string) => `${limit} میں سے ${used}`,
     usedPercent: (share: string) => `${share} % لی گئی`,
     outTitle: 'گھر سے باہر کیا جاتا ہے',
     outText: 'حافظہ خود کچھ باہر نہیں بھیجتا۔ ریکارڈ آپ کے گھر میں رکھے جاتے ہیں۔ بات چیت ہمیشہ کی طرح جوابات کے ماڈل کو جاتی ہے، اور رات کا کام حافظے کے ماڈل کو۔ یہ آپ ”ترتیبات“ ٹیب میں چنتے ہیں۔',
 
     newTitle: 'نیا',
-    wholeHouse: 'پورا گھر',
     emptyStation:
         'ابھی کچھ نہیں۔ اسپیکر سے کہیں: ”یاد رکھو: ماشا کو بیروں سے الرجی ہے۔“ یا بات چیت میں گھر کے بارے میں بتائیں، کردار خود یاد رکھ لے گا۔',
     emptyComputer:
@@ -178,13 +168,12 @@ const ur: PartialTranslation<typeof ru> = {
     guessMark: 'اندازہ',
 
     howTitle: 'یاد کیسے رکھتا ہے',
-    inPassing: 'راستے میں یاد رکھنا',
-    inPassingAbout:
-        'کردار خود گھر کے بارے میں قابلِ یاد باتیں لکھ لیتا ہے۔ جب یہ بند ہو، تو صرف ”یاد رکھو“ کہنے پر یاد رکھتا ہے۔',
+    inPassing: 'بغیر کہے یاد رکھیں',
+    inPassingAbout: 'گھر کے بارے میں جو یاد رکھنے کے قابل ہو، لکھ لیتا ہے۔ ورنہ صرف ”یاد رکھو“ کہنے پر۔',
     needRight: 'یہ صرف وہ بدل سکتا ہے جسے ”حافظہ بدلیں“ کا حق ہو۔',
     keepTitle: 'محفوظ کرنا',
-    keepTalks: 'بات چیتیں لفظ بہ لفظ',
-    keepTalksAbout: '7 دن رکھی جاتی ہیں۔ پھر صرف وہ رہتا ہے جو ان سے یاد رکھا گیا۔',
+    keepTalks: 'بات چیت لفظ بہ لفظ',
+    keepTalksAbout: '7 دن رکھی جاتی ہے، پھر صرف خلاصہ رہتا ہے۔',
     keepSpace: 'جگہ',
     keepSpaceAbout: (limit: string) => `${limit} تک۔ جب جگہ ختم ہو جائے، تو کچھ نیا نہیں لکھا جائے گا جب تک آپ کچھ مٹا نہ دیں۔`,
     keepWho: 'کون جانتا ہے',

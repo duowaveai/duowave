@@ -206,7 +206,7 @@ const vi: PartialTranslation<typeof ru> = {
     hopAliceAnswers: 'Loa trả lời câu hỏi',
     whoDash: '—',
     whyNothingToAnswer: 'không có gì để trả lời',
-    noteChooseBrain: 'Chưa chọn AI: hãy chọn trong “Cài đặt” → “Mô hình”.',
+    noteChooseBrain: 'Chưa chọn AI: hãy chọn trong “Cài đặt” → “Suy nghĩ”.',
     whoAliceVoice: 'Giọng của loa',
     whyAliceVoice: 'chữ là của bạn, đám mây của loa đọc',
     hopStationVoice: 'Câu trả lời vang lên bằng giọng của bạn từ loa',

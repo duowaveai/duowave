@@ -97,7 +97,7 @@ const pt: PartialTranslation<typeof ru> = {
     planNow: 'agora',
     planThen: 'vira',
     backTitle: 'Como desfazer',
-    backPanel: 'No painel: “Configurações” → “Alto-falante” → “Devolver o alto-falante ao padrão”. O alto-falante reinicia e volta ao padrão.',
+    backPanel: 'No painel: “Configurações” → “Dispositivos”, a janela do alto-falante, “Quem responde” → “Alto-falante”. Ele volta a responder como no padrão.',
     backCommand: 'Sem o painel — um comando em qualquer computador:',
     aloneCommand: 'Também dá sem computador. Entre no alto-falante por SSH e digite esta linha lá. O alto-falante baixa o DuoWave sozinho e pede «sim».',
     panelMoves: 'O painel vai junto com o DuoWave:',
@@ -187,7 +187,7 @@ const pt: PartialTranslation<typeof ru> = {
         'A chave ficará guardada no alto-falante. O SSH dele está aberto sem senha agora — se dispositivos de estranhos entrarem na sua rede, feche-o com o wiki antes de digitar a chave.',
     noteLocal:
         'O modelo no computador responde enquanto ele está ligado. Se dormir, o alto-falante usa o modelo de nuvem reserva, se houver; senão, o alto-falante responde.',
-    noteDefault: 'Sem um modelo, o alto-falante responde a tudo em “Alto-falante + sua IA”, então nada quebra. Você pode conectar um depois: “Configurações” → “Modelo”.',
+    noteDefault: 'Sem um modelo, o alto-falante responde a tudo em “Alto-falante + sua IA”, então nada quebra. Você pode conectar um depois: “Configurações” → “Raciocínio”.',
     noModel: 'Por enquanto nada muda, o DuoWave está conectado. Ative sua IA a qualquer hora no início: “Alto-falante + sua IA”.',
     keyLabel: 'Chave',
     keyPlaceholder: 'Cole a chave: sk-…, AQVN…',

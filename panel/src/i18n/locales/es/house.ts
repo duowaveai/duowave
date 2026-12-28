@@ -25,7 +25,7 @@ const es: PartialTranslation<typeof ru> = {
     availableVersion: 'Versión disponible: ',
     noFeed: 'No hay canal de versiones configurado: DuoWave no busca actualizaciones.',
     checking: 'Buscando una versión nueva…',
-    noNewVersions: (ago) => `No hay versiones nuevas · comprobado ${ago}`,
+    noNewVersions: (ago: string) => `No hay versiones nuevas, comprobado ${ago}`,
     notChecked: 'Aún no se ha comprobado.',
     installing: 'Instalando. DuoWave se reiniciará y volverá en unos segundos.',
     trialTrying: (version, until) =>

@@ -196,7 +196,7 @@ export default {
     stepInstallButton: 'Как установить',
     stepCode: 'Введите там этот код',
     stepCodeUntil: (time: string) => `Код действует до ${time}`,
-    stepCodeWait: 'Откройте DuoWave на втором компьютере и выберите «Есть колонка или дом DuoWave». Здесь появится его код.',
+    stepCodeWait: 'Откройте DuoWave на втором компьютере и выберите «Уже есть хаб DuoWave?» → «Подключиться». Здесь появится его код.',
     stepCodeFrom: (name: string) => `Просится «${name}»`,
     stepChoose: 'Выберите, что он берёт на себя',
     stepChooseSub: 'Это можно поменять потом на странице устройства',

@@ -302,6 +302,7 @@ const en: Translation<typeof ru> = {
     keyWhy: (service: string) => `${service} lets in only an app of your own. You make it once, by these steps.`,
     keyHere: 'Paste the keys here',
     keyOptional: 'For companies with their own app at this service',
+    noteOptional: 'You can write why this service is in the home',
     openPortal: (site: string) => `Open ${site}`,
     loadsProgram: 'Downloads a program',
     toolsAndAccess: 'Tools and access',

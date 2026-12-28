@@ -248,7 +248,7 @@
   "computer_did_not": "El ordenador no abrió este archivo.",
   "documents_folder_is": "La carpeta «Documentos» te está cerrada.",
   "copy_could_not": "La copia no se pudo guardar en «Documentos»: {error}",
-  "no_model_chosen": "Ningún modelo elegido: agrega uno en «Ajustes» → «Modelo».",
+  "no_model_chosen": "Ningún modelo elegido: agrega uno en «Ajustes» → «Pensamiento».",
   "apps": "Apps",
   "app_app_is": "la app «{app}» está apagada o no está instalada aquí",
   "refused": "rechazado",

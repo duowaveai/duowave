@@ -97,7 +97,7 @@
   "name_what_to": "Nói rõ cần xóa cái gì.",
   "decisions_read_decisions": "Đã đọc {decisions} quyết định; không có chỉnh sửa nào để học.",
   "applied": "đã áp dụng",
-  "waits_for_accept": "đang chờ “Chấp nhận” trong Cài đặt → Sense",
+  "waits_for_accept": "đang chờ “Chấp nhận” trong Cài đặt → Suy nghĩ → Cảm nhận",
   "decisions_read_decisions_examples": "Đã đọc {decisions} quyết định. Ví dụ: {sense} cho Sense, {window} cho cửa sổ; ngưỡng đã dịch: {moved} — {state}.",
   "answer_itself": "tự trả lời",
   "new_task_for": "một Công việc mới cho Agent",

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { AccessCatalog, ApiError, Health, MovedGateway, SessionSnapshot, Station, UnsupportedEntry, api, can, sessionStore } from './api';
 import { noteAvailability } from './availability';
-import { language, tr } from './i18n';
+import { tr } from './i18n';
 import { settingsPlace } from './builtin';
 import { useLive, useStationLive } from './live';
 import { inPhoneApp } from './phone-app';
@@ -685,7 +685,7 @@ export function App() {
         }
         // Пустая вкладка — раздел как есть, без запомненной (док открывает «Настройки» списком на телефоне).
         const remembered = tab === '' || exact(named.section) ? undefined : tabs[tabKey(named.section, query)];
-        const place: Place = { section: named.section, tab: named.tab ?? remembered, item: named.tab ? named.item : undefined, query };
+        const place: Place = { section: named.section, tab: named.tab ?? remembered, item: named.tab ? named.item : undefined, query: named.query };
         // Пустая вкладка и забывает запомненную: иначе раздел строился бы по ней же (link.tab) — «Все работы» открывали
         // последнюю открытую работу, а не список (замечание 6 теста 19.11).
         const key = tabKey(named.section, query);
@@ -842,7 +842,7 @@ export function App() {
                 <JoinRequests />
                 {/* Срочный выпуск не прячется: «скрыть» у прошлой версии его не касается. */}
                 {/* Not on «Обновления и копии» itself: its own card says the same and has the same button. */}
-                {offered && (offered.critical || offered.version !== hiddenUpdate) && !(section === 'settings' && linkTab === 'updates') && (
+                {offered && (offered.critical || offered.version !== hiddenUpdate) && !(section === 'settings' && linkTab === 'app') && (
                     <UpdateBanner
                         version={offered.version}
                         critical={offered.critical}

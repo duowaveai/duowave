@@ -222,8 +222,8 @@ fn notify_once(app: &AppHandle, version: &str) {
             &format!("Version {version} is available"),
         ))
         .body(t(
-            "Обновить можно в меню значка в трее или в пульте: Настройки → Обновления и копии.",
-            "Update from the tray icon's menu or in the panel: Settings → Updates and backups.",
+            "Обновить можно в меню значка в трее или в пульте: Настройки → Приложение.",
+            "Update from the tray icon's menu or in the panel: Settings → App.",
         ))
         .show();
     match shown {

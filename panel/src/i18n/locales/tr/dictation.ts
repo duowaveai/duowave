@@ -10,8 +10,6 @@ const tr: PartialTranslation<typeof ru> = {
     reading: 'Dikte ayarları okunuyor',
     notHere: 'Dikte, bu bilgisayardaki DuoWave uygulamasında çalışır.',
 
-    onTitle: 'Her programda dikte',
-    onText: 'Tuşu basılı tutun ve konuşun: metin imlecin olduğu yere gider.',
 
     trustTitle: 'DuoWave’in metin eklemesine izin verin',
     trustText: 'macOS Erişilebilirlik iznini sorar. Bu izin olmadan metin alana değil, panoya gider.',
@@ -48,7 +46,6 @@ const tr: PartialTranslation<typeof ru> = {
     sideAltSub: 'Başparmakla basılı tutması kolay.',
     sideFnSub: 'Sol alt köşedeki fn veya 🌐 tuşu.',
 
-    hearingSection: 'Tanıma',
     languageTitle: 'Dil',
     languageSub: 'Dikte ettiğiniz dil.',
     languageHome: (name: string) => `Eveteki gibi (${name})`,
@@ -65,7 +62,6 @@ const tr: PartialTranslation<typeof ru> = {
     whyNotReady: 'Tanıma modeli hâlâ indiriliyor veya yükleniyor.',
     whyNoCloud: 'Tanıma için bulut ayarlanmamış.',
     setUpCloud: 'Bulutu ayarla',
-    openHearing: '“Konuşma ve duyma”yı aç',
     neverFallsBack: 'Seçilen duymazsa dikte bunu söyler ve kendi başına buluta gitmez.',
 
     micTitle: 'Mikrofon',
@@ -77,19 +73,17 @@ const tr: PartialTranslation<typeof ru> = {
     micMissing: 'Seçilen mikrofon şu anda yok: otomatik olan dinliyor.',
     micNone: 'Mikrofon bulunamadı.',
 
-    soundsSection: 'Sesler',
     sounds: 'Dikte sesleri',
     soundsSub: 'Mikrofon açıldığında ve kapandığında kısa bir marimba.',
     soundVolume: 'Ses düzeyi',
     soundVolumeOf: (percent: number) => `%${percent}`,
-    soundOutput: 'Nerede çalsın',
+    soundOutput: 'Sesler nerede çalınsın',
     soundOutputSystem: 'Sistemdeki gibi',
     soundOutputMissing: 'Seçilen aygıt şu anda yok. Ses, sistemin söylediği yerde çalıyor.',
     mute: 'Bilgisayarın sesini kapat',
     muteSub:
         'Mikrofon açıkken müzik ve video sessiz kalır. Sonra ses geri gelir. Kendi kapattığınız ses olduğu gibi kalır.',
 
-    optionsSection: 'Nasıl çalışır',
     pill: 'Pili göster',
     pillSub: 'Ekranın üstündeki küçük çubuk, DuoWave’in dinlediğini ve metnin nereye gittiğini gösterir.',
     commands: 'Sesli komutlar',
@@ -98,7 +92,6 @@ const tr: PartialTranslation<typeof ru> = {
     typingSub: 'Yapıştırmayı kabul etmeyen programlar için: metin harf harf yazılır. Daha yavaştır.',
 
     trySection: 'Deneyin',
-    tryRow: 'Kendi sesinizle deneyin',
     tryRowSub: 'Metin hiçbir yere gitmez. Ne kadar hızlı tanındığını görürsünüz.',
     tryWindow: 'Dikteyi dene',
     tryHow: (key: string) => `${key} tuşunu basılı tutun ve bir cümle okuyun. Ya da “Konuş”a basın.`,

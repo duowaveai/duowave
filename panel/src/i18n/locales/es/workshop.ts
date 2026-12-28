@@ -161,7 +161,7 @@ const es: PartialTranslation<typeof ru> = {
     smartProfileWith: (model: string, title: string) => `Perfil inteligente: ${model} · ${title}`,
     smartProfile: 'El modelo inteligente de los ajustes',
     ownModel: 'Modelo propio',
-    addProviderFirst: 'Primero añade una cuenta de IA en «Ajustes» → «Modelo».',
+    addProviderFirst: 'Primero añade una cuenta de IA en «Ajustes» → «Pensamiento».',
     providerAndModel: 'Una cuenta de IA de los ajustes y su modelo',
     provider: 'Proveedor',
     model: 'Modelo',

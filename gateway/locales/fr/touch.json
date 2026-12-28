@@ -38,7 +38,7 @@
   "screen_control_s_rights": "Les droits du contrôle de l’écran doivent être un objet.",
   "field_number_from": "{field} : un nombre de 1 à {max}.",
   "apps_list_of": "apps : une liste de règles d’applications.",
-  "screen_control_is_off": "Le contrôle de l’écran est désactivé : activez-le dans « Paramètres » → « Contrôle de l’écran ».",
+  "screen_control_is_off": "Le contrôle de l’écran est désactivé : activez-le dans « Paramètres » → « Fonctions » → « ScreenWave ».",
   "this_computer_s": "Le canal vocal de cet ordinateur ne fonctionne pas : le micro de l’application DuoWave est nécessaire.",
   "model_server": "Le serveur {model} ne répond plus.",
   "model_server_did": "Le serveur {model} n’a pas démarré : {error}",

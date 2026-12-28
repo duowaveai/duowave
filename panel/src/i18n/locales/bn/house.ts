@@ -25,7 +25,7 @@ const bn: PartialTranslation<typeof ru> = {
     availableVersion: 'সংস্করণ পাওয়া যাচ্ছে: ',
     noFeed: 'কোনো রিলিজ ফিড সেট করা নেই: DuoWave আপডেট খোঁজে না।',
     checking: 'নতুন সংস্করণ খোঁজা হচ্ছে…',
-    noNewVersions: (ago) => `নতুন সংস্করণ নেই · ${ago} আগে দেখা হয়েছে`,
+    noNewVersions: (ago: string) => `নতুন ভার্সন নেই, ${ago} দেখা হয়েছে`,
     notChecked: 'এখনও খোঁজা হয়নি।',
     installing: 'ইনস্টল হচ্ছে। DuoWave রিস্টার্ট হবে এবং কয়েক সেকেন্ডে ফিরে আসবে।',
     trialTrying: (version, until) =>

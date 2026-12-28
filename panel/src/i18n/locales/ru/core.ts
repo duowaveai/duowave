@@ -208,7 +208,7 @@ export default {
     hopAliceAnswers: 'Вопрос отвечает Алиса',
     whoDash: '—',
     whyNothingToAnswer: 'отвечать нечего',
-    noteChooseBrain: 'ИИ не выбран: выберите его в «Настройки» → «Модель».',
+    noteChooseBrain: 'ИИ не выбран: выберите его в «Настройки» → «Мышление».',
     whoAliceVoice: 'Голос Алисы',
     whyAliceVoice: 'текст ваш, озвучивает Яндекс',
     hopStationVoice: 'Ответ своим голосом звучит из колонки',

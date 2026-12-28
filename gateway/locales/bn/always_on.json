@@ -97,7 +97,7 @@
   "name_what_to": "কী সরাতে হবে, বলুন।",
   "decisions_read_decisions": "সিদ্ধান্ত পড়া হয়েছে: {decisions}; শেখার মতো কোনো সংশোধন নেই।",
   "applied": "প্রয়োগ হয়েছে",
-  "waits_for_accept": "সেটিংস → Sense-এ “গ্রহণ করুন”-এর জন্য অপেক্ষা করছে",
+  "waits_for_accept": "সেটিংস → চিন্তা → বোধ-এ “গ্রহণ করুন”-এর জন্য অপেক্ষা করছে",
   "decisions_read_decisions_examples": "সিদ্ধান্ত পড়া হয়েছে: {decisions}। উদাহরণ: Sense-এর জন্য {sense}, উইন্ডোর জন্য {window}; থ্রেশহোল্ড বদল: {moved} — {state}।",
   "answer_itself": "নিজেই উত্তর দেওয়া",
   "new_task_for": "এজেন্টের জন্য নতুন কাজ",

@@ -15,7 +15,7 @@ const en: Translation<typeof ru> = {
     modeTitle: 'Who answers',
 
     backAskTitle: 'Return the speaker to stock?',
-    backAskText: 'The speaker will answer everything, as before DuoWave: your own character, voice and skills will go quiet. To bring them back, pick “Speaker + your AI” or “Your AI” in Settings → Home.',
+    backAskText: 'The speaker will answer everything, as before DuoWave: your own character, voice and skills will go quiet. To bring them back, pick “Speaker + your AI” or “Your AI” in Settings → Deevi.',
     backAskOk: 'Return the speaker to stock',
     backDone: 'The speaker runs on its own. To bring your own back, use the mode above.',
     backTitle: 'Return the speaker to stock',

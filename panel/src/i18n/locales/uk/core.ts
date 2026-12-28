@@ -206,7 +206,7 @@ const uk: PartialTranslation<typeof ru> = {
     hopAliceAnswers: 'На запитання відповідає Аліса',
     whoDash: '—',
     whyNothingToAnswer: 'відповідати нема чим',
-    noteChooseBrain: 'ШІ не вибрано: виберіть його в «Налаштування» → «Модель».',
+    noteChooseBrain: 'ШІ не вибрано: виберіть його в «Налаштування» → «Мислення».',
     whoAliceVoice: 'Голос Аліси',
     whyAliceVoice: 'текст ваш, озвучує Яндекс',
     hopStationVoice: 'Відповідь звучить вашим голосом із колонки',

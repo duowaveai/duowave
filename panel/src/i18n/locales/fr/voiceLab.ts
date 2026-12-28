@@ -96,7 +96,7 @@ const fr: PartialTranslation<typeof ru> = {
     voiceTakenFromUnknown: 'La voix est tirée des meilleures secondes de vos enregistrements. Écoutez comment elle sonne :',
     speaksYourVoiceSpeaker: 'L’enceinte parle maintenant avec votre voix.',
     speaksYourVoiceVoice: 'DuoWave parle maintenant avec votre voix.',
-    restoreOld: 'Pour revenir à la précédente, choisissez-la dans « Paramètres » → « Voix et ouïe ».',
+    restoreOld: 'Pour revenir à la précédente, choisissez-la dans « Paramètres » → « Deevi ».',
     restoreOldComputer: 'Pour revenir à la précédente, choisissez-la dans « Cet ordinateur » → « Modèles et voix dessus ».',
     hubVoiceAlice: 'La voix est activée sur cet ordinateur. L’enceinte parle encore avec la voix d’Alice.',
     hubVoiceNotGiven: 'La voix est activée sur cet ordinateur. L’enceinte la prendra quand l’ordinateur lui en donnera une : « Cet ordinateur » → « Connecté et partagé ».',

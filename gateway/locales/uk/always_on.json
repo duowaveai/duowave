@@ -97,7 +97,7 @@
   "name_what_to": "Назвіть, що прибрати.",
   "decisions_read_decisions": "Рішень прочитано: {decisions}; правок, з яких учитися, немає.",
   "applied": "застосовано",
-  "waits_for_accept": "чекає „Прийняти“ у Налаштування → Чуття",
+  "waits_for_accept": "чекає „Прийняти“ у Налаштування → Мислення → Чуття",
   "decisions_read_decisions_examples": "Рішень прочитано: {decisions}. Прикладів: {sense} для Чуття, {window} для вікна; зсувів порогів: {moved} — {state}.",
   "answer_itself": "відповідати самій",
   "new_task_for": "нове завдання агенту",

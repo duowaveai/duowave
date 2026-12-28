@@ -14,6 +14,9 @@ const vi: PartialTranslation<typeof ru> = {
     },
     waitingWord: (n: number) => (n === 1 ? 'đang chờ bạn' : 'đang chờ bạn'),
     runningWords: (n: number) => `${n} đang chạy`,
+    // «Дополнительно» (kit/more.tsx): the fold at the bottom of a page or a window
+    fold: 'Xem thêm',
+    foldChanged: (n: number) => `Đã thay đổi: ${n}`,
     backTo: (label: string) => `Quay lại: ${label}`,
     close: 'Đóng',
     more: 'Thêm',

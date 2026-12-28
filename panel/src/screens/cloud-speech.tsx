@@ -40,8 +40,8 @@ const draftOf = (part: CloudPartView): Draft => ({
 /** What the cloud part is called for people: «OpenAI», «Groq», «Свой адрес». */
 export const cloudServiceName = (service: CloudService): string => tr.cloudSpeech[service];
 
-/** One part, hearing or voice. `onChanged`: the gateway took the change (the voice's choice reads itself again). */
-export function CloudSpeechCard({ part, onChanged }: { part: CloudPart; onChanged?: () => void }) {
+/** One part, hearing or voice. `start`: the service its form begins with, chosen in the window before. `onChanged`: the gateway took the change (the voice's choice reads itself again). */
+export function CloudSpeechCard({ part, start, onChanged }: { part: CloudPart; start?: CloudService; onChanged?: () => void }) {
     const t = tr.cloudSpeech;
     const [view, setView] = useState<CloudSpeechView | null>(null);
     const [draft, setDraft] = useState<Draft | null>(null);
@@ -53,10 +53,14 @@ export function CloudSpeechCard({ part, onChanged }: { part: CloudPart; onChange
         setView(fresh);
         setDraft(draftOf(fresh[part]));
     };
+    const first = (fresh: CloudSpeechView): void => {
+        apply(fresh);
+        if (start && fresh[part].service !== start) setDraft({ service: start, model: '', voice: '', url: '', key: '' });
+    };
 
     useEffect(() => {
         api.cloudSpeech()
-            .then(apply)
+            .then(first)
             .catch(() => setView(null));
     }, [part]);
 
@@ -228,12 +232,12 @@ export function CloudSpeechCard({ part, onChanged }: { part: CloudPart; onChange
  * The window «Слух в облаке» or «Голос в облаке»: the cloud part's service, model, voice and key. `problem` — why the
  * page opened it (the side «В облаке» was refused: no key yet).
  */
-export function CloudSpeechWindow({ part, problem, onClose, onChanged }: { part: CloudPart; problem?: string | null; onClose: () => void; onChanged?: () => void }) {
+export function CloudSpeechWindow({ part, start, problem, onClose, onChanged }: { part: CloudPart; start?: CloudService; problem?: string | null; onClose: () => void; onChanged?: () => void }) {
     const t = tr.cloudSpeech;
     return (
         <Sheet title={part === 'hearing' ? t.hearingWindow : t.voiceWindow} icon={<KGlobe size={20} />} onClose={onClose}>
             {problem && <Note tone="warn">{problem}</Note>}
-            <CloudSpeechCard part={part} onChanged={onChanged} />
+            <CloudSpeechCard part={part} start={start} onChanged={onChanged} />
             {/* The cloud voices of the apps (ElevenLabs) stand with the home's cloud voice: one place for the cloud's
                 voices (the owner, 01.12). The home's answers take OpenAI, Groq or an own address; ElevenLabs serves the
                 apps for now. */}

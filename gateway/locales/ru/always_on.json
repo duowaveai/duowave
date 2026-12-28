@@ -97,7 +97,7 @@
   "name_what_to": "Назовите, что убрать.",
   "decisions_read_decisions": "Решений прочитано: {decisions}; поправок, из которых учиться, нет.",
   "applied": "применено",
-  "waits_for_accept": "ждёт «Принять» в «Настройки → Чутьё»",
+  "waits_for_accept": "ждёт «Принять» в «Настройки → Мышление → Чутьё»",
   "decisions_read_decisions_examples": "Решений прочитано: {decisions}. Примеров: {sense} для «Чутья», {window} для окна; сдвигов порогов: {moved} — {state}.",
   "answer_itself": "отвечать самой",
   "new_task_for": "новая задача агенту",

@@ -11,7 +11,6 @@ const tl: PartialTranslation<typeof ru> = {
     voice: 'Boses',
     brain: 'Model',
     memory: 'Alaala',
-    memorySub: 'Ang naalala nito tungkol sa Home: mga tao, mga bagay, ang pause.',
     manner: 'Paraan',
     word: 'Salita',
     alice: 'Speaker',
@@ -31,11 +30,9 @@ const tl: PartialTranslation<typeof ru> = {
     newVersionTitle: 'May bagong version',
     newVersionSub: 'Tingnan kung ano ang magbabago sa pagkatao, saka i-update.',
     allCharacters: 'Lahat ng character',
-    allCharactersSub: 'Pumili ng iba, mag-install mula sa catalog o gumawa ng sarili mo.',
     fromNextQuestion: 'Magbabago simula sa susunod na tanong.',
     fineTuning: 'Fine tuning',
     fineTuningSub: 'Ang bawat control ay nagbabago ng isang katangian ng paraan.',
-    toneStep: (title: string, step: string) => `${title}: ${step}`,
     mannerApplied: 'Nailapat na ang paraan. Gagana ito simula sa susunod na tanong.',
     textTitle: 'Teksto ng pagkatao',
     textAbout: 'Kung sino siya at paano siya magsalita. Pwede itong ayusin sa sariling mong mga salita.',
@@ -47,15 +44,10 @@ const tl: PartialTranslation<typeof ru> = {
     wordFind: 'Maghanap ng salita',
     wordOnNow: (word: string) => `Sumasagot ang Speaker sa “${word}”.`,
     wordOffNow: 'Off ang salita. Sumasagot ang Speaker sa sarili nitong salita.',
-    computerWordListening: 'Sumasagot ang DuoWave sa salitang ito.',
-    computerWordOff: 'Off. Magsalita gamit ang Key o pindutin ang microphone.',
     computerWordNone: 'Walang sariling salita. Pwede kang maghanap sa catalog.',
     computerWordOnNow: (word: string) => `Sumasagot ang DuoWave sa “${word}”.`,
     computerWordOn: 'Naka-on ang salita.',
     computerWordOffNow: 'Off ang salita. Magsalita gamit ang Key o pindutin ang microphone.',
-    legacyMore: 'Higit pa sa character',
-    legacyVoiceSub: 'Kung sino ang nagsasalita, ang voice Model at sariling boses.',
-    legacyBrainSub: 'Kung aling AI ang sumasagot at gaano katagal mag-isip.',
 
     // All characters
     installed: 'Naka-install',
@@ -80,7 +72,7 @@ const tl: PartialTranslation<typeof ru> = {
     voiceInstalling: 'Ini-install ang sariling boses',
     voiceUnsupported: 'Hindi gagana dito ang sariling boses',
     voiceNone: 'Walang sariling boses',
-    voiceNoneSub: 'Ang boses na napili sa pahinang “Character at Boses” ang nagsasalita.',
+    voiceNoneSub: 'Ang boses na napili sa pahinang “Deevi” ang nagsasalita.',
     voiceFallbackSimilar: (title: string) => `Sa ngayon, ang katulad na boses na “${title}” ang nagsasalita.`,
     voiceFallbackReserve: 'Sa ngayon, reserve na boses ang nagsasalita.',
 
@@ -137,6 +129,13 @@ const tl: PartialTranslation<typeof ru> = {
     apply: 'Ilapat',
     edit: 'I-edit',
     ownDescription: 'Kung sino ang Katulong kapag sumasagot sa iyo: kung sino siya at paano siya magsalita.',
+    // The built-in character: its card and its regulators, by their ids at the gateway
+    builtInAbout: 'Ang voice assistant ng DuoWave. Ikaw ang pumipili ng pagpapatawa, init at haba ng sagot.',
+    builtInTones: {
+        irony: { title: 'Pagpapatawa', options: ['walang biro', 'kaunti', 'mapagbiro'] },
+        warmth: { title: 'Init', options: ['pormal', 'palakaibigan', 'parang kaibigan'] },
+        detail: { title: 'Detalye', options: ['maikli', 'karaniwan', 'detalyado'] },
+    },
 };
 
 export default tl;

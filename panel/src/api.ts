@@ -6458,6 +6458,31 @@ export interface CharactersView {
     characters: CharacterView[];
 }
 
+/**
+ * The built-in character in the panel's language: the gateway has her card and regulators in Russian and English only,
+ * and a home of another language read them in English. The ids and the positions are the gateway's.
+ */
+function inPanelWords(view: CharactersView): CharactersView {
+    const words: Record<string, { title: string; options: string[] } | undefined> = tr.characters.builtInTones;
+    return {
+        ...view,
+        characters: view.characters.map((character) =>
+            character.builtin
+                ? {
+                      ...character,
+                      title: tr.core.assistant,
+                      description: tr.characters.builtInAbout,
+                      tones: character.tones.map((tone) => {
+                          const own = words[tone.id];
+                          if (!own) return tone;
+                          return { ...tone, title: own.title, options: tone.options.map((option, at) => ({ ...option, label: own.options[at] ?? option.label })) };
+                      }),
+                  }
+                : character,
+        ),
+    };
+}
+
 /** Что выбрать вместе с персонажем: тоны, поставить ли модель голоса, «всё равно» при памяти впритык, менять ли голос. */
 export interface ChooseInput {
     tones?: Record<string, number>;
@@ -8792,7 +8817,7 @@ export const api = {
     setCharacterText: (presetId: string, text: string) => put<PersonaInfo>('/api/v1/persona', { presetId, text }),
 
     // Персонажи: встроенные и из пакетов, с состоянием голоса. Выбор — одно действие: характер и голос.
-    characters: () => get<CharactersView>('/api/v1/characters'),
+    characters: () => get<CharactersView>('/api/v1/characters').then(inPanelWords),
     // The face on top reads the character again at once (face/state.ts), not after its 10 s pause.
     chooseCharacter: (id: string, input: ChooseInput = {}) =>
         post<ChooseResult>(`/api/v1/characters/${encodeURIComponent(id)}/choose`, input).then((result) => {
@@ -9231,7 +9256,7 @@ export function installApi(station?: string | null) {
     return {
         ...api,
         mediaPath: (path: string) => (path.startsWith('/') && !path.startsWith('//') ? stationPath(station, path) : path),
-        characters: () => at<CharactersView>('GET', '/api/v1/characters'),
+        characters: () => at<CharactersView>('GET', '/api/v1/characters').then(inPanelWords),
         chooseCharacter: (id: string, input: ChooseInput = {}) => at<ChooseResult>('POST', `/api/v1/characters/${encodeURIComponent(id)}/choose`, input),
         packages: () => at<PackagesView>('GET', '/api/v1/packages'),
         packagesResources: () => at<PackagesResources>('GET', '/api/v1/packages/resources'),

@@ -25,7 +25,7 @@ const hi: PartialTranslation<typeof ru> = {
     availableVersion: 'वर्ज़न उपलब्ध है: ',
     noFeed: 'रिलीज़ फ़ीड सेट नहीं है: DuoWave अपडेट नहीं देखता।',
     checking: 'नई वर्ज़न के लिए जाँच जारी है…',
-    noNewVersions: (ago) => `कोई नई वर्ज़न नहीं · ${ago} जाँचा गया`,
+    noNewVersions: (ago: string) => `कोई नया वर्ज़न नहीं, ${ago} जाँचा गया`,
     notChecked: 'अभी जाँचा नहीं गया।',
     installing: 'इंस्टॉल हो रहा है। DuoWave रीस्टार्ट होगा और कुछ सेकंड में वापस आ जाएगा।',
     trialTrying: (version, until) =>

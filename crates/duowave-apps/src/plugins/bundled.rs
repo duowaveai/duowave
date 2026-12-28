@@ -12,7 +12,7 @@
 //! to fall back on); older ones go. A package seen for the first time is switched on or off as `bundled.json` says;
 //! after that the owner's choice stays. A built-in an earlier build laid out and this one no longer has — dropped from
 //! the build, or renamed (`radio` → `p-a2fd1d7eb8a4`, 20.11.2026) — goes whole (`retire`): no twin of a built-in stays
-//! that the panel cannot remove.
+//! that the panel cannot remove. A station's program goes without the apps that only a computer runs (`left_out`).
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,12 +21,20 @@ use std::path::Path;
 use rusqlite::params;
 use serde_json::Value;
 
-use super::manifest;
-use super::registry::{self, SOURCE_BUNDLED, SOURCE_SYSTEM};
+use super::manifest::{self, Manifest};
+use super::registry::{self, Candidate, SOURCE_BUNDLED, SOURCE_SYSTEM};
+use crate::core::availability::Placement;
 use crate::storage::Db;
+
+/// The folders of `packages/` a station's program goes without: apps that only a computer runs (`runs` in their
+/// manifest). There they would lie on its small flash twice, in the program and laid out, and never start. `Embedded`
+/// names them in its `exclude` too; a test holds both against the manifests.
+const NOT_ON_A_STATION: [&str; 2] = ["folders", "whats-next"];
 
 #[derive(rust_embed::RustEmbed)]
 #[folder = "../../packages/"]
+#[cfg_attr(feature = "station", exclude = "folders/**")]
+#[cfg_attr(feature = "station", exclude = "whats-next/**")]
 struct Embedded;
 
 /// How many versions of a built-in package stay on disk: the one in force and the one before it.
@@ -45,8 +53,6 @@ pub struct BundledPackage {
     pub files: Vec<(String, Cow<'static, [u8]>)>,
 }
 
-/// The packages built into this gateway, as `packages/bundled.json` names them; one that does not read is left out
-/// with a warning (the build's tests keep that from happening).
 /// A built-in package's text file as it is embedded (`weather/backend.js`): the workshop shows it as an example.
 pub fn embedded_text(path: &str) -> Option<String> {
     Embedded::get(path).and_then(|file| String::from_utf8(file.data.into_owned()).ok())
@@ -60,6 +66,13 @@ pub fn embedded_paths(folder: &str) -> Vec<String> {
     paths
 }
 
+/// A package's folder in `packages/`: readable (`radio`), while its id is random; without one, the id itself.
+fn folder_of<'a>(id: &'a str, entry: &'a Value) -> &'a str {
+    entry.get("folder").and_then(Value::as_str).unwrap_or(id)
+}
+
+/// The packages built into this gateway, as `packages/bundled.json` names them; one that does not read is left out
+/// with a warning (the build's tests keep that from happening).
 pub fn packages() -> Vec<BundledPackage> {
     let Some(index) = Embedded::get("bundled.json") else { return Vec::new() };
     let index: Value = match serde_json::from_slice(&index.data) {
@@ -80,7 +93,8 @@ pub fn packages() -> Vec<BundledPackage> {
     }
     let mut found = Vec::new();
     for (id, entry) in index.as_object().into_iter().flatten() {
-        if id.starts_with('_') {
+        let folder = folder_of(id, entry);
+        if id.starts_with('_') || (cfg!(feature = "station") && NOT_ON_A_STATION.contains(&folder)) {
             continue;
         }
         let source = match entry.get("origin").and_then(Value::as_str) {
@@ -91,8 +105,6 @@ pub fn packages() -> Vec<BundledPackage> {
                 continue;
             }
         };
-        // The folder in packages/: readable (`radio`), while the id is random; without one, the id itself.
-        let folder = entry.get("folder").and_then(Value::as_str).unwrap_or(id);
         let Some(package_files) = files.remove(folder) else {
             tracing::warn!(target: "plugins", "packages/bundled.json: {id}: no folder {folder} in packages/");
             continue;
@@ -140,6 +152,57 @@ pub fn named() -> Vec<String> {
     let Some(index) = Embedded::get("bundled.json") else { return Vec::new() };
     let Ok(index) = serde_json::from_slice::<Value>(&index.data) else { return Vec::new() };
     index.as_object().into_iter().flatten().map(|(id, _)| id).filter(|id| !id.starts_with('_')).cloned().collect()
+}
+
+/// The built-ins a computer's program has and this one goes without, by id: `NOT_ON_A_STATION` in a station's, none in
+/// a computer's. Only their files are not here. Their row, settings and data stay in the database (`named`) and travel
+/// with a move of the hub (placement/transfer.rs), for the computer that has the apps again.
+pub fn left_out() -> Vec<String> {
+    if cfg!(feature = "station") {
+        only_on_a_computer()
+    } else {
+        Vec::new()
+    }
+}
+
+/// The ids of the packages in `NOT_ON_A_STATION`.
+fn only_on_a_computer() -> Vec<String> {
+    let Some(index) = Embedded::get("bundled.json") else { return Vec::new() };
+    let Ok(index) = serde_json::from_slice::<Value>(&index.data) else { return Vec::new() };
+    let entries = index.as_object().into_iter().flatten();
+    entries.filter(|(id, entry)| NOT_ON_A_STATION.contains(&folder_of(id, entry))).map(|(id, _)| id.clone()).collect()
+}
+
+/// Whether a station can run it, by itself or with its Турбо.
+fn runs_on_a_station(manifest: &Manifest) -> bool {
+    [Placement::Station, Placement::StationServer]
+        .into_iter()
+        .any(|placement| manifest.incompatible_with(placement).is_none())
+}
+
+/// The folders an earlier build laid out for the built-ins this one goes without (`left_out`) go from `root`, and only
+/// the folders. One with a version a station runs — the catalog's, newer than this build knows — stays.
+pub fn sweep(root: &Path, left_out: &[String]) {
+    let laid_out: Vec<&String> = left_out.iter().filter(|id| root.join(id).is_dir()).collect();
+    if laid_out.is_empty() {
+        return;
+    }
+    let found = registry::scan(root);
+    for id in laid_out {
+        let runs_here = found.get(id).into_iter().flatten().any(|candidate| match candidate {
+            Candidate::Ready(package) => runs_on_a_station(&package.manifest),
+            Candidate::Broken { .. } => false,
+        });
+        if runs_here {
+            continue;
+        }
+        match std::fs::remove_dir_all(root.join(id)) {
+            Ok(()) => {
+                tracing::info!(target: "plugins", "built-in package {id}: its files go, only a computer runs it")
+            }
+            Err(error) => tracing::warn!(target: "plugins", "built-in package {id}: its folder stays: {error}"),
+        }
+    }
 }
 
 /// The gateway's own packages (`bundled`, `system`) an earlier build laid out that are not among `kept` — a built-in
@@ -322,9 +385,71 @@ mod tests {
         let radio = built.iter().find(|package| package.id == "p-a2fd1d7eb8a4").expect("radio is built in");
         assert_eq!((radio.source, radio.enabled), (SOURCE_BUNDLED, true));
         assert!(radio.files.iter().any(|(path, _)| path == "backend.js"));
-        // «Что дальше» (docs/plans/day-offers.md) is built in and on.
-        let next = built.iter().find(|package| package.id == "p-e59ba6aee1e0").expect("whats-next is built in");
-        assert_eq!((next.source, next.enabled), (SOURCE_BUNDLED, true));
+        // «Что дальше» (docs/plans/day-offers.md) is built in and on; a station's program goes without it.
+        let next = built.iter().find(|package| package.id == "p-e59ba6aee1e0");
+        let next = next.map(|package| (package.source, package.enabled));
+        assert_eq!(next, (!cfg!(feature = "station")).then_some((SOURCE_BUNDLED, true)));
+    }
+
+    /// `NOT_ON_A_STATION` is what the manifests say: each built-in no station can run is named there and in `exclude`,
+    /// and no other. A station's build has none of their files; both builds name them, so nothing of theirs is retired.
+    #[test]
+    fn a_stations_program_goes_without_the_apps_that_only_a_computer_runs() {
+        let station = cfg!(feature = "station");
+        let index: Value = serde_json::from_slice(&Embedded::get("bundled.json").unwrap().data).unwrap();
+        for package in packages() {
+            let (_, text) = package.files.iter().find(|(path, _)| path == "manifest.json").expect("a manifest");
+            let manifest = manifest::parse(&String::from_utf8_lossy(text)).unwrap();
+            let folder = folder_of(&package.id, &index[&package.id]);
+            assert_eq!(
+                NOT_ON_A_STATION.contains(&folder),
+                !runs_on_a_station(&manifest),
+                "packages/{folder}: a built-in no station can run is named in NOT_ON_A_STATION"
+            );
+        }
+        for folder in NOT_ON_A_STATION {
+            let excluded = format!("#[cfg_attr(feature = \"station\", exclude = \"{folder}/**\")]\n");
+            assert!(include_str!("bundled.rs").contains(&excluded), "{folder}: `exclude` of `Embedded`");
+            assert_eq!(embedded_paths(&format!("{folder}/")).is_empty(), station, "{folder}: its files");
+        }
+        let (only, named) = (only_on_a_computer(), named());
+        assert_eq!(only.len(), NOT_ON_A_STATION.len());
+        assert!(only.iter().all(|id| named.contains(id)), "{only:?}");
+        assert_eq!(left_out(), if station { only } else { Vec::new() });
+        assert_eq!(packages().len(), named.len() - left_out().len(), "every other one is built in");
+    }
+
+    /// An update of a station from a build that laid them out: the folders go, the choice stays for a computer, the
+    /// other apps are as they were. A version a station runs is not taken away.
+    #[test]
+    fn the_files_of_the_built_ins_left_out_go_and_their_choice_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::memory();
+        let for_a_computer = |id: &str| {
+            let manifest = json!({
+                "schema": 1, "id": id, "version": "1.0.0", "title": id, "api": "^2", "runs": ["pc"], "permissions": [],
+                "contributes": { "intents": [{ "phrases": [format!("скажи {id}")], "handler": "say" }] }
+            });
+            let files = vec![
+                ("manifest.json".to_string(), Cow::Owned(manifest.to_string().into_bytes())),
+                ("backend.js".to_string(), Cow::Borrowed("export function say() { return 'да'; }".as_bytes())),
+            ];
+            read(id, SOURCE_BUNDLED, true, files).unwrap()
+        };
+        let radio = package("radio", "1.0.0", SOURCE_BUNDLED, true);
+        lay_out(dir.path(), &db, &[for_a_computer("folders"), for_a_computer("next"), radio]);
+        registry::set_enabled(&db, "next", false, None, None).unwrap();
+        write(dir.path(), &package("folders", "2.0.0", SOURCE_BUNDLED, true)).unwrap();
+
+        sweep(dir.path(), &[]);
+        assert!(dir.path().join("next").is_dir(), "a computer's build leaves nothing out");
+        let left_out = ["folders", "next", "never-here"].map(String::from);
+        sweep(dir.path(), &left_out);
+        sweep(dir.path(), &left_out);
+        assert!(!dir.path().join("next").exists() && dir.path().join("radio/1.0.0").is_dir());
+        assert!(dir.path().join("folders/2.0.0").is_dir(), "a version a station runs");
+        let choice = registry::choices(&db)["next"].clone();
+        assert_eq!((choice.source.as_str(), choice.enabled), (SOURCE_BUNDLED, false));
     }
 
     /// The built-in apps' tools go to the model with every question: English and short, as ours
@@ -341,7 +466,9 @@ mod tests {
                 assert!(found.is_empty(), "{} {}: {found:?}", package.id, tool["name"]);
             }
         }
-        assert!(seen >= 14, "{seen} tools");
+        // «Папки» has the most of them, and a station's program goes without it.
+        let least = if cfg!(feature = "station") { 8 } else { 14 };
+        assert!(seen >= least, "{seen} tools");
     }
 
     #[test]
@@ -520,10 +647,8 @@ mod tests {
 
     #[tokio::test]
     async fn every_built_in_package_reads_loads_and_exports_its_functions() {
-        let index: Value = serde_json::from_slice(&Embedded::get("bundled.json").unwrap().data).unwrap();
-        let named: Vec<&String> = index.as_object().unwrap().keys().filter(|id| !id.starts_with('_')).collect();
         let built = packages();
-        assert_eq!(built.len(), named.len(), "every package bundled.json names is built in");
+        assert_eq!(built.len(), named().len() - left_out().len(), "every package bundled.json names is built in");
         let dir = tempfile::tempdir().unwrap();
         for package in &built {
             let folder = dir.path().join(&package.id);

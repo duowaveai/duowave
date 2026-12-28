@@ -35,8 +35,8 @@ const ur: PartialTranslation<typeof ru> = {
     modelAway: 'آواز والا کمپیوٹر آف لائن ہے۔ جب یہ واپس آئے تو آپ ماڈل چن سکتے ہیں۔',
     modelNone: 'کمپیوٹر پر ایسا کوئی ماڈل نہیں جس پر یہ آواز چل سکے، اس لیے بیک اپ آواز بولتی ہے۔',
     modelNoRoom: (list: string, free: string) => `یہ ڈسک پر جگہ نہیں لیتے: ${list}۔ ${free} GB خالی ہیں۔`,
+    ownHereOnly: 'اپنی آواز Turbo کمپیوٹر پر ریکارڈ ہوتی ہے۔ اس پر DuoWave کھولیں: ”ترتیبات“ ← ”Deevi“۔',
 
-    ownHereOnly: 'اپنی آواز Turbo کمپیوٹر پر ریکارڈ ہوتی ہے۔ وہاں DuoWave کھولیں: ”ترتیبات“ ← ”آواز اور سننا“۔',
     ownRowSub: 'آپ کی ریکارڈنگ سے بنی آواز',
     ownCount: (n: number) => `لی گئی آوازیں: ${n}`,
     ownCreate: 'اپنی آواز بنائیں',
@@ -71,7 +71,7 @@ const ur: PartialTranslation<typeof ru> = {
     onbOwnAbout: 'اسپیکر آپ کی آواز میں جواب دے سکتا ہے: ایک منٹ کا متن بلند پڑھیں، اور ایک منٹ میں آواز تیار ہے۔',
     onbOwnCreate: 'اپنی آواز بنائیں',
     onbOwnOn: 'ہو گیا: اسپیکر اب آپ کی آواز میں بولتا ہے۔',
-    onbOwnStationMissed: (problem: string) => `آواز تیار ہے، مگر اسپیکر نہیں بدلا: ${problem}۔ اسے ”ترتیبات“ ← ”آواز اور سننا“ میں بدلیں۔`,
+    onbOwnStationMissed: (problem: string) => `آواز تیار ہے، مگر اسپیکر اس پر نہیں بدلا: ${problem}۔ اسے ”ترتیبات“ ← ”Deevi“ میں بدلیں۔`,
 };
 
 export default ur;

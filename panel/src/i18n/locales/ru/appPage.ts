@@ -300,6 +300,7 @@ export default {
     keyWhy: (service: string) => `${service} пускает только через своё приложение. Его создают один раз по этим шагам.`,
     keyHere: 'Вставьте ключи сюда',
     keyOptional: 'Для компаний со своим приложением в этом сервисе',
+    noteOptional: 'Можно написать, зачем этот сервис в доме',
     openPortal: (site: string) => `Открыть ${site}`,
     loadsProgram: 'Скачает программу',
     toolsAndAccess: 'Инструменты и доступ',

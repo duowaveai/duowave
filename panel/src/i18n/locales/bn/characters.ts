@@ -11,7 +11,6 @@ const bn: PartialTranslation<typeof ru> = {
     voice: 'ভয়েস',
     brain: 'মডেল',
     memory: 'স্মৃতি',
-    memorySub: 'বাড়ি সম্পর্কে যা মনে রাখে: মানুষ, জিনিস, বিরতি।',
     manner: 'ভঙ্গি',
     word: 'শব্দ',
     alice: 'স্পিকার',
@@ -31,11 +30,9 @@ const bn: PartialTranslation<typeof ru> = {
     newVersionTitle: 'নতুন সংস্করণ এসেছে',
     newVersionSub: 'ব্যক্তিত্বে কী বদলাচ্ছে দেখুন, তারপর আপডেট করুন।',
     allCharacters: 'সব চরিত্র',
-    allCharactersSub: 'অন্য একটি বেছে নিন, ক্যাটালগ থেকে ইনস্টল করুন বা নিজের একটি বানান।',
     fromNextQuestion: 'পরের প্রশ্ন থেকে এটি বদলায়।',
     fineTuning: 'সূক্ষ্ম টিউনিং',
     fineTuningSub: 'প্রতিটি নিয়ন্ত্রণ ভঙ্গির একটি করে দিক বদলায়।',
-    toneStep: (title: string, step: string) => `${title}: ${step}`,
     mannerApplied: 'ভঙ্গি প্রয়োগ হয়েছে। পরের প্রশ্ন থেকে কাজ করবে।',
     textTitle: 'ব্যক্তিত্বের লেখা',
     textAbout: 'সে কে আর কীভাবে কথা বলে। আপনি নিজের ভাষায় এটি ঠিক করতে পারেন।',
@@ -47,15 +44,10 @@ const bn: PartialTranslation<typeof ru> = {
     wordFind: 'শব্দ খুঁজুন',
     wordOnNow: (word: string) => `স্পিকার “${word}” শব্দে সাড়া দেয়।`,
     wordOffNow: 'শব্দ বন্ধ আছে। স্পিকার তার নিজের শব্দে সাড়া দেয়।',
-    computerWordListening: 'DuoWave এই শব্দে সাড়া দেয়।',
-    computerWordOff: 'বন্ধ। কী চেপে বলুন বা মাইক্রোফোন টিপুন।',
     computerWordNone: 'নিজের কোনো শব্দ নেই। ক্যাটালগে একটি খুঁজে পাবেন।',
     computerWordOnNow: (word: string) => `DuoWave “${word}” শব্দে সাড়া দেয়।`,
     computerWordOn: 'শব্দ চালু আছে।',
     computerWordOffNow: 'শব্দ বন্ধ আছে। কী চেপে বলুন বা মাইক্রোফোন টিপুন।',
-    legacyMore: 'চরিত্র সম্পর্কে আরও',
-    legacyVoiceSub: 'কে বলে, ভয়েস মডেল আর নিজের ভয়েস।',
-    legacyBrainSub: 'কোন AI উত্তর দেয় আর কতক্ষণ ভাবে।',
 
     // All characters
     installed: 'ইনস্টল করা',
@@ -80,7 +72,7 @@ const bn: PartialTranslation<typeof ru> = {
     voiceInstalling: 'নিজের ভয়েস ইনস্টল হচ্ছে',
     voiceUnsupported: 'নিজের ভয়েস এখানে চলবে না',
     voiceNone: 'নিজের ভয়েস নেই',
-    voiceNoneSub: '“চরিত্র ও ভয়েস” পাতায় বাছাই করা ভয়েস বলে।',
+    voiceNoneSub: '“Deevi” পাতায় বাছাই করা ভয়েস বলে।',
     voiceFallbackSimilar: (title: string) => `আপাতত কাছাকাছি একটি ভয়েস বলছে, “${title}”。`,
     voiceFallbackReserve: 'আপাতত বিকল্প ভয়েস বলছে।',
 
@@ -137,6 +129,13 @@ const bn: PartialTranslation<typeof ru> = {
     apply: 'প্রয়োগ করুন',
     edit: 'সম্পাদনা',
     ownDescription: 'আপনাকে উত্তর দেওয়ার সময় সহায়ক কে: সে কে আর কীভাবে কথা বলে।',
+    // The built-in character: its card and its regulators, by their ids at the gateway
+    builtInAbout: 'DuoWave-এর ভয়েস অ্যাসিস্ট্যান্ট। রসিকতা, উষ্ণতা আর উত্তরের দৈর্ঘ্য আপনি বেছে নেন।',
+    builtInTones: {
+        irony: { title: 'রসিকতা', options: ['কৌতুক ছাড়া', 'অল্প', 'চটুল'] },
+        warmth: { title: 'উষ্ণতা', options: ['সংযত', 'বন্ধুসুলভ', 'বান্ধবীর মতো'] },
+        detail: { title: 'বিস্তার', options: ['সংক্ষিপ্ত', 'সাধারণ', 'বিস্তারিত'] },
+    },
 };
 
 export default bn;

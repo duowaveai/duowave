@@ -12,6 +12,11 @@ const device: PartialTranslation<typeof ru> = {
     checkLink: 'Перевірити зв’язок',
     repair: 'Підключити знову',
     since: (time) => `з ${time}`,
+    // «Дополнительно» at the bottom of a window (kit/more.tsx): what is inside
+    foldHub: 'Моделі на ньому, інші доми, хаби ззовні, версія',
+    foldSpeaker: 'Ім’я, голос, оновлення, повернути як було',
+    foldTurbo: 'Моделі на ньому, якщо засне, версія, зв’язок, прибрати з дому',
+    foldThis: 'Моделі на ньому, мікрофон і клавіша, версія, інші доми, вийти з дому',
 
     asleepSince: (time) => `Спить з ${time}`,
     asleep: 'Спить',
@@ -34,6 +39,9 @@ const device: PartialTranslation<typeof ru> = {
     blockedTitle: 'Його не пускаємо',
     blockedText: 'Колонка не відповідає, поки ви знову її не пустите.',
     letAgain: 'Пустити знову',
+    voicePast: 'Голос колонки йде повз DuoWave',
+    keyRefused: 'Колонка не приймає цей хаб',
+    hubUnreached: 'Колонка не може зв’язатися з хабом',
     hubAwayTitle: 'Хаб не на зв’язку',
 
     lineAsleep: (name) => `${name} спить`,
@@ -248,7 +256,7 @@ const device: PartialTranslation<typeof ru> = {
     mainTitle: 'Який пристрій головний',
     mainLead: 'Хаб веде розмову і зберігає персонажів, пам’ять і застосунки. Решта допомагають йому.',
     mainMove: 'Зробити хабом',
-    mainNoCopy: 'Колонка із копією дому стає хабом тут. Комп’ютер стає хабом у своєму вікні: натисніть на нього в «Пристроях» і знайдіть «Зробити хабом».',
+    mainNoCopy: 'Колонку з копією дому роблять хабом тут. Комп’ютер роблять хабом у його вікні: натисніть на нього в «Пристроях», відкрийте «Додатково» і знайдіть «Зробити хабом».',
     mainHere: 'хаб',
 
     addSpeaker: 'Додати колонку',
@@ -267,7 +275,7 @@ const device: PartialTranslation<typeof ru> = {
     changeVoice: 'Голос колонки піде у ваш дім',
     changeVoiceSub: 'Музика й розумний дім лишаться за колонкою',
     changeBack: 'Можна повернути як було однією кнопкою',
-    changeBackSub: 'У вікні колонки, «Небезпечне»',
+    changeBackSub: 'У вікні колонки відкрийте «Додатково», потім «Небезпечне»',
     rootPassword: 'Пароль root',
     rootPasswordNote: 'Потрібен, лише якщо колонка його спитає.',
     progress: 'Хід',

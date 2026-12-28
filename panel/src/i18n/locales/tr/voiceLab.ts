@@ -96,7 +96,7 @@ const tr: PartialTranslation<typeof ru> = {
     voiceTakenFromUnknown: 'Ses, kayıtlarınızdaki en iyi saniyelerden alındı. Nasıl duyulduğunu dinleyin:',
     speaksYourVoiceSpeaker: 'Hoparlör artık sizin sesinizle konuşuyor.',
     speaksYourVoiceVoice: 'DuoWave artık sizin sesinizle konuşuyor.',
-    restoreOld: 'Öncekine dönmek için “Ayarlar” → “Ses ve işitme” bölümünden seçin.',
+    restoreOld: 'Öncekine dönmek için onu “Ayarlar” → “Deevi” bölümünde seçin.',
     restoreOldComputer: 'Öncekine dönmek için “Bu bilgisayar” → “Üzerindeki modeller ve sesler” bölümünden seçin.',
     hubVoiceAlice: 'Ses bu bilgisayarda açık. Hoparlör henüz Alice’in sesiyle konuşuyor.',
     hubVoiceNotGiven: 'Ses bu bilgisayarda açık. Hoparlör, bilgisayar ona ses verdiği anda onu alır: “Bu bilgisayar” → “Bağlı ve paylaşılan”.',

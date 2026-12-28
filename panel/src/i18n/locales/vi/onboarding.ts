@@ -129,7 +129,7 @@ const vi: PartialTranslation<typeof ru> = {
     helperStays: 'Bộ nhớ, nhân vật, ứng dụng và cài đặt nằm trên loa, dùng chung cho cả nhà. Nếu máy tính ngủ, loa vẫn hoạt động.',
     helperPassword: (name: string) => `Mật khẩu Bảng điều khiển của loa “${name}”`,
     helperPasswordHint: 'mật khẩu bạn đã đặt trên loa',
-    helperLinkNote: 'Máy tính và loa chỉ liên lạc trong mạng nhà của bạn. Để ngắt kết nối, vào «Cài đặt» → «Ngôi nhà» → «Thiết bị».',
+    helperLinkNote: 'Máy tính và loa chỉ liên lạc trong mạng nhà của bạn. Để ngắt kết nối, vào “Cài đặt” → “Thiết bị”.',
     helperYes: 'Tham gia ngôi nhà',
     helperNo: 'Không, đây là nhà mới',
     // A code instead of the panel password (stages 2–3 of the home-setup-flow plan)
@@ -194,7 +194,7 @@ const vi: PartialTranslation<typeof ru> = {
     statusKeepNote: 'Giữ nguyên: dòng sẽ xám đi và không giữ thẻ trên Màn hình chính nữa',
     statusKept: 'đã giữ nguyên',
     statusKeepUndo: 'Hoàn tác',
-    statusFirewallThere: 'Trên máy tính Turbo: Cài đặt → Máy tính này → «Cho phép trong tường lửa».',
+    statusFirewallThere: 'Trên máy tính Turbo, mở “Ngôi nhà” và nhấn “Cho phép trong tường lửa”.',
     statusWindowsVoice:
         'Bạn có thể giữ nguyên: câu trả lời dùng giọng của loa. Để đưa giọng nhân vật trở lại, hãy tắt Smart App Control: Windows Security → App & browser control → Smart App Control. Việc này làm yếu khả năng bảo vệ của Windows trước các chương trình lạ, nên bạn tự quyết định.',
     statusWindowsVoiceThere:

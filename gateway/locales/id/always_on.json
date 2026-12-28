@@ -97,7 +97,7 @@
   "name_what_to": "Sebutkan apa yang mau dihapus.",
   "decisions_read_decisions": "Keputusan dibaca: {decisions}; tidak ada koreksi untuk dipelajari.",
   "applied": "diterapkan",
-  "waits_for_accept": "menunggu “Terima” di Pengaturan → Sense",
+  "waits_for_accept": "menunggu “Terima” di Pengaturan → Berpikir → Intuisi",
   "decisions_read_decisions_examples": "Keputusan dibaca: {decisions}. Contoh: {sense} untuk Sense, {window} untuk jendela; pergeseran ambang: {moved} — {state}.",
   "answer_itself": "menjawab sendiri",
   "new_task_for": "tugas baru untuk agen",

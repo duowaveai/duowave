@@ -97,7 +97,7 @@
   "name_what_to": "Nennen Sie, was entfernt werden soll.",
   "decisions_read_decisions": "Entscheidungen gelesen: {decisions}; keine Korrekturen zum Lernen.",
   "applied": "angewendet",
-  "waits_for_accept": "wartet auf „Annehmen“ unter Einstellungen → Sense",
+  "waits_for_accept": "wartet auf „Annehmen“ unter Einstellungen → Denken → Gespür",
   "decisions_read_decisions_examples": "Entscheidungen gelesen: {decisions}. Beispiele: {sense} für Sense, {window} für das Fenster; verschobene Schwellen: {moved} — {state}.",
   "answer_itself": "selbst antworten",
   "new_task_for": "eine neue Aufgabe für den Agenten",

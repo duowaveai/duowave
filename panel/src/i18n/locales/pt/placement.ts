@@ -167,8 +167,7 @@ const pt: PartialTranslation<typeof ru> = {
     settings: 'Configurações',
     settingsOnPcMini: 'O hub funciona no computador, e as configurações ficam lá também.',
     settingsOnStationMini: 'As configurações ficam no alto-falante e mudam sem o computador. O computador as edita nas janelas dele e guarda cópias.',
-    cloudAssumed:
-        'O diagrama mostra a nuvem como se as chaves já estivessem conectadas. Ela vai funcionar quando você conectar a audição e a voz na nuvem na página “Voz e audição”.',
+    cloudAssumed: 'O diagrama mostra a nuvem como se as chaves estivessem conectadas. Ela vai funcionar quando você conectar a audição na nuvem na página “Conversa” e uma voz da nuvem na página “Deevi”.',
     whoSection: 'Quem faz o quê',
     whatWillBe: 'O que vai acontecer',
     link: 'Conexão',

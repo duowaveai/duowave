@@ -8,7 +8,6 @@ const vi: PartialTranslation<typeof ru> = {
     accounts: 'Tài khoản AI',
     which: 'Ai suy nghĩ',
     where: 'Chạy ở đâu',
-    tryTitle: 'Thử ngay',
     reading: 'Đang đọc các tài khoản AI',
     modelsCount: (n: number) => `${n} ${plural(n, { one: 'mô hình', other: 'mô hình' })}`,
 
@@ -60,7 +59,6 @@ const vi: PartialTranslation<typeof ru> = {
     adminChooses: 'Chỉ quản trị viên mới được chọn mô hình.',
     applied: 'Đã lưu. Có hiệu lực từ câu hỏi tiếp theo.',
     smartNeedsFast: 'Hãy chọn mô hình nhanh trước',
-    oneTitle: 'Mô hình',
     hintFast: 'nhanh',
     hintSmart: 'thông minh',
     hintCheaper: 'rẻ hơn',
@@ -68,8 +66,6 @@ const vi: PartialTranslation<typeof ru> = {
     hintCloud: 'trên đám mây',
     modelAbout: 'Ai suy nghĩ cho Deevi.',
     whoAnswers: 'Ai trả lời',
-    autoHint: 'Khi DuoWave tự chọn, các danh sách bị khóa. Tắt nó đi để tự chọn.',
-    oneForAllHint: 'Một mô hình cho tất cả: hãy chọn “Giống mô hình nhanh” cho mô hình thông minh.',
     combo: {
         search: 'Tìm mô hình',
         more: (n: number) => `Thêm ${n}`,
@@ -252,15 +248,11 @@ const vi: PartialTranslation<typeof ru> = {
     // «Модель решений» (docs/plans/sense-decision-models.md, stage А8): the row under the fast and the smart one, its
     // window and the decision models in an account's window.
     decider: 'Mô hình ra quyết định',
-    deciderAbout: 'Trả lời nhanh các câu hỏi ngắn về một câu nói: tự trả lời, giao cho Agent hay cho màn hình. Khi không có nó, mô hình nhanh làm việc này.',
-    deciderNone: 'Không có',
-    deciderNoneSub: 'Mô hình nhanh quyết định',
     deciderRowNone: 'Các câu hỏi ngắn về câu nói do mô hình nhanh quyết định',
     deciderRowAll: 'Đã kiểm tra. Tự quyết định',
     deciderRowSome: 'Tự quyết định một số câu hỏi, còn lại do mô hình nhanh quyết định',
     deciderRowFailed: 'Không vượt qua kiểm tra. Mô hình nhanh quyết định',
     deciderChecking: 'Đang được kiểm tra',
-    deciderChoice: 'Mô hình nào',
     deciderEmpty: 'Chưa có mô hình ra quyết định nào. TypeSafe và OpenRouter có các mô hình này. Với máy chủ của riêng bạn, hãy gõ tên mô hình trong cửa sổ tài khoản của nó.',
     deciderCloud: 'Trên đám mây. Câu nói sẽ được gửi đến dịch vụ này',
     deciderHome: 'Ở nhà, câu nói không rời khỏi nhà',

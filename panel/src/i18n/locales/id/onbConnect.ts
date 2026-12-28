@@ -97,7 +97,7 @@ const id: PartialTranslation<typeof ru> = {
     planNow: 'sekarang',
     planThen: 'menjadi',
     backTitle: 'Cara mengembalikan seperti semula',
-    backPanel: 'Di panel: “Pengaturan” → “Speaker” → “Kembalikan speaker ke kondisi awal”. Speaker dimulai ulang dan kembali seperti semula.',
+    backPanel: 'Di panel: “Pengaturan” → “Perangkat”, jendela speaker, “Siapa yang menjawab” → “Speaker”. Speaker kembali menjawab seperti semula.',
     backCommand: 'Tanpa panel — satu perintah dari komputer mana pun:',
     aloneCommand: 'Bisa juga tanpa komputer. Masuk ke speaker lewat SSH dan ketik baris ini di sana. Speaker mengunduh DuoWave sendiri dan meminta «ya».',
     panelMoves: 'Panel ikut pindah bersama DuoWave:',
@@ -187,7 +187,7 @@ const id: PartialTranslation<typeof ru> = {
         'Kunci akan disimpan di speaker. SSH-nya sekarang terbuka tanpa sandi — kalau perangkat orang lain pernah masuk jaringan Anda, tutup lewat wiki sebelum memasukkan kunci.',
     noteLocal:
         'Model di komputer menjawab selama komputer menyala. Kalau komputer tidur, speaker memakai model cadangan di cloud jika ada; kalau tidak ada, speaker yang menjawab.',
-    noteDefault: 'Tanpa model, speaker menjawab semuanya di mode “Speaker + AI Anda”, jadi tidak ada yang rusak. Bisa dihubungkan nanti: “Pengaturan” → “Model”.',
+    noteDefault: 'Tanpa model, speaker menjawab semuanya di mode “Speaker + AI Anda”, jadi tidak ada yang rusak. Bisa dihubungkan nanti: “Pengaturan” → “Berpikir”.',
     noModel: 'Untuk sementara tidak ada yang berubah, DuoWave terhubung. AI Anda bisa diaktifkan kapan saja di layar utama: “Speaker + AI Anda”.',
     keyLabel: 'Kunci',
     keyPlaceholder: 'Tempel kunci: sk-…, AQVN…',

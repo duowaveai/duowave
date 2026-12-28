@@ -23,7 +23,7 @@ export default {
     availableVersion: 'Доступна версия ',
     noFeed: 'Лента выпусков не задана: DuoWave не проверяет обновления.',
     checking: 'Проверяю, нет ли новой версии…',
-    noNewVersions: (ago: string) => `Новых версий нет · проверено ${ago}`,
+    noNewVersions: (ago: string) => `Новых версий нет, проверено ${ago}`,
     notChecked: 'Ещё не проверял.',
     installing: 'Ставится. DuoWave перезапустится и вернётся через несколько секунд.',
     trialTrying: (version: string, until: string) =>

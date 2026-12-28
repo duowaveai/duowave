@@ -206,7 +206,7 @@ const pt: PartialTranslation<typeof ru> = {
     hopAliceAnswers: 'O alto-falante responde à pergunta',
     whoDash: '—',
     whyNothingToAnswer: 'nada para responder',
-    noteChooseBrain: 'Nenhuma IA escolhida: escolha uma em “Configurações” → “Modelo”.',
+    noteChooseBrain: 'Nenhuma IA escolhida: escolha uma em “Configurações” → “Raciocínio”.',
     whoAliceVoice: 'Voz do alto-falante',
     whyAliceVoice: 'o texto é seu, a nuvem do alto-falante o fala',
     hopStationVoice: 'A resposta soa na sua própria voz, saindo do alto-falante',

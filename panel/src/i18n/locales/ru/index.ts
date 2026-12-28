@@ -88,6 +88,9 @@ import time from './time';
 import face from './face';
 import apps from './apps';
 import setMain from './setMain';
+import setPages from './setPages';
+import setFeatures from './setFeatures';
+import setFind from './setFind';
 import setVoice from './setVoice';
 import setChar from './setChar';
 import setAgent from './setAgent';
@@ -195,6 +198,9 @@ const ru = {
     face,
     apps,
     setMain,
+    setPages,
+    setFeatures,
+    setFind,
     setVoice,
     setChar,
     setAgent,

@@ -20,7 +20,7 @@ const es: PartialTranslation<typeof ru> = {
     onComputer: 'Suena en este equipo.',
     saying: 'Diciendo…',
     saidHere: 'Dicho.',
-    noOwnVoiceHere: 'Este equipo no tiene voz propia. Elige una en «Ajustes» → «Voz y audio».',
+    noOwnVoiceHere: 'Este equipo no tiene voz propia. Elige una en «Ajustes» → «Deevi».',
     rowTitle: 'Decir un texto',
     rowSub: 'DuoWave dice lo que escribes',
 };

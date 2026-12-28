@@ -20,7 +20,7 @@ const ur: PartialTranslation<typeof ru> = {
     onComputer: 'یہ اس کمپیوٹر پر بجے گا۔',
     saying: 'بول رہا ہے…',
     saidHere: 'کہہ دیا۔',
-    noOwnVoiceHere: 'اس کمپیوٹر کی اپنی کوئی آواز نہیں ہے۔ ”ترتیبات“ → ”آواز اور سننا“ میں سے ایک منتخب کریں۔',
+    noOwnVoiceHere: 'اس کمپیوٹر کی اپنی کوئی آواز نہیں۔ ”ترتیبات“ ← ”Deevi“ میں ایک چنیں۔',
     rowTitle: 'متن بولیں',
     rowSub: 'DuoWave وہ بولتا ہے جو آپ لکھیں',
 };

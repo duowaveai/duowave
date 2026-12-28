@@ -2,6 +2,7 @@
    three steps. Only opacity, transform and one clip move. */
 .k-how { --how: 8s; --how-own: #b6f36a; position: relative; margin: 0; overflow: hidden; height: 148px; border-radius: var(--k-r-card); background: linear-gradient(160deg, #1f2430, #12151c); color: #f5f3f1; font-size: 12px; line-height: 16px; }
 .k-how.is-memory { background: linear-gradient(160deg, #262338, #14131f); }
+.k-how.is-talk { background: linear-gradient(160deg, #1d2638, #11151f); }
 .k-how.is-dictation { background: linear-gradient(160deg, #1b2a2b, #10181a); }
 .k-how.is-meetings { background: linear-gradient(160deg, #2c2430, #17131b); }
 .k-how.is-agent { background: linear-gradient(160deg, #1f2a22, #111813); }
@@ -34,6 +35,13 @@
 .k-how-note > svg { flex: none; color: #c4b5fd; }
 .k-how.is-memory .is-ask { right: 5%; top: 18px; }
 .k-how.is-memory .is-divi { right: 5%; top: 64px; }
+
+/* Talk */
+.k-how.is-talk .is-you { left: 5%; top: 18px; }
+.k-how.is-talk .is-divi { right: 5%; top: 40px; }
+.k-how-key { right: calc(50% + 78px); bottom: 15px; height: 28px; padding: 0 10px; display: inline-flex; align-items: center; border-radius: 8px; background: rgba(255, 255, 255, 0.14); box-shadow: inset 0 -2px 0 rgba(255, 255, 255, 0.16); font: inherit; white-space: nowrap; }
+/* The key of a narrow picture stands where the caption is. */
+.k-how.is-talk .k-how-label { left: auto; right: 12px; }
 
 /* Dictation */
 .k-how-win.is-letter { left: 50%; top: 18px; width: min(330px, 84%); height: 74px; margin-left: calc(min(330px, 84%) / -2); padding: 24px 14px 0; display: flex; flex-direction: column; gap: 8px; }

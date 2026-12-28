@@ -11,7 +11,6 @@ const ur: PartialTranslation<typeof ru> = {
     voice: 'آواز',
     brain: 'ماڈل',
     memory: 'حافظہ',
-    memorySub: 'گھر کے بارے میں کیا یاد رکھتا ہے: لوگ، چیزیں، وقفہ۔',
     manner: 'انداز',
     word: 'لفظ',
     alice: 'اسپیکر',
@@ -31,11 +30,9 @@ const ur: PartialTranslation<typeof ru> = {
     newVersionTitle: 'نئی ورژن آ گئی ہے',
     newVersionSub: 'دیکھیں کہ شخصیت میں کیا بدلتا ہے، پھر اپ ڈیٹ کریں۔',
     allCharacters: 'تمام کردار',
-    allCharactersSub: 'کوئی اور منتخب کریں، کیٹلاگ سے انسٹال کریں یا اپنا خود بنائیں۔',
     fromNextQuestion: 'اگلے سوال سے بدل جاتا ہے۔',
     fineTuning: 'باریک ترتیب',
     fineTuningSub: 'ہر کنٹرولر انداز کی ایک خصوصیت بدلتا ہے۔',
-    toneStep: (title: string, step: string) => `${title}: ${step}`,
     mannerApplied: 'انداز لاگو ہو گیا۔ یہ اگلے سوال سے چلے گا۔',
     textTitle: 'شخصیت کا متن',
     textAbout: 'وہ کون ہے اور کیسے بولتا ہے۔ آپ اسے اپنے الفاظ میں درست کر سکتے ہیں۔',
@@ -47,15 +44,10 @@ const ur: PartialTranslation<typeof ru> = {
     wordFind: 'لفظ تلاش کریں',
     wordOnNow: (word: string) => `اسپیکر ”${word}” پر جواب دیتا ہے۔`,
     wordOffNow: 'لفظ بند ہے۔ اسپیکر اپنے اپنے لفظ پر جواب دیتا ہے۔',
-    computerWordListening: 'DuoWave اس لفظ پر جواب دیتا ہے۔',
-    computerWordOff: 'بند ہے۔ کلید دبا کر بولیں یا مائیکروفون دبائیں۔',
     computerWordNone: 'اپنا کوئی لفظ نہیں۔ آپ کیٹلاگ میں تلاش کر سکتے ہیں۔',
     computerWordOnNow: (word: string) => `DuoWave ”${word}” پر جواب دیتا ہے۔`,
     computerWordOn: 'لفظ چالو ہے۔',
     computerWordOffNow: 'لفظ بند ہے۔ کلید دبا کر بولیں یا مائیکروفون دبائیں۔',
-    legacyMore: 'کردار کے بارے میں مزید',
-    legacyVoiceSub: 'کون بولتا ہے، آواز کا ماڈل اور اپنی آواز۔',
-    legacyBrainSub: 'کون سا AI جواب دیتا ہے اور کتنی دیر سوچتا ہے۔',
 
     // All characters
     installed: 'انسٹال شدہ',
@@ -80,7 +72,7 @@ const ur: PartialTranslation<typeof ru> = {
     voiceInstalling: 'اس کی اپنی آواز انسٹال ہو رہی ہے',
     voiceUnsupported: 'اس کی اپنی آواز یہاں نہیں چلے گی',
     voiceNone: 'اپنی آواز نہیں ہے',
-    voiceNoneSub: 'وہ آواز بولتی ہے جو ”کردار اور آواز“ کے صفحے پر منتخب ہوئی ہے۔',
+    voiceNoneSub: 'وہ آواز بولتی ہے جو ”Deevi“ کے صفحے پر منتخب ہوئی ہے۔',
     voiceFallbackSimilar: (title: string) => `ابھی ایک ملتی جلتی آواز بول رہی ہے، ”${title}”۔`,
     voiceFallbackReserve: 'ابھی متبادل آواز بول رہی ہے۔',
 
@@ -137,6 +129,13 @@ const ur: PartialTranslation<typeof ru> = {
     apply: 'لاگو کریں',
     edit: 'ایڈٹ کریں',
     ownDescription: 'مددگار آپ کو کن ہو کر جواب دیتا ہے: وہ کون ہے اور کیسے بولتا ہے۔',
+    // The built-in character: its card and its regulators, by their ids at the gateway
+    builtInAbout: 'DuoWave کی وائس اسسٹنٹ۔ مزاح، گرم جوشی اور جواب کی لمبائی آپ چنتے ہیں۔',
+    builtInTones: {
+        irony: { title: 'طنز', options: ['بغیر مذاق', 'تھوڑا', 'شوخ'] },
+        warmth: { title: 'گرم جوشی', options: ['سنجیدہ', 'دوستانہ', 'سہیلی جیسا'] },
+        detail: { title: 'تفصیل', options: ['مختصر', 'معمول', 'تفصیلی'] },
+    },
 };
 
 export default ur;

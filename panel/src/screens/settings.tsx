@@ -1,8 +1,7 @@
-// «Люди и доступ» and «Оформление» (docs/plans/one-interface.md, stage 8: not drawn, built from the kit by the page
-// shape of the drawn pages, with today's contents). «Люди и доступ»: the people of the home and their rights, the voice
-// of the home, the keys for scripts and agents, the links of the apps, one's own sign-in, the permissions of this
-// computer and the history of changes. «Оформление»: the language, light and dark and the theme, the desk's shortcuts,
-// «Пройти первые шаги». Each tab is seen by whoever has a right to something in it; the gateway checks every action.
+// The parts of «Люди и доступ» and of «Приложение» (docs/plans/settings-simple.md; the pages are set/access.tsx and
+// set/app.tsx): the people of the home and their rights, the keys for scripts and agents, the links of the apps, one's own
+// sign-in, the permissions of this computer, the history of changes; the language, the desk's shortcuts, «Пройти первые
+// шаги». Each part is seen by whoever has a right to it; the gateway checks every action.
 
 import { useEffect, useState } from 'preact/hooks';
 
@@ -12,110 +11,21 @@ import { KIND_TITLES, MODE_HINTS, MODE_TITLES, OUTCOME_TITLES, rootWord } from '
 import { isBuiltIn, languageInfo, panelLanguages, refreshLanguages, setLanguage, tr, useLanguage, usePendingLanguage } from '../i18n';
 import { Done } from '../kit/areas/set-home';
 import { KKey, KPlus } from '../kit/icons';
-import { Badge, Button, ChipButton, Chips, Field, Input, Note, Row, Section, Segments, Select, SkeletonRows, Tile, Toggle } from '../kit/parts';
-import { useNarrow } from '../chat/state';
+import { Button, ChipButton, Chips, Field, Input, Note, Row, Section, Segments, Select, SkeletonRows, Tile, Toggle } from '../kit/parts';
 import { usePanel } from '../shell/context';
-import { ThemeCard } from '../shell/theme-picker';
 import { useDeskLayout } from '../shell/widgets';
 import { timeAgo } from '../time';
 import { ask } from '../ui/confirm';
-import { PermissionRows, needs, usePermissions, type Permissions as PermissionsState } from '../ui/permissions';
+import { PermissionRows, type Permissions as PermissionsState } from '../ui/permissions';
 import { MoreMenu, Sheet, WinSection } from '../ui/sheet';
-import { VIA } from '../via';
 import { useVoiceAction } from '../voice/phrases';
 import { byMode } from '../words';
 import { openOnboarding } from './onboarding';
-import { CodesSection, OutsideSection } from './outside-access';
-import { YesFromSection } from './yes-from';
 import '../kit/areas/set-access.css';
 
-/** The tabs of «Люди и доступ» (docs/plans/simpler-hub.md, decision 39); the address names one: `#/settings/access/<tab>`. */
-export type AccessTab = 'people' | 'outside' | 'permissions' | 'me';
-export const ACCESS_TABS: AccessTab[] = ['people', 'outside', 'permissions', 'me'];
-
-/**
- * «Люди и доступ» (decision 39, variant Б): one page with the tabs «Люди», «Снаружи», «Разрешения», «Мой вход». Each
- * part is for whoever has the right to it, and a tab with nothing in it is not shown. «Разрешения» carries the number
- * of what the system does not allow yet.
- */
-export function AccessSections() {
-    const panel = usePanel();
-    const small = useNarrow();
-    const t = tr.settings;
-    // «Настроить внешний пульт» changes «Снаружи» and «Вход с кодами» both: after it they are read again.
-    const [round, setRound] = useState(0);
-    // The speaker's panel through a computer: the permissions are this computer's, not the speaker's.
-    const perms = usePermissions(!VIA);
-    const permsShown = !VIA && !!perms.view?.app && perms.view.items.length > 0;
-    const missing = permsShown ? perms.view!.items.filter(needs).length : 0;
-    const relay = can('users.manage') && !VIA && !panel.health?.build?.station;
-    const shown: Record<AccessTab, boolean> = {
-        people: can('users.manage') || can('plugins.manage') || can('audit.view'),
-        // The codes are everyone's own and stay everywhere but through a computer: PANEL_REMOTE needs them too.
-        outside: !VIA,
-        permissions: permsShown,
-        me: true,
-    };
-    const tabs = ACCESS_TABS.filter((id) => shown[id]);
-    const asked = panel.link.item;
-    const tab: AccessTab = tabs.find((id) => id === asked) ?? tabs[0];
-    const titles: Record<AccessTab, string> = { people: t.tabPeople, outside: t.tabOutside, permissions: t.tabPermissions, me: t.myAccount };
-    return (
-        <div class="k-access">
-            {tabs.length > 1 && (
-                <Segments<AccessTab>
-                    fill={small}
-                    label={tr.one.pages.access.title}
-                    value={tab}
-                    onChange={(id) => panel.openItem('settings', 'access', id === tabs[0] ? null : id, {}, true)}
-                    items={tabs.map((id) => ({
-                        id,
-                        label: titles[id],
-                        aria: id === 'permissions' && missing ? `${titles[id]}. ${t.permissionsMissing(missing)}` : undefined,
-                        badge: id === 'permissions' && missing ? <Badge count={missing} label={t.permissionsMissing(missing)} /> : undefined,
-                    }))}
-                />
-            )}
-            {tab === 'people' && (
-                <>
-                    {can('users.manage') && <People catalog={panel.catalog} />}
-                    {can('users.manage') && <YesFromSection />}
-                    {can('users.manage') && <Keys catalog={panel.catalog} />}
-                    {can('plugins.manage') && <AppLinks />}
-                    {can('audit.view') && <History />}
-                </>
-            )}
-            {tab === 'outside' && (
-                <>
-                    {/* The panel from outside through the home's relay (docs/plans/self-host-stage3.md, 2.5): the hub's own. A
-                        hub on a station refuses the relay (2.1), so it has none. */}
-                    {relay && <OutsideSection key={`outside-${round}`} onGuideClosed={() => setRound((n) => n + 1)} />}
-                    <CodesSection key={`codes-${round}`} />
-                    {/* The networks of this computer: in the speaker's panel through a computer they would be the speaker's. */}
-                    {can('settings.edit') && <HomeNetworks />}
-                </>
-            )}
-            {tab === 'permissions' && <Permissions perms={perms} />}
-            {tab === 'me' && <Account onSignOut={panel.signOut} />}
-        </div>
-    );
-}
-
-/** «Оформление»: the language, light and dark and the theme, the desk's shortcuts, «Пройти первые шаги». */
-export function LookSections() {
-    return (
-        <>
-            <ThemeCard />
-            <Desk />
-            {/* The first steps open only in the gateway's own panel (app.tsx): in the speaker's panel through a
-                computer the button would have nothing to open. */}
-            {can('settings.edit') && !VIA && (
-                <Section group>
-                    <Row title={tr.onboarding.againTitle} sub={tr.onboarding.againAbout} end={<Button onClick={openOnboarding}>{tr.onboarding.againButton}</Button>} />
-                </Section>
-            )}
-        </>
-    );
+/** «Пройти первые шаги» again. */
+export function FirstStepsRow() {
+    return <Row title={tr.onboarding.againTitle} sub={tr.onboarding.againAbout} end={<Button onClick={openOnboarding}>{tr.onboarding.againButton}</Button>} />;
 }
 
 // ─── «Оформление» ────────────────────────────────────────────────
@@ -263,17 +173,13 @@ export function ownName(code: string): string {
  * desk's layout at the gateway: one for all the person's devices, its own for each role. By voice — «покажи ярлыки» and
  * «спрячь ярлыки», only while the switch is on the screen (docs/plans/voice-creation.md, principle 2).
  */
-function Desk() {
+export function ShortcutsRow() {
     const t = tr.settings;
     const panel = usePanel();
     const [layout, actions] = useDeskLayout(panel.role.role);
     useVoiceAction([t.shortcutsBarOnPhrase], () => actions.shortcutsBar(true));
     useVoiceAction([t.shortcutsBarOffPhrase], () => actions.shortcutsBar(false));
-    return (
-        <Section title={t.deskTitle} group>
-            <Row title={t.shortcutsBar} sub={t.shortcutsBarAbout} end={<Toggle checked={!!layout.shortcutsBar} label={t.shortcutsBar} onChange={(on) => actions.shortcutsBar(on)} />} />
-        </Section>
-    );
+    return <Row title={t.shortcutsBar} sub={t.shortcutsBarAbout} end={<Toggle checked={!!layout.shortcutsBar} label={t.shortcutsBar} onChange={(on) => actions.shortcutsBar(on)} />} />;
 }
 
 // ─── «Люди и доступ» ─────────────────────────────────────────────
@@ -287,15 +193,90 @@ function Initial({ name }: { name: string }) {
     return <Tile>{name.trim().slice(0, 1).toUpperCase() || '·'}</Tile>;
 }
 
+/** What one who speaks aloud may do, by the gateway: as whom they are taken, and what of the agent's work they may ask. */
+export function useHouseholdVoice() {
+    const [role, setRole] = useState<Role | null>(null);
+    const [agent, setAgent] = useState<AgentByVoice>('safe');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const read = () =>
+        api.household().then(
+            (voice) => {
+                setRole(voice.role);
+                setAgent(voice.agent ?? 'safe');
+            },
+            (e) => setError(problemOf(e)),
+        );
+    useEffect(() => void read(), []);
+    const save = (value: { role?: Role; agent?: AgentByVoice }) => {
+        setBusy(true);
+        setError(null);
+        api.setHousehold(value)
+            .catch((e) => setError(problemOf(e)))
+            .then(read)
+            .finally(() => setBusy(false));
+    };
+    return { role, agent, busy, error, save };
+}
+
+type HouseholdVoice = ReturnType<typeof useHouseholdVoice>;
+
+/** «Просьбы голосом»: as whom everyone who speaks aloud is taken. */
+export function VoiceRow({ voice }: { voice: HouseholdVoice }) {
+    const t = tr.settings;
+    return (
+        <div class="k-row k-set-home-wrap">
+            <span class="k-row-main">
+                <span class="k-row-t">{t.householdVoice}</span>
+                <span class="k-row-s">{byMode(t.householdVoiceAbout, t.householdVoiceAboutComputer)}</span>
+            </span>
+            <div class="k-set-home-control">
+                <Select
+                    aria-label={t.householdVoiceRole}
+                    value={voice.role ?? 'member'}
+                    disabled={voice.busy}
+                    onChange={(event) => voice.save({ role: (event.currentTarget as HTMLSelectElement).value as Role })}
+                >
+                    <option value="member">{t.householdMember}</option>
+                    <option value="guest">{t.householdGuest}</option>
+                </Select>
+            </div>
+        </div>
+    );
+}
+
+/** «Задачи агенту голосом». */
+export function AgentVoiceRow({ voice }: { voice: HouseholdVoice }) {
+    const t = tr.settings;
+    return (
+        <div class="k-row k-set-home-wrap">
+            <span class="k-row-main">
+                <span class="k-row-t">{t.agentByVoice}</span>
+                <span class="k-row-s">{t.agentByVoiceAbout}</span>
+            </span>
+            <div class="k-set-home-control">
+                <Select
+                    aria-label={t.agentByVoice}
+                    value={voice.agent}
+                    disabled={voice.busy}
+                    onChange={(event) => voice.save({ agent: (event.currentTarget as HTMLSelectElement).value as AgentByVoice })}
+                >
+                    <option value="no">{t.agentByVoiceNo}</option>
+                    <option value="safe">{t.agentByVoiceSafe}</option>
+                    <option value="all">{t.agentByVoiceAll}</option>
+                </Select>
+            </div>
+        </div>
+    );
+}
+
 /**
- * The people of the home and the voice of the home: rows with the name and the role, the rare things behind «⋯» (what
- * may not be done by voice, suspend, remove); a new person in a window of its own.
+ * The people of the home: rows with the name and the role, the rare things behind «⋯» (what may not be done by voice,
+ * suspend, remove); a new person in a window of its own.
  */
-function People({ catalog }: { catalog: AccessCatalog | null }) {
+export function People({ catalog }: { catalog: AccessCatalog | null }) {
     const t = tr.settings;
     const [people, setPeople] = useState<Person[] | null>(null);
-    const [household, setHousehold] = useState<Role | null>(null);
-    const [agentByVoice, setAgentByVoice] = useState<AgentByVoice>('safe');
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [open, setOpen] = useState<string | null>(null);
@@ -306,9 +287,6 @@ function People({ catalog }: { catalog: AccessCatalog | null }) {
     const read = async () => {
         try {
             setPeople(await api.people());
-            const voice = await api.household();
-            setHousehold(voice.role);
-            setAgentByVoice(voice.agent ?? 'safe');
             setError(null);
         } catch (e) {
             setError(problemOf(e));
@@ -414,41 +392,6 @@ function People({ catalog }: { catalog: AccessCatalog | null }) {
                             )}
                         </div>
                     ))}
-                    <div class="k-row k-set-home-wrap">
-                        <span class="k-row-main">
-                            <span class="k-row-t">{t.householdVoice}</span>
-                            <span class="k-row-s">{byMode(t.householdVoiceAbout, t.householdVoiceAboutComputer)}</span>
-                        </span>
-                        <div class="k-set-home-control">
-                            <Select
-                                aria-label={t.householdVoiceRole}
-                                value={household ?? 'member'}
-                                disabled={busy}
-                                onChange={(event) => void run(() => api.setHousehold({ role: (event.currentTarget as HTMLSelectElement).value as Role }))}
-                            >
-                                <option value="member">{t.householdMember}</option>
-                                <option value="guest">{t.householdGuest}</option>
-                            </Select>
-                        </div>
-                    </div>
-                    <div class="k-row k-set-home-wrap">
-                        <span class="k-row-main">
-                            <span class="k-row-t">{t.agentByVoice}</span>
-                            <span class="k-row-s">{t.agentByVoiceAbout}</span>
-                        </span>
-                        <div class="k-set-home-control">
-                            <Select
-                                aria-label={t.agentByVoice}
-                                value={agentByVoice}
-                                disabled={busy}
-                                onChange={(event) => void run(() => api.setHousehold({ agent: (event.currentTarget as HTMLSelectElement).value as AgentByVoice }))}
-                            >
-                                <option value="no">{t.agentByVoiceNo}</option>
-                                <option value="safe">{t.agentByVoiceSafe}</option>
-                                <option value="all">{t.agentByVoiceAll}</option>
-                            </Select>
-                        </div>
-                    </div>
                     <Row icon={<Tile><KPlus size={16} /></Tile>} title={t.addPerson} onClick={() => setAdding(true)} />
                 </div>
             )}
@@ -503,7 +446,7 @@ function keyGroup(id: string): 'see' | 'do' | 'manage' {
  * Keys for scripts and agents: exactly the rights the admin gave; the secret is shown once. Rows — the name, when it
  * was used, the rights as code; «Отозвать» behind «⋯»; a new key in a window of its own with the rights by meaning.
  */
-function Keys({ catalog }: { catalog: AccessCatalog | null }) {
+export function Keys({ catalog }: { catalog: AccessCatalog | null }) {
     const t = tr.settings;
     const [keys, setKeys] = useState<ApiKey[] | null>(null);
     const [creating, setCreating] = useState(false);
@@ -650,7 +593,7 @@ function Keys({ catalog }: { catalog: AccessCatalog | null }) {
  * облако» with a plain warning that apps asking each other in words may give a cloud model what they know, and the
  * bus journal: who wrote to whom and how it ended, without the content. For the home's admin.
  */
-function AppLinks() {
+export function AppLinks({ cloudAsks = true }: { cloudAsks?: boolean } = {}) {
     const t = tr.bus;
     const version = useBusVersion();
     const [view, setView] = useState<BusOverview | null>(null);
@@ -677,11 +620,11 @@ function AppLinks() {
     };
     const house: BusMode | null = view?.modes.house ?? null;
     const titles = new Map((view?.participants ?? []).map((participant) => [participant.address, participant.title]));
-    const cloud = view?.options.cloudAsks ?? false;
     const modes: BusMode[] = ['rules', 'free', 'isolated'];
     return (
         <Section
-            title={t.appLinks}
+            title={cloudAsks ? t.appLinks : undefined}
+            label={t.appLinks}
             aside={
                 can('journal.view') ? (
                     <Button kind="ghost" size="sm" onClick={() => setJournal(true)}>
@@ -706,17 +649,46 @@ function AppLinks() {
                         />
                         {house && <span class="k-sub">{MODE_HINTS[house]}</span>}
                     </div>
-                    <Row
-                        title={t.cloudAsks}
-                        sub={<span class={cloud ? 'k-set-home-warn' : undefined}>{t.cloudAsksNote}</span>}
-                        end={<Toggle checked={cloud} label={t.cloudAsks} disabled={busy || !view} onChange={(on) => void run(() => api.busOptions({ cloudAsks: on }))} />}
-                    />
+                    {cloudAsks && <CloudAsksRow />}
                     {view && view.questions.length > 0 && <Row title={t.waitingYes(view.questions.length)} />}
                 </div>
             )}
             {error && <Note tone="danger">{error}</Note>}
             {journal && <BusJournal titles={titles} onClose={() => setJournal(false)} />}
         </Section>
+    );
+}
+
+/** «Спрашивать через облако»: whether an app's question in words may reach a cloud model. A row of «Приватность». */
+export function CloudAsksRow() {
+    const t = tr.bus;
+    const version = useBusVersion();
+    const [on, setOn] = useState<boolean | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    useEffect(() => {
+        api.bus().then(
+            (view) => setOn(view.options.cloudAsks),
+            (e) => setError(problemOf(e)),
+        );
+    }, [version]);
+    const save = (next: boolean) => {
+        setBusy(true);
+        setError(null);
+        api.busOptions({ cloudAsks: next })
+            .then(() => {
+                setOn(next);
+                busChanged();
+            })
+            .catch((e) => setError(problemOf(e)))
+            .finally(() => setBusy(false));
+    };
+    return (
+        <Row
+            title={t.cloudAsks}
+            sub={error ? <span class="k-set-home-warn">{error}</span> : <span class={on ? 'k-set-home-warn' : undefined}>{t.cloudAsksNote}</span>}
+            end={<Toggle checked={!!on} label={t.cloudAsks} disabled={busy || on === null} onChange={save} />}
+        />
     );
 }
 
@@ -764,7 +736,7 @@ function BusJournal({ titles, onClose }: { titles: Map<string, string>; onClose:
  * «Разрешения этого компьютера» (docs/plans/permissions.md): what the system must allow the DuoWave app, with a button
  * at each row. Only in the app on a computer: a server, a speaker and Docker have none, and there is no part.
  */
-function Permissions({ perms }: { perms: PermissionsState }) {
+export function Permissions({ perms }: { perms: PermissionsState }) {
     const view = perms.view;
     if (!view?.app || view.items.length === 0) return null;
     return (
@@ -781,7 +753,7 @@ function Permissions({ perms }: { perms: PermissionsState }) {
  * (Tailscale, NetBird, ZeroTier, WireGuard, a VPN), and any other is written by hand. The gateway takes a change only
  * from home and refuses a piece of the internet. The warning stands before the buttons it is about.
  */
-function HomeNetworks() {
+export function HomeNetworks() {
     const t = tr.settings;
     const [view, setView] = useState<HomeNetworksView | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
@@ -896,7 +868,7 @@ function HomeNetworks() {
 }
 
 /** Who changed what: a window by a button, the list is long and rarely needed. */
-function History() {
+export function History() {
     const t = tr.settings;
     const [open, setOpen] = useState(false);
     return (
@@ -954,7 +926,7 @@ function HistorySheet({ onClose }: { onClose: () => void }) {
 }
 
 /** One's own sign-in: the password, signing out here and everywhere. */
-function Account({ onSignOut }: { onSignOut: () => void }) {
+export function Account({ onSignOut }: { onSignOut: () => void }) {
     const t = tr.settings;
     const [current, setCurrent] = useState('');
     const [next, setNext] = useState('');

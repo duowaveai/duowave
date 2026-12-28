@@ -96,7 +96,7 @@ const id: PartialTranslation<typeof ru> = {
     voiceTakenFromUnknown: 'Suara diambil dari detik-detik terbaik rekaman Anda. Dengarkan bagaimana bunyinya:',
     speaksYourVoiceSpeaker: 'Speaker kini berbicara dengan suara Anda.',
     speaksYourVoiceVoice: 'DuoWave kini berbicara dengan suara Anda.',
-    restoreOld: 'Untuk kembali ke suara sebelumnya, pilih di “Pengaturan” → “Suara dan pendengaran”.',
+    restoreOld: 'Untuk kembali ke yang sebelumnya, pilih di “Pengaturan” → “Deevi”.',
     restoreOldComputer: 'Untuk kembali ke suara sebelumnya, pilih di “Komputer ini” → “Model dan suara di dalamnya”.',
     hubVoiceAlice: 'Suara sudah aktif di komputer ini. Speaker masih berbicara dengan suara Alice.',
     hubVoiceNotGiven: 'Suara sudah aktif di komputer ini. Speaker akan memakainya begitu komputer memberinya suara: “Komputer ini” → “Terhubung dan dibagikan”.',

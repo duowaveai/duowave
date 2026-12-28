@@ -96,7 +96,7 @@ const vi: PartialTranslation<typeof ru> = {
     voiceTakenFromUnknown: 'Giọng được lấy từ những giây tốt nhất trong bản ghi âm của bạn. Nghe thử xem nó thế nào:',
     speaksYourVoiceSpeaker: 'Loa giờ nói bằng giọng của bạn.',
     speaksYourVoiceVoice: 'DuoWave giờ nói bằng giọng của bạn.',
-    restoreOld: 'Để quay về giọng cũ, chọn nó trong “Cài đặt” → “Giọng nói và thính giác”.',
+    restoreOld: 'Để quay lại giọng trước đó, hãy chọn nó trong “Cài đặt” → “Deevi”.',
     restoreOldComputer: 'Để quay về giọng cũ, chọn nó trong “Máy tính này” → “Mô hình và giọng nói trên máy”.',
     hubVoiceAlice: 'Giọng nói đã bật trên máy tính này. Loa vẫn còn nói bằng giọng Alice.',
     hubVoiceNotGiven: 'Giọng nói đã bật trên máy tính này. Loa sẽ nhận giọng đó khi máy tính bắt đầu chia sẻ giọng: “Máy tính này” → “Đã kết nối và chia sẻ”.',

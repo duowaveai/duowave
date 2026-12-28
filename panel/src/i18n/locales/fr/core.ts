@@ -206,7 +206,7 @@ const fr: PartialTranslation<typeof ru> = {
     hopAliceAnswers: 'L’enceinte répond à la question',
     whoDash: '—',
     whyNothingToAnswer: 'rien pour répondre',
-    noteChooseBrain: 'Aucune IA choisie : choisissez-en une dans « Paramètres » → « Modèle ».',
+    noteChooseBrain: 'Aucune IA choisie : choisissez-en une dans « Paramètres » → « Réflexion ».',
     whoAliceVoice: 'Voix de l’enceinte',
     whyAliceVoice: 'le texte est à vous, le cloud de l’enceinte le prononce',
     hopStationVoice: 'La réponse sonne dans votre voix depuis l’enceinte',

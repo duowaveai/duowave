@@ -198,7 +198,7 @@ const tr: PartialTranslation<typeof ru> = {
     stepInstallButton: 'Nasıl kurulur',
     stepCode: 'Bu kodu oraya girin',
     stepCodeUntil: (time: string) => `Kod ${time} kadar geçerli`,
-    stepCodeWait: 'İkinci bilgisayarda DuoWave\'i açın ve «Bir hoparlörüm veya DuoWave evim var» seçeneğini seçin. Kodu burada görünür.',
+    stepCodeWait: 'İkinci bilgisayarda DuoWave\'i açın ve “Zaten bir DuoWave Hub’ınız var mı?” → “Bağlan” seçeneğini seçin. Kodu burada görünür.',
     stepCodeFrom: (name: string) => `«${name}» katılmak istiyor`,
     stepChoose: 'Neyi üstleneceğini seçin',
     stepChooseSub: 'Bunu daha sonra cihazın sayfasından değiştirebilirsiniz',

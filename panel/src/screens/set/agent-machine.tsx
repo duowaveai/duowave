@@ -244,7 +244,7 @@ export function RightRow({
         { id: 'never', label: t.never },
     ];
     return (
-        <div class="k-row is-top k-set-agent-right">
+        <div class={`k-row k-set-agent-right${sub ? ' is-top' : ''}`}>
             {icon && <Tile>{icon}</Tile>}
             <span class="k-row-main">
                 <span class="k-row-t">{title}</span>
@@ -338,24 +338,43 @@ export function RightsSection({
                     ))}
                 </Section>
             )}
-            {rights.hosts.length > 0 && (
-                <Section title={t.allowedTitle}>
-                    {rights.hosts.map((host) => (
-                        <Row
-                            key={host}
-                            title={host}
-                            compact
-                            end={
-                                <Button size="sm" kind="ghost" busy={busy === `-${host}`} disabled={!mayChange || (busy !== null && busy !== `-${host}`)} onClick={() => change(`-${host}`, { hosts: rights.hosts.filter((entry) => entry !== host) })}>
-                                    {t.removeHost}
-                                </Button>
-                            }
-                        />
-                    ))}
-                </Section>
-            )}
             {!mayChange && <p class="k-sub">{t.rightsNoRight}</p>}
             {problem && <Note tone="danger">{problem}</Note>}
         </>
+    );
+}
+
+/** «Разрешено открывать»: the sites the person let the agent open for good; «Убрать» makes it ask again. */
+export function AllowedSites({ rights, onRights }: { rights: OwnAgentRights; onRights: (next: OwnAgentRights) => void }) {
+    const t = tr.setAgent;
+    const mayChange = can('connectors.manage') && can('users.manage');
+    const [busy, setBusy] = useState<string | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    if (rights.hosts.length === 0) return null;
+    const remove = (host: string) => {
+        setBusy(host);
+        setProblem(null);
+        void api
+            .setOwnAgentRights({ hosts: rights.hosts.filter((entry) => entry !== host) })
+            .then(onRights)
+            .catch((error) => setProblem(problemOf(error)))
+            .finally(() => setBusy(null));
+    };
+    return (
+        <Section title={t.allowedTitle} group>
+            {rights.hosts.map((host) => (
+                <Row
+                    key={host}
+                    title={host}
+                    compact
+                    end={
+                        <Button size="sm" kind="ghost" busy={busy === host} disabled={!mayChange || (busy !== null && busy !== host)} onClick={() => remove(host)}>
+                            {t.removeHost}
+                        </Button>
+                    }
+                />
+            ))}
+            {problem && <Note tone="danger">{problem}</Note>}
+        </Section>
     );
 }

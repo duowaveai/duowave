@@ -49,10 +49,7 @@ const en: Translation<typeof ru> = {
     pausedUntil: (time: string) => `Paused until ${time}`,
     pausedManual: 'Paused until you lift the pause',
 
-    tabOverview: 'Overview',
-    tabHouse: 'Home',
     tabWishes: 'Wishes',
-    tabNight: 'Overnight',
     tabSettings: 'Settings',
     tabsLabel: 'Parts of memory',
     // «Пожелания» (docs/plans/always-on.md, section 9)
@@ -79,21 +76,14 @@ const en: Translation<typeof ru> = {
     untilOn: 'Until I lift it',
     pauseNote: 'The pause stops only remembering new things. What is known already, the characters keep.',
 
-    whatsInMemory: 'What is in memory',
-    statHome: 'Home',
-    statHomeAbout: 'People, pets, rooms and habits.',
     statPersonal: 'The characters’ own',
     statPersonalAbout: 'Opinions, impressions and the diary.',
-    statTalks: 'Talks',
-    statTalksAbout: 'Kept word for word for 7 days, then only the gist stays.',
-    usedTitle: 'Space',
     usedOf: (used: string, limit: string) => `${used} of ${limit}`,
     usedPercent: (share: string) => `${share} % taken`,
     outTitle: 'What leaves the home',
     outText: 'Memory itself sends nothing out. The records are kept at your home. A talk goes to the model of the answers, as always, and the night work to the memory model. You pick it on the «Settings» tab.',
 
     newTitle: 'New',
-    wholeHouse: 'The whole home',
     emptyStation:
         'Nothing yet. Tell the speaker: “Remember: Masha is allergic to nuts.” Or tell about the home in a talk, and the character remembers by itself.',
     emptyComputer:
@@ -178,13 +168,12 @@ const en: Translation<typeof ru> = {
     guessMark: 'a guess',
 
     howTitle: 'How it remembers',
-    inPassing: 'Remember in passing',
-    inPassingAbout:
-        'The character writes down what is worth remembering about the home by itself. When it is off, it remembers only after the word “remember”.',
+    inPassing: 'Remember without being asked',
+    inPassingAbout: 'Writes down what is worth remembering about the home. Otherwise only after the word “remember”.',
     needRight: 'Only someone with the right “Change memory” can change this.',
     keepTitle: 'Keeping',
     keepTalks: 'Talks word for word',
-    keepTalksAbout: 'Kept for 7 days. Then only what was remembered from them stays.',
+    keepTalksAbout: 'Kept for 7 days, then only the gist stays.',
     keepSpace: 'Space',
     keepSpaceAbout: (limit: string) => `Up to ${limit}. When the space runs out, nothing new is written until you erase something.`,
     keepWho: 'Who knows',

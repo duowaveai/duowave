@@ -8,7 +8,6 @@ const en: Translation<typeof ru> = {
     accounts: 'AI accounts',
     which: 'Who thinks',
     where: 'Where it runs',
-    tryTitle: 'Try it',
     reading: 'Reading the AI accounts',
 
     // Accounts
@@ -63,7 +62,6 @@ const en: Translation<typeof ru> = {
     smartNeedsFast: 'Choose the fast one first',
 
     // Choice windows
-    oneTitle: 'Model',
     hintFast: 'fast',
     hintSmart: 'smart',
     hintCheaper: 'cheaper',
@@ -71,8 +69,6 @@ const en: Translation<typeof ru> = {
     hintCloud: 'in the cloud',
     modelAbout: 'Who thinks for Deevi.',
     whoAnswers: 'Who answers',
-    autoHint: 'While DuoWave chooses, the lists are shut. Turn it off to choose yourself.',
-    oneForAllHint: 'One model for everything: pick “Same as fast” for the smart one.',
     combo: {
         search: 'Find a model',
         more: (n: number) => `${n} more`,
@@ -253,15 +249,11 @@ const en: Translation<typeof ru> = {
     // «Модель решений» (docs/plans/sense-decision-models.md, stage А8): the row under the fast and the smart one, its
     // window and the decision models in an account's window.
     decider: 'Decision model',
-    deciderAbout: 'Quickly answers short questions about a phrase: reply itself, hand it to the agent or to the screen. Without it the fast model does this.',
-    deciderNone: 'None',
-    deciderNoneSub: 'The fast model decides',
     deciderRowNone: 'The fast model decides short questions about a phrase',
     deciderRowAll: 'Checked. It decides',
     deciderRowSome: 'It decides some questions, the fast model the rest',
     deciderRowFailed: 'Did not pass its check. The fast model decides',
     deciderChecking: 'Being checked',
-    deciderChoice: 'Which model',
     deciderEmpty: 'No decision models yet. TypeSafe and OpenRouter have them. For a server of your own, type the model’s name in its account window.',
     deciderCloud: 'In the cloud. Phrases will go to this service',
     deciderHome: 'At home, phrases do not leave the home',

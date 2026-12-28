@@ -41,9 +41,9 @@ const fr: PartialTranslation<typeof ru> = {
     stepVerifying: 'Vérification des fichiers',
     stepTrying: 'Vérification que le modèle répond sur la carte graphique',
     downloadNote: (model: string, size: string) =>
-        `Seuls ${model} et son environnement se téléchargent, ${size}. L’ouïe, la voix et la réflexion sont celles déjà choisies dans DuoWave. Pendant que le modèle travaille, il occupe environ 2,5 Go de mémoire ; sans commandes, il s’endort : quand, cela se choisit ci-dessous.`,
+        `Seuls ${model} et son environnement sont téléchargés, ${size}. L’écoute, la voix et la réflexion sont celles déjà choisies dans DuoWave. Quand le modèle travaille, il occupe environ 2,5 Go de RAM. Sans commande il s’endort, et le délai se choisit plus tard dans « Plus ».`,
     downloadCardNote: (model: string, size: string) =>
-        `Seuls ${model} et son environnement se téléchargent, ${size}. L’ouïe, la voix et la réflexion sont celles déjà choisies dans DuoWave. Le modèle travaille sur la carte graphique et occupe sa mémoire ; sans commandes, il s’endort : quand, cela se choisit ci-dessous.`,
+        `Seuls ${model} et son environnement sont téléchargés, ${size}. L’écoute, la voix et la réflexion sont celles déjà choisies dans DuoWave. Le modèle tourne sur la carte graphique et occupe sa mémoire. Sans commande il s’endort, et le délai se choisit plus tard dans « Plus ».`,
     machine: (chip: string, memory: number) => `${chip}, ${memory} Go de mémoire`,
     machineChip: 'Mac',
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} Go de mémoire graphique, ${memory} Go de mémoire`,
@@ -81,18 +81,14 @@ const fr: PartialTranslation<typeof ru> = {
     permissionHint: 'Si le système n’a pas demandé, activez DuoWave dans les « Réglages Système » qui se sont ouverts. L’enregistrement de l’écran peut ne marcher qu’après le redémarrage de DuoWave.',
 
     // Shared with DuoWave
-    sharedSection: 'Partagé avec DuoWave',
     thinkingTitle: 'Réflexion pour l’écran',
-    thinkingNone: 'Aucun modèle choisi : choisissez-en un dans « Modèle ».',
+    thinkingNone: 'Aucun modèle n’est choisi. Choisissez-en un dans « Réflexion ».',
     online: 'par internet',
     noPictures: 'Ce modèle ne voit pas les images. Le contrôle de l’écran demande un modèle qui les voit.',
-    hearingVoice: 'Ouïe et voix des réponses',
-    hearingVoiceSub: 'Les mêmes que dans « Voix et ouïe ».',
     open: 'Ouvrir',
 
     // How to call it
     callSection: 'Comment l’appeler',
-    keyTitle: 'Sa propre touche',
     keySub: 'Maintenez-la et parlez : la phrase devient tout de suite une commande pour l’écran.',
     keyChange: 'Modifier',
     keyTaken: 'Une autre programme utilise cette touche : choisissez-en une autre.',
@@ -115,7 +111,6 @@ const fr: PartialTranslation<typeof ru> = {
     commandTryHint: 'Une étape sur le vrai écran : ce que le modèle appuierait est marqué dessus, rien n’est appuyé',
 
     // Safety
-    safetySection: 'Sécurité',
     mayTitle: 'Ce qui est permis sur l’écran',
     maySub: 'Envoyer, acheter ou supprimer : seulement avec votre oui.',
     lastShotTitle: 'La dernière capture d’écran',
@@ -166,7 +161,6 @@ const fr: PartialTranslation<typeof ru> = {
     keyNeedsModifierPc: 'Il faut une combinaison avec Ctrl, Alt ou Win.',
     keyUnknown: 'Cette touche ne peut pas être prise.',
     keyDefault: (label: string) => `Comme avant : ${label}`,
-    keyHint: 'Maintenez-la pendant que vous parlez. Relâchez, et DuoWave commence.',
 
     // The switch
     experimental: 'Fonction expérimentale',
@@ -206,13 +200,11 @@ const fr: PartialTranslation<typeof ru> = {
     setupDone: 'Terminé',
     setupLater: 'Plus tard',
     cardOffSub: 'Dites quoi faire sur l’écran, et DuoWave le fait : il appuie, écrit, fait défiler.',
-    cardEnable: 'Activer',
     cardLeft: (n: number) => `${n} ${steps(n)} restante${n > 1 ? 's' : ''}`,
     cardContinue: 'Continuer',
     cardReadySub: (key: string) => `Appuyez sur ${key} et dites quoi faire. Ou appuyez sur « Démarrer ».`,
     cardReadyNoKeySub: 'Appuyez sur « Démarrer » et dites quoi faire.',
     cardStart: 'Démarrer',
-    cardOff: 'Désactiver',
     cardTrial: 'Bêta',
     exampleStep1: 'J’ouvre Mail',
     exampleStep2: 'J’appuie sur « Nouveau message »',

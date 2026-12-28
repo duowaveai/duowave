@@ -64,7 +64,7 @@ export function QuickSettings() {
             <div class="k-quick-links">
                 {link(t.quickHistory, () => panel.go('settings', 'privacy', 'history'))}
                 {link(t.quickCan(name), openCan)}
-                {link(t.quickAll(name), () => panel.go('settings', 'character'))}
+                {link(t.quickAll(name), () => panel.go('settings', 'persona'))}
             </div>
         </div>
     );

@@ -10,8 +10,6 @@ const de: PartialTranslation<typeof ru> = {
     reading: 'Diktat-Einstellungen werden gelesen',
     notHere: 'Das Diktat funktioniert in der DuoWave-App auf diesem Computer.',
 
-    onTitle: 'Diktat in jedem Programm',
-    onText: 'Taste halten und sprechen: Der Text landet dort, wo der Cursor ist.',
 
     trustTitle: 'DuoWave erlauben, Text einzufügen',
     trustText: 'macOS fragt nach der Berechtigung „Bedienungshilfen“. Ohne sie bleibt der Text in der Zwischenablage statt im Feld.',
@@ -48,7 +46,6 @@ const de: PartialTranslation<typeof ru> = {
     sideAltSub: 'Lässt sich gut mit dem Daumen halten.',
     sideFnSub: 'Die Taste fn oder 🌐 unten links.',
 
-    hearingSection: 'Erkennung',
     languageTitle: 'Sprache',
     languageSub: 'Die Sprache, in der Sie diktieren.',
     languageHome: (name: string) => `Wie im Zuhause (${name})`,
@@ -65,7 +62,6 @@ const de: PartialTranslation<typeof ru> = {
     whyNotReady: 'Das Erkennungsmodell wird noch geladen oder heruntergeladen.',
     whyNoCloud: 'Für die Erkennung ist keine Cloud eingerichtet.',
     setUpCloud: 'Cloud einrichten',
-    openHearing: '„Sprechen und Hören“ öffnen',
     neverFallsBack: 'Wenn die gewählte Erkennung nicht hört, sagt das Diktat Bescheid und geht nie von selbst in die Cloud.',
 
     micTitle: 'Mikrofon',
@@ -77,19 +73,17 @@ const de: PartialTranslation<typeof ru> = {
     micMissing: 'Das gewählte Mikrofon ist gerade nicht da: Das automatische hört zu.',
     micNone: 'Keine Mikrofone gefunden.',
 
-    soundsSection: 'Töne',
     sounds: 'Diktat-Töne',
     soundsSub: 'Eine kurze Marimba, wenn das Mikrofon sich öffnet und schließt.',
     soundVolume: 'Lautstärke',
     soundVolumeOf: (percent: number) => `${percent}\u00a0%`,
-    soundOutput: 'Wiedergabe auf',
+    soundOutput: 'Wo Töne abgespielt werden',
     soundOutputSystem: 'Wie im System',
     soundOutputMissing: 'Das gewählte Gerät ist gerade nicht da. Der Ton spielt dort, wo das System ihn hinschickt.',
     mute: 'Computer stummschalten',
     muteSub:
         'Solange das Mikrofon offen ist, bleiben Musik und Video leise. Danach kommt der Ton zurück. Was Sie selbst stummgeschaltet haben, bleibt, wie es ist.',
 
-    optionsSection: 'So funktioniert es',
     pill: 'Pille anzeigen',
     pillSub: 'Ein kleiner Balken oben am Bildschirm zeigt, dass DuoWave zuhört, und wohin der Text gegangen ist.',
     commands: 'Sprachbefehle',
@@ -98,7 +92,6 @@ const de: PartialTranslation<typeof ru> = {
     typingSub: 'Für Programme, die kein Einfügen annehmen: Der Text wird Buchstabe für Buchstabe getippt. Das ist langsamer.',
 
     trySection: 'Ausprobieren',
-    tryRow: 'Mit Ihrer eigenen Stimme ausprobieren',
     tryRowSub: 'Der Text geht nirgendwohin. Sie sehen, wie schnell er erkannt wurde.',
     tryWindow: 'Diktat ausprobieren',
     tryHow: (key: string) => `Halten Sie ${key} und lesen Sie einen Satz. Oder drücken Sie „Sprechen“.`,

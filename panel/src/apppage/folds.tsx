@@ -15,7 +15,6 @@ import { languageName } from '../screens/local-asr';
 import { onStationOnly, placeOf } from '../screens/catalog';
 import { HistoryCard } from '../screens/history';
 import { SaidLine, ScheduleBlock } from '../screens/plugins';
-import { useFineMode } from '../shell/dev';
 import { usePanel } from '../shell/context';
 import { timeAgo } from '../time';
 import { SettingsFields, type SettingFieldSpec } from '../ui/settings-fields';
@@ -256,10 +255,9 @@ const linkOf = (author: PackageAuthor | null): ComponentChildren =>
         </a>
     ) : undefined;
 
-/** «О приложении»: a table, and for whoever keeps the fine settings on, the words of its code. */
+/** «О приложении»: a table, and under it the words of its code: its number, its tools and events. */
 export function AboutFold({ page, title, built, children }: { page: PageModel; title: string; /** It came with the hub and is not a package. */ built?: boolean; children?: ComponentChildren }) {
     const t = tr.appPage;
-    const fine = useFineMode();
     const { entry, view } = page;
     const version = view?.version ?? entry?.version ?? null;
     const author = authorOf(page);
@@ -305,13 +303,13 @@ export function AboutFold({ page, title, built, children }: { page: PageModel; t
                     !!view?.calls && { name: t.rowCalls, value: t.timesCount(view.calls), sub: view.lastCallAt ? t.lastTime(timeAgo(view.lastCallAt)) : undefined },
                     !!view?.errors && { name: t.rowErrors, value: formatNumber(view.errors) },
                     view?.lastError && { name: t.rowError, value: timeAgo(view.lastError.at), sub: view.lastError.message },
-                    fine && { name: t.rowId, value: page.id },
+                    { name: t.rowId, value: page.id },
                 ]}
             />
             {children}
-            {fine && gives && <Codes title={`${tr.plugins.toolsTitle}. ${tr.plugins.toolsAbout}`} codes={gives.tools} />}
+            {gives && <Codes title={`${tr.plugins.toolsTitle}. ${tr.plugins.toolsAbout}`} codes={gives.tools} />}
             {gives && gives.media.length > 0 && <Table rows={[{ name: tr.plugins.sourcesTitle, value: gives.media.join(', ') }]} />}
-            {fine && gives && <Codes title={tr.plugins.eventsTitle} codes={gives.events} />}
+            {gives && <Codes title={tr.plugins.eventsTitle} codes={gives.events} />}
         </Fold>
     );
 }

@@ -41,9 +41,9 @@ const id: PartialTranslation<typeof ru> = {
     stepVerifying: 'Memeriksa file',
     stepTrying: 'Memeriksa apakah model menjawab di kartu grafis',
     downloadNote: (model: string, size: string) =>
-        `Hanya ${model} dan lingkungannya yang diunduh, ${size}. Pendengaran, suara, dan pemikiran tetap yang sudah dipilih di DuoWave. Selagi bekerja, model memakai sekitar 2,5 GB ingatan; tanpa perintah ia tidur — kapan, dipilih di bawah.`,
+        `Yang diunduh hanya ${model} dan lingkungannya, ${size}. Pendengaran, suara, dan model untuk berpikir memakai yang sudah dipilih di DuoWave. Selama bekerja, model memakai sekitar 2,5 GB RAM. Tanpa perintah, model tertidur. Setelah berapa lama, bisa dipilih nanti di “Lainnya”.`,
     downloadCardNote: (model: string, size: string) =>
-        `Hanya ${model} dan lingkungannya yang diunduh, ${size}. Pendengaran, suara, dan pemikiran tetap yang sudah dipilih di DuoWave. Model bekerja di kartu grafis dan memakai memorinya; tanpa perintah ia tidur, kapannya dipilih di bawah.`,
+        `Yang diunduh hanya ${model} dan lingkungannya, ${size}. Pendengaran, suara, dan model untuk berpikir memakai yang sudah dipilih di DuoWave. Model bekerja di kartu grafis dan memakai memorinya. Tanpa perintah, model tertidur. Setelah berapa lama, bisa dipilih nanti di “Lainnya”.`,
     machine: (chip: string, memory: number) => `${chip}, ingatan ${memory} GB`,
     machineChip: 'Mac',
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, memori grafis ${cardMemory} GB, RAM ${memory} GB`,
@@ -81,18 +81,14 @@ const id: PartialTranslation<typeof ru> = {
     permissionHint: 'Jika sistem tidak bertanya, nyalakan DuoWave di «Pengaturan Sistem» yang terbuka. Rekaman Layar mungkin baru bekerja setelah DuoWave dimulai ulang.',
 
     // Shared with DuoWave
-    sharedSection: 'Dibagikan dengan DuoWave',
     thinkingTitle: 'Pemikiran untuk layar',
-    thinkingNone: 'Belum ada model: pilih di «Model».',
+    thinkingNone: 'Model belum dipilih. Pilih di “Berpikir”.',
     online: 'lewat internet',
     noPictures: 'Model ini tidak melihat gambar. Kontrol layar butuh model yang bisa.',
-    hearingVoice: 'Pendengaran dan suara jawaban',
-    hearingVoiceSub: 'Sama seperti di «Suara dan pendengaran».',
     open: 'Buka',
 
     // How to call it
     callSection: 'Cara memanggil',
-    keyTitle: 'Kunci sendiri',
     keySub: 'Tahan dan bicara: frasa langsung jadi perintah untuk layar.',
     keyChange: 'Ubah',
     keyTaken: 'Kunci ini dipegang program lain: pilih yang lain.',
@@ -115,7 +111,6 @@ const id: PartialTranslation<typeof ru> = {
     commandTryHint: 'Satu langkah di layar sungguhan: yang akan ditekan model ditandai di layar, tidak ada yang ditekan',
 
     // Safety
-    safetySection: 'Keamanan',
     mayTitle: 'Yang boleh di layar',
     maySub: 'Mengirim, membeli, atau menghapus: hanya dengan ya Anda.',
     lastShotTitle: 'Tangkapan layar terakhir',
@@ -166,7 +161,6 @@ const id: PartialTranslation<typeof ru> = {
     keyNeedsModifierPc: 'Butuh kombinasi dengan Ctrl, Alt, atau Win.',
     keyUnknown: 'Kunci ini tidak bisa dipakai.',
     keyDefault: (label: string) => `Seperti sebelumnya: ${label}`,
-    keyHint: 'Tahan selagi Anda bicara. Lepaskan, dan DuoWave mulai.',
 
     // The switch
     experimental: 'Fitur eksperimental',
@@ -206,13 +200,11 @@ const id: PartialTranslation<typeof ru> = {
     setupDone: 'Selesai',
     setupLater: 'Nanti',
     cardOffSub: 'Ucapkan apa yang harus dilakukan di layar, dan DuoWave melakukannya: menekan, mengetik, menggulir.',
-    cardEnable: 'Nyalakan',
     cardLeft: (n: number) => `${n} ${steps(n)} tersisa`,
     cardContinue: 'Lanjutkan',
     cardReadySub: (key: string) => `Tekan ${key} dan ucapkan apa yang harus dilakukan. Atau tekan «Mulai».`,
     cardReadyNoKeySub: 'Tekan «Mulai» dan ucapkan apa yang harus dilakukan.',
     cardStart: 'Mulai',
-    cardOff: 'Matikan',
     cardTrial: 'Beta',
     exampleStep1: 'Membuka Mail',
     exampleStep2: 'Menekan «Pesan Baru»',

@@ -38,7 +38,7 @@
   "screen_control_s_rights": "Quyền của Điều khiển màn hình phải là một đối tượng.",
   "field_number_from": "{field}: số từ 1 đến {max}.",
   "apps_list_of": "apps: danh sách quy tắc ứng dụng.",
-  "screen_control_is_off": "Điều khiển màn hình đang tắt: hãy bật trong «Cài đặt» → «Điều khiển màn hình».",
+  "screen_control_is_off": "Điều khiển màn hình đang tắt: hãy bật trong «Cài đặt» → «Tính năng» → «ScreenWave».",
   "this_computer_s": "Kênh giọng nói của máy tính này chưa chạy: cần micrô của Ứng dụng DuoWave.",
   "model_server": "Máy chủ {model} ngừng phản hồi.",
   "model_server_did": "Máy chủ {model} không khởi động được: {error}",

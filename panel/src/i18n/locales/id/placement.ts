@@ -167,8 +167,7 @@ const id: PartialTranslation<typeof ru> = {
     settings: 'Pengaturan',
     settingsOnPcMini: 'Hub berjalan di komputer, dan pengaturan juga disimpan di sana.',
     settingsOnStationMini: 'Pengaturan disimpan di speaker dan berubah tanpa komputer. Komputer menyuntingnya di jendelanya dan menyimpan salinan.',
-    cloudAssumed:
-        'Diagram menampilkan cloud seolah kunci sudah terhubung. Cloud akan bekerja setelah Anda menghubungkan pendengaran dan suara cloud di halaman “Suara dan pendengaran”.',
+    cloudAssumed: 'Diagram menampilkan cloud seolah kuncinya sudah terhubung. Cloud akan bekerja setelah Anda menghubungkan pendengaran cloud di halaman “Percakapan” dan suara cloud di halaman “Deevi”.',
     whoSection: 'Siapa mengerjakan apa',
     whatWillBe: 'Apa yang akan terjadi',
     link: 'Koneksi',

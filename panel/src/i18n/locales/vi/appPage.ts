@@ -302,6 +302,7 @@ const words: PartialTranslation<typeof ru> = {
     keyWhy: (service: string) => `${service} chỉ cho vào qua ứng dụng của riêng bạn. Bạn chỉ cần tạo một lần theo các bước này.`,
     keyHere: 'Dán các khóa API vào đây',
     keyOptional: 'Dành cho công ty có ứng dụng riêng ở dịch vụ này',
+    noteOptional: 'Bạn có thể ghi lý do dịch vụ này có trong nhà',
     openPortal: (site: string) => `Mở ${site}`,
     loadsProgram: 'Sẽ tải một chương trình',
     toolsAndAccess: 'Công cụ và quyền truy cập',

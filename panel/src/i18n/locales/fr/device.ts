@@ -12,6 +12,11 @@ const device: PartialTranslation<typeof ru> = {
     checkLink: 'Vérifier la connexion',
     repair: 'Reconnecter',
     since: (time) => `depuis ${time}`,
+    // «Дополнительно» at the bottom of a window (kit/more.tsx): what is inside
+    foldHub: 'Ses modèles, autres maisons, hubs à l’extérieur, version',
+    foldSpeaker: 'Nom, voix, mise à jour, retour à l’état d’origine',
+    foldTurbo: 'Ses modèles, s’il s’endort, version, connexion, retirer de la maison',
+    foldThis: 'Ses modèles, microphone et touche, version, autres maisons, quitter la maison',
 
     asleepSince: (time) => `Endormi depuis ${time}`,
     asleep: 'Endormi',
@@ -34,6 +39,9 @@ const device: PartialTranslation<typeof ru> = {
     blockedTitle: 'Ne la laisse pas entrer',
     blockedText: 'L’enceinte ne répond pas tant que vous ne la laissez pas entrer à nouveau.',
     letAgain: 'Laisser entrer à nouveau',
+    voicePast: 'La voix de l’enceinte ne passe pas par DuoWave',
+    keyRefused: 'L’enceinte n’accepte pas ce hub',
+    hubUnreached: 'L’enceinte n’arrive pas à joindre le hub',
     hubAwayTitle: 'Le hub est hors ligne',
 
     lineAsleep: (name) => `${name} est endormi`,
@@ -248,7 +256,7 @@ const device: PartialTranslation<typeof ru> = {
     mainTitle: 'Quel appareil est le principal',
     mainLead: 'Le hub mène la discussion et garde les personnages, la mémoire et les applications. Les autres l’aident.',
     mainMove: 'En faire le hub',
-    mainNoCopy: 'Une enceinte avec une copie de la maison devient le hub ici. Un ordinateur devient le hub dans sa propre fenêtre : touchez-le dans «Appareils» et trouvez «En faire le hub».',
+    mainNoCopy: 'Une enceinte qui a une copie de la maison devient le hub ici. Un ordinateur devient le hub dans sa propre fenêtre : touchez-le dans « Appareils », ouvrez « Plus » et choisissez « Faire de lui le hub ».',
     mainHere: 'hub',
 
     addSpeaker: 'Ajouter une enceinte',
@@ -267,7 +275,7 @@ const device: PartialTranslation<typeof ru> = {
     changeVoice: 'La voix de l’enceinte va dans votre maison',
     changeVoiceSub: 'La musique et la maison connectée restent avec l’enceinte',
     changeBack: 'Cela s’annule d’un seul bouton',
-    changeBackSub: 'Dans la fenêtre de l’enceinte, «Zone dangereuse»',
+    changeBackSub: 'Dans la fenêtre de l’enceinte, ouvrez « Plus », puis « Zone dangereuse »',
     rootPassword: 'Mot de passe root',
     rootPasswordNote: 'Seulement si l’enceinte le demande.',
     progress: 'Progression',

@@ -8,7 +8,6 @@ const id: PartialTranslation<typeof ru> = {
     accounts: 'Akun AI',
     which: 'Siapa yang berpikir',
     where: 'Di mana berjalan',
-    tryTitle: 'Coba',
     reading: 'Membaca akun AI',
     modelsCount: (n: number) => `${n} ${plural(n, { one: 'model', other: 'model' })}`,
 
@@ -60,7 +59,6 @@ const id: PartialTranslation<typeof ru> = {
     adminChooses: 'Hanya administrator yang bisa memilih model.',
     applied: 'Tersimpan. Berlaku mulai pertanyaan berikutnya.',
     smartNeedsFast: 'Pilih dulu model cepatnya',
-    oneTitle: 'Model',
     hintFast: 'cepat',
     hintSmart: 'pintar',
     hintCheaper: 'lebih murah',
@@ -68,8 +66,6 @@ const id: PartialTranslation<typeof ru> = {
     hintCloud: 'di cloud',
     modelAbout: 'Siapa yang berpikir untuk Deevi.',
     whoAnswers: 'Siapa yang menjawab',
-    autoHint: 'Selama DuoWave memilih, daftar-daftarnya tertutup. Matikan untuk memilih sendiri.',
-    oneForAllHint: 'Satu model untuk semuanya: pilih “Sama dengan cepat” untuk yang pintar.',
     combo: {
         search: 'Cari model',
         more: (n: number) => `${n} lagi`,
@@ -252,15 +248,11 @@ const id: PartialTranslation<typeof ru> = {
     // «Модель решений» (docs/plans/sense-decision-models.md, stage А8): the row under the fast and the smart one, its
     // window and the decision models in an account's window.
     decider: 'Model keputusan',
-    deciderAbout: 'Cepat menjawab pertanyaan singkat tentang sebuah kalimat: dijawab sendiri, diserahkan ke agen, atau ke layar. Tanpanya, model cepat yang melakukannya.',
-    deciderNone: 'Tidak ada',
-    deciderNoneSub: 'Model cepat yang memutuskan',
     deciderRowNone: 'Model cepat yang memutuskan pertanyaan singkat tentang kalimat',
     deciderRowAll: 'Sudah diperiksa. Memutuskan sendiri',
     deciderRowSome: 'Memutuskan sebagian pertanyaan, sisanya model cepat',
     deciderRowFailed: 'Tidak lolos pemeriksaan. Model cepat yang memutuskan',
     deciderChecking: 'Sedang diperiksa',
-    deciderChoice: 'Model yang mana',
     deciderEmpty: 'Belum ada model keputusan. TypeSafe dan OpenRouter memilikinya. Untuk server Anda sendiri, ketik nama model di jendela akunnya.',
     deciderCloud: 'Di cloud. Kalimat akan pergi ke layanan ini',
     deciderHome: 'Di rumah, kalimat tidak keluar dari rumah',

@@ -265,13 +265,13 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
             {browsing && can('settings.edit') && role !== 'helper' && <SetsSection />}
 
             {/* Always here, an empty one too (hand check 47: the owner looked for it and did not find it). The list itself
-                is on «Время и расписание» of the settings. */}
+                is on «ДиВи» of the settings, the lines on a page inside it. */}
             {browsing && (
                 <Section title={t.selfTitle} group>
                     <Row
                         title={t.schedules}
                         sub={<SchedulesLine apps={timed} later={later.commands.length} timers={clock.lines.length} offer={clock.offers[0]?.title} />}
-                        onClick={() => panel.go('settings', 'time')}
+                        onClick={() => panel.go('settings', 'persona', 'schedule')}
                         label={t.schedulesOpen}
                     />
                 </Section>

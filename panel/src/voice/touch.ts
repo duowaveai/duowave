@@ -38,6 +38,11 @@ export function touchShown(): boolean {
     return touchHere();
 }
 
+/** Whether it is turned on: only then its page has more than the switch. */
+export function touchOn(): boolean {
+    return touchHere() && !!view?.settings.on;
+}
+
 /** Whether it is offered outside its page: on the island, over the list of talks, at the end of «Первые шаги». Not on a
  * computer that cannot run the model. */
 export function touchOffered(): boolean {
