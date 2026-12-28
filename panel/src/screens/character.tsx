@@ -31,20 +31,20 @@ function ownWordOf(view: CharactersView | null, catalog: CatalogView | null): { 
 
 /**
  * «ДиВи» without its title: the one who answers, its manner, its voice and its word, then the fold. `onAll` opens all
- * characters, `onCard` the card of one (its text, its update, its voice's model). `voice` — the row of the voice, `day` — the
- * day with its quiet hours, `rest` — what else the fold holds: a Turbo's own panel has the voice on a page of its own.
+ * characters, `onCard` the card of one (its text, its update, its voice's model). `voice` — the row of the voice, `after` —
+ * what stands between the character and the fold, `rest` — what else the fold holds: a Turbo's own panel has the voice on a page of its own.
  */
 export function CharacterPage({
     onAll,
     onCard,
     voice: voiceRow,
-    day,
+    after,
     rest,
 }: {
     onAll: () => void;
     onCard: (id: string) => void;
     voice?: ComponentChildren;
-    day?: ComponentChildren;
+    after?: ComponentChildren;
     rest?: ComponentChildren;
 }) {
     const panel = usePanel();
@@ -211,16 +211,18 @@ export function CharacterPage({
                     <SkeletonRows rows={2} icon label={t.reading} />
                 )
             ) : (
-                <RowGroup>
+                <RowGroup label={p.character}>
                     <div class="k-set-char-hero">
-                        <CharAvatar character={character} station={relay} title={name} src={relay ? null : character?.avatar} color={character?.color} size={56} />
+                        <CharAvatar character={character} station={relay} title={name} src={relay ? null : character?.avatar} color={character?.color} size={44} />
                         <div class="k-set-char-hero-main">
-                            <h2 class="k-h2">{name}</h2>
+                            <h2 class="k-h3">{name}</h2>
                             <p class="k-sub">{relay ? t.relayAnswers : (character?.description ?? t.ownTextDescription)}</p>
                         </div>
                         <div class="k-set-char-hero-end">
                             {!relay && character && <PlaySample id={character.id} url={character.samples[0]?.url} label={character.title} />}
-                            <Button onClick={onAll}>{p.change}</Button>
+                            <Button size="sm" onClick={onAll}>
+                                {p.change}
+                            </Button>
                         </div>
                     </div>
                     {voiceNeeds && character && (
@@ -236,26 +238,27 @@ export function CharacterPage({
                         />
                     )}
                     {!relay && character && active?.update && <Row title={t.newVersionTitle} sub={t.newVersionSub} onClick={() => onCard(character.id)} />}
-                </RowGroup>
-            )}
-
-            {view && !relay && chips && (
-                <Section title={p.manner}>
-                    <MannerChips positions={positions} disabled={!mayEdit || busy !== null} onPick={setTones} />
-                    {note?.at === 'manner' && <NoteLine note={note.note} />}
-                    {!mayEdit && <p class="k-small k-set-char-hint">{t.adminChangesCharacter}</p>}
-                </Section>
-            )}
-
-            {(voiceRow || wordRow) && (
-                <Section label={p.voiceAndWord} group>
+                    {!relay && chips && (
+                        <div class="k-set-char-manner">
+                            <span class="k-row-t">{p.manner}</span>
+                            <MannerChips positions={positions} disabled={!mayEdit || busy !== null} onPick={setTones} />
+                            {note?.at === 'manner' && <NoteLine note={note.note} />}
+                            {!mayEdit && <p class="k-small">{t.adminChangesCharacter}</p>}
+                        </div>
+                    )}
                     {voiceRow}
                     {wordRow}
+                </RowGroup>
+            )}
+            {/* The character's list did not come: its voice is still here to change. */}
+            {!view && error && voiceRow && (
+                <Section label={p.voiceAndWord} group>
+                    {voiceRow}
                 </Section>
             )}
             {note?.at === 'word' && <NoteLine note={note.note} />}
 
-            {day}
+            {after}
 
             {view && (
                 <More id="persona" inside={rest ? p.more : p.moreShort}>

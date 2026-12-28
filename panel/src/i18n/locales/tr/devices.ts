@@ -96,7 +96,7 @@ export default {
 
     // Requests to join the home by a code (screens/home-join.tsx, stage 2 of the home-setup-flow plan)
     joinTitle: 'Katılmak istiyorlar',
-    joinTurbo: (name: string) => `“${name}” adlı bilgisayar eve Turbo olarak katılmak istiyor`,
+    joinTurbo: (name: string) => `“${name}” eve Turbo olarak katılmak istiyor`,
     joinEar: (name: string) => `“${name}” adlı ev bu hoparlörü kendisi için dinlemeye çağırıyor`,
     joinFrom: (source: string, until: string) => `kaynak: ${source} · kod ${until} tarihine kadar geçerli`,
     joinCodeLabel: 'Bağlantı kodu',

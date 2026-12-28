@@ -90,10 +90,11 @@ impl TalkLayer {
     }
 
     /// Whether a work can be stopped from here: it waits, it is held, or it goes on with an executor that lets go of it.
+    /// An ended one whose question still waits for the person can: nobody needs its answer any more (finding 61).
     /// One that cannot has no «Стоп»: a button that only says why it does not work is none.
     pub fn can_stop(&self, work: &Work) -> bool {
         if !work.going() {
-            return !work.ended();
+            return !work.ended() || TalkLayer::waits_for_person(work);
         }
         self.executor(&work.executor).is_none_or(|executor| executor.stoppable(work))
     }

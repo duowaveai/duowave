@@ -79,7 +79,7 @@ import {
     toneClass,
     voiceName,
 } from './dash-model';
-import { ART_RATIO, CIRCLE, Point, Scene, sceneOf } from './dash-scene';
+import { ART_RATIO, chipsOf, CIRCLE, Point, Scene, sceneOf } from './dash-scene';
 import { localAsrLine } from './local-asr';
 import type { SettingsTab } from './mind';
 import { DONE_MS, liveTripOf } from './trip';
@@ -763,7 +763,7 @@ export function Dashboard({ health, session, drawing, online, trip, skew = 0, ve
                     {wordsShown && (
                         <button
                             class={`dash-word-dot${wordOn ? '' : ' is-off'}`}
-                            style={{ left: `${scene.nodes.ear.x - CIRCLE / 2 - 42}px`, top: `${scene.nodes.ear.y - 14}px` }}
+                            style={{ left: `${chipsOf(scene).word}px`, top: `${scene.nodes.ear.y - 14}px` }}
                             aria-label={tr.dashboard.wordsOpen(wordOn?.word ?? tr.wizard.alice)}
                             title={tr.dashboard.wordsOpen(wordOn?.word ?? tr.wizard.alice)}
                             onClick={() => setSheet('words')}
@@ -774,7 +774,7 @@ export function Dashboard({ health, session, drawing, online, trip, skew = 0, ve
                     {!!side && turboHidden && (
                         <button
                             class={`dash-turbo-dot${turbo ? (turbo.up || turbo.builtin ? '' : ' is-off') : ' is-empty'}`}
-                            style={{ left: `${scene.nodes.voice.x + CIRCLE / 2 + 14}px`, top: `${scene.nodes.voice.y - 14}px` }}
+                            style={{ left: `${chipsOf(scene).turbo}px`, top: `${scene.nodes.voice.y - 14}px` }}
                             aria-label={tr.desk.turboShow}
                             title={tr.desk.turboShow}
                             onClick={() => remember(TURBO_HIDDEN, undefined)}

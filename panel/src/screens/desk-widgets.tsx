@@ -14,7 +14,7 @@ import { useSettledVersion } from '../shell/agent-plaque';
 import { usePanel } from '../shell/context';
 import { stationOfferOf, stationUpdateStep } from '../station-update';
 import { timeAgo } from '../time';
-import { useRowsFor, useWidgetEmpty, WidgetProblem, WidgetSkeleton } from '../ui/widget';
+import { useRowsFor, useWidgetSize, useWidgetEmpty, WidgetProblem, WidgetSkeleton } from '../ui/widget';
 import { VIA } from '../via';
 import { AllocPanel, ModeCard } from './home';
 import { readStationRequests } from './station-widgets';
@@ -447,6 +447,8 @@ export function WorksWidget() {
     const openTask = useOpenTask();
     const open = (work: WorkView) => (work.task ? openTask(work.task) : panel.go('works', work.id));
     const most = useRowsFor(4, { wide: 2, tall: 6, large: 7 });
+    // A wide one is two cells low: a row takes one line, and «Все задачи» stands in its head, or the frame cuts it off.
+    const low = useWidgetSize() === 'wide';
     const { works, problem } = useWorks(['going', 'queued', 'asking']);
     const [last, setLast] = useState<WorkView | null>(null);
     const idle = !!works && works.length === 0;
@@ -499,10 +501,15 @@ export function WorksWidget() {
             <div class="wk-widget-head">
                 <span class="w-strong">{tr.router.widgetSummary(going.length, asking.length)}</span>
                 {queued.length > 0 && <span class="w-cap">{tr.router.widgetQueued(queued.length)}</span>}
+                {low && (
+                    <button class="w-btn wk-widget-all" onClick={all}>
+                        {tr.router.allWorks}
+                    </button>
+                )}
             </div>
             <div class="w-rows">
                 {shown.map((work) => (
-                    <button key={work.id} class="w-row w-row-btn wk-widget-row" onClick={() => open(work)}>
+                    <button key={work.id} class={`w-row w-row-btn wk-widget-row${low ? ' is-low' : ''}`} onClick={() => open(work)}>
                         <span class={dotOf(work)} aria-hidden="true" />
                         <span class="wk-widget-lines">
                             <span class="w-text">{work.title}</span>
@@ -511,8 +518,8 @@ export function WorksWidget() {
                     </button>
                 ))}
             </div>
-            {rows.length > shown.length && <p class="w-cap m-0">{tr.router.widgetMore(rows.length - shown.length)}</p>}
-            {allButton}
+            {!low && rows.length > shown.length && <p class="w-cap m-0">{tr.router.widgetMore(rows.length - shown.length)}</p>}
+            {!low && allButton}
         </div>
     );
 }

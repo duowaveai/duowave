@@ -76,7 +76,7 @@ export default {
     whichYours: (title: string) => `${title}: какая у вас?`,
     asksConnect: 'просит подключиться',
     waitingAdmin: 'ждёт, когда её подключит администратор',
-    gatewayCantSee: (what: string) => `${what} DuoWave не видит — расскажите`,
+    gatewayCantSee: (what: string) => `DuoWave не видит ${what}, расскажите`,
     look: 'Посмотреть',
     setUp: 'Настроить',
 };

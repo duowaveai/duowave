@@ -59,6 +59,7 @@ const en: Translation<typeof ru> = {
     pause: 'Pause',
     resume: 'Resume',
     stop: 'Stop',
+    cancel: 'Cancel',
     again: 'Try again',
     check: 'Mark as done',
     uncheck: 'Back to checking',

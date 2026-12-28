@@ -52,12 +52,12 @@ html[data-theme='dark'] .k-day-sky::after { content: ''; position: absolute; ins
 }
 
 /* The page's rows (screens/set/time.tsx): the hours in one row, the list of zones. */
-.k-time-span { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--k-sub); }
+.k-time-span { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--k-sub); font-size: 13px; }
+.k-time-span .k-select.k-time-part { height: 36px; min-width: 56px; padding: 0 24px 0 10px; border-radius: var(--k-r-btn-sm); font-size: 14px; font-variant-numeric: tabular-nums; background-position: calc(100% - 14px) 15px, calc(100% - 9px) 15px; }
 /* One height: the window does not jump while a search narrows the list. */
 .k-zone-list { height: min(52vh, 440px); overflow: auto; margin-top: 12px; }
 @media (max-width: 760px) {
-    .k-row:has(> .k-row-end > .k-time-span) { flex-wrap: wrap; row-gap: 8px; }
-    .k-row:has(> .k-row-end > .k-time-span) > .k-row-main { flex-basis: 100%; }
+    .k-row:has(> .k-row-end > .k-time-span) { flex-wrap: wrap; }
+    .k-row:has(> .k-row-end > .k-time-span) > .k-row-end { flex: 1 1 100%; justify-content: space-between; }
     .k-time-span { gap: 6px; }
-    .k-time-span .k-select.k-time-part { min-width: 0; width: 62px; padding-left: 12px; padding-right: 4px; background-position: calc(100% - 15px) 17px, calc(100% - 10px) 17px; }
 }

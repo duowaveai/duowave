@@ -1,6 +1,6 @@
 // «ДиВи» (docs/plans/settings-simple.md): who answers, its manner, its voice and its word, and the home's day with the quiet
-// hours. When the hub is on the speaker, «Кто отвечает на колонке» stands first (the owner, 28.12). The regulators, the
-// text, another word, the time zone and what is done by the clock are in the fold.
+// hours. The day stands first, then the character with its manner, voice and word in one card; when the hub is on the
+// speaker, «Кто отвечает на колонке» comes after them (the owner, 28.12). The regulators, the text, another word, the time zone and what is done by the clock are in the fold.
 // Addresses: `#/settings/persona` the page, `/all` all characters, `/schedule` what is done by the clock, `/<id>` a
 // character's card as a window (`own` is «Собрать своего»). A card opened from the page stands over the page and closing
 // it returns there; a card opened from all characters, or by a link, stands over all characters.
@@ -69,16 +69,14 @@ function DiViPage({ onCard }: { onCard: (id: string) => void }) {
         );
     return (
         <SetPage id="persona">
-            {onSpeaker && (
-                <StationModeRow page />
-            )}
             {/* A voice that waits for the owner: a problem stands first. */}
             <WaitingCard />
+            <DayPart day={day} />
             <CharacterPage
                 onAll={() => panel.openItem('settings', 'persona', ALL)}
                 onCard={onCard}
                 voice={<SpeechRow part="voice" />}
-                day={<DayPart day={day} />}
+                after={onSpeaker && <StationModeRow page />}
                 rest={<DayRows day={day} />}
             />
         </SetPage>

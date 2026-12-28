@@ -10,7 +10,7 @@ use crate::helpers::tests::{stand, KEY};
 use crate::helpers::{AddInput, HelperKind};
 use crate::home::character::WITHOUT_VOICE;
 use crate::platform::http::Provides;
-use crate::settings::definitions::{HOME_VOICE_ENGINES, PERSONA};
+use crate::settings::definitions::{HOME_VOICE_ENGINES, PERSONA, VOICE_PROVIDER};
 
 fn gateway(dir: &std::path::Path, role: &str) -> Arc<App> {
     let data = dir.to_string_lossy().into_owned();
@@ -96,6 +96,48 @@ async fn the_station_switches_to_the_computers_voice_once_the_characters_voice_i
     station.voice.use_yandex();
     character_chosen(&station.provide(), Some(demo));
     assert!(!follow_voice(&station.provide()));
+    assert_eq!(current(&station.provide()).chosen, "alice");
+}
+
+/// Finding 72 of the hand checks of 28.12: a computer joins a hub where nobody chose a voice — the hub speaks the
+/// computer's once it is ready there; a voice a person chose, Alice's too, stays.
+#[tokio::test]
+async fn a_hub_takes_the_voice_of_the_computer_that_joined_unless_a_person_chose_one() {
+    let contract = |ready: bool| {
+        serde_json::json!({
+            "version": "0.45.0", "peerApi": 3,
+            "contract": { "version": 1, "helper": { "id": "pc", "name": "Турбо" }, "abilities": [
+                { "id": "voice", "ready": ready, "details": { "voice": "pokka/ru-f" } }
+            ] }
+        })
+    };
+    let server = stand(contract(false)).await;
+    let dir = tempfile::tempdir().unwrap();
+    let station = gateway(dir.path(), "station");
+    let own = AddInput { url: server.url.clone(), key: KEY.into(), kind: Some(HelperKind::Own), ..AddInput::default() };
+    station.helpers.add(own, None).await.unwrap();
+    let id = station.helpers.list()[0].id.clone();
+    let persona = crate::settings::definitions::Persona::plain(Some("alice".into()), "ДиВи".into());
+    station.settings.set(&PERSONA, &persona, None).unwrap();
+
+    assert!(!take_joined(&station.provide()), "nobody joined: a home of before keeps its voice");
+    computer_joined(&station.settings);
+    assert!(!take_joined(&station.provide()), "its voice is not ready yet");
+    assert_eq!(current(&station.provide()).chosen, "alice");
+    // The first steps choose the character meanwhile: the wait goes on.
+    character_chosen(&station.provide(), Some("alice"));
+    *server.status.lock().unwrap() = contract(true);
+    station.helpers.check(&id).await.unwrap();
+    assert!(take_joined(&station.provide()));
+    assert_eq!(current(&station.provide()).chosen, "computer");
+    assert_eq!(station.settings.get(&VOICE_PROVIDER, None).as_deref(), Some("mixed"), "kept over a restart");
+    assert!(!take_joined(&station.provide()), "once");
+
+    // Alice chosen by a person: a computer that joins later does not take her place.
+    station.voice.use_yandex();
+    station.settings.set(&VOICE_PROVIDER, &"yandex".to_string(), None).unwrap();
+    computer_joined(&station.settings);
+    assert!(!take_joined(&station.provide()));
     assert_eq!(current(&station.provide()).chosen, "alice");
 }
 

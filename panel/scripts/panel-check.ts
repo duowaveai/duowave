@@ -3388,9 +3388,11 @@ check('settings_are_nine_pages_with_one_fold_each', () => {
     expect(/KGear/.test(source('src/shell/one-shell.tsx')) && !/KUser/.test(source('src/shell/one-shell.tsx')), 'the top bar has a gear, not a person');
     expect(/class="k-nav-item k-nav-out"/.test(frame) && /panel\.signOut\(\)/.test(frame), '«Выйти» at the bottom');
     expect(/placeholder=\{tr\.hub\.findSetting\}/.test(frame) && /rowsShown\(panel\)/.test(frame), '«Найти настройку» finds rows too');
-    // The hub on a speaker: who answers stands first (the owner, 28.12).
+    // The day first, then the character, then who answers on a hub on the speaker (the owner, 28.12).
     const divi = source('src/screens/set/character.tsx');
-    expect(divi.indexOf('<StationModeRow') > 0 && divi.indexOf('<StationModeRow') < divi.indexOf('<CharacterPage'), '«Кто отвечает на колонке» stands first on «ДиВи»');
+    const page = divi.slice(divi.indexOf('<WaitingCard />'));
+    const at = ['<DayPart', '<CharacterPage', '<StationModeRow page'].map((part) => page.indexOf(part));
+    expect(at.every((place, index) => place > (at[index - 1] ?? 0)), '«ДиВи»: the day, the character, «Кто отвечает на колонке»');
     const brain = source('src/screens/brain.tsx');
     expect(brain.indexOf('title={w.whoThinks}') > 0 && brain.lastIndexOf('title={w.whoThinks}') < brain.lastIndexOf('title={t.accounts}'), '«Кто думает» stands above the accounts');
 });
@@ -3437,18 +3439,18 @@ check('an_agent_or_a_system_name_in_a_sentence_is_quoted_whole', () => {
     expect(setAgentRu.noWebSearch(['Простой агент']).includes('«Простой агент» отвечает'), 'the no-web hint quotes the name');
 });
 
-check('a hub is typed by its address, a name or the panel\'s own address, port 7780 unless written', () => {
-    const same = (text: string, address: string, port: number) => {
+check('a hub is typed by its address, a name or the panel\'s own address, its port only when written', () => {
+    const same = (text: string, address: string, port?: number) => {
         const hub = hubAddress(text);
         expect(hub?.address === address && hub.port === port, `${text} → ${JSON.stringify(hub)}`);
     };
-    same('100.101.102.103', '100.101.102.103', 7780);
+    same('100.101.102.103', '100.101.102.103');
     same(' hub.lan:7790 ', 'hub.lan', 7790);
     same('[fd7a:115c:a1e0::1]:7780', 'fd7a:115c:a1e0::1', 7780);
-    same('fd7a:115c:a1e0::1', 'fd7a:115c:a1e0::1', 7780);
+    same('fd7a:115c:a1e0::1', 'fd7a:115c:a1e0::1');
     same('http://100.101.102.103:7780/panel/', '100.101.102.103', 7780);
     expect(hubAddress('') === null, 'nothing is no address');
-    expect(hubAddress('hub:99999') === null, 'no such port');
+    expect(hubAddress('hub:99999') === null && hubAddress('hub:') === null, 'no such port');
     expect(hubAddress('my hub') === null, 'a space is no address');
 });
 

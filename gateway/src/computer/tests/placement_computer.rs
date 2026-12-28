@@ -23,10 +23,15 @@ async fn the_probe_recognises_a_station_gateway_by_its_real_health_answer() {
     assert_eq!(status, StatusCode::OK, "{health}");
     assert_eq!(pc::recognise(&health), (true, Some(crate::VERSION)), "{health}");
     assert_eq!(pc::recognise(&health["message"]), (true, Some(crate::VERSION)), "bare");
+    let (kind, name) = pc::hub_of(&health).unwrap();
+    assert_eq!((kind, name.is_some()), ("speaker", true), "{health}");
 
     let computer = App::build(Config::for_tests(&Env::from_pairs([("STATE_DIR", "")]))).unwrap();
     let (_, health) = send(&computer, "GET", "/health", &[], Value::Null).await;
     assert_eq!(pc::recognise(&health), (false, Some(crate::VERSION)), "{health}");
+    let (kind, name) = pc::hub_of(&health).unwrap();
+    assert_eq!((kind, name.is_some()), ("computer", true), "{health}");
+    assert_eq!(pc::hub_of(&json!({ "code": 200, "message": { "status": "ok" } })), None, "a stranger is no hub");
     assert_eq!(pc::recognise(&json!({ "code": 200, "message": { "status": "ok" } })), (false, None), "a stranger");
 }
 
@@ -65,6 +70,55 @@ async fn a_computer_joins_the_station_centre_by_the_code_and_is_linked() {
     let linked = computer.pc.station_gateway.at_address("127.0.0.1").expect("the station linked");
     assert_eq!(linked.record().map(|record| (record.port, record.managed)), Some((port, false)));
     assert!(admin.len() > 10);
+}
+
+/// Finding 70 of 28.12: a new computer without a password listens on itself alone, and the hub it joined could not
+/// reach it («Турбо не на связи» a second after the code). Asking into the home opens its way in, no restart; what it
+/// keeps of the join opens it at the next start.
+#[tokio::test]
+async fn a_computer_without_a_password_lets_the_hub_it_joins_in() {
+    let Some(own) = crate::computer::helpers::home_door::addresses().first().copied() else { return };
+    let centre = station(&[]);
+    centre.access.auth.setup("admin-password-1", "Мама", "test").await.unwrap().unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(crate::app::serve(centre.clone(), listener, std::future::pending()));
+
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().to_str().unwrap();
+    let computer = App::build(Config::for_tests(&Env::from_pairs([("STATE_DIR", state)]))).unwrap();
+    crate::computer::shut_home_door(&computer);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mine_port = listener.local_addr().unwrap().port();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let serving = tokio::spawn(crate::app::serve(computer.clone(), listener, async move {
+        let _ = stopped.await;
+    }));
+    let reached = || async move { tokio::net::TcpStream::connect((own, mine_port)).await.is_ok() };
+    assert!(!reached().await, "on this computer alone before it asks into a home");
+    assert!(!crate::access::joined_home_in(Some(dir.path())));
+
+    let owner = computer.access.auth.setup("admin-password-1", "Я", "test").await.unwrap().unwrap().token;
+    let owner = format!("Bearer {owner}");
+    let mine = [("authorization", owner.as_str())];
+    let body = json!({ "address": "127.0.0.1", "port": port });
+    let (status, asked) = send(&computer, "POST", "/api/v1/placement/pair-code", &mine, body).await;
+    assert_eq!(status, StatusCode::CREATED, "{asked}");
+    assert!(reached().await, "the hub reaches it as soon as it asked in");
+    let id = asked["message"]["id"].as_str().unwrap();
+    let code = centre.joins.list(crate::utils::time::now_ms())[0].code.clone().unwrap();
+    let uri = format!("/api/v1/placement/pair-code/{id}");
+    let (status, joined) = send(&computer, "POST", &uri, &mine, json!({ "code": code })).await;
+    assert_eq!(status, StatusCode::CREATED, "{joined}");
+    assert!(crate::access::joined_home_in(Some(dir.path())), "the next start listens on the home network at once");
+
+    let _ = stop.send(());
+    tokio::time::timeout(std::time::Duration::from_secs(15), serving)
+        .await
+        .expect("the server ended")
+        .unwrap()
+        .unwrap();
+    assert!(!reached().await, "its way in ends with it");
 }
 
 /// Issue #11, end to end over a real socket: the station was installed again, and the key the computer keeps is not its

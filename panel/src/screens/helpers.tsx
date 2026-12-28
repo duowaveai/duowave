@@ -458,6 +458,8 @@ export function WithoutSheet({ helper, onClose }: { helper: HelperView; onClose:
         setError(null);
     };
     const lastError = helper.state === 'down' && helper.error;
+    // A computer that has not answered yet told nothing of what it can do: no list saying it can do nothing.
+    const unknown = helper.state !== 'up' && !helper.abilities.length;
     return (
         <Sheet
             title={t.withoutTitle(helper.name)}
@@ -478,36 +480,38 @@ export function WithoutSheet({ helper, onClose }: { helper: HelperView; onClose:
             <div class="k-group">
                 <Row title={t.takeFrom} sub={enabled ? undefined : t.takeFromOff} end={<Toggle checked={enabled} label={t.takeFrom} onChange={setEnabled} />} />
             </div>
-            <WinSection title={t.abilitiesLabel} group>
-                {ABILITIES.map((id) => {
-                    const ability = declared.get(id);
-                    const Icon = ABILITY_ICONS[id];
-                    const details = ability?.details;
-                    const about = ability
-                        ? [abilityAbout(id), details?.model, details?.voice, details?.languages?.join(', '), !ability.ready && t.notReady].filter(Boolean).join(' · ')
-                        : t.notDeclared;
-                    return (
-                        <Row
-                            key={id}
-                            icon={
-                                <Tile>
-                                    <Icon size={16} />
-                                </Tile>
-                            }
-                            title={abilityTitle(id)}
-                            sub={about}
-                            end={
-                                <Toggle
-                                    checked={!!ability && !without.includes(id)}
-                                    label={abilityTitle(id)}
-                                    disabled={!ability || !enabled}
-                                    onChange={(on) => setWithout(on ? without.filter((entry) => entry !== id) : [...without, id])}
-                                />
-                            }
-                        />
-                    );
-                })}
-            </WinSection>
+            {!unknown && (
+                <WinSection title={t.abilitiesLabel} group>
+                    {ABILITIES.map((id) => {
+                        const ability = declared.get(id);
+                        const Icon = ABILITY_ICONS[id];
+                        const details = ability?.details;
+                        const about = ability
+                            ? [abilityAbout(id), details?.model, details?.voice, details?.languages?.join(', '), !ability.ready && t.notReady].filter(Boolean).join(' · ')
+                            : t.notDeclared;
+                        return (
+                            <Row
+                                key={id}
+                                icon={
+                                    <Tile>
+                                        <Icon size={16} />
+                                    </Tile>
+                                }
+                                title={abilityTitle(id)}
+                                sub={about}
+                                end={
+                                    <Toggle
+                                        checked={!!ability && !without.includes(id)}
+                                        label={abilityTitle(id)}
+                                        disabled={!ability || !enabled}
+                                        onChange={(on) => setWithout(on ? without.filter((entry) => entry !== id) : [...without, id])}
+                                    />
+                                }
+                            />
+                        );
+                    })}
+                </WinSection>
+            )}
             {error && <Note tone="danger">{error}</Note>}
         </Sheet>
     );

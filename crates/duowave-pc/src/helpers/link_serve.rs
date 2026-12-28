@@ -800,6 +800,8 @@ pub struct LinkServer {
     parts: OnceLock<Arc<LinkParts>>,
     helps: bool,
     port: AtomicU16,
+    /// The way in from the home network while this gateway listens on this computer alone (home_door.rs).
+    pub door: super::home_door::HomeDoor,
     /// The devices' direct entry on the link port (direct.rs): the door their calls go to, and where it listens.
     dial_door: OnceLock<Router>,
     direct: Mutex<Option<SocketAddr>>,
@@ -892,6 +894,7 @@ impl LinkServer {
             parts: OnceLock::new(),
             helps,
             port: AtomicU16::new(0),
+            door: super::home_door::HomeDoor::default(),
             dial_door: OnceLock::new(),
             direct: Mutex::new(None),
             problem: Mutex::new(problem),

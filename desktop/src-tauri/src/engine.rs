@@ -534,15 +534,18 @@ impl Gateway {
         }
         // Until somebody has a password the gateway listens on this computer alone: only its app window gets in, and
         // Windows asks nothing about its firewall at the first start. The first password switches it to the home
-        // network (`watch_first_password`); BIND_ADDRESS, when the .env sets one, wins.
-        let wide = duowave::access::password_account_in(config.skills.state_dir.as_deref());
+        // network (`watch_first_password`), and so does a home this computer joined, whose hub comes to it: at once
+        // when it asks in (duowave's `computer::serve_home_door`), and here from the next start on. BIND_ADDRESS, when
+        // the .env sets one, wins.
+        let state_dir = config.skills.state_dir.as_deref();
+        let wide = duowave::access::password_account_in(state_dir) || duowave::access::joined_home_in(state_dir);
         let address: std::net::IpAddr = config.app.bind_address.unwrap_or(if wide {
             std::net::Ipv4Addr::UNSPECIFIED.into()
         } else {
             std::net::Ipv4Addr::LOCALHOST.into()
         });
         if !wide && config.app.bind_address.is_none() {
-            self.note("listening on this computer alone until a password is set");
+            self.note("listening on this computer alone until a password is set or it joins a home");
             // The station's microphone bridges listen on the home network too: none until then, so the first start
             // opens no port to the network at all. A station comes only after a password (its door asks for one).
             config.calls.station_mic_port = None;
@@ -648,6 +651,7 @@ impl Gateway {
         })?;
         self.state.lock().unwrap().engine = Some((generation, engine.clone()));
         if !wide && !bind_set {
+            duowave::computer::shut_home_door(&engine);
             self.watch_first_password(generation, &engine, state_dir);
         }
         self.watch_sign_ins(generation, &engine);

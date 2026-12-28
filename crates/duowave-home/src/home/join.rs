@@ -458,7 +458,7 @@ impl Joins {
             .map(|request| JoinView {
                 id: request.id.clone(),
                 kind: request.kind,
-                name: request.name.clone(),
+                name: crate::core::identity::home::name_for_reader(&request.name),
                 address: request.address.clone(),
                 source: request.source.clone(),
                 code: request.open().then(|| request.code.clone()),

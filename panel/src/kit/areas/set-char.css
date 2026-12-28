@@ -538,25 +538,19 @@
     box-shadow: inset 0 0 0 1px var(--k-line);
 }
 
-/* ─── «ДиВи»: who answers, large, with «Сменить» (docs/plans/settings-simple.md) ─── */
-.k-set-char-ava.is-xl {
-    width: 56px;
-    height: 56px;
-    font-size: 21px;
-}
+/* ─── «ДиВи»: the day, the character in one card, who answers on the speaker (docs/plans/settings-simple.md) ─── */
 .k-set-char-hero {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px 16px;
-    padding: 16px;
+    gap: 8px 12px;
+    padding: 12px 12px 12px 16px;
 }
 .k-set-char-hero-main {
-    flex: 1 1 200px;
+    flex: 1 1 140px;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
 }
 .k-set-char-hero-main > * {
     margin: 0;
@@ -566,4 +560,65 @@
     display: flex;
     align-items: center;
     gap: 8px;
+}
+/* The manner in the character's card: its name, the chips beside it, or under it when they do not fit. */
+.k-set-char-manner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 10px 12px 10px 16px;
+}
+.k-set-char-manner > p {
+    flex: 1 1 100%;
+}
+.k-set-char-manner .k-chips {
+    gap: 6px;
+}
+.k-set-char-manner .k-chip-btn {
+    height: 32px;
+    padding: 0 12px;
+    font-size: 13px;
+}
+.k-set-char-hero ~ .k-row .k-btn {
+    height: 36px;
+    padding: 0 14px;
+    font-size: 13px;
+    border-radius: var(--k-r-btn-sm);
+}
+.k-set-char-who {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px 12px 12px 16px;
+}
+.k-set-char-who-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+}
+.k-set-char-who > p {
+    margin: 0;
+}
+.k-set-char-who b {
+    font-weight: 500;
+}
+.k-set-char-who .is-asked {
+    color: var(--k-text);
+}
+@media (max-width: 560px) {
+    .k-set-char-hero ~ .k-row .k-seg-item {
+        padding: 0 8px;
+    }
+    .k-set-char-who .k-seg {
+        flex: 1 1 100%;
+        display: flex;
+    }
+    .k-set-char-who .k-seg-item {
+        flex: 1 1 auto;
+        padding: 0 8px;
+    }
 }

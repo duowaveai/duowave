@@ -70,13 +70,68 @@ pub async fn probe_local_network() -> Option<bool> {
         return Some(false);
     }
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.ok()?;
-    let group = std::net::SocketAddr::V4(std::net::SocketAddrV4::new(MDNS_GROUP, MDNS_PORT));
-    let sent = socket.send_to(&mdns_query(DUOWAVE_SERVICE), group).await;
+    let sent = send_to_group(&socket, &mdns_query(DUOWAVE_SERVICE)).await;
     OFF_NETWORK.note(&sent);
     match sent {
         Ok(_) => Some(false),
         Err(error) if kept_off(&error) => Some(true),
         Err(_) => None,
+    }
+}
+
+/// The addresses of this computer's own adapters in the home network, the likeliest home last: a question to the group
+/// goes out by each. Not a tunnel: a VPN's far end hears no home.
+fn home_adapters() -> Vec<Ipv4Addr> {
+    let interfaces = super::station_connect::host_interfaces();
+    let ranked = super::station_connect::home_ranked(&interfaces);
+    ranked.iter().rev().filter(|entry| !entry.tunnel).filter_map(|entry| entry.address.parse().ok()).collect()
+}
+
+/// A packet to the mDNS group by the system's own route and by each home adapter. The route alone is not enough: with
+/// a VPN on it is the tunnel's (224.0.0.0/4 over `utun`), and no speaker or hub at home ever heard the question (the
+/// owner's first steps, 28.12). The answer is the likeliest home adapter's: whether the system lets DuoWave onto the
+/// home network, not whether the VPN took the packet.
+pub async fn send_to_group(socket: &UdpSocket, packet: &[u8]) -> std::io::Result<usize> {
+    send_by(socket, packet, SocketAddrV4::new(MDNS_GROUP, MDNS_PORT), &home_adapters()).await
+}
+
+async fn send_by(
+    socket: &UdpSocket,
+    packet: &[u8],
+    group: SocketAddrV4,
+    adapters: &[Ipv4Addr],
+) -> std::io::Result<usize> {
+    let mut sent = socket.send_to(packet, group).await;
+    let options = socket2::SockRef::from(socket);
+    for adapter in adapters {
+        if options.set_multicast_if_v4(adapter).is_ok() {
+            sent = socket.send_to(packet, group).await;
+        }
+    }
+    if !adapters.is_empty() {
+        let _ = options.set_multicast_if_v4(&Ipv4Addr::UNSPECIFIED);
+    }
+    sent
+}
+
+/// Joins the mDNS group on the system's own route and on each home adapter: an error when none took it.
+pub fn join_group(socket: &UdpSocket) -> std::io::Result<()> {
+    let mut joined = socket.join_multicast_v4(MDNS_GROUP, Ipv4Addr::UNSPECIFIED);
+    for adapter in home_adapters() {
+        // The route's own adapter is joined already: that refusal says nothing.
+        if socket.join_multicast_v4(MDNS_GROUP, adapter).is_ok() {
+            joined = Ok(());
+        }
+    }
+    joined
+}
+
+/// A question to an address or to the group.
+async fn send(socket: &UdpSocket, packet: &[u8], target: &SocketAddr) -> std::io::Result<usize> {
+    if target.ip().is_multicast() {
+        send_to_group(socket, packet).await
+    } else {
+        socket.send_to(packet, target).await
     }
 }
 
@@ -388,7 +443,7 @@ async fn ask_for(service: &'static str, to: &[SocketAddr], shared: bool, window:
     match UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await {
         Ok(unicast) => {
             for target in to {
-                let sent = unicast.send_to(&query, target).await;
+                let sent = send(&unicast, &query, target).await;
                 OFF_NETWORK.note(&sent);
                 if let Err(error) = sent {
                     let hint = kept_off_hint(&error);
@@ -404,10 +459,10 @@ async fn ask_for(service: &'static str, to: &[SocketAddr], shared: bool, window:
         match shared_socket() {
             Some(socket) => {
                 // No multicast here (a container's bridge): the unicast answers are all there is.
-                match socket.join_multicast_v4(MDNS_GROUP, Ipv4Addr::UNSPECIFIED) {
+                match join_group(&socket) {
                     Ok(()) => {
                         for target in to {
-                            OFF_NETWORK.note(&socket.send_to(&query, target).await);
+                            OFF_NETWORK.note(&send(&socket, &query, target).await);
                         }
                     }
                     Err(error) => {
@@ -613,6 +668,28 @@ mod tests {
         assert_eq!(off.note(&Ok(48usize)), Some(false));
         assert!(!off.now());
         assert_eq!(off.note(&Ok(48usize)), None);
+    }
+
+    /// The owner's Mac on 28.12: with a VPN on, the system's route for the group is the tunnel's, and the question never
+    /// reached the home. Here the loopback stands for the home adapter: one listening only there hears the question
+    /// sent by it, and not the one the system's route took.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_question_goes_out_by_the_home_adapter_whatever_the_systems_route_is() {
+        let group = Ipv4Addr::new(239, 255, 77, 7);
+        let home = Ipv4Addr::LOCALHOST;
+        let listener = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.unwrap();
+        listener.join_multicast_v4(group, home).unwrap();
+        let to = SocketAddrV4::new(group, listener.local_addr().unwrap().port());
+        let asker = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.unwrap();
+        let mut buffer = [0u8; 16];
+        let _ = send_by(&asker, b"route", to, &[]).await;
+        send_by(&asker, b"home", to, &[home]).await.unwrap();
+        let (size, _) = tokio::time::timeout(Duration::from_secs(2), listener.recv_from(&mut buffer))
+            .await
+            .expect("the home adapter carries it")
+            .unwrap();
+        assert_eq!(&buffer[..size], b"home");
     }
 
     #[test]

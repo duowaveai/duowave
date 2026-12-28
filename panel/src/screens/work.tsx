@@ -302,7 +302,7 @@ function useRunActs(work: WorkView, row: TaskRow | undefined, onChanged: () => v
     const buttons = (
         <>
             {row && <HaltButtons row={row} acts={acts} size={18} />}
-            {!row && goes(work) && system?.can.stop !== false && <IconButton label={t.stop} icon={KStop} kind="plain" size={18} disabled={busy} onClick={() => void stop()} />}
+            {!row && (goes(work) || work.group === 'asking') && system?.can.stop !== false && <IconButton label={t.stop} icon={KStop} kind="plain" size={18} disabled={busy} onClick={() => void stop()} />}
             {sessionGoesOn && (
                 <button type="button" class="k-tk-go is-seen" aria-expanded={open === 'note'} disabled={busy} onClick={() => setOpen(open === 'note' ? null : 'note')}>
                     {t.goOn}

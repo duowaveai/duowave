@@ -277,6 +277,9 @@ const words: PartialTranslation<typeof ru> = {
         dictationKey: 'Dikte tuşu',
         say: 'Konuş',
         empty: '“Yarın hava nasıl?” diye sorun. Ne duyduğum ve ne cevap verdiğim burada görünür.',
+        // On a speaker nothing is pressed here: the words go to it aloud.
+        speakerSay: (wake: string) => `Hoparlöre söyleyin: “${wake}, yarın hava nasıl?”`,
+        speakerEmpty: 'Hoparlörün ne duyduğu ve ne cevap verdiğim burada görünür.',
         dictation: 'Dikte',
         dictationSub: 'Basılı tutun ve konuşun. Metin imlecin olduğu yere gelir.',
         dictationNear: 'Basılı tutun ve konuşun. Erişilebilirlik izni yokken metin panoda kalır.',

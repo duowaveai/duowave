@@ -121,32 +121,6 @@
 .onb .proto { margin-top: 4px; padding: 10px 12px; border: 1px dashed var(--dash); border-radius: 12px; display: flex; flex-direction: column; gap: 6px; }
 .onb .ear { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: var(--radius-pill); background: var(--card); border: 1px solid var(--line); font-size: 13px; line-height: 18px; color: var(--sub); }
 .onb .ear .bar { width: 120px; }
-.onb .map { display: block; width: 100%; height: auto; }
-.onb .zone-home { fill: color-mix(in srgb, var(--own) 6%, transparent); stroke: color-mix(in srgb, var(--own) 50%, transparent); stroke-width: 1px; }
-.onb .zone-cloud { fill: color-mix(in srgb, var(--out) 6%, transparent); stroke: color-mix(in srgb, var(--out) 50%, transparent); stroke-width: 1px; stroke-dasharray: 4 4; }
-.onb .zt { fill: var(--text); font: 600 11px var(--font-ui); }
-.onb .zs { fill: var(--sub); font: 400 10px var(--font-ui); }
-.onb .nd { fill: var(--paper); stroke: var(--line); stroke-width: 1px; }
-.onb .nd-own { stroke: var(--own); stroke-width: 1.5px; }
-.onb .nd-out { stroke: var(--out); stroke-width: 1.5px; }
-.onb .nd-dim { fill: none; stroke: var(--dash); stroke-width: 1px; stroke-dasharray: 4 4; }
-.onb .nt { fill: var(--text); font: 500 12px var(--font-ui); }
-.onb .nt-dim { fill: var(--mute); font: 500 12px var(--font-ui); }
-.onb .ns { fill: var(--sub); font: 400 10.5px var(--font-ui); }
-.onb .ns-dim { fill: var(--mute); font: 400 10.5px var(--font-ui); }
-.onb .ln-own { stroke: var(--own); stroke-width: 2px; fill: none; }
-.onb .ln-net { stroke: var(--out); stroke-width: 2px; stroke-dasharray: 5 5; fill: none; }
-.onb .pk { fill: var(--own); }
-.onb .pk-out { fill: var(--out); }
-.onb .badge-ring { fill: var(--paper); stroke: var(--line); stroke-width: 1px; }
-.onb .pk-sc { animation: onb-pk-sc 2.6s ease-in-out infinite; }
-.onb .pk-sm { animation: onb-pk-sm 2.6s ease-in-out infinite .6s; }
-.onb .pk-ss { animation: onb-pk-ss 2.6s ease-in-out infinite 1.2s; }
-.onb .pk-cm { animation: onb-pk-cm 2.6s ease-in-out infinite; }
-@keyframes onb-pk-sc { 0%, 100% { transform: translate(0, -40px); } 50% { transform: translate(0, 40px); } }
-@keyframes onb-pk-sm { 0%, 100% { transform: translate(-84px, 0); } 50% { transform: translate(84px, 0); } }
-@keyframes onb-pk-ss { 0%, 100% { transform: translate(-84px, -40px); } 50% { transform: translate(84px, 40px); } }
-@keyframes onb-pk-cm { 0%, 100% { transform: translate(-84px, 40px); } 50% { transform: translate(84px, -40px); } }
 .onb .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--sub); font-size: 12px; line-height: 18px; }
 .onb .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .onb .lg-own { width: 16px; height: 2px; background: var(--own); }

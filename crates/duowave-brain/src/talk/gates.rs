@@ -289,7 +289,7 @@ fn question_kind_pauses(work: &Work) -> bool {
 }
 
 /// The id of the asking a question's sheet stands for.
-fn ask_of(question: &Question) -> Option<&str> {
+pub(super) fn ask_of(question: &Question) -> Option<&str> {
     question.sheet.as_ref()?.get("ask")?.as_str()
 }
 

@@ -56,6 +56,7 @@ const words: PartialTranslation<typeof ru> = {
     pause: 'Duraklat',
     resume: 'Devam et',
     stop: 'Durdur',
+    cancel: 'İptal et',
     again: 'Yeniden dene',
     check: 'Tamamlandı olarak işaretle',
     uncheck: 'Kontrole geri al',

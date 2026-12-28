@@ -277,6 +277,9 @@ const words: PartialTranslation<typeof ru> = {
         dictationKey: 'Key ng dictation',
         say: 'Magsalita',
         empty: 'Itanong: “Kumusta ang panahon bukas?” Lalabas dito ang narinig ko at ang isinagot ko.',
+        // On a speaker nothing is pressed here: the words go to it aloud.
+        speakerSay: (wake: string) => `Sabihin sa Speaker: “${wake}, kumusta ang panahon bukas?”`,
+        speakerEmpty: 'Lalabas dito ang narinig ng Speaker at ang isinagot ko.',
         dictation: 'Dictation',
         dictationSub: 'I-hold at magsalita. Lalabas ang text kung nasaan ang cursor.',
         dictationNear: 'I-hold at magsalita. Mananatili sa clipboard ang text habang hindi pa pinapayagan ang Accessibility.',

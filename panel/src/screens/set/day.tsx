@@ -88,7 +88,7 @@ export function useDay() {
 
 export type Day = ReturnType<typeof useDay>;
 
-/** In sight on «ДиВи»: the day's picture with the quiet hours, «Не беспокоить» and the hours as fields. */
+/** In sight on «ДиВи»: the day's picture with the quiet hours, the hours as fields and «Не беспокоить», a row each. */
 export function DayPart({ day }: { day: Day }) {
     const t = tr.time;
     const { quiet, on, dnd, sleep, busy, home, save, setHours } = day;
@@ -116,28 +116,27 @@ export function DayPart({ day }: { day: Day }) {
                 onDone={setHours}
             />
             <Section group label={t.quiet}>
+                <Row
+                    title={t.quiet}
+                    sub={on ? undefined : t.quietOff}
+                    end={
+                        <>
+                            {on && (
+                                <span class="k-time-span">
+                                    <TimeField label={t.fromLabel} value={clockOf(quiet.from)} disabled={busy || !mayEdit} onChange={(time) => setHours({ ...quiet, from: minuteOf(time) ?? quiet.from })} />
+                                    {t.until}
+                                    <TimeField label={t.toLabel} value={clockOf(quiet.to)} disabled={busy || !mayEdit} onChange={(time) => setHours({ ...quiet, to: minuteOf(time) ?? quiet.to })} />
+                                </span>
+                            )}
+                            <Toggle checked={on} label={t.quiet} disabled={busy || !mayEdit} onChange={(next) => save(() => api.setQuietHours(next ? day.last : { from: 0, to: 0 }))} />
+                        </>
+                    }
+                />
                 {dnd !== undefined && (
                     <Row
                         title={t.dnd}
                         sub={dnd ? t.dndOn(new Date(dnd).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', timeZone: home })) : t.dndOff}
                         end={<Toggle checked={!!dnd} label={t.dnd} disabled={busy || !mayEdit} onChange={(next) => save(() => api.setDoNotDisturb(next))} />}
-                    />
-                )}
-                <Row
-                    title={t.quiet}
-                    sub={on ? t.quietAbout : t.quietOff}
-                    end={<Toggle checked={on} label={t.quiet} disabled={busy || !mayEdit} onChange={(next) => save(() => api.setQuietHours(next ? day.last : { from: 0, to: 0 }))} />}
-                />
-                {on && (
-                    <Row
-                        title={t.when}
-                        end={
-                            <span class="k-time-span">
-                                <TimeField label={t.fromLabel} value={clockOf(quiet.from)} disabled={busy || !mayEdit} onChange={(time) => setHours({ ...quiet, from: minuteOf(time) ?? quiet.from })} />
-                                {t.until}
-                                <TimeField label={t.toLabel} value={clockOf(quiet.to)} disabled={busy || !mayEdit} onChange={(time) => setHours({ ...quiet, to: minuteOf(time) ?? quiet.to })} />
-                            </span>
-                        }
                     />
                 )}
             </Section>

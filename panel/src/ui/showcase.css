@@ -165,9 +165,12 @@
 .sc-bar { display: block; height: 8px; border-radius: 4px; background: var(--track); }
 .sc-bar.is-big { height: 20px; border-radius: 6px; }
 
-.sc-dots { display: none; gap: 6px; justify-content: center; }
-.sc-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--glass-border); }
-.sc-dots i.is-on { background: var(--text); }
+.sc-dots { display: none; justify-content: center; }
+.sc-dots button { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.sc-dots button::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: color-mix(in srgb, var(--text) 28%, transparent); transition: background 0.16s ease; }
+.sc-dots button:hover::before { background: var(--sub); }
+.sc-dots button.is-on::before { background: var(--text); }
+.sc-dots button:focus-visible { outline: 2px solid var(--bar-agent); outline-offset: -3px; }
 
 @keyframes sc-land {
     from { opacity: 0; transform: translateY(8px) scale(0.98); }
@@ -194,3 +197,38 @@
     .sc-card.is-wide { flex-grow: 0; }
     .sc-dots { display: flex; }
 }
+
+/* In a cell of the desk (352 points, the phone's width alike): one card at a time takes the whole widget, without a frame
+   of its own, and the dots turn the cards. Nothing of the next card shows at the edge and nothing is cut: a card with
+   more to fill in (a key of an unknown service) scrolls inside itself. */
+.sc.is-boxed { flex: 1 1 auto; min-height: 0; height: 100%; gap: 6px; }
+.sc.is-boxed .sc-head { min-height: 24px; }
+.sc.is-boxed .sc-hide { height: 24px; margin-right: -10px; font-size: 12px; }
+.sc.is-boxed .sc-not-ready { flex: none; padding: 0; background: none; box-shadow: none; }
+.sc.is-boxed .sc-not-ready > :not(:first-child) { display: none; }
+.sc.is-boxed .sc-row { flex: 1 1 0; min-height: 0; gap: 24px; padding: 0; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.sc.is-boxed .sc-row::-webkit-scrollbar { display: none; }
+.sc.is-boxed .sc-card {
+    flex: 0 0 100%;
+    box-sizing: border-box;
+    gap: 8px;
+    padding: 2px 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    overflow-y: auto;
+    scrollbar-width: none;
+    scroll-snap-align: start;
+    animation: none;
+}
+.sc.is-boxed .sc-card::-webkit-scrollbar { display: none; }
+.sc.is-boxed .sc-card > * { flex-shrink: 0; }
+.sc.is-boxed .sc-card-h { font-size: 15px; line-height: 20px; color: var(--text); }
+.sc.is-boxed .sc-art:not(.is-list) { height: 104px; }
+.sc.is-boxed .sc-card > .sc-who { font-size: 12px; line-height: 16px; }
+.sc.is-boxed .sc-dots { display: flex; height: 20px; }
+.sc.is-boxed .sc-dots button { height: 20px; }
+.sc-pick.k-select { height: 36px; font-size: 13px; background-color: var(--glass-bg); background-position: calc(100% - 20px) 15px, calc(100% - 15px) 15px; }

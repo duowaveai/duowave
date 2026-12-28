@@ -411,6 +411,20 @@ fn computer_model() -> Option<String> {
     }
 }
 
+/// A computer's name nobody gave (`default_name`), as another gateway said it in its own language, in the reader's:
+/// «MacBook Pro computer» stood in a Russian home (finding 68 of the hand checks of 28.12). Any other name as it is.
+pub fn name_for_reader(name: &str) -> String {
+    let known = |model: &str| {
+        ["Mac", "iMac", "Windows", "Linux"].iter().any(|start| model.starts_with(start)) && model.chars().count() <= 14
+    };
+    let model = crate::locale::PRODUCT.iter().find_map(|code| {
+        let said = crate::locale::in_language(code, || crate::tr!(services::model_computer, model = "\u{0}"));
+        let (before, after) = said.split_once('\u{0}')?;
+        name.strip_prefix(before)?.strip_suffix(after).filter(|model| known(model))
+    });
+    model.map_or_else(|| name.to_string(), |model| crate::tr!(services::model_computer, model = model))
+}
+
 /// The Mac's family as Apple names it — «MacBook Pro», «Mac mini», «iMac» —, so that two Macs of one home are not both
 /// «Компьютер Mac» (step 11 check, finding 5). Asked once: the product's name in the device tree on Apple silicon
 /// («MacBook Pro (14-inch, Nov 2024)»), else the model's identifier of an Intel Mac («Macmini8,1»). Nothing personal:
@@ -697,6 +711,17 @@ mod tests {
         assert_eq!(product_name(" Default string "), None);
         assert_eq!(product_name("  \n"), None);
         assert_eq!(product_name(&"Ж".repeat(NAME_MAX + 1)), None, "too long to be a name");
+    }
+
+    #[test]
+    fn a_computers_own_name_is_said_in_the_readers_language_and_a_given_one_is_not_touched() {
+        let read = |language: &str, name: &str| crate::locale::in_language(language, || name_for_reader(name));
+        assert_eq!(read("ru", "MacBook Pro computer"), "Компьютер MacBook Pro");
+        assert_eq!(read("en", "Компьютер Mac"), "Mac computer");
+        assert_eq!(read("ru", "Компьютер Windows"), "Компьютер Windows");
+        for given in ["Кабинет", "My computer", "Компьютер бабушки", "computer"] {
+            assert_eq!(read("en", given), given, "a person's own name");
+        }
     }
 
     /// Two Macs of one home were both «Компьютер Mac» (step 11 check, finding 5): the family tells them apart — from

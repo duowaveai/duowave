@@ -134,6 +134,8 @@ html[data-material='glass'] :is(.widget:not(.widget-painted), .sc-card) {
     backdrop-filter: var(--glass-card);
     -webkit-backdrop-filter: var(--glass-card);
 }
+/* In a cell a card is the widget itself (showcase.css): no second glass over it. */
+html[data-material='glass'] .sc.is-boxed .sc-card { background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
 /* The showcase's answer bubble stood on the widget's opaque grey: on glass, a step off the glass, as the chat's. */
 html[data-material='glass'] .sc-bub.is-ai { background: var(--k-chat-in); }
 

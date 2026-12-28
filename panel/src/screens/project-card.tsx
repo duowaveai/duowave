@@ -269,7 +269,7 @@ export function WorkPanel({
                 </button>
                 {open && row.more > 0 && <span class="k-board-more-tag">{t.more(row.more)}</span>}
                 {open && main}
-                {can.stop && going && card.work && (
+                {can.stop && (going || asking) && card.work && (
                     <button type="button" class="k-chat-round" aria-label={t.stop} title={t.stop} disabled={busy === 'stop'} onClick={stop}>
                         <KStop size={14} />
                     </button>

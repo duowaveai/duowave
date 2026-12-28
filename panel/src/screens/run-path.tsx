@@ -16,7 +16,7 @@ import { usePoll } from '../poll';
 import { ShownThings } from '../results/shown';
 import { tookFor } from '../shell/spans';
 import { onPathMove } from '../voice/works';
-import { GoButton, HaltButtons, useTaskActs } from './task-row';
+import { GoButton, HaltButtons, haltsOf, useTaskActs } from './task-row';
 import '../kit/areas/run-path.css';
 
 /** Two reads of a path are this far apart at least: a run that acts speaks often. */
@@ -151,7 +151,7 @@ function Acts({ row }: { row: TaskRow }) {
                     {acts.problem}
                 </b>
             )}
-            {row.state === 'going' && <HaltButtons row={row} acts={acts} size={15} />}
+            {haltsOf(row) && <HaltButtons row={row} acts={acts} size={15} />}
             <GoButton row={row} acts={acts} seen />
         </span>
     );

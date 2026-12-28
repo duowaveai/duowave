@@ -42,7 +42,8 @@ crate::route_needs!(
     Arc<crate::connectors::settings::ConnectorSettings>,
     Option<Arc<crate::plugins::history::History>>,
     Arc<crate::speech::VoiceService>,
-    Arc<crate::helpers::Helpers>
+    Arc<crate::helpers::Helpers>,
+    Arc<crate::settings::SettingsService>
 );
 
 /// The pair's door's words (the station's old panel, a 0.11 computer): «Модель» off while «Мозг» on the station answers
@@ -314,6 +315,7 @@ mod routes {
         Uses(home_server): Uses<Arc<HomeServerService>>,
         Uses(brain): Uses<Arc<BrainService>>,
         Uses(helpers): Uses<Arc<crate::helpers::Helpers>>,
+        Uses(settings): Uses<Arc<crate::settings::SettingsService>>,
         caller: Caller,
         Body(body): Body<Value>,
     ) -> ApiResult<HomeServerStatus> {
@@ -341,6 +343,9 @@ mod routes {
             caller.actor(),
         )?;
         if helpers.entry(&target).is_some_and(|entry| entry.enabled) {
+            if body.get("key").and_then(Value::as_str).is_some_and(|key| !key.is_empty()) {
+                crate::helpers::home_voice::computer_joined(&settings);
+            }
             let _ = helpers.check(&target).await;
         }
         Ok(ok(home_server.status()))

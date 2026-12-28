@@ -56,6 +56,7 @@ const words: PartialTranslation<typeof ru> = {
     pause: 'বিরতি দিন',
     resume: 'চালু করুন',
     stop: 'থামান',
+    cancel: 'বাতিল করুন',
     again: 'আবার চেষ্টা করুন',
     check: 'সম্পন্ন হিসেবে চিহ্নিত করুন',
     uncheck: 'আবার যাচাইয়ে রাখুন',

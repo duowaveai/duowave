@@ -1537,28 +1537,30 @@ impl TalkLayer {
     /// goes, a hand-over while it does not go, a system's own question while it waits (the hand check of 11.12, finding
     /// 24 and the hub's leftover of finding 9: a hand-over on a failed work was left out).
     pub fn waiting(&self) -> Vec<Work> {
+        self.works.all(None, None).into_iter().filter(TalkLayer::waits_for_person).collect()
+    }
+
+    /// Whether a work waits for the person's answer now («Ждёт вас»), going, held or ended.
+    pub fn waits_for_person(work: &Work) -> bool {
         use super::asked::Kind;
-        let asks = |work: &Work| {
-            let question = work.question.as_ref().filter(|question| question.waits());
-            // A gate put off (docs/plans/projects-board.md, §4) waits for the person while its work is paused; the gate
-            // `publish` of an ended folder work waits too (§5).
-            if work.state.paused() && question.is_some_and(super::works::Question::kept) {
-                return true;
-            }
-            if TalkLayer::asks_publish(work) {
-                return true;
-            }
-            let Some((question, kind)) = question.and_then(|question| Some((question, question.kind?))) else {
-                return false;
-            };
-            if !kind.answers(work.face).taken_by(work) {
-                return false;
-            }
-            // A question of rights and «Делаю?» of a plan are answered in their time, the asker's own (`gates.rs`, «The
-            // wait»): after it, the asker asks in a place of its own or went on without the person.
-            !matches!(kind, Kind::Permission | Kind::Plan) || question.until == 0 || question.until > now_ms()
+        let question = work.question.as_ref().filter(|question| question.waits());
+        // A gate put off (docs/plans/projects-board.md, §4) waits for the person while its work is paused; the gate
+        // `publish` of an ended folder work waits too (§5).
+        if work.state.paused() && question.is_some_and(super::works::Question::kept) {
+            return true;
+        }
+        if TalkLayer::asks_publish(work) {
+            return true;
+        }
+        let Some((question, kind)) = question.and_then(|question| Some((question, question.kind?))) else {
+            return false;
         };
-        self.works.all(None, None).into_iter().filter(asks).collect()
+        if !kind.answers(work.face).taken_by(work) {
+            return false;
+        }
+        // A question of rights and «Делаю?» of a plan are answered in their time, the asker's own (`gates.rs`, «The
+        // wait»): after it, the asker asks in a place of its own or went on without the person.
+        !matches!(kind, Kind::Permission | Kind::Plan) || question.until == 0 || question.until > now_ms()
     }
 
     /// After a device's talk: the question of its work that ended silent, asked once more — once ever. Its words, and

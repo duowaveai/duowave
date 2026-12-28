@@ -15,9 +15,9 @@ import { available, here, useAvailability, whyNot, type FeatureId } from '../ava
 import { IconCheck, IconPlus } from '../icons';
 import { locale, tr } from '../i18n';
 import { deviceTitle } from '../home-devices';
-import { ChoiceGroup, ChoiceRow, ControlRow, Done, KSpeakerPill } from '../kit/areas/set-home';
+import { ControlRow, Done, KSpeakerPill } from '../kit/areas/set-home';
 import { KCheck } from '../kit/icons';
-import { Button, Card, CardActions, CardHead, Chip, ChipButton, Chips, DangerRow, Field, Input, Note, Row, Section, Segments, Tile, Toggle } from '../kit/parts';
+import { Banner, Button, Chip, ChipButton, Chips, DangerRow, Field, Input, Note, Row, Section, Segments, Tile, Toggle } from '../kit/parts';
 import { Reach, dotClass, isReachable, reachOf } from '../presence';
 import { StationDrawing, colorInfo, drawingOf } from '../stations';
 import { timeAgo } from '../time';
@@ -300,40 +300,49 @@ export function StationModeRow({ page = false }: { page?: boolean } = {}) {
         const giveUp = setTimeout(() => setReconnecting(false), 20_000);
         return () => clearTimeout(giveUp);
     }, [reconnecting]);
-    const line = busy ? t.switching : reconnecting ? t.reconnecting : [note, !mayPick ? t.adminSwitches.trim() : '', !available('mode.own') && !auto ? (whyNot('mode.own') ?? '') : ''].filter(Boolean).join(' ');
+    // Why «Ваш ИИ» is not here, said once: in the line all the time, and pressing it makes that line stand out.
+    const noOwn = !available('mode.own') && !auto ? whyNot('mode.own') : undefined;
+    const saidInLine = !!unavailable && unavailable === noOwn;
+    const line = busy ? t.switching : reconnecting ? t.reconnecting : [note, !mayPick ? t.adminSwitches.trim() : '', !page ? (noOwn ?? '') : ''].filter(Boolean).join(' ');
+    const chosen = mode ?? 'gateway';
+    const segments = (
+        <Segments<PanelMode>
+            role="group"
+            size={page ? 'sm' : undefined}
+            label={t.modeGroup}
+            value={chosen}
+            items={MODES.map((option) => ({ id: option.value, label: modeWord(option.value), disabled: !mayPick || busy }))}
+            onChange={(next) => void pick(next)}
+        />
+    );
     return (
         <>
             {page ? (
-                <Section title={tr.setPages.divi.whoAnswers}>
-                    <ChoiceGroup label={tr.setPages.divi.whoAnswers}>
-                        {MODES.map(({ value }) => (
-                            <ChoiceRow
-                                key={value}
-                                checked={(mode ?? 'gateway') === value}
-                                disabled={!mayPick || busy}
-                                title={modeWord(value)}
-                                sub={{ relay: tr.setPages.divi.relaySub, gateway: tr.setPages.divi.gatewaySub(face), own: tr.setPages.divi.ownSub(face) }[value]}
-                                onPick={() => value !== mode && void pick(value)}
-                            />
-                        ))}
-                    </ChoiceGroup>
-                    {line && <p class="k-sub">{line}</p>}
+                <Section label={tr.setPages.divi.whoAnswers} group>
+                    <div class="k-set-char-who">
+                        <div class="k-set-char-who-line">
+                            <span class="k-row-t">{tr.setPages.divi.whoAnswers}</span>
+                            {segments}
+                        </div>
+                        <p class="k-row-s" aria-live="polite">
+                            {line || { relay: tr.setPages.divi.relaySub, gateway: tr.setPages.divi.gatewaySub(face), own: tr.setPages.divi.ownSub(face) }[chosen]}
+                        </p>
+                        {noOwn && (
+                            <p class={`k-row-s${saidInLine ? ' is-asked' : ''}`} role={saidInLine ? 'status' : undefined}>
+                                <b>{modeWord('own')}.</b> {noOwn}
+                            </p>
+                        )}
+                    </div>
                 </Section>
             ) : (
                 <ControlRow title={tr.setHome.whoAnswers} sub={line || undefined}>
-                    <Segments<PanelMode>
-                        role="group"
-                        label={t.modeGroup}
-                        value={mode ?? 'gateway'}
-                        items={MODES.map((option) => ({ id: option.value, label: modeWord(option.value), disabled: !mayPick || busy }))}
-                        onChange={(next) => void pick(next)}
-                    />
+                    {segments}
                 </ControlRow>
             )}
             {!page && mode === 'gateway' && yandexEar !== undefined && (
                 <Row title={t.yandexEar} sub={t.yandexEarNote} end={<Toggle checked={yandexEar} label={t.yandexEar} disabled={!mayPick || earBusy} onChange={(on) => void switchEar(on)} />} />
             )}
-            {(auto && mode === auto.to) || unavailable || warn || error ? (
+            {(auto && mode === auto.to) || (unavailable && !saidInLine) || warn || error ? (
                 <div class="k-set-home-block">
                     {auto && mode === auto.to && (
                         <Note>
@@ -355,7 +364,7 @@ export function StationModeRow({ page = false }: { page?: boolean } = {}) {
                             )}
                         </Note>
                     )}
-                    {unavailable && <Note>{unavailable}</Note>}
+                    {unavailable && !saidInLine && <Note>{unavailable}</Note>}
                     {warn && (
                         <Note tone="warn">
                             <p class="k-h3">{t.warnTitle}</p>
@@ -872,27 +881,18 @@ export function SetupBanner({ station, onOpen }: { station: Station; onOpen: () 
     const { Glyph } = drawing;
     const unknown = station.look && station.look.colorFrom === 'default' ? t.unknownBoth : t.unknownClock;
     return (
-        <Card label={pending ? t.newStation : t.setupLabel}>
-            <CardHead
-                title={
-                    <span class="k-set-home-head">
-                        <Tile>
-                            <Glyph color={drawing.color} size={22} />
-                        </Tile>
-                        {pending ? t.newStation : t.whichYours(drawing.title)}
-                    </span>
-                }
-                sub={pending ? (mayManage ? `${t.asksConnect}${station.lastAddress ? ` · ${station.lastAddress}` : ''}` : t.waitingAdmin) : t.gatewayCantSee(unknown)}
-                end={
-                    mayManage ? (
-                        <CardActions>
-                            <Button kind="dark" onClick={onOpen}>
-                                {pending ? t.look : t.setUp}
-                            </Button>
-                        </CardActions>
-                    ) : undefined
-                }
-            />
-        </Card>
+        <Banner
+            label={pending ? t.newStation : t.setupLabel}
+            icon={<Glyph color={drawing.color} size={22} />}
+            title={pending ? t.newStation : t.whichYours(drawing.title)}
+            text={pending ? (mayManage ? `${t.asksConnect}${station.lastAddress ? ` · ${station.lastAddress}` : ''}` : t.waitingAdmin) : t.gatewayCantSee(unknown)}
+            actions={
+                mayManage ? (
+                    <Button kind="dark" size="sm" onClick={onOpen}>
+                        {pending ? t.look : t.setUp}
+                    </Button>
+                ) : undefined
+            }
+        />
     );
 }

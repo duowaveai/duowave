@@ -1538,6 +1538,7 @@ pub const HOME_NETWORKS: SettingDefinition<Vec<String>> = SettingDefinition {
 /// the Турбо, the centre switches its «Голос» to the computer's by itself — unless the owner chose a voice by hand
 /// after. `{"character": <id>, "armed": "1"|"0"}`: armed when the home's character changes to one with a package;
 /// disarmed by the switch or by the owner's own choice (src/models/home_voice.rs).
+/// `joined` — a computer joined a hub where nobody chose a voice: the hub takes its voice once it is ready there.
 pub const HOME_VOICE_FOLLOW: SettingDefinition<BTreeMap<String, String>> = SettingDefinition {
     key: "home_voice_follow",
     scope: SettingScope::Global,

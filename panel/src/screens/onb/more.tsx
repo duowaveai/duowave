@@ -229,9 +229,12 @@ export function MoreCards({ branch, machine }: { branch: Branch; machine: Machin
     // The speaker, shown by the language as today (H5): a card in Russian, a quiet line in the others.
     const speakerCard = lang === 'ru';
     const cards = [
-        <MoreCard key="phone" art={<KindArt kind="phone" />} title={c.phone} line={c.phoneSub} done={phoneDone}>
-            <OpenAction label={c.phoneOpen} done={phoneDone} doneText={c.connected} onOpen={open('phone')} />
-        </MoreCard>,
+        // A hub on a speaker takes no phones yet (docs/plans/self-host-later.md, «A station hub with phones»).
+        branch !== 'speaker' && (
+            <MoreCard key="phone" art={<KindArt kind="phone" />} title={c.phone} line={c.phoneSub} done={phoneDone}>
+                <OpenAction label={c.phoneOpen} done={phoneDone} doneText={c.connected} onOpen={open('phone')} />
+            </MoreCard>
+        ),
         speakerCard && branch !== 'speaker' && (
             <MoreCard key="speaker" art={<KindArt kind="station" />} title={c.speaker} line={c.speakerSub} done={speakerDone}>
                 <OpenAction label={c.speakerOpen} done={speakerDone} doneText={c.connected} onOpen={open('speaker')} />

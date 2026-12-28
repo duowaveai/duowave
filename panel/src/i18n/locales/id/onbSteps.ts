@@ -277,6 +277,9 @@ const words: PartialTranslation<typeof ru> = {
         dictationKey: 'Tombol dikte',
         say: 'Bicara',
         empty: 'Tanyakan: “Bagaimana cuaca besok?” Yang saya dengar dan jawaban saya muncul di sini.',
+        // On a speaker nothing is pressed here: the words go to it aloud.
+        speakerSay: (wake: string) => `Katakan ke speaker: “${wake}, bagaimana cuaca besok?”`,
+        speakerEmpty: 'Yang didengar speaker dan jawaban saya muncul di sini.',
         dictation: 'Dikte',
         dictationSub: 'Tahan dan bicaralah. Teks masuk ke posisi kursor.',
         dictationNear: 'Tahan dan bicaralah. Teks tetap di clipboard selama Aksesibilitas belum diizinkan.',

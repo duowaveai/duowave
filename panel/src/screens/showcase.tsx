@@ -19,7 +19,8 @@ import { recalled, remember, useRecalled } from '../shell/memory';
 import { appPageOf } from '../shell/sections';
 import { useSlot } from '../shell/slot';
 import { deskActions, useDeskLayout } from '../shell/widgets';
-import { useWidgetEmpty } from '../ui/widget';
+import { Select } from '../kit/parts';
+import { useWidgetEmpty, useWidgetSize } from '../ui/widget';
 import { onComputer } from '../voice-input';
 import { useDeskDrafts } from '../voice/drafts';
 import { answerTo } from '../voice/speak';
@@ -100,6 +101,9 @@ export function ShowcaseWidget() {
     const [installing, setInstalling] = useState(installProgress);
     useEffect(() => onInstallProgress(() => setInstalling(installProgress())), []);
     const [at, setAt] = useState(0);
+    const row = useRef<HTMLDivElement>(null);
+    /** In a cell of the desk one card shows at a time, whole; outside a cell the three stand side by side. */
+    const boxed = useWidgetSize() !== null;
     /** Что вписано в поле кода приглашения у DuoWave (замечание 19 после 0.18.2). */
     const [inviteDraft, setInviteDraft] = useState('');
     // Приложения пульта приходят позже стола: перерисоваться, когда змейка появится или уйдёт.
@@ -267,7 +271,7 @@ export function ShowcaseWidget() {
     /** Кого подключили на витрине — как его зовут сейчас (провайдера могли переименовать или сменить). */
     const connectedTitle = memo.title ? (providerTitle() ?? memo.title) : null;
     const head =
-        phase === 'brain' ? (computer ? t.headComputer : t.headStation) : phase === 'switch' ? t.headSwitch : done ? t.headDone(done, cards.length) : t.headTry;
+        boxed && !done ? t.headTry : phase === 'brain' ? (computer ? t.headComputer : t.headStation) : phase === 'switch' ? t.headSwitch : done ? t.headDone(done, cards.length) : t.headTry;
 
     const pathTitle: Record<Path, [string, string]> = {
         duowave: [t.pathDw, t.pathDwNote],
@@ -425,15 +429,31 @@ export function ShowcaseWidget() {
         phase === 'brain' ? (
             <section class="sc-card is-wide" aria-label={computer ? t.stepComputer : t.stepStation}>
                 <span class="sc-card-h is-strong">{computer ? t.stepComputer : t.stepStation}</span>
-                <div class="sc-art is-list" role="radiogroup" aria-label={t.pathsLabel}>
-                    {brain.paths.map((path) => (
-                        <label key={path} class={`sc-opt${brain.path === path ? ' is-on' : ''}`}>
-                            <input type="radio" name="sc-brain" checked={brain.path === path} disabled={!mayChoose} onChange={() => brain.choosePath(path)} />
-                            <span class="sc-opt-title">{pathTitle[path][0]}</span>
-                            <span class="sc-opt-note">{pathTitle[path][1]}</span>
-                        </label>
-                    ))}
-                </div>
+                {boxed ? (
+                    <Select
+                        class="sc-pick"
+                        aria-label={t.pathsLabel}
+                        value={brain.path}
+                        disabled={!mayChoose}
+                        onChange={(e) => brain.choosePath((e.currentTarget as HTMLSelectElement).value as Path)}
+                    >
+                        {brain.paths.map((path) => (
+                            <option key={path} value={path}>
+                                {pathTitle[path].join(' · ')}
+                            </option>
+                        ))}
+                    </Select>
+                ) : (
+                    <div class="sc-art is-list" role="radiogroup" aria-label={t.pathsLabel}>
+                        {brain.paths.map((path) => (
+                            <label key={path} class={`sc-opt${brain.path === path ? ' is-on' : ''}`}>
+                                <input type="radio" name="sc-brain" checked={brain.path === path} disabled={!mayChoose} onChange={() => brain.choosePath(path)} />
+                                <span class="sc-opt-title">{pathTitle[path][0]}</span>
+                                <span class="sc-opt-note">{pathTitle[path][1]}</span>
+                            </label>
+                        ))}
+                    </div>
+                )}
                 {brainActions}
                 {said && (
                     <p class="sc-problem" role="alert">
@@ -561,31 +581,44 @@ export function ShowcaseWidget() {
         </section>
     );
 
-    const count = playCard ? 3 : 2;
+    const firstName = phase === 'try' ? t.talk : phase === 'switch' ? t.switchTitle : computer ? t.stepComputer : t.stepStation;
+    const names = playCard ? [firstName, t.play, t.make] : [firstName, t.make];
+    /** The distance from one card to the next, their gap with it. */
+    const stepOf = (list: HTMLElement): number => {
+        const [one, two] = Array.from(list.children) as HTMLElement[];
+        return one && two ? two.offsetLeft - one.offsetLeft : 0;
+    };
+    const show = (index: number): void => {
+        const list = row.current;
+        if (!list) return;
+        const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        list.scrollTo({ left: index * stepOf(list), behavior: calm ? 'auto' : 'smooth' });
+    };
     return (
-        <section class="sc" aria-label={t.label}>
+        <section class={`sc${boxed ? ' is-boxed' : ''}`} aria-label={t.label}>
             <div class="sc-head">
                 <span class="sc-label">{head}</span>
-                <button type="button" class="sc-hide" onClick={hide}>
-                    {t.hide}
+                <button type="button" class="sc-hide" aria-label={t.hide} onClick={hide}>
+                    {boxed ? t.hideShort : t.hide}
                 </button>
             </div>
             {notes}
             <div
                 class="sc-row"
+                ref={row}
                 onScroll={(e) => {
-                    const row = e.currentTarget as HTMLDivElement;
-                    const step = (row.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0;
-                    if (step) setAt(Math.min(count - 1, Math.round(row.scrollLeft / (step + 12))));
+                    const list = e.currentTarget as HTMLDivElement;
+                    const step = stepOf(list);
+                    if (step) setAt(Math.min(names.length - 1, Math.round(list.scrollLeft / step)));
                 }}
             >
                 {first}
                 {playCard}
                 {makeCard}
             </div>
-            <div class="sc-dots" aria-hidden="true">
-                {Array.from({ length: count }, (_, index) => (
-                    <i key={index} class={index === at ? 'is-on' : undefined} />
+            <div class="sc-dots">
+                {names.map((title, index) => (
+                    <button key={title} type="button" class={index === at ? 'is-on' : undefined} aria-label={title} aria-current={index === at ? 'true' : undefined} title={title} onClick={() => show(index)} />
                 ))}
             </div>
             {failed}

@@ -17,6 +17,8 @@ import { needs } from '../../ui/permissions';
 import { Sheet } from '../../ui/sheet';
 import { readAppVoice } from '../../voice/app-voice';
 import { useDictation } from '../../voice/dictation';
+import { wakeNow } from '../setup-notes';
+import { useSetupTruth } from '../setup-truth';
 import { useVariants } from '../variants';
 import { DictationKeys, KeyPicker } from './key-picker';
 import { DictationCard, TalkKeyRows } from './key-rows';
@@ -146,15 +148,17 @@ export function FirstStep({ branch, perms }: { branch: Branch; perms: Permission
     const rows = here ? permRows(perms.view) : [];
     return (
         <Phrase
+            speaker={branch === 'speaker'}
             near={rows.some((row) => row.item === 'accessibility' && needs(row))}
             onPerms={rows.length > 0 ? () => setShown(true) : undefined}
         />
     );
 }
 
-function Phrase({ near, onPerms }: { near: boolean; onPerms?: () => void }) {
+function Phrase({ speaker, near, onPerms }: { speaker: boolean; near: boolean; onPerms?: () => void }) {
     const t = tr.onbComputer.hello;
     const p = tr.onbSteps.phrase;
+    const wake = wakeNow(useSetupTruth(), tr.onbTry.wake.station);
     const variants = useVariants();
     const [listening, setListening] = useState(micOn());
     const [advanced, setAdvanced] = useState(false);
@@ -165,7 +169,8 @@ function Phrase({ near, onPerms }: { near: boolean; onPerms?: () => void }) {
     const pending = pendingOf(trip, listening);
     // A new talk starts with empty lines: the last one's answer does not stay under «Слушаю…».
     const shown = pending === 'listen' ? null : trip;
-    useStepNav({ advanced: () => setAdvanced(true), onBack: onPerms ? () => (onPerms(), false) : undefined }, [!!onPerms]);
+    // On a speaker there is no key and no dictation, so nothing to set here; «Сказать» stays (the owner, 28.12).
+    useStepNav({ advanced: speaker ? undefined : () => setAdvanced(true), onBack: onPerms ? () => (onPerms(), false) : undefined }, [!!onPerms, speaker]);
     const view = variants.view;
     const allReady = !!view && view.hearing.state === 'ready' && view.thinking.state === 'ready' && view.voice.state === 'ready';
     const speak = trip ? stepOf(trip, 'speak') : undefined;
@@ -176,7 +181,7 @@ function Phrase({ near, onPerms }: { near: boolean; onPerms?: () => void }) {
                 <h1 id="of-title" class="h2">
                     {p.title}
                 </h1>
-                <TalkKeyRows />
+                {speaker ? <p class="k-lead">{p.speakerSay(wake)}</p> : <TalkKeyRows />}
                 <div class="of-say">
                     <Button kind={listening ? 'dark' : 'accent'} icon={<KMic />} wide aria-pressed={listening} onClick={() => toggleListening()} class={listening ? 'of-live' : undefined}>
                         {listening ? t.listening : p.say}
@@ -197,7 +202,7 @@ function Phrase({ near, onPerms }: { near: boolean; onPerms?: () => void }) {
                                 <TraceLine label={t.said} text={shown?.answer} step={shown ? speak : undefined} pending={pending === 'said' ? t.pendingSaid : undefined} />
                             </ul>
                         ) : (
-                            <p class="of-wait">{p.empty}</p>
+                            <p class="of-wait">{speaker ? p.speakerEmpty : p.empty}</p>
                         )}
                         {shown?.error && (
                             <p class="onb-problem of-problem" role="alert">
@@ -207,7 +212,7 @@ function Phrase({ near, onPerms }: { near: boolean; onPerms?: () => void }) {
                         {answered && <p class="of-note">{speak ? (allReady ? t.allGood : t.notReady) : t.textOnly}</p>}
                     </div>
                 </Card>
-                <DictationCard near={near} />
+                {!speaker && <DictationCard near={near} />}
             </section>
 
             <TryStep />

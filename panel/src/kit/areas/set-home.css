@@ -93,8 +93,11 @@
 }
 
 /* A code of six digits, a box each (board `SetAdd`), and the same code big in the line over every place. */
-.k-set-home-code { display: flex; flex-wrap: wrap; gap: 6px; }
+/* A code reads as one number: its six cells shrink before they part. */
+.k-set-home-code { display: flex; gap: 6px; max-width: 100%; }
 .k-set-home-code > span {
+    flex: 0 1 40px;
+    min-width: 0;
     width: 40px;
     height: 52px;
     border-radius: 10px;

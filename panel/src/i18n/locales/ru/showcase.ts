@@ -67,7 +67,7 @@ export default {
     talkSay: 'как дела?',
     play: 'Поиграйте',
     playBtn: 'Играть',
-    playNoteStation: 'работает и с Алисой — прямо здесь',
+    playNoteStation: 'работает и с Алисой, прямо здесь',
     playNoteComputer: 'работает и без ИИ',
     playGame: 'Змейка на экране',
     playMade: 'создано голосом',

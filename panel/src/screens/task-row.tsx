@@ -164,13 +164,16 @@ export function CheckStrip({ row }: { row: TaskRow }) {
     );
 }
 
-/** Pause and stop of a task that goes. */
+/** A task with a pause or a stop of its own: it goes, or it asks and the person may not need it any more. */
+export const haltsOf = (row: TaskRow): boolean => (row.state === 'going' && (row.can.pause || row.can.stop)) || (row.state === 'asking' && row.can.stop);
+
+/** Pause and stop of a task that goes; «Отменить» of one that waits for an answer. */
 export function HaltButtons({ row, acts, size = 16 }: { row: TaskRow; acts: TaskActsView; size?: number }) {
     const t = tr.tasks;
     return (
         <>
             {row.can.pause && <IconButton label={t.pause} icon={KPause} kind="plain" size={size} disabled={acts.busy !== null} onClick={() => acts.act('pause')} />}
-            {row.can.stop && <IconButton label={t.stop} icon={KStop} kind="plain" size={size} disabled={acts.busy !== null} onClick={() => acts.act('stop')} />}
+            {row.can.stop && <IconButton label={row.state === 'asking' ? t.cancel : t.stop} icon={KStop} kind="plain" size={size} disabled={acts.busy !== null} onClick={() => acts.act('stop')} />}
         </>
     );
 }
@@ -207,7 +210,7 @@ export function TaskLine({ row: read, now, current = false, plain = false, run =
     const acts = useTaskActs(row);
     const first = plain ? undefined : row.results[0];
     const large = row.fresh && !!first && hasLook(first);
-    const halts = row.state === 'going' && (row.can.pause || row.can.stop);
+    const halts = haltsOf(row);
     const go = !halts && (row.can.resume || row.can.again);
     return (
         <li class={`k-tk-row${current ? ' is-current' : ''}${halts ? ' has-halt' : ''}${go ? ' has-go' : ''}`} data-task={row.id}>
@@ -259,7 +262,7 @@ export function TaskInChat({ row: read, current, onOpen }: { row: TaskRow; curre
     const t = tr.tasks;
     const row = useLiveRow(read);
     const acts = useTaskActs(row);
-    const halts = row.state === 'going' && (row.can.pause || row.can.stop);
+    const halts = haltsOf(row);
     return (
         <div class={`k-tk-inchat${current ? ' is-current' : ''}${halts ? ' has-halt' : ''}`}>
             <CheckRing row={row} acts={acts} />

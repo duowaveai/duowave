@@ -277,6 +277,9 @@ const en: Translation<typeof ru> = {
         dictationKey: 'The dictation key',
         say: 'Talk',
         empty: 'Ask: “What is the weather tomorrow?” What I heard and what I answered shows here.',
+        // On a speaker nothing is pressed here: the words go to it aloud.
+        speakerSay: (wake: string) => `Say to the speaker: “${wake}, what is the weather tomorrow?”`,
+        speakerEmpty: 'What the speaker heard and what I answered shows here.',
         dictation: 'Dictation',
         dictationSub: 'Hold it and talk. The text lands where the cursor is.',
         dictationNear: 'Hold it and talk. The text stays in the clipboard while Accessibility is not allowed.',

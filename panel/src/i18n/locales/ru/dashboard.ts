@@ -84,7 +84,7 @@ export default {
     linkNet: 'через интернет',
     linkSame: 'в этом же компьютере',
     slotTitle: 'Турбо нет',
-    slotAbout: 'Добавьте компьютер или свой сервер — модель, слух и голос пойдут туда, а не в облако.',
+    slotAbout: 'Добавьте компьютер или свой сервер. Модель, слух и голос пойдут туда, а не в облако.',
     slotAdd: 'Добавить компьютер',
     fallLead: 'Если Турбо уснёт:',
     fallItem: (role: string, who: string) => `${role} — ${who}`,
@@ -119,9 +119,9 @@ export default {
     capThisIsHow: 'так идёт разговор',
     capOutside: (list: string) => `Наружу: ${list}`,
     capAllHome: 'Всё осталось дома',
-    capPressTalk: 'Нажмите «Сказать» —',
+    capPressTalk: 'Нажмите «Сказать»',
     capAskSomething: 'и спросите что-нибудь',
-    capPressStation: 'Нажмите на колонку —',
+    capPressStation: 'Нажмите на колонку,',
     capShowPath: 'покажу путь вопроса',
 
     // Экран

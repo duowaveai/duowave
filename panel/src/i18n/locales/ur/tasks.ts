@@ -56,6 +56,7 @@ const words: PartialTranslation<typeof ru> = {
     pause: 'توقف',
     resume: 'جاری رکھیں',
     stop: 'روکیں',
+    cancel: 'منسوخ کریں',
     again: 'دوبارہ کوشش کریں',
     check: 'مکمل کا نشان لگائیں',
     uncheck: 'جانچ میں واپس رکھیں',

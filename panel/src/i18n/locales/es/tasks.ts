@@ -56,6 +56,7 @@ const words: PartialTranslation<typeof ru> = {
     pause: 'Pausar',
     resume: 'Continuar',
     stop: 'Detener',
+    cancel: 'Cancelar',
     again: 'Reintentar',
     check: 'Marcar como hecha',
     uncheck: 'Volver a revisión',

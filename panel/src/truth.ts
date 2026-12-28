@@ -40,6 +40,8 @@ export interface Scenario {
     /** «Слух Яндекса» (docs/plans/yandex-ear.md): во «Вместе» без своего слуха вопрос распознаёт Яндекс, а отвечает
      * выбранный мозг. Шлюз постарше не присылает — как выключен. */
     yandexEar?: boolean;
+    /** The hub answers in Alice's voice now, though a Турбо or a cloud could speak: no other voice is chosen there. */
+    aliceVoice?: boolean;
 }
 
 /** Чего не хватает и где это поставить: строка и место пульта (раздел и вкладка). */
@@ -257,6 +259,7 @@ export function solve(s: Scenario): Solved {
         voice = { host: null, value: tr.core.whoDash, sub: tr.core.whyNothingToAnswer, tone: 'off' };
         notes.push(tr.core.noteChooseBrain);
     } else if (brain.host === 'yandex') voice = aliceVoice();
+    else if (s.aliceVoice && mode !== 'own') voice = { host: 'yandex', value: tr.core.whoAliceVoice, sub: tr.core.whyAliceVoice, tone: 'yandex' };
     else if (pcHelps && s.pcVoice !== false) voice = { host: 'pc', value: tr.core.whoOwnVoice, sub: tr.core.whyPcSynth, tone: 'own' };
     else if (s.cloudVoice) voice = { host: 'cloud', value: tr.core.whoCloud, sub: tr.core.whyCloudVoice, tone: 'cloud' };
     else voice = { host: 'yandex', value: tr.core.whoAliceVoice, sub: tr.core.whyAliceVoice, tone: 'yandex' };

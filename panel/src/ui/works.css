@@ -17,3 +17,7 @@
 .wk-widget-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .wk-widget-lines .w-text,
 .wk-widget-lines .w-cap { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* In a wide widget, two cells low: a task takes one line, its note at the right; «Все задачи» is in the head. */
+.wk-widget-row.is-low .wk-widget-lines { flex-direction: row; align-items: baseline; gap: 10px; }
+.wk-widget-row.is-low .w-cap { flex: none; max-width: 45%; }
+.wk-widget-all { margin-left: auto; align-self: center; }

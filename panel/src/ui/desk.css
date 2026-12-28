@@ -574,7 +574,7 @@ html[data-theme='dark'] .widget-tools .widget-more:hover { background: #48484a; 
 /* The hub's lines in the desk's top line: as wide as the line, none when there is nothing to say. */
 .desk-hub-lines:empty { display: none; }
 .desk-top-lines .truth-strip,
-.desk-top-lines .turbo-asleep { margin: 0 0 8px; }
+.desk-top-lines .turbo-asleep { margin: 0; }
 
 
 /* ─── Окно колонки у помощника (shell/station-window.tsx) ──────── */
@@ -1206,6 +1206,7 @@ span.waiting-pill:hover { border-color: var(--glass-border); }
 .desk-head:empty { display: none; }
 .desk-grid-head > .desk-head { align-items: flex-start; width: auto; flex: 1 1 auto; }
 .desk-top-lines { width: 100%; padding-bottom: 0; }
+.desk-top-lines > :empty { display: none; }
 .desk-empty-hint { margin: 0; font-size: 13px; line-height: 18px; color: var(--sub); text-align: center; }
 .desk-missing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 64px 16px; text-align: center; }
 .desk-too-big { margin: 0; padding: 10px 14px; font-size: 13px; line-height: 18px; }

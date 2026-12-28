@@ -9,7 +9,7 @@
 //! (RFC 6762's legacy unicast: the search asks from a random port) — and says goodbye (TTL 0) when the gateway stops.
 //! Stations do not announce: their RAM and space are tight, and they are found as before.
 
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,7 +17,7 @@ use tokio::task::JoinHandle;
 
 use super::computer::Computer;
 use super::Parts;
-use crate::stations::connect::discovery::{self, DnsRecord, DUOWAVE_SERVICE, MDNS_GROUP, MDNS_PORT};
+use crate::stations::connect::discovery::{self, DnsRecord, DUOWAVE_SERVICE, MDNS_PORT};
 
 /// The records stand this long in the askers' caches.
 pub const TTL: u32 = 120;
@@ -146,15 +146,15 @@ pub fn start(parts: Parts, pc: Arc<Computer>) {
             tracing::info!(target: "home", "announce: UDP {MDNS_PORT} is the system's own — this gateway is not announced");
             return;
         };
-        if let Err(error) = socket.join_multicast_v4(MDNS_GROUP, Ipv4Addr::UNSPECIFIED) {
+        if let Err(error) = discovery::join_group(&socket) {
             tracing::info!(target: "home", "announce: no multicast here ({error}) — not announced");
             return;
         }
-        let group = SocketAddr::V4(SocketAddrV4::new(MDNS_GROUP, MDNS_PORT));
         let mut failing = false;
         // Said twice at the start, a second apart (RFC 6762, 8.3), then answered when asked.
         for _ in 0..2 {
-            told(socket.send_to(&discovery::mdns_answer(&records(&parts, &pc, None), TTL), group).await, &mut failing);
+            let said = discovery::mdns_answer(&records(&parts, &pc, None), TTL);
+            told(discovery::send_to_group(&socket, &said).await, &mut failing);
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
         let mut buffer = vec![0u8; 9000];
@@ -164,7 +164,7 @@ pub fn start(parts: Parts, pc: Arc<Computer>) {
                     Ok(received) => received,
                     Err(_) => {
                         let again = discovery::mdns_answer(&records(&parts, &pc, None), TTL);
-                        told(socket.send_to(&again, group).await, &mut failing);
+                        told(discovery::send_to_group(&socket, &again).await, &mut failing);
                         continue;
                     }
                 }
@@ -181,7 +181,7 @@ pub fn start(parts: Parts, pc: Arc<Computer>) {
             };
             let answer = discovery::mdns_answer(&records(&parts, &pc, near), TTL);
             if from.port() == MDNS_PORT {
-                told(socket.send_to(&answer, group).await, &mut failing);
+                told(discovery::send_to_group(&socket, &answer).await, &mut failing);
             } else {
                 // A question from another port (the search's own socket): straight back to it.
                 told(socket.send_to(&answer, from).await, &mut failing);
@@ -223,6 +223,6 @@ pub async fn stop() {
     let Some((task, goodbye)) = running else { return };
     task.abort();
     if let Ok(socket) = tokio::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await {
-        let _ = socket.send_to(&goodbye, SocketAddr::V4(SocketAddrV4::new(MDNS_GROUP, MDNS_PORT))).await;
+        let _ = discovery::send_to_group(&socket, &goodbye).await;
     }
 }

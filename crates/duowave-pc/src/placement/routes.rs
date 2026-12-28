@@ -208,6 +208,7 @@ pub mod pc {
     /// address and the pair's key, without SSH — it then watches it, keeps its settings' copies, updates it.
     pub async fn link(
         Uses(station_gateway): Uses<Arc<crate::placement::watch::StationGateways>>,
+        Uses(link_service): Uses<Arc<crate::helpers::link_serve::LinkServer>>,
         caller: Caller,
         Body(body): Body<Value>,
     ) -> ApiResult<Value> {
@@ -223,6 +224,7 @@ pub mod pc {
         if key.len() < 16 {
             return Err(ApiError::bad_request(crate::tr!(placement::key_pair_key)));
         }
+        link_service.door.open().await;
         let view = station_gateway.link(&address, port, key, caller.actor()).await.map_err(ApiError::conflict)?;
         Ok(created(serde_json::to_value(view)?))
     }
@@ -232,6 +234,7 @@ pub mod pc {
     /// The password goes to the station only and is not kept.
     pub async fn pair_station(
         Uses(station_gateway): Uses<Arc<crate::placement::watch::StationGateways>>,
+        Uses(link_service): Uses<Arc<crate::helpers::link_serve::LinkServer>>,
         caller: Caller,
         Body(body): Body<Value>,
     ) -> ApiResult<Value> {
@@ -244,6 +247,7 @@ pub mod pc {
         let port =
             body.get("port").and_then(Value::as_u64).filter(|port| (1..=65535).contains(port)).unwrap_or(8790) as u16;
         let key = take_pair_key(&address, port, &body).await?;
+        link_service.door.open().await;
         let view = station_gateway.link(&address, port, &key, caller.actor()).await.map_err(ApiError::conflict)?;
         Ok(created(serde_json::to_value(view)?))
     }
@@ -414,11 +418,14 @@ pub mod pc {
             .and_then(|address| plain_address(address))
             .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::address_speaker_s)))?;
         let port = query.get("port").and_then(|port| port.parse::<u16>().ok()).unwrap_or(8790);
-        let answer = crate::utils::http::client()
+        let mut asked = crate::utils::http::client()
             .get(format!("http://{address}:{port}/health"))
-            .timeout(std::time::Duration::from_secs(3))
-            .send()
-            .await;
+            .timeout(std::time::Duration::from_secs(3));
+        // The hub's own name comes in the reader's language.
+        if let Some(language) = crate::locale::text::language_now() {
+            asked = asked.header(axum::http::header::ACCEPT_LANGUAGE, language);
+        }
+        let answer = asked.send().await;
         let Ok(answer) = answer else { return Ok(ok(json!({ "gateway": false }))) };
         let health: Value = answer.json().await.unwrap_or(Value::Null);
         let (gateway, version) = recognise(&health);
@@ -426,7 +433,33 @@ pub mod pc {
         let status = health.get("message").filter(|message| message.is_object()).unwrap_or(&health);
         let ear_of = status.pointer("/placement/earOf").filter(|ear| !ear.is_null()).cloned();
         let home = status.get("home").cloned();
-        Ok(ok(json!({ "gateway": gateway, "version": version, "port": port, "earOf": ear_of, "home": home })))
+        let hub = hub_of(&health);
+        Ok(ok(json!({
+            "gateway": gateway,
+            // Its own id: the panel knows by it a speaker that is in the home already, its hub above all.
+            "id": status.pointer("/gateway/id").and_then(Value::as_str),
+            "kind": hub.as_ref().map(|hub| hub.0),
+            "name": hub.and_then(|hub| hub.1),
+            "version": version,
+            "port": port,
+            "earOf": ear_of,
+            "home": home,
+        })))
+    }
+
+    /// What a DuoWave at an address is, `speaker` or `computer` (a server too), and what people call it; none — it is
+    /// no DuoWave. A person who typed an address joins a home whose hub is named as it is (finding 66 of the hand
+    /// checks of 28.12: a hub on a speaker was called a computer by its address).
+    pub fn hub_of(health: &Value) -> Option<(&'static str, Option<String>)> {
+        let status = health.get("message").filter(|message| message.is_object()).unwrap_or(health);
+        let (gateway, version) = recognise(health);
+        version?;
+        let name = ["/placement/name", "/gateway/name"]
+            .iter()
+            .filter_map(|at| status.pointer(at).and_then(Value::as_str))
+            .map(str::trim)
+            .find(|name| !name.is_empty());
+        Some((if gateway { "speaker" } else { "computer" }, name.map(str::to_string)))
     }
 
     /// A /health answer: a DuoWave gateway that is not a computer's, and its version. The answer comes in the API's
@@ -730,6 +763,9 @@ pub mod pc {
         } else {
             None
         };
+        // The hub comes to this computer: over the link before the code is typed, for its models after it. A gateway
+        // that listens on this computer alone (no password yet) lets it in from here on.
+        link_service.door.open().await;
         let asked = to_centre(
             reqwest::Method::POST,
             &format!("{}/api/v1/home/join", hub_base(&address, port)),

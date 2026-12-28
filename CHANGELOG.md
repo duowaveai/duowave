@@ -25,6 +25,19 @@ What a gateway user can see, release by release. The format follows
 - **A refused key names its provider.** When Claude, OpenAI, OpenRouter or any other service does not accept its key, the
   chat and the voice say which service it is and where to check the key. It was only "the key was not accepted", and under
   a request to an app it looked like the app's fault. A missing key is told the same way.
+- **Deevi's page is shorter.** The day and the quiet hours are first, then one card with the character, how it answers,
+  its voice and its word. On a hub on the speaker, who answers there comes after them.
+- **The first steps on a speaker show only what a speaker has.** The talk key and dictation are gone from them, and so are
+  the phone's card and the empty bar on the last step.
+- **The start card on the desk is whole.** It showed pieces of its cards cut at the edge. Now there is one card at a time,
+  and the dots turn them. The two round marks of the hub's scheme are no longer cut either.
+- **A hub on a speaker always shows its desk.** While the speaker's voice goes elsewhere, a line over the desk gives it back.
+- **A hub is found with a VPN on.** The search asks through every network of the computer, and "Search again" is on the
+  joining screen. An address can be typed without its port.
+- **A computer that joins a hub is reached at once.** One without a password could not be reached until it was restarted.
+  A hub where nobody chose a voice takes the voice of the computer that joined.
+- **A task that waits for an answer can be cancelled** after its run has ended: in the lists, in the chat, in a project and
+  in the open task.
 
 ## 0.45.0 — 28.12.2026
 

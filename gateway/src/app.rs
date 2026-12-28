@@ -3001,7 +3001,10 @@ pub async fn serve(
     // Cancelled once the stop began: from then on the open requests have DRAIN_LIMIT.
     let draining = tokio_util::sync::CancellationToken::new();
     let drain_began = draining.clone();
-    let main = axum::serve(listener, router(app.clone()).into_make_service_with_connect_info::<SocketAddr>())
+    let routes = router(app.clone());
+    let own_port = listener.local_addr().map(|address| address.port()).unwrap_or(app.config.app.port);
+    let home_door = crate::computer::serve_home_door(app.clone(), routes.clone(), own_port, link_stop.clone());
+    let main = axum::serve(listener, routes.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async move {
             shutdown.await;
             // No app's code is loaded from now on: an event of the stop itself (a station offline) loaded the radio
@@ -3014,7 +3017,15 @@ pub async fn serve(
             stop_link.cancel();
             drain_began.cancel();
         });
-    let serving = crate::computer::serve_with(&app, link, main, link_stop);
+    let serving = async {
+        let main = async {
+            let served = crate::computer::serve_with(&app, link, main, link_stop.clone()).await;
+            // The home network's door never outlives the main port, however that one ended.
+            link_stop.cancel();
+            served
+        };
+        tokio::join!(main, home_door).0
+    };
     let served = tokio::select! {
         served = serving => served,
         () = async {

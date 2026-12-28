@@ -436,6 +436,9 @@ export function scenarioOf(data: DashData, placement?: Placement, assumeCloud = 
         brain: { name: brain.tone === 'yandex' ? tr.dashboard.alice : brain.value, where },
         computer: data.computer && placement === undefined,
         yandexEar: data.yandexEar,
+        // The hub says who speaks its answers: a Турбо with a voice ready speaks nothing while Alice's voice is the
+        // chosen one (hand checks of 28.12, finding 72). Of another placement it is not known.
+        aliceVoice: placement === undefined && here !== 'pc' && data.helpers?.now.some((entry) => entry.ability === 'voice' && entry.by === 'yandex'),
     };
 }
 

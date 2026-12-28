@@ -277,6 +277,9 @@ const words: PartialTranslation<typeof ru> = {
         dictationKey: 'Клавіша диктування',
         say: 'Говорити',
         empty: 'Спитайте: «Яка завтра погода?» Тут з’явиться, що я почув і що відповів.',
+        // On a speaker nothing is pressed here: the words go to it aloud.
+        speakerSay: (wake: string) => `Скажіть колонці: «${wake}, яка завтра погода?»`,
+        speakerEmpty: 'Тут з’явиться, що почула колонка і що я відповів.',
         dictation: 'Диктування',
         dictationSub: 'Тримайте й говоріть. Текст з’явиться там, де курсор.',
         dictationNear: 'Тримайте й говоріть. Текст залишатиметься в буфері обміну, поки немає універсального доступу.',

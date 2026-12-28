@@ -23,6 +23,7 @@ import { EntryStep } from './onb/entry';
 import { FirstStep } from './onb/first';
 import { adviceOf } from './onb/hearing-voice';
 import { HiStep } from './onb/hi';
+import { HUB_PORTS, type HubTyped } from './onb/hub-address';
 import { SpeakerHubStep } from './onb/speaker-hub';
 import { type Branch, type StepId, branchOf, resumeAt, stepNamed, stepsOf } from './onb/steps';
 import { Choice, OnboardingContext, StepNav, StepNavContext } from './onb/nav';
@@ -442,9 +443,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                                         setJoining(on);
                                         if (on) scan.again();
                                     }}
-                                    onAddress={(hub) =>
-                                        setByAddress({ address: hub.address, name: hub.address, txt: { role: 'centre' }, gatewayPort: hub.port, computer: true, typed: true })
-                                    }
+                                    onAddress={async (hub) => setByAddress(await typedHub(hub))}
                                 />
                             ) : step === 'speaker' ? (
                                 <SpeakerHubStep />
@@ -540,6 +539,25 @@ interface Found extends FoundStation {
     typed?: boolean;
 }
 
+/**
+ * What stands at a typed address: a hub on a speaker or on a computer, and what it is called. No port typed: both are
+ * asked, the computer's first. One that says nothing (it is in another network, or asleep) is taken as a computer by
+ * its address, and the request for a code says what is wrong.
+ */
+async function typedHub({ address, port }: HubTyped): Promise<Found> {
+    const answers = await Promise.all((port ? [port] : HUB_PORTS).map((one) => api.probeStation(address, one).catch(() => null)));
+    const hub = answers.find((answer) => answer?.kind);
+    return {
+        address,
+        name: hub?.name || address,
+        txt: { role: 'centre' },
+        gatewayPort: hub?.port ?? port ?? HUB_PORTS[0],
+        version: hub?.version,
+        computer: hub?.kind !== 'speaker',
+        typed: true,
+    };
+}
+
 interface Scan {
     done: boolean;
     /** Колонки в сети. */
@@ -590,10 +608,10 @@ function useScan(enabled: boolean): Scan {
                         if (probe.earOf) {
                             const centre = await api.probeStation(probe.earOf.address, probe.earOf.port).catch(() => null);
                             return centre?.gateway
-                                ? { address: probe.earOf.address, name: undefined, txt: {}, ssh: null, gatewayPort: centre.port, version: centre.version }
+                                ? { address: probe.earOf.address, name: centre.name || undefined, txt: {}, ssh: null, gatewayPort: centre.port, version: centre.version }
                                 : null;
                         }
-                        return { ...station, gatewayPort: probe.port, version: probe.version };
+                        return { ...station, name: probe.name || station.name, gatewayPort: probe.port, version: probe.version };
                     }),
                 );
                 // Центр на компьютере или сервере: его объявление говорит роль, порт и версию.
@@ -638,65 +656,6 @@ function useScan(enabled: boolean): Scan {
 const nameOf = (station: FoundStation): string =>
     station.name ?? (station.txt?.platform ? drawingOf(null, station.txt.platform).title : station.address);
 
-// ─── Схема «Как это будет» ─────────────────────────────────────
-
-/** Карточка схемы: лайм — своё дома, янтарь — через интернет, пунктир — не нужно. */
-interface MapNode {
-    x: number;
-    y: number;
-    w: number;
-    title: string;
-    sub: string;
-    tone: 'own' | 'out' | 'dim';
-}
-
-type MapLink = [number, number, number, number, boolean, string];
-
-/** Схема доски: дом и облако, четыре карточки, связи, точки бегут по связям, ДиВи — где он живёт. */
-export function PlaceMap({ nodes, links, badge, home, label }: { nodes: MapNode[]; links: MapLink[]; badge: { x: number; y: number }; home: string; label: string }) {
-    const m = tr.onboarding.map;
-    return (
-        <svg class="map" viewBox="0 0 360 244" role="img" aria-label={label}>
-            <rect class="zone-home" x="4" y="22" width="214" height="200" rx="20" />
-            <rect class="zone-cloud" x="228" y="22" width="128" height="200" rx="20" />
-            <text class="zt" x="16" y="42">
-                {m.home}
-            </text>
-            <text class="zs" x="16" y="55">
-                {home}
-            </text>
-            <text class="zt" x="292" y="42" text-anchor="middle">
-                {m.cloud}
-            </text>
-            <text class="zs" x="292" y="55" text-anchor="middle">
-                {m.viaInternet}
-            </text>
-            {links.map(([x1, y1, x2, y2, own]) => (
-                <line key={`${x1}-${y1}-${x2}-${y2}`} class={own ? 'ln-own' : 'ln-net'} x1={x1} y1={y1} x2={x2} y2={y2} />
-            ))}
-            {nodes.map((node) => (
-                <g key={node.title}>
-                    <rect class={node.tone === 'dim' ? 'nd-dim' : `nd nd-${node.tone}`} x={node.x} y={node.y} width={node.w} height="56" rx="15" />
-                    <text class={node.tone === 'dim' ? 'nt-dim' : 'nt'} x={node.x + 10} y={node.y + 26}>
-                        {node.title}
-                    </text>
-                    <text class={node.tone === 'dim' ? 'ns-dim' : 'ns'} x={node.x + 10} y={node.y + 42}>
-                        {node.sub}
-                    </text>
-                </g>
-            ))}
-            {links.map(([x1, y1, x2, y2, own, run]) => (
-                <circle key={run} class={`${own ? 'pk' : 'pk-out'} ${run}`} cx={(x1 + x2) / 2} cy={(y1 + y2) / 2} r="4" />
-            ))}
-            <circle class="badge-ring" cx={badge.x} cy={badge.y} r="13" />
-            <svg x={badge.x - 11} y={badge.y - 11} width="22" height="22" viewBox="0 0 256 256" aria-hidden="true">
-                <path class="divi-body" d="M116 40H140A68 68 0 0 1 208 108V148A68 68 0 0 1 140 216H116A68 68 0 0 1 48 148V108A68 68 0 0 1 116 40Z" />
-                <path class="divi-eye" d="M98 110V138M158 110V138" />
-            </svg>
-        </svg>
-    );
-}
-
 // ─── «На колонке уже работает DuoWave» (доска Helper) ──────────
 
 function HelperStep({
@@ -709,8 +668,8 @@ function HelperStep({
     onLinked: (station: { key: string; name: string; computer?: boolean }) => void;
 }) {
     const t = tr.onboarding;
-    const m = t.map;
     const name = nameOf(found);
+    const title = found.computer ? t.helperTitleComputer(name) : t.helperTitle(name);
     const port = found.gatewayPort ?? 8790;
     // Код вместо пароля пульта (этапы 2–3 плана home-setup-flow): компьютер просит дом, центр говорит код. Колонка со
     // старым DuoWave кода не знает — тогда пароль её пульта, как раньше.
@@ -780,7 +739,9 @@ function HelperStep({
             ? t.helperCodeWhereWindow
             : asked.told?.printed
               ? t.helperCodeWherePrinted
-              : t.helperCodeWhereSilent;
+              : found.computer
+                ? t.helperCodeWhereWindow
+                : t.helperCodeWhereSilent;
     const enter = async (): Promise<void> => {
         if (!asked || busy) return;
         if (digits.length !== 6) {
@@ -828,18 +789,20 @@ function HelperStep({
             ? t.helperCodeWindow
             : asked.told?.printed
               ? t.helperCodePrinted
-              : t.helperCodeSilent(name);
+              : found.computer
+                ? t.helperCodeWindow
+                : t.helperCodeSilent(name);
     return (
         <div class="onb-split">
             <section class="onb-col" style={{ maxWidth: '540px', gap: '16px' }}>
                 <div class="scan" style={{ alignSelf: 'flex-start' }}>
                     <span class="dot dot-ok" />
                     <span>
-                        {t.helperFound} <b>«{name}»</b>
-                        {found.version ? ` · ${t.helperVersion(found.version)}` : ''}
+                        {found.typed ? `${found.address}:${port}` : `${t.foundIn} ${found.address}`}
+                        {found.version ? ` · DuoWave ${found.version}` : ''}
                     </span>
                 </div>
-                <h1 class="h2">{found.computer ? t.helperTitleComputer(name) : t.helperTitle(name)}</h1>
+                <h1 class="h2">{title}</h1>
                 <p class="lead" style={{ fontSize: '15px', lineHeight: 1.55 }}>
                     {t.helperAbout}
                 </p>
@@ -871,21 +834,6 @@ function HelperStep({
             </section>
 
             <section class="card onb-col" style={{ maxWidth: '480px', gap: '14px', padding: '24px' }}>
-                <PlaceMap
-                    nodes={[
-                        { x: 36, y: 60, w: 150, title: m.stationNamed(name), sub: m.stationMain, tone: 'own' },
-                        { x: 36, y: 148, w: 150, title: m.thisComputer, sub: m.helper, tone: 'own' },
-                        { x: 232, y: 60, w: 120, title: m.models, sub: m.modelsSub, tone: 'out' },
-                        { x: 232, y: 148, w: 120, title: m.alice, sub: m.aliceMusic, tone: 'out' },
-                    ]}
-                    links={[
-                        [111, 88, 111, 176, true, 'pk-sc'],
-                        [111, 88, 292, 88, false, 'pk-sm'],
-                    ]}
-                    badge={{ x: 176, y: 60 }}
-                    home={m.homeHelper}
-                    label={t.helperTitle(name)}
-                />
                 {mode === 'code' ? (
                     <>
                         <p class="small" role="status" style={{ margin: 0 }}>
@@ -937,16 +885,20 @@ function HelperStep({
                             </div>
                         )}
                         <div class="onb-row-between" style={{ flexWrap: 'wrap', gap: '8px' }}>
-                            <button type="button" class="btn-ghost" style={{ padding: 0 }} disabled={!asked || closed} onClick={() => void sayAgain()}>
-                                {t.helperSayAgain}
-                            </button>
+                            {asked?.told?.spoken && (
+                                <button type="button" class="btn-ghost" style={{ padding: 0 }} disabled={closed} onClick={() => void sayAgain()}>
+                                    {t.helperSayAgain}
+                                </button>
+                            )}
                             <button type="button" class="btn-ghost" style={{ padding: 0 }} onClick={() => (setError(null), setMode('password'))}>
                                 {t.helperByPassword}
                             </button>
                         </div>
-                        <p class="small" style={{ margin: 0 }}>
-                            {t.helperNotHeard}
-                        </p>
+                        {asked?.told?.spoken && (
+                            <p class="small" style={{ margin: 0 }}>
+                                {t.helperNotHeard}
+                            </p>
+                        )}
                     </>
                 ) : (
                     <>

@@ -254,6 +254,11 @@ impl TalkLayer {
             Act::Resume if work.ended() => return Err(Refusal::Said(fill(say.not_going, &[("title", &title)]))),
             Act::Resume => return Err(Refusal::Said(fill(say.going_already, &[("title", &title)]))),
             Act::Add | Act::Correct | Act::Insert => self.add(origin.clone(), text, Some(&label), false).await?,
+            // Its run is over and only its question waits: the question is let go, and the work ends stopped.
+            Act::Cancel if work.ended() && TalkLayer::waits_for_person(work) => {
+                self.let_question_go(work, &who);
+                fill(say.cancelled, &[("title", &title)])
+            }
             Act::Cancel if work.ended() => return Err(Refusal::Said(fill(say.not_going, &[("title", &title)]))),
             Act::Cancel if work.state.paused() => {
                 self.end_held(work, &who);
@@ -311,6 +316,26 @@ impl TalkLayer {
             executor.stop(work);
         }
         self.state_said(&ended, who, "cancelled", &from);
+        self.told(&ended, "stopped");
+    }
+
+    /// An ended work whose question nobody will answer: it ends anew, stopped, and asks nothing (finding 61 of the hand
+    /// checks of 28.12: a task the person did not need stood in «Ждёт вас» with no way to take it off).
+    pub(super) fn let_question_go(&self, work: &Work, who: &str) {
+        self.asked.forget(&work.id);
+        let ended = self.works.update(&work.id, |work| {
+            work.state = WorkState::Stopped;
+            // Its end is this one: the screens hear it (`first_end`).
+            work.ended_at = None;
+        });
+        let Some(ended) = ended else { return };
+        if let Some(executor) = self.executor(&work.executor) {
+            executor.stop(work);
+        }
+        if let (Some(chat), Some(ask)) = (self.chat(), work.question.as_ref().and_then(super::gates::ask_of)) {
+            chat.sheet_ended(&work.id, ask, super::sheet::Word::None, None);
+        }
+        self.state_said(&ended, who, "cancelled", work.state.as_str());
         self.told(&ended, "stopped");
     }
 
@@ -501,6 +526,31 @@ pub(super) mod tests {
         assert_eq!(said.unwrap(), "Продолжаю: Письмо Ане.");
         assert_eq!(layer.works.get(&work.id).unwrap().state, WorkState::Working);
         assert_eq!(*keeper.went_on.lock().unwrap(), [(work.id.clone(), None)]);
+    }
+
+    /// Finding 61 of the hand checks of 28.12: an agent's turn ended with its question open, the person did not need the
+    /// task, and nothing took it off «Ждёт вас».
+    #[test]
+    fn an_ended_work_that_still_asks_is_cancelled() {
+        use super::super::asked::Kind;
+        let (layer, _keeper) = layer();
+        let work = going(&layer, "Билеты в Самуи");
+        let ended = layer.works.update(&work.id, |work| work.state = WorkState::Done).unwrap();
+        assert!(!layer.can_stop(&ended), "ended and asks nothing: nothing to cancel");
+        let asks = layer
+            .works
+            .update(&work.id, |work| {
+                work.question =
+                    Some(super::super::works::Question::new("Из какого города?".into(), u64::MAX, Kind::Question));
+            })
+            .unwrap();
+        assert!(layer.can_stop(&asks));
+        assert_eq!(layer.waiting().len(), 1);
+        let said = futures::executor::block_on(layer.act_by_button(&voice(), "stop", &work.id));
+        assert!(said.unwrap().contains("Билеты в Самуи"));
+        let now = layer.works.get(&work.id).unwrap();
+        assert_eq!((now.state, now.question.is_none()), (WorkState::Stopped, true));
+        assert!(layer.waiting().is_empty() && !layer.can_stop(&now));
     }
 
     /// «Как там?» of a work not going says its state, never «готово» (layer 1 of docs/plans/continuous-talk-b9-fixes.md;

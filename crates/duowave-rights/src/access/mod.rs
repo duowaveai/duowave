@@ -48,9 +48,24 @@ pub struct AccessService {
 }
 
 /// Whether somebody of this gateway signs in with a password (docs/plans/onboarding-computer.md, part K), read
-/// straight from its database file before the gateway is built: until somebody does, the desktop app's gateway listens
-/// on this computer alone. No file or no table yet — nobody.
+/// straight from its database file before the gateway is built: until somebody does, or this computer joined a home
+/// (`joined_home_in`), the desktop app's gateway listens on this computer alone. No file or no table yet — nobody.
 pub fn password_account_in(state_dir: Option<&std::path::Path>) -> bool {
+    counted_in(state_dir, "SELECT count(*) FROM users WHERE status = 'active' AND password_hash IS NOT NULL")
+}
+
+/// Whether this computer helps a hub: a speaker's (`station_placements`) or a computer's over the link
+/// (`helper_clients`). That hub comes to this computer, password or not, so the desktop app's gateway listens on the
+/// home network. Read like `password_account_in`.
+pub fn joined_home_in(state_dir: Option<&std::path::Path>) -> bool {
+    counted_in(
+        state_dir,
+        "SELECT count(*) FROM settings WHERE key IN ('station_placements', 'helper_clients')
+         AND json_valid(value) AND json_type(value) = 'object' AND value != '{}'",
+    )
+}
+
+fn counted_in(state_dir: Option<&std::path::Path>, count: &str) -> bool {
     let Some(dir) = state_dir else { return false };
     let path = dir.join(crate::storage::db::DB_FILE);
     if !path.is_file() {
@@ -58,11 +73,7 @@ pub fn password_account_in(state_dir: Option<&std::path::Path>) -> bool {
     }
     let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let Ok(connection) = rusqlite::Connection::open_with_flags(&path, flags) else { return false };
-    connection
-        .query_row("SELECT count(*) FROM users WHERE status = 'active' AND password_hash IS NOT NULL", [], |row| {
-            row.get::<_, i64>(0)
-        })
-        .is_ok_and(|count| count > 0)
+    connection.query_row(count, [], |row| row.get::<_, i64>(0)).is_ok_and(|count| count > 0)
 }
 
 impl AccessService {

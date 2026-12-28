@@ -96,7 +96,7 @@ export default {
 
     // Requests to join the home by a code (screens/home-join.tsx, stage 2 of the home-setup-flow plan)
     joinTitle: 'Humihiling sumali',
-    joinTurbo: (name: string) => `Humihiling sumali sa Home bilang Turbo ang computer na “${name}”`,
+    joinTurbo: (name: string) => `Humihiling sumali sa Home bilang Turbo ang “${name}”`,
     joinEar: (name: string) => `Inaanyayahan ng Home na “${name}” ang Speaker na ito na makinig para sa kanya`,
     joinFrom: (source: string, until: string) => `mula sa ${source} · balido ang code hanggang ${until}`,
     joinCodeLabel: 'Code ng Koneksyon',

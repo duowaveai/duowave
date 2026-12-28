@@ -265,6 +265,15 @@ pub async fn bind_link(_app: &Arc<App>, _listener: &TcpListener) -> LinkPort {
     LinkPort
 }
 
+/// A station listens on the home network from its first start: no door to open later.
+pub async fn serve_home_door(
+    _app: Arc<App>,
+    _router: axum::Router,
+    _port: u16,
+    _stop: tokio_util::sync::CancellationToken,
+) {
+}
+
 /// The HTTP server alone.
 pub async fn serve_with(
     _app: &Arc<App>,

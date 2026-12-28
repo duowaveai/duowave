@@ -277,6 +277,9 @@ const words: PartialTranslation<typeof ru> = {
         dictationKey: 'Phím nhập bằng giọng nói',
         say: 'Nói',
         empty: 'Hãy hỏi: “Ngày mai thời tiết thế nào?” Những gì tôi nghe và trả lời sẽ hiện ở đây.',
+        // On a speaker nothing is pressed here: the words go to it aloud.
+        speakerSay: (wake: string) => `Hãy nói với loa: “${wake}, ngày mai thời tiết thế nào?”`,
+        speakerEmpty: 'Những gì loa nghe và tôi trả lời sẽ hiện ở đây.',
         dictation: 'Nhập bằng giọng nói',
         dictationSub: 'Giữ và nói. Chữ vào đúng chỗ con trỏ.',
         dictationNear: 'Giữ và nói. Chữ nằm trong bảng nhớ tạm khi chưa cho phép Trợ năng.',

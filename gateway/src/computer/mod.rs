@@ -1096,6 +1096,66 @@ pub async fn bind_link(app: &Arc<App>, listener: &TcpListener) -> LinkPort {
     LinkPort(helpers::link_serve::bind(&app.pc.link, &app.config, listener).await)
 }
 
+/// The gateway starts on this computer alone, until a password or a joined home (the desktop app says so).
+pub fn shut_home_door(app: &App) {
+    app.pc.link.door.shut();
+}
+
+/// How often an open door looks for addresses this computer got since (another Wi-Fi, a VPN switched on).
+const ADDRESSES_AGAIN: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Once this computer asked into a home while it listened on itself alone (helpers/home_door.rs): the same router and
+/// the link's port on its own addresses too, until `stop`. Nothing is opened before that.
+pub async fn serve_home_door(
+    app: Arc<App>,
+    router: axum::Router,
+    port: u16,
+    stop: tokio_util::sync::CancellationToken,
+) {
+    let door = &app.pc.link.door;
+    tokio::select! {
+        () = door.asked() => {}
+        () = stop.cancelled() => return,
+    }
+    let mut serving = tokio::task::JoinSet::new();
+    let mut open = std::collections::BTreeSet::new();
+    loop {
+        for address in helpers::home_door::addresses() {
+            if open.contains(&address) {
+                continue;
+            }
+            let listener = match TcpListener::bind((address, port)).await {
+                Ok(listener) => listener,
+                Err(error) => {
+                    tracing::debug!("home network: {address}:{port} does not open: {error}");
+                    continue;
+                }
+            };
+            open.insert(address);
+            tracing::info!("home network: listening on {address}:{port} too, this computer asked into a home");
+            if let Some(link) = helpers::link_serve::bind(&app.pc.link, &app.config, &listener).await {
+                let (server, stop) = (app.pc.link.clone(), stop.clone());
+                serving.spawn(async move {
+                    let _ = helpers::link_serve::serve(server, link, stop.cancelled_owned()).await;
+                });
+            }
+            let (router, stop) = (router.clone(), stop.clone());
+            serving.spawn(async move {
+                let service = router.into_make_service_with_connect_info::<std::net::SocketAddr>();
+                let _ = axum::serve(listener, service).with_graceful_shutdown(stop.cancelled_owned()).await;
+            });
+        }
+        if !open.is_empty() {
+            door.opened();
+        }
+        tokio::select! {
+            () = tokio::time::sleep(ADDRESSES_AGAIN) => {}
+            () = stop.cancelled() => break,
+        }
+    }
+    while serving.join_next().await.is_some() {}
+}
+
 /// The HTTP server, and beside it until `stop` the link's port and the pipes of the home's relay.
 pub async fn serve_with(
     app: &Arc<App>,

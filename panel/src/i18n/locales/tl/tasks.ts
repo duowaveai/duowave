@@ -56,6 +56,7 @@ const words: PartialTranslation<typeof ru> = {
     pause: 'I-pause',
     resume: 'Ipagpatuloy',
     stop: 'Ihinto',
+    cancel: 'Kanselahin',
     again: 'Subukan ulit',
     check: 'Markahang tapos na',
     uncheck: 'Ibalik sa pagsusuri',

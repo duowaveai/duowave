@@ -92,6 +92,7 @@ import { noteDeskChange } from './shell/widgets';
 import { notePinnedCard } from './screens/pinned-card';
 import { windowKey as appWindowKey } from './window-key';
 import { UpdateWindow } from './ui/update-window';
+import { VoiceAwayBanner } from './ui/voice-away-banner';
 
 /**
  * Пульт колонки во всё окно (этап 4) смотрит, помогает ли ей ещё этот компьютер: его /health — напрямую, без прохода.
@@ -584,7 +585,9 @@ export function App() {
     // Ни одной колонки: ни подключённой, ни просящей подключиться. null — список не прочитан, тогда не знаем. У
     // помощника колонка есть всегда — та, с чьим шлюзом он связан.
     // Режим «Микрофон» (docs/plans/mic-mode.md): колонки в пульте нет — стол не зовёт её подключать, в центре ДиВи.
-    const noStation = !computer && !helperStation && stations !== null && stations.every((entry) => entry.status === 'blocked');
+    // A hub on a speaker has that speaker, whoever answers in it: Yandex holding the voice is a line over the desk.
+    const onSpeaker = health?.placement?.role === 'station';
+    const noStation = !onSpeaker && !computer && !helperStation && stations !== null && stations.every((entry) => entry.status === 'blocked');
     const station = computer ? undefined : current ? (live(current.device) ?? debug.sessions?.find((s) => s.deviceTag === current.device)) : pickStation(debug);
     // A speaker is drawn only once the hub is known to stand on one and its model or look is known. Until then DiVi: a
     // blue Lite 2 flashed for a second before DiVi on a computer hub (owner's hand check 01.12).
@@ -838,6 +841,7 @@ export function App() {
                     />
                 ))}
                 {waiting && <SetupBanner station={waiting} onOpen={() => setSetupId(waiting.device)} />}
+                {onSpeaker && health?.placement?.voice?.local === false && <VoiceAwayBanner />}
                 {/* Кто просится в дом по коду (этап 2 плана home-setup-flow): на любом экране, у администратора. */}
                 <JoinRequests />
                 {/* Срочный выпуск не прячется: «скрыть» у прошлой версии его не касается. */}

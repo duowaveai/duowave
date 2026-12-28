@@ -8067,7 +8067,7 @@ export const api = {
     approveJoin: (id: string) => post<unknown>(`/api/v1/home/join/${encodeURIComponent(id)}/approve`),
     denyJoin: (id: string) => post<unknown>(`/api/v1/home/join/${encodeURIComponent(id)}/deny`),
     probeStation: (address: string, port?: number) =>
-        get<{ gateway: boolean; version?: string | null; port: number; earOf?: { address: string; port: number } | null; home?: { id: string } | null }>(
+        get<{ gateway: boolean; id?: string | null; kind?: 'speaker' | 'computer' | null; name?: string | null; version?: string | null; port: number; earOf?: { address: string; port: number } | null; home?: { id: string } | null }>(
             `/api/v1/placement/probe?address=${encodeURIComponent(address)}${port ? `&port=${port}` : ''}`,
         ),
     /** Шлюз на колонке: голос колонки — Яндексу или обратно себе, без компьютера. */

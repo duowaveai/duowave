@@ -277,6 +277,9 @@ const words: PartialTranslation<typeof ru> = {
         dictationKey: 'La touche de dictée',
         say: 'Parler',
         empty: 'Demandez : « Quel temps fera-t-il demain ? » Ce que j’ai entendu et ma réponse s’affichent ici.',
+        // On a speaker nothing is pressed here: the words go to it aloud.
+        speakerSay: (wake: string) => `Dites à l’enceinte : « ${wake}, quel temps fera-t-il demain ? »`,
+        speakerEmpty: 'Ce que l’enceinte a entendu et ma réponse s’affichent ici.',
         dictation: 'Dictée',
         dictationSub: 'Maintenez et parlez. Le texte arrive là où est le curseur.',
         dictationNear: 'Maintenez et parlez. Le texte reste dans le presse-papiers tant que l’accessibilité n’est pas autorisée.',

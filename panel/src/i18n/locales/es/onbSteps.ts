@@ -277,6 +277,9 @@ const words: PartialTranslation<typeof ru> = {
         dictationKey: 'Tecla de dictado',
         say: 'Hablar',
         empty: 'Pregunta: «¿Qué tiempo hará mañana?» Aquí aparecerá lo que oí y lo que respondí.',
+        // On a speaker nothing is pressed here: the words go to it aloud.
+        speakerSay: (wake: string) => `Dile al altavoz: «${wake}, ¿qué tiempo hará mañana?»`,
+        speakerEmpty: 'Aquí aparecerá lo que oyó el altavoz y lo que respondí.',
         dictation: 'Dictado',
         dictationSub: 'Mantenla pulsada y habla. El texto aparece donde está el cursor.',
         dictationNear: 'Mantenla pulsada y habla. El texto se queda en el portapapeles mientras no permitas la accesibilidad.',

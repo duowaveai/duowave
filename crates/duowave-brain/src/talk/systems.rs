@@ -1302,8 +1302,14 @@ impl SystemExecutor {
                 let at = target(&work);
                 self.keep(&at, |known| known.state = SystemState::WaitsPerson);
                 locked(&self.questions).insert(at.clone(), question.clone());
-                let title = self.systems.get(system).map(|system| system.about().title).unwrap_or_default();
                 if let Some(layer) = self.layer.upgrade() {
+                    // Named in the work's language, as the rest of the question: «Simple agent спрашивает» stood in a
+                    // Russian home (finding 68 of the hand checks of 28.12).
+                    let title = || self.systems.get(system).map(|system| system.about().title).unwrap_or_default();
+                    let title = match layer.works().of_target(SYSTEM_EXECUTOR, &at) {
+                        Some(work) => crate::locale::in_language(layer.lang_of_work(&work), title),
+                        None => title(),
+                    };
                     layer.system_asks(&at, &title, &question);
                 }
             }

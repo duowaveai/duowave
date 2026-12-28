@@ -37,6 +37,9 @@ function useFound(view: HomeDevices | undefined, round: number): Found[] | null 
     const [found, setFound] = useState<Found[] | null>(null);
     const known = (panel.stations ?? []).map((station) => station.lastAddress).filter(Boolean) as string[];
     const key = [...known].sort().join();
+    // The hub on a speaker is no ear of itself, so it is not among the stations: the home's devices name it by its own
+    // id (hand checks of 28.12, finding 74: the hub was offered to its own home).
+    const ours = (view?.devices ?? []).map((device) => device.gatewayId).filter(Boolean) as string[];
     useEffect(() => {
         if (!can('stations.manage')) return;
         let alive = true;
@@ -45,12 +48,13 @@ function useFound(view: HomeDevices | undefined, round: number): Found[] | null 
                 const { stations } = await ownCall<{ stations: FoundStation[] }>('GET', '/api/v1/stations/connect/discover');
                 const outside = stations.filter((station) => !known.includes(station.address)).slice(0, 6);
                 const probed = await Promise.all(
-                    outside.map(async (station): Promise<Found> => {
-                        const probe = await ownCall<{ gateway: boolean; port: number }>('GET', `/api/v1/placement/probe?address=${encodeURIComponent(station.address)}`).catch(() => null);
+                    outside.map(async (station): Promise<Found | null> => {
+                        const probe = await ownCall<{ gateway: boolean; id?: string | null; port: number }>('GET', `/api/v1/placement/probe?address=${encodeURIComponent(station.address)}`).catch(() => null);
+                        if (probe?.id && ours.includes(probe.id)) return null;
                         return { ...station, gateway: !!probe?.gateway, port: probe?.port ?? 8790 };
                     }),
                 );
-                if (alive) setFound(probed);
+                if (alive) setFound(probed.filter((station): station is Found => station !== null));
             } catch {
                 if (alive) setFound([]);
             }
@@ -58,7 +62,7 @@ function useFound(view: HomeDevices | undefined, round: number): Found[] | null 
         return () => {
             alive = false;
         };
-    }, [key, round, view?.devices.length]);
+    }, [key, round, ours.join()]);
     return found;
 }
 
@@ -107,12 +111,12 @@ type Step = { kind: 'install'; station: Found } | { kind: 'code'; station: Found
 export function AddSpeakerWindow({ first, onClose }: { first?: string; onClose: () => void }) {
     const t = tr.device;
     const [round, setRound] = useState(0);
-    const found = useFound(undefined, round);
     const [step, setStep] = useState<Step | null>(null);
     const opened = useRef(false);
     // A speaker goes on as an ear only of a hub that is a speaker. A hub that is a computer connects plain Alice by the
     // connect window, the speaker's voice sent to it (owner's hand check 01.12: «Хаб дома не на колонке» on «Поставить»).
     const { view } = useHomeDevices();
+    const found = useFound(view, round);
     const hubOnSpeaker = centreOf(view)?.kind === 'station';
     const pick = (station: Found): void => {
         if (station.gateway) setStep({ kind: 'code', station });

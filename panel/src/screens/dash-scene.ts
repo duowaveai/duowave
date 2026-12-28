@@ -146,3 +146,20 @@ function sceneAt(width: number, scale: number, tall: number): Scene {
         ring,
     };
 }
+
+/** The small round chips beside the hearing and the voice: the size `.dash-word-dot` and `.dash-turbo-dot` have. */
+export const CHIP = 28;
+/** Between a chip and its circle, and the least left to the scene's edge. */
+const CHIP_GAP = 14;
+const CHIP_EDGE = 2;
+
+/**
+ * The left sides of the two chips. A narrow scene has less room beside its circles than the gap takes: the chip stands
+ * nearer its circle then, never past the edge, where the widget cut it (hand checks of 28.12, finding 73).
+ */
+export function chipsOf(scene: Scene): { word: number; turbo: number } {
+    return {
+        word: Math.max(CHIP_EDGE, scene.nodes.ear.x - CIRCLE / 2 - CHIP_GAP - CHIP),
+        turbo: Math.min(scene.width - CHIP_EDGE - CHIP, scene.nodes.voice.x + CIRCLE / 2 + CHIP_GAP),
+    };
+}

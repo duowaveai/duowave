@@ -13,6 +13,7 @@ pub mod dial_in;
 pub mod dial_out;
 pub mod direct;
 pub mod helping;
+pub mod home_door;
 pub mod link_serve;
 pub mod outside;
 pub mod routes;

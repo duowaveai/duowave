@@ -96,7 +96,7 @@ export default {
 
     // Requests to join the home by a code (screens/home-join.tsx, stage 2 of the home-setup-flow plan)
     joinTitle: 'Прошляться в дім',
-    joinTurbo: (name: string) => `Комп’ютер «${name}» проситься в дім як Turbo`,
+    joinTurbo: (name: string) => `«${name}» проситься в дім як Turbo`,
     joinEar: (name: string) => `Дім «${name}» запрошує цю колонку чути для нього`,
     joinFrom: (source: string, until: string) => `з адреси ${source} · код діє до ${until}`,
     joinCodeLabel: 'Код підключення',

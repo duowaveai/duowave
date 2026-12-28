@@ -15,7 +15,7 @@ import { Button, Input } from '../../kit/parts';
 import { DuoWaveMark } from '../../ui/duowave';
 import { useBrainConnect } from '../brain-connect';
 import { hearingWhy } from './hearing-voice';
-import { hubAddress } from './hub-address';
+import { type HubTyped, hubAddress } from './hub-address';
 import { useOnboarding, useStepNav } from './nav';
 import { NetworkAccess } from './net-access';
 import { tapOwnSignIn, useOwnSignIn } from './own-sign-in';
@@ -241,15 +241,18 @@ function CanRow() {
 }
 
 /** «Подключиться к хабу»: the search in this network, then the hub's address by hand. */
-function JoinCard({ join, onBack, onAddress }: { join: Join; onBack: () => void; onAddress: (hub: { address: string; port: number }) => void }) {
+function JoinCard({ join, onAgain, onBack, onAddress }: { join: Join; onAgain: () => void; onBack: () => void; onAddress: (hub: HubTyped) => Promise<void> }) {
     const t = tr.onbSteps.join;
     const ob = tr.onboarding;
     const [typed, setTyped] = useState('');
     const [wrong, setWrong] = useState(false);
+    const [asking, setAsking] = useState(false);
     const go = () => {
         const hub = hubAddress(typed);
         setWrong(!hub);
-        if (hub) onAddress(hub);
+        if (!hub) return;
+        setAsking(true);
+        void onAddress(hub).finally(() => setAsking(false));
     };
     return (
         <section class="os-card" aria-label={t.title}>
@@ -287,7 +290,7 @@ function JoinCard({ join, onBack, onAddress }: { join: Join; onBack: () => void;
                                 setWrong(false);
                             }}
                         />
-                        <Button type="submit" kind="dark" disabled={!typed.trim()}>
+                        <Button type="submit" kind="dark" busy={asking} disabled={!typed.trim()}>
                             {ob.byAddressGo}
                         </Button>
                     </span>
@@ -296,14 +299,21 @@ function JoinCard({ join, onBack, onAddress }: { join: Join; onBack: () => void;
                     </span>
                 </form>
             )}
-            <button type="button" class="btn-ghost oh1-back" onClick={onBack}>
-                {tr.onbSteps.back}
-            </button>
+            <span class="os-line">
+                <button type="button" class="btn-ghost oh1-back" onClick={onBack}>
+                    {tr.onbSteps.back}
+                </button>
+                {!join.searching && (
+                    <button type="button" class="btn-ghost oh1-back" onClick={onAgain}>
+                        {ob.searchAgain}
+                    </button>
+                )}
+            </span>
         </section>
     );
 }
 
-export function HiStep({ branch, machine, join, onJoin, onAddress }: { branch: Branch; machine: MachineView | null; join: Join | null; onJoin: (on: boolean) => void; onAddress: (hub: { address: string; port: number }) => void }) {
+export function HiStep({ branch, machine, join, onJoin, onAddress }: { branch: Branch; machine: MachineView | null; join: Join | null; onJoin: (on: boolean) => void; onAddress: (hub: HubTyped) => Promise<void> }) {
     const t = tr.onbSteps.hi;
     const { signed } = useOnboarding();
     const speaker = branch === 'speaker';
@@ -340,7 +350,7 @@ export function HiStep({ branch, machine, join, onJoin, onAddress }: { branch: B
             {!speaker && (
                 <section class="os-side">
                     {join ? (
-                        <JoinCard join={join} onBack={() => onJoin(false)} onAddress={onAddress} />
+                        <JoinCard join={join} onAgain={() => onJoin(true)} onBack={() => onJoin(false)} onAddress={onAddress} />
                     ) : (
                         <>
                             <SignInCard

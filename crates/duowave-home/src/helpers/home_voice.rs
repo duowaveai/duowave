@@ -134,6 +134,10 @@ fn follow_mark(home: &HomeVoice) -> (Option<String>, Option<String>, bool) {
 
 fn set_follow(home: &HomeVoice, character: Option<&str>, package: Option<&str>, armed: bool) {
     let mut mark = std::collections::BTreeMap::new();
+    // A computer that joined and has no voice ready yet: another character chosen meanwhile does not end the wait.
+    if joined_waits(&home.settings) {
+        mark.insert(JOINED.to_string(), "1".to_string());
+    }
     if let Some(character) = character {
         mark.insert("character".to_string(), character.to_string());
     }
@@ -169,6 +173,71 @@ pub fn chosen_by_hand(home: &HomeVoice) {
     if armed {
         set_follow(home, marked.as_deref(), package.as_deref(), false);
     }
+}
+
+/// The mark of a computer that joined and whose voice the hub is to take (`HOME_VOICE_FOLLOW`).
+const JOINED: &str = "joined";
+
+fn joined_waits(settings: &SettingsService) -> bool {
+    settings.get(&HOME_VOICE_FOLLOW, None).is_some_and(|mark| mark.get(JOINED).map(String::as_str) == Some("1"))
+}
+
+/// A computer just gave this hub its key: it joined as its Турбо, and its screen promised «ответы звучат голосом
+/// персонажа». A hub where nobody has chosen a voice yet takes the computer's once it is ready (`take_joined`); a voice
+/// chosen before, Alice's too, stays (hand checks of 28.12, finding 72: the Турбо was up, and Alice went on speaking).
+pub fn computer_joined(settings: &SettingsService) {
+    if settings.get(&VOICE_PROVIDER, None).is_some() || joined_waits(settings) {
+        return;
+    }
+    let mut mark = settings.get(&HOME_VOICE_FOLLOW, None).unwrap_or_default();
+    mark.insert(JOINED.to_string(), "1".to_string());
+    if let Err(error) = settings.set(&HOME_VOICE_FOLLOW, &mark, None) {
+        tracing::warn!(target: "voice", "the joined computer's voice is not waited for: {}", error.message);
+    }
+}
+
+/// Takes the voice of the computer that joined, once it is ready there. true — switched. A character with a voice of
+/// its own waits for that very voice (`follow_voice`).
+pub fn take_joined(home: &HomeVoice) -> bool {
+    if !joined_waits(&home.settings) {
+        return false;
+    }
+    let done = |home: &HomeVoice| {
+        let mut mark = home.settings.get(&HOME_VOICE_FOLLOW, None).unwrap_or_default();
+        mark.remove(JOINED);
+        if let Err(error) = home.settings.set(&HOME_VOICE_FOLLOW, &mark, None) {
+            tracing::warn!(target: "voice", "the voice's follow mark is not kept: {}", error.message);
+        }
+    };
+    // Chosen by a person, or switched for the character, while the computer's voice was on its way.
+    if home.settings.get(&VOICE_PROVIDER, None).is_some() {
+        done(home);
+        return false;
+    }
+    let character = home.settings.get(&PERSONA, None).and_then(|persona| persona.preset_id);
+    if character.is_some_and(|id| (home.package_of)(&id).is_some_and(|package| !package.is_empty())) {
+        return false;
+    }
+    if !home.voice.has_home() || !offered(home) || home.helpers.pick_remote(Ability::Voice).is_none() {
+        return false;
+    }
+    let provider = match home.voice.use_home() {
+        Ok(provider) => provider,
+        Err(error) => {
+            tracing::warn!(target: "voice", "the joined computer's voice not taken: {error}");
+            return false;
+        }
+    };
+    if let Err(error) = home.settings.set(&VOICE_PROVIDER, &provider.as_str().to_string(), None) {
+        tracing::warn!(target: "voice", "the computer's voice is not kept: {}", error.message);
+    }
+    done(home);
+    tracing::info!(
+        target: "voice",
+        "the station speaks the computer's voice ({}): the computer joined, and no voice was chosen before",
+        provider.as_str()
+    );
+    true
 }
 
 /// Switches the station to the computer's voice when the home's character was chosen with its voice and that voice
@@ -231,6 +300,7 @@ pub fn watch_follow(events: &EventBus, home: impl Fn() -> Option<HomeVoice> + Cl
         }
         if matches!(event.name(), "persona.changed" | "helpers.up" | "helpers.changed") {
             follow_voice(&home);
+            take_joined(&home);
         }
     });
     tokio::spawn(async move {
@@ -239,6 +309,7 @@ pub fn watch_follow(events: &EventBus, home: impl Fn() -> Option<HomeVoice> + Cl
             every.tick().await;
             let Some(home) = home() else { return };
             follow_voice(&home);
+            take_joined(&home);
         }
     });
 }

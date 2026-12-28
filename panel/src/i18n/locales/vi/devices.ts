@@ -96,7 +96,7 @@ export default {
 
     // Requests to join the home by a code (screens/home-join.tsx, stage 2 of the home-setup-flow plan)
     joinTitle: 'Xin vào Ngôi nhà',
-    joinTurbo: (name: string) => `Máy tính “${name}” xin vào Ngôi nhà với vai trò Turbo`,
+    joinTurbo: (name: string) => `“${name}” xin vào Ngôi nhà với vai trò Turbo`,
     joinEar: (name: string) => `Ngôi nhà “${name}” mời Loa này nghe cho nó`,
     joinFrom: (source: string, until: string) => `từ ${source} · mã có hiệu lực đến ${until}`,
     joinCodeLabel: 'Mã kết nối',

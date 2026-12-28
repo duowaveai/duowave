@@ -96,7 +96,7 @@ export default {
 
     // Requests to join the home by a code (screens/home-join.tsx, stage 2 of the home-setup-flow plan)
     joinTitle: 'Möchten ins Zuhause',
-    joinTurbo: (name: string) => `Der Computer „${name}“ möchte als Turbo ins Zuhause`,
+    joinTurbo: (name: string) => `„${name}“ möchte als Turbo ins Zuhause`,
     joinEar: (name: string) => `Das Zuhause „${name}“ lädt diesen Lautsprecher ein, für es zu hören`,
     joinFrom: (source: string, until: string) => `von ${source} · der Code gilt bis ${until}`,
     joinCodeLabel: 'Verbindungscode',

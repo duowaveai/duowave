@@ -277,6 +277,9 @@ const words: PartialTranslation<typeof ru> = {
         dictationKey: 'ڈکٹیشن کی کلید',
         say: 'بولیں',
         empty: 'پوچھیں: ”کل موسم کیسا ہوگا؟“ میں نے کیا سنا اور کیا جواب دیا، یہاں دکھائی دے گا۔',
+        // On a speaker nothing is pressed here: the words go to it aloud.
+        speakerSay: (wake: string) => `اسپیکر سے کہیں: ”${wake}، کل موسم کیسا ہوگا؟“`,
+        speakerEmpty: 'اسپیکر نے کیا سنا اور میں نے کیا جواب دیا، یہاں دکھائی دے گا۔',
         dictation: 'ڈکٹیشن',
         dictationSub: 'دبائے رکھیں اور بولیں۔ متن وہیں آئے گا جہاں کرسر ہے۔',
         dictationNear: 'دبائے رکھیں اور بولیں۔ ”رسائی“ کی اجازت ملنے تک متن کلپ بورڈ میں رہے گا۔',

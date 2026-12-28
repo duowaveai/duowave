@@ -277,6 +277,9 @@ const words: PartialTranslation<typeof ru> = {
         dictationKey: 'Die Diktiertaste',
         say: 'Sprechen',
         empty: 'Fragen Sie: „Wie wird das Wetter morgen?“ Hier erscheint, was ich gehört und was ich geantwortet habe.',
+        // On a speaker nothing is pressed here: the words go to it aloud.
+        speakerSay: (wake: string) => `Sagen Sie dem Lautsprecher: „${wake}, wie wird das Wetter morgen?“`,
+        speakerEmpty: 'Hier erscheint, was der Lautsprecher gehört und was ich geantwortet habe.',
         dictation: 'Diktat',
         dictationSub: 'Halten und sprechen. Der Text landet dort, wo der Cursor ist.',
         dictationNear: 'Halten und sprechen. Der Text bleibt in der Zwischenablage, solange die Bedienungshilfen nicht erlaubt sind.',

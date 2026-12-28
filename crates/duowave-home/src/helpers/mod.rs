@@ -2280,7 +2280,7 @@ impl Helpers {
         let allowed = snap.away.lets(reach_of(entry));
         let mut view = HelperView {
             id: entry.id.clone(),
-            name: entry.name.clone(),
+            name: crate::core::identity::home::name_for_reader(&entry.name),
             kind: entry.kind,
             builtin: false,
             url: entry.dial.is_none().then(|| entry.url.clone()),

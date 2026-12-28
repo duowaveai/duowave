@@ -71,6 +71,8 @@ function ReadyLine({ here }: { here: boolean }) {
     const thinks = parts?.thinking;
     const thinking = !!thinks && thinks.side !== 'none' && !!thinks.title;
     const heard = ears.some(bad) ? 'warn' : ears.some((part) => part.state === 'preparing') ? 'busy' : 'ok';
+    // Nothing is known of it yet, or never will be (a speaker's hub): no empty bar.
+    if (!parts && !here && !agent?.own) return null;
     return (
         <div class="os-readies" role="group" aria-label={t.status}>
             {ears.length > 0 && <Ready mark={heard} title={t.ears} sub={heard === 'warn' ? t.earsFailed : heard === 'busy' ? t.earsGoing : t.earsReady} />}

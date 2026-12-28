@@ -966,6 +966,12 @@ impl TalkLayer {
                 self.end_held(&work, &who.unwrap_or_else(|| crate::course::HOUSEHOLD.into()));
                 fill(say.stopped, &[("title", &title)])
             }
+            // Its run is over and only its question waits: the question is let go (finding 61 of the hand checks of 28.12).
+            "stop" if work.ended() && TalkLayer::waits_for_person(&work) => {
+                let who = origin.who.as_deref().map(crate::course::person);
+                self.let_question_go(&work, &who.unwrap_or_else(|| crate::course::HOUSEHOLD.into()));
+                fill(say.stopped, &[("title", &title)])
+            }
             // Off the queue: it never began.
             "stop" if work.state.queued() => {
                 if let Some(work) = self.works.update(&work.id, |work| work.state = WorkState::Stopped) {

@@ -420,7 +420,10 @@ fn can_do(
         pause: lead && pausable,
         resume: lead
             && (row.paused || current.is_some_and(|work| work.state.paused() && !TalkLayer::keeps_a_gate(work))),
-        stop: lead && current.is_some_and(|work| (work.going() || work.state.queued()) && talk.can_stop(work)),
+        stop: lead
+            && current.is_some_and(|work| {
+                (work.going() || work.state.queued() || TalkLayer::waits_for_person(work)) && talk.can_stop(work)
+            }),
         lead,
         rule_on: lead,
         rule_off: reader.admin,
