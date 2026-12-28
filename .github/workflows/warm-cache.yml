@@ -56,7 +56,8 @@ jobs:
           - { os: macos-15-intel, key: duowave-darwin-x86_64, target: x86_64-apple-darwin, zig: false }
           - { os: windows-latest, key: duowave-windows-x86_64, target: x86_64-pc-windows-msvc, zig: false }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # Without a cache the Apple Silicon build takes over an hour on these Macs (28.12.2026).
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

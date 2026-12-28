@@ -216,7 +216,8 @@ jobs:
           - { os: macos-15-intel, key: duowave-darwin-x86_64, target: x86_64-apple-darwin, zig: false, args: --release, out: release }
           - { os: windows-latest, key: duowave-windows-x86_64, target: x86_64-pc-windows-msvc, zig: false, args: --release, out: release }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # Without a cache the Apple Silicon build takes over an hour on these Macs (28.12.2026).
+    timeout-minutes: 120
     env:
       DUOWAVE_UPDATE_FEED: https://updates.duowave.dev/latest.json
     steps:
