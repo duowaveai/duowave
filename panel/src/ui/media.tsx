@@ -14,7 +14,8 @@ const cache = new Map<string, Promise<string | null>>();
 /** The pictures that are here already: one drawn again stands at once. */
 const here = new Map<string, string>();
 
-function load(url: string): Promise<string | null> {
+/** The file of an address on the gateway as one for `<img src>`, asked for once. */
+export function load(url: string): Promise<string | null> {
     let entry = cache.get(url);
     if (!entry) {
         entry = api

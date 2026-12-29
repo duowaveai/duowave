@@ -50,6 +50,7 @@ use crate::core::identity::Principal;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
 use crate::plugins::workshop::Workshop;
 use crate::plugins::PluginHost;
+use crate::settings::definitions::ROOMS;
 use crate::skills::capabilities::CapabilityName;
 use crate::skills::own::timers_skill::TimersSkill;
 use crate::skills::SkillsService;
@@ -184,6 +185,10 @@ pub struct LineView {
     /// The station's name, for a phrase said to a station: «Кухня».
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<String>,
+    /// Whose answer it is when the device's room has a character of its own: a client draws that one's look
+    /// (`GET /api/v1/character/look?character=`). None — the home's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub character: Option<String>,
     /// Who said it, when the home knows and it is not the person reading.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
@@ -856,6 +861,7 @@ impl Drawer<'_> {
         };
         let me = principal.name.clone();
         let titled = |app: &str| app_title(workshop.host(), app);
+        let rooms = talk.settings().and_then(|settings| settings.get(&ROOMS, None)).unwrap_or_default();
         // What became of the person's words said into a work (docs/plans/continuous-talk-b9.md, step 5), by request.
         let requests: std::collections::HashSet<String> =
             found.iter().filter(|line| line.who == Who::Person).filter_map(|line| line.request.clone()).collect();
@@ -958,6 +964,9 @@ impl Drawer<'_> {
                     })
                     .flatten();
                 let by = line.said_by.clone().filter(|by| line.who == Who::Person && *by != me);
+                let character = (line.who == Who::Character)
+                    .then(|| rooms.get(line.device.as_deref()?)?.persona.as_ref()?.preset_id.clone())
+                    .flatten();
                 let (via, thought, voice) = meta_of(&titled, line);
                 let (marks, general) =
                     crate::talk::marks::of_message(line).map(|set| (set.marks, set.words)).unwrap_or_default();
@@ -968,6 +977,7 @@ impl Drawer<'_> {
                     text: line.text.clone(),
                     channel: line.channel.clone(),
                     place,
+                    character,
                     by,
                     card,
                     via,

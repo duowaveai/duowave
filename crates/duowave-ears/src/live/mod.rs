@@ -41,6 +41,8 @@ pub const RELAYED: &[&str] = &[
     "routes.changed",
     "voice.changed",
     "persona.changed",
+    // Whoever answers looks otherwise (src/characters/look.rs): every screen reads the look again.
+    "character.look",
     "model.installed",
     "model.removed",
     "model.server.restarted",
@@ -269,6 +271,8 @@ fn subject_of(event: &GatewayEvent) -> (Option<String>, Option<String>) {
         GatewayEvent::PackageDataChanged { package, badge } => {
             (Some(package.clone()), badge.then(|| "badge".to_string()))
         }
+        // Whose room, when it is not the home's.
+        GatewayEvent::CharacterLook { place } => (place.clone(), None),
         GatewayEvent::PackageWord { package, word } => (Some(package.clone()), Some(word.clone())),
         // A draft and what happened to it (docs/plans/voice-creation.md): `made`, `ready`, `parked`, `open:fitting`…
         GatewayEvent::WorkshopChanged { draft, change } => (Some(draft.clone()), Some(change.clone())),

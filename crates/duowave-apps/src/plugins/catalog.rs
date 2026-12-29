@@ -3612,11 +3612,12 @@ impl PackageCatalog {
         // An update of an app whose program did not change takes next to nothing (the clean-path check, 18.11).
         let previous = installed.as_ref().map(|installed| root.join(id).join(installed.to_string()));
         let previous = previous.filter(|dir| dir.is_dir());
+        let station = self.host.on_station();
         let (bytes, beside) = {
             let (sha256, size) = (archive.sha256.clone(), archive.size);
             tokio::task::spawn_blocking(move || {
                 install::check_archive(&bytes, &sha256, size)?;
-                let beside = install::beside(&bytes, previous.as_deref())?;
+                let beside = install::beside(&bytes, previous.as_deref(), station)?;
                 Ok::<_, String>((bytes, beside))
             })
             .await
@@ -3927,10 +3928,11 @@ impl PackageCatalog {
         let root = self.host.packages_dir().to_path_buf();
         let previous = installed.as_ref().map(|installed| root.join(id).join(installed.to_string()));
         let previous = previous.filter(|dir| dir.is_dir());
+        let station = self.host.on_station();
         let placed = {
             let (root, id, version, sha256) = (root.clone(), id.to_string(), version.to_string(), sha256.to_string());
             tokio::task::spawn_blocking(move || {
-                let beside = install::beside(&bytes, previous.as_deref())?;
+                let beside = install::beside(&bytes, previous.as_deref(), station)?;
                 let expected = Expected { id: &id, version: &version, sha256: &sha256, size: bytes.len() as u64 };
                 install::install_archive_beside(&root, &bytes, expected, Some(&beside))
             })

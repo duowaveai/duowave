@@ -8,6 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::Serialize;
 use serde_json::Value;
 
+use super::look;
 use crate::utils::ids::valid_package_id as valid_id;
 
 /// The engines a character's voice may be given for (voice_lab's ENGINE_IDS): others are skipped.
@@ -117,6 +118,8 @@ pub struct Character {
     pub gender: Option<Gender>,
     pub color: Option<String>,
     pub avatar: Option<String>,
+    /// Its pictures by mood (look.rs).
+    pub look: look::Look,
     pub prompt: String,
     pub tones: Vec<Tone>,
     pub samples: Vec<Sample>,
@@ -274,7 +277,13 @@ pub fn compose(prompt: &str, tones: &[Tone], positions: &BTreeMap<String, usize>
 
 /// A path in the package's assets/: relative, no `..`, no hidden part; the file there, of one of the kinds and no
 /// bigger than `max`.
-fn asset(assets: &Path, value: Option<&Value>, what: &str, kinds: &[&str], max: u64) -> Result<String, String> {
+pub(super) fn asset(
+    assets: &Path,
+    value: Option<&Value>,
+    what: &str,
+    kinds: &[&str],
+    max: u64,
+) -> Result<String, String> {
     let path = value.and_then(Value::as_str).map(str::trim).filter(|path| !path.is_empty());
     let path = path.ok_or_else(|| crate::tr!(services::what_path_to, what = what))?;
     let parts: Vec<Component> = Path::new(path).components().collect();
@@ -299,7 +308,14 @@ fn asset(assets: &Path, value: Option<&Value>, what: &str, kinds: &[&str], max: 
     Ok(path.to_string())
 }
 
-fn text(value: &Value, key: &str) -> Option<String> {
+/// `#rgb` or `#rrggbb`.
+pub(super) fn hex_color(color: &str) -> bool {
+    color
+        .strip_prefix('#')
+        .is_some_and(|digits| matches!(digits.len(), 3 | 6) && digits.chars().all(|digit| digit.is_ascii_hexdigit()))
+}
+
+pub(super) fn text(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()).map(str::to_string)
 }
 
@@ -539,12 +555,7 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
         }
     };
     let color = text(value, "color");
-    let hex = |color: &str| {
-        color.strip_prefix('#').is_some_and(|digits| {
-            matches!(digits.len(), 3 | 6) && digits.chars().all(|digit| digit.is_ascii_hexdigit())
-        })
-    };
-    if color.as_deref().is_some_and(|color| !hex(color)) {
+    if color.as_deref().is_some_and(|color| !hex_color(color)) {
         problems.push(crate::tr!(services::color_color_like));
     }
     let avatar = match value.get("avatar") {
@@ -558,6 +569,12 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
             }
         },
     };
+    // A picture that does not check out is left out, the character is not.
+    let mut left_out = Vec::new();
+    let look = look::read(&assets, value.get("look"), &mut left_out);
+    for problem in left_out {
+        tracing::warn!(target: "characters", "{id} {}: a picture left out — {problem}", manifest.version);
+    }
     let tones = tones(value.get("tones"), &mut problems);
     let samples = samples(&assets, value, &mut problems);
     let fallback_voice = fallback_voice(value, &mut problems);
@@ -613,6 +630,7 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
         gender,
         color,
         avatar,
+        look,
         prompt,
         tones,
         samples,

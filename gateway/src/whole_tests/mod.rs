@@ -8,6 +8,7 @@ mod access_outside;
 mod ask_controller;
 mod brain_controller;
 mod caller;
+mod character_look;
 mod characters;
 pub(crate) mod characters_contributes;
 mod connectors_controller;

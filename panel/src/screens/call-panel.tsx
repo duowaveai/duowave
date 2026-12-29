@@ -8,12 +8,14 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
+import type { MoodId } from '@duowave/mascot';
 import { type DiviMark, type DiviState, mountDivi } from '@duowave/mascot/mark';
 
 import { can, type TalkAt } from '../api';
 import { goPlace, openProject } from '../chat/state';
 import { taskTab } from '../chat/task';
-import { useFaceAvatar } from '../face/state';
+import { LookFace } from '../face/look-face';
+import { useFaceAvatar, useFaceLook } from '../face/state';
 import { tr } from '../i18n';
 import { KCall, KClose, KMic, KMicOff, KWalkie } from '../kit/icons';
 import { TalkDots, type TalkLook } from '../kit/voice-wave';
@@ -93,23 +95,27 @@ function lineOf(call: TalkState): { text: string; quiet: boolean } {
 }
 
 const MARK: Record<CallPhase, DiviState> = { starting: 'think', listening: 'listen', recognizing: 'think', thinking: 'think', speaking: 'speak', said: 'idle', muted: 'idle' };
+const MOOD: Record<CallPhase, MoodId> = { starting: 'think', listening: 'listen', recognizing: 'think', thinking: 'think', speaking: 'speak', said: 'idle', muted: 'idle' };
 const DOTS: Record<CallPhase, TalkLook> = { starting: 'think', listening: 'listen', recognizing: 'think', thinking: 'think', speaking: 'speak', said: 'idle', muted: 'idle' };
 
 /** DiVi of the call: her eyes grow with the voice she hears. A character with its own picture grows a little whole. */
 function CallFace({ phase }: { phase: CallPhase }) {
-    const picture = useMediaUrl(useFaceAvatar(can('station.view')));
+    const look = useFaceLook(can('station.view'));
+    const avatar = useFaceAvatar(can('station.view'));
+    const picture = useMediaUrl(look ? null : avatar);
+    const box = useRef<HTMLSpanElement>(null);
     const host = useRef<HTMLSpanElement>(null);
     const mark = useRef<DiviMark | null>(null);
     const state = MARK[phase];
     useLayoutEffect(() => {
-        if (picture || !host.current) return;
+        if (look || picture || !host.current) return;
         const made = mountDivi(host.current, { state });
         mark.current = made;
         return () => {
             made.destroy();
             mark.current = null;
         };
-    }, [picture]);
+    }, [look, picture]);
     useEffect(() => mark.current?.state(state), [state]);
     useEffect(() => {
         if (phase !== 'listening') return;
@@ -121,17 +127,18 @@ function CallFace({ phase }: { phase: CallPhase }) {
             eased += (heard - eased) * Math.min(1, (last ? (now - last) / 1000 : 0) * (heard > eased ? 24 : 9));
             last = now;
             mark.current?.level(eased);
-            host.current?.style.setProperty('--loud', eased.toFixed(3));
+            box.current?.style.setProperty('--loud', eased.toFixed(3));
         });
         return () => {
             cancelAnimationFrame(frame);
             mark.current?.level(0);
-            host.current?.style.setProperty('--loud', '0');
+            box.current?.style.setProperty('--loud', '0');
         };
-    }, [phase, picture]);
+    }, [phase, look, picture]);
+    // DiVi has a box of her own: the one that comes in her place, once it is known who answers, finds the place empty.
     return (
-        <span ref={host} class={`k-talk-divi${picture ? ' is-picture' : ''}`} aria-hidden="true">
-            {picture && <img src={picture} alt="" />}
+        <span ref={box} class={`k-talk-divi${picture ? ' is-picture' : look ? ' is-look' : ''}`} aria-hidden="true">
+            {look ? <LookFace look={look} mood={MOOD[phase]} size={56} /> : picture ? <img src={picture} alt="" /> : <span ref={host} class="k-talk-mark-box" />}
         </span>
     );
 }

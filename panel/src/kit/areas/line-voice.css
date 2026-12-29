@@ -50,6 +50,7 @@
 .k-talk-face:focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }
 .k-talk-divi { --loud: 0; flex: none; width: 56px; height: 56px; animation: k-talk-down 0.42s cubic-bezier(0.3, 1.45, 0.5, 1); }
 .k-talk-divi.is-picture > img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; transform: scale(calc(1 + var(--loud) * 0.1)); }
+.k-talk-mark-box { display: block; width: 100%; height: 100%; }
 .k-talk-who { flex: none; position: relative; display: inline-flex; }
 /* What this is: the handset is a call, the walkie-talkie one phrase. */
 .k-talk-mark { position: absolute; right: -6px; bottom: -4px; width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--k-ink); color: var(--k-on-ink); box-shadow: 0 0 0 2px var(--k-surface); }

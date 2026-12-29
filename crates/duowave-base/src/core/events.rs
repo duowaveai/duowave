@@ -81,6 +81,11 @@ events! {
         preset_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] actor: Option<Actor>,
     }
+    /// Whoever answers looks otherwise now (src/characters/look.rs): another character, or its package brought other
+    /// pictures. `place` — the device whose room has a character of its own; none for the home's.
+    CharacterLook = "character.look" {
+        #[serde(default, skip_serializing_if = "Option::is_none")] place: Option<String>,
+    }
     ModelInstalled = "model.installed" {
         kind: String,
         id: String,

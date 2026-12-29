@@ -4,17 +4,22 @@
 
 import { can } from '../api';
 import { Mark } from '../kit/frame';
-import { useMediaUrl } from '../ui/media';
-import { useFaceAvatar } from './state';
+import { useMedia } from '../ui/media';
+import { useFaceAvatar, useFaceLook } from './state';
 import '../kit/areas/face.css';
 
 export function CharacterMark({ size, live, listening }: { size: number; live?: boolean; listening?: boolean }) {
     const avatar = useFaceAvatar(can('station.view'));
-    const url = useMediaUrl(avatar);
-    if (!url) return <Mark size={size} live={live} listening={listening} />;
+    const look = useFaceLook(can('station.view'));
+    const sign = look?.mark?.url;
+    const { src, coming } = useMedia(sign ?? avatar);
+    const box = { width: `${size}px`, height: `${size}px` };
+    // Its picture is on the way: an empty place for a moment, not DiVi's face in it.
+    if (!src && !coming) return <Mark size={size} live={live} listening={listening} />;
+    // A set's own mark is see-through: it stands as it is, without a round plate under it.
     return (
-        <span class={`k-char-mark${listening ? ' is-listening' : ''}`} style={{ width: `${size}px`, height: `${size}px` }} aria-hidden="true">
-            <img src={url} alt="" />
+        <span class={`k-char-mark${sign ? ' is-look' : ''}${listening ? ' is-listening' : ''}`} style={box} aria-hidden="true">
+            {src && <img src={src} alt="" />}
         </span>
     );
 }

@@ -383,6 +383,21 @@ impl PersonaService {
         Ok(())
     }
 
+    /// The character a device's room has as its own; None — the home's answers there.
+    pub fn character_of_room(&self, device: &str) -> Option<String> {
+        self.settings.get(&ROOMS, None)?.remove(device)?.persona?.preset_id
+    }
+
+    /// The devices whose rooms have a character of their own.
+    pub fn rooms_with_characters(&self) -> Vec<String> {
+        let rooms = self.settings.get(&ROOMS, None).unwrap_or_default();
+        rooms
+            .into_iter()
+            .filter(|(_, room)| room.persona.as_ref().is_some_and(|persona| persona.preset_id.is_some()))
+            .map(|(device, _)| device)
+            .collect()
+    }
+
     /// The choice stored for the household (not a person's own).
     pub fn chosen(&self) -> Option<Persona> {
         self.stored(None)

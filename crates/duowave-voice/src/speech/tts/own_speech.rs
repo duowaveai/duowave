@@ -12,6 +12,7 @@ use super::say_latin::say_latin;
 use super::say_numbers::say_numbers;
 use crate::config::OwnSpeechConfig;
 use crate::speech::asr::transcript::is_js_space;
+use crate::speech::audio::even::EvenVoices;
 use crate::speech::audio::ogg_opus_demuxer::{OggOpusDemuxer, OggOpusEvent};
 use crate::speech::audio::ogg_opus_encoder::{encode_ogg_opus, EncodeRate};
 use crate::speech::audio::opus_pcm_decoder::{OpusPcmDecoder, SPEECH_SAMPLE_RATE};
@@ -396,6 +397,11 @@ fn unreachable(error: &reqwest::Error) -> bool {
     false
 }
 
+/// A voice by its full name: the pair and the server that speaks it.
+fn named(model: &str, voice: &str, route: &SpeechRoute) -> String {
+    format!("{model}/{voice}@{}", route.base_url())
+}
+
 struct Chosen {
     config: OwnSpeechConfig,
     route: Arc<SpeechRoute>,
@@ -416,6 +422,8 @@ pub struct OwnSpeech {
     patience: Patience,
     /// When a person's phrase was last asked for: the ready ones wait for a pause (`warm`).
     asked_at: Mutex<Option<Instant>>,
+    /// How loud each voice speaks: they all come out at one loudness (`even`).
+    even: Arc<EvenVoices>,
 }
 
 /// One phrase ready to be asked for: where, and in what format it comes.
@@ -423,6 +431,8 @@ struct Asked {
     route: Arc<SpeechRoute>,
     request: reqwest::RequestBuilder,
     format: String,
+    /// Who says it, for its loudness (`named`).
+    voice: String,
 }
 
 /// A phrase's work, ended when nobody waits for it any more, unless it is left to finish (`leave`).
@@ -459,6 +469,7 @@ impl OwnSpeech {
             stand_in: std::sync::OnceLock::new(),
             patience: Patience { wake: WAKE_AFTER, late: LATE_AFTER, stuck: STUCK_AFTER },
             asked_at: Mutex::new(None),
+            even: Arc::default(),
         }
     }
 
@@ -479,7 +490,24 @@ impl OwnSpeech {
             (chosen.config.model.clone(), chosen.config.voice.clone(), chosen.route.clone())
         };
         let (voice, _) = route.voice_of(&voice, &without_markup(text));
-        format!("{model}/{voice}@{}", route.base_url())
+        named(&model, &voice, &route)
+    }
+
+    /// What a voice's server gave, as loud as every other voice (audio/even.rs). A server that answers in Ogg/Opus is
+    /// left as it is: a helper's voice is evened by the helper, and a cloud's would be encoded twice.
+    async fn even(&self, voice: String, format: String, bytes: Bytes) -> Result<(String, Bytes)> {
+        if format == "opus" {
+            return Ok((format, bytes));
+        }
+        let even = self.even.clone();
+        let bytes = tokio::task::spawn_blocking(move || {
+            // What is no WAV is told of by whoever reads it next.
+            let evened = decode_wav(&bytes).ok().and_then(|wav| even.even(&voice, &wav));
+            evened.map_or(bytes, |wav| Bytes::from(encode_wav(&wav.pcm, wav.sample_rate)))
+        })
+        .await
+        .map_err(|error| anyhow!("own speech: the loudness stopped: {error}"))?;
+        Ok((format, bytes))
     }
 
     /// A phrase that begins with a ready one: its Ogg/Opus, and what is left to synthesize after it.
@@ -639,7 +667,7 @@ impl OwnSpeech {
                 && crate::operations::networks::is_local_url(Some(self.env_route.base_url()))
         });
         let Some(stand_in) = stand_in else { return self.ask(text, cancel).await };
-        let Asked { route, request, format } = self.request_of(text);
+        let Asked { route, request, format, voice } = self.request_of(text);
         let sent = Arc::new(AtomicBool::new(false));
         let Patience { late, stuck, .. } = self.patience;
         let mut work = Work(Some(tokio::spawn({
@@ -671,7 +699,7 @@ impl OwnSpeech {
                 done = running => {
                     work.leave();
                     match done.map_err(|error| anyhow!("own speech: {error}")).and_then(|answer| answer) {
-                        Ok(bytes) => return Ok((format, bytes)),
+                        Ok(bytes) => return self.even(voice, format, bytes).await,
                         Err(_) if cancel.is_cancelled() => bail!("own speech cancelled"),
                         Err(error) => break error,
                     }
@@ -729,7 +757,7 @@ impl OwnSpeech {
                 _ = cancel.cancelled() => bail!("own speech cancelled"),
             }
         }
-        let Asked { route, request, format } = self.request_of(text);
+        let Asked { route, request, format, voice } = self.request_of(text);
         let place = route.acquire(cancel).await?;
         let request = request.timeout(Duration::from_millis(route.timeout_ms()));
         let answered = tokio::select! {
@@ -737,7 +765,7 @@ impl OwnSpeech {
             _ = cancel.cancelled() => Err(anyhow!("own speech cancelled")),
         };
         drop(place);
-        Ok((format, answered?))
+        self.even(voice, format, answered?).await
     }
 
     /// The request for a phrase in the voice chosen now.
@@ -769,12 +797,13 @@ impl OwnSpeech {
         if let Some(key) = api_key {
             request = request.bearer_auth(key);
         }
-        Asked { route, request, format }
+        let voice = named(&config.model, &voice, &route);
+        Asked { route, request, format, voice }
     }
 
-    /// A voice of the computer's own server (Silero, Piper), chosen by the asker, apart from the household's: WAV as
-    /// the server gives it (`system/voice` → `synth`, docs/plans/feed.md, stage 4). An app voices its lines into its
-    /// folder with it.
+    /// A voice of the computer's own server (Silero, Piper), chosen by the asker, apart from the household's: a WAV at the
+    /// server's rate, as loud as every voice (`system/voice` → `synth`, docs/plans/feed.md, stage 4). An app voices its
+    /// lines into its folder with it.
     pub async fn synthesize_wav_as(
         &self,
         model: &str,
@@ -820,7 +849,7 @@ impl OwnSpeech {
             bail!("сервер голоса: HTTP {} {text}", status.as_u16());
         }
         decode_wav(&bytes).map_err(|error| anyhow!("сервер голоса ответил не WAV: {error}"))?;
-        Ok(bytes)
+        Ok(self.even(named(model, voice, &route), "wav".into(), bytes).await?.1)
     }
 
     /// The computer server's voices, one after another, as it lists them (`GET /models`).
@@ -870,9 +899,11 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
+    use crate::speech::audio::even::{Loudness, TARGET_LUFS};
     use crate::speech::audio::ogg_opus_demuxer::{OggOpusDemuxer, OggOpusEvent};
     use crate::speech::audio::pcm::{encode_wav, resample};
     use crate::speech::test_audio::voice;
+    use crate::speech::tts::phrase_cache::PhraseCache;
 
     #[test]
     fn a_voice_of_another_language_gets_its_text_as_it_is_and_russian_ones_get_russian_letters() {
@@ -1014,6 +1045,50 @@ mod tests {
         );
         assert_eq!(synthesis.format, "audio/opus");
         assert_eq!(packets(&synthesis.audio), 25);
+    }
+
+    fn loudness(wav: &[u8]) -> f64 {
+        let wav = decode_wav(wav).unwrap();
+        Loudness::of(&wav.pcm, wav.sample_rate).unwrap().lufs()
+    }
+
+    /// A person of 29.12.2026: «GigaEdge прямо очень тихий». Whichever voice is chosen and whoever asks for it — a
+    /// speaker, a computer, an app, a ready phrase —, it is as loud as the others.
+    #[tokio::test]
+    async fn every_voice_comes_out_equally_loud_by_every_way() {
+        let cancel = CancellationToken::new();
+        for db in [-31.0, -24.0, -12.0] {
+            let (url, heard) = wav_server(encode_wav(&resample(&voice(900.0, db), 16000, 24000), 24000), 0).await;
+            let as_loud = |what: &str, wav: &[u8]| {
+                assert!((loudness(wav) - TARGET_LUFS).abs() < 1.0, "{what} of {db} dBFS: {}", loudness(wav));
+            };
+            let speech = OwnSpeech::new(config(&url, "wav"));
+            as_loud("a computer", &speech.synthesize_wav("Привет.", &cancel).await.unwrap());
+            as_loud("an app", &speech.synthesize_wav_as("silero", "xenia", "Привет.", &cancel).await.unwrap());
+            let station = speech.synthesize("Привет.", &cancel).await.unwrap().audio;
+            as_loud("a speaker", &opus_to_wav(&station).unwrap());
+
+            let dir = tempfile::tempdir().unwrap();
+            speech.set_cache(Arc::new(PhraseCache::new(dir.path().to_path_buf())));
+            speech.warm(&["Делаю.".to_string()], &cancel).await;
+            let asked = heard.requests.lock().unwrap().len();
+            as_loud("a ready phrase", &speech.synthesize_wav("Делаю.", &cancel).await.unwrap());
+            as_loud("a ready phrase", &opus_to_wav(&speech.head("Делаю.").unwrap().0).unwrap());
+            assert_eq!(heard.requests.lock().unwrap().len(), asked, "kept as it is said");
+
+            let cloned = SpeechRoute::limited(&url, 5_000, 1, None);
+            speech.choose("omnivoice", "v-abc", Some(Arc::new(cloned)));
+            as_loud("an own voice", &speech.synthesize_wav("Привет.", &cancel).await.unwrap());
+        }
+    }
+
+    /// A helper's voice comes evened by the helper: a speaker's hub neither measures it nor encodes it again.
+    #[tokio::test]
+    async fn a_voice_that_comes_in_ogg_opus_goes_on_as_it_came() {
+        let ogg = encode_ogg_opus(&voice(500.0, -40.0), EncodeRate::Speech).unwrap();
+        let (url, _) = wav_server(ogg.clone(), 0).await;
+        let speech = OwnSpeech::new(config(&url, "opus"));
+        assert_eq!(speech.synthesize("Привет.", &CancellationToken::new()).await.unwrap().audio, ogg);
     }
 
     #[tokio::test]
@@ -1234,6 +1309,7 @@ mod tests {
         // The whole answer at once: nobody waits for the ones behind the stuck one either.
         let said = futures::future::join_all(["Раз.", "Два."].map(|text| speech.synthesize_wav(text, &cancel))).await;
         assert_eq!(said.iter().map(|wav| rate_of(wav.as_ref().unwrap())).collect::<Vec<_>>(), [22050, 22050]);
+        assert!(said.iter().all(|wav| (loudness(wav.as_ref().unwrap()) - TARGET_LUFS).abs() < 0.5));
         assert!(began.elapsed() >= Duration::from_millis(300), "not before it is late");
         assert!(stand_in.woken.load(Ordering::SeqCst) >= 1);
         assert_eq!(simple.requests.lock().unwrap()[0].0["voice"], "ru_RU-irina-medium");
@@ -1281,6 +1357,7 @@ mod tests {
         let texts = ["Раз.", "Два.", "Три.", "Четыре."];
         let said = futures::future::join_all(texts.map(|text| speech.synthesize_wav(text, &cancel))).await;
         assert!(said.iter().all(|wav| rate_of(wav.as_ref().unwrap()) == 24000));
+        assert!(said.iter().all(|wav| (loudness(wav.as_ref().unwrap()) - TARGET_LUFS).abs() < 0.5));
         assert_eq!((slow.requests.lock().unwrap().len(), simple.requests.lock().unwrap().len()), (4, 0));
         assert_eq!(restarts.load(Ordering::SeqCst), 0);
     }

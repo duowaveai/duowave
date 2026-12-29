@@ -244,6 +244,16 @@ pub fn of_bytes(bytes: &[u8], side: u32) -> Result<Vec<u8>, String> {
     jpeg(&on_white(&if small { picture } else { picture.thumbnail(side, side) }))
 }
 
+/// A picture made small as a PNG, see-through where it was, its longer side `side` at most; nothing of it is kept. For
+/// an Apple Watch, which reads no WebP (docs/plans/phone-character/README.md).
+pub fn png(source: &Path, side: u32) -> Result<Vec<u8>, String> {
+    let picture = opened(source)?;
+    let small = if picture.width().max(picture.height()) > side { picture.thumbnail(side, side) } else { picture };
+    let mut out = Cursor::new(Vec::new());
+    small.write_to(&mut out, image::ImageFormat::Png).map_err(|error| error.to_string())?;
+    Ok(out.into_inner())
+}
+
 /// The size in pixels of a picture in memory, as it is to be seen. None: not a picture read here.
 pub fn size_of_bytes(bytes: &[u8]) -> Option<(u32, u32)> {
     let picture = decoded(image::ImageReader::new(Cursor::new(bytes))).ok()?;

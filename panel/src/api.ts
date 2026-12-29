@@ -5,6 +5,7 @@
  */
 
 import type { AvailabilityView, Placement } from './availability';
+import type { CharacterLook } from './face/look';
 import type { DeskKey } from './shell/desk-repair';
 import type { WidgetSize } from './shell/widgets';
 import type { CardData } from './cards/parts';
@@ -8818,6 +8819,7 @@ export const api = {
 
     // Персонажи: встроенные и из пакетов, с состоянием голоса. Выбор — одно действие: характер и голос.
     characters: () => get<CharactersView>('/api/v1/characters').then(inPanelWords),
+    characterLook: () => get<CharacterLook>('/api/v1/character/look'),
     // The face on top reads the character again at once (face/state.ts), not after its 10 s pause.
     chooseCharacter: (id: string, input: ChooseInput = {}) =>
         post<ChooseResult>(`/api/v1/characters/${encodeURIComponent(id)}/choose`, input).then((result) => {

@@ -15,6 +15,7 @@ import ts from 'typescript';
 
 import { phoneFiles, SAMPLES as PHONE_SAMPLES, written } from './phone-cards.ts';
 import type { BrainView, MeetingLine, ProviderView, RequestStep } from '../src/api.ts';
+import { type CharacterLook, type LookFile, type LookMood, fileFor, hasMoods, moodOf, placeFor } from '../src/face/look.ts';
 import { pendingOf } from '../src/screens/onb/trip.ts';
 import { paintedAround } from '../src/shell/backdrop-around.ts';
 import { cloudVoicesShown } from '../src/screens/onb/cloud-voices.ts';
@@ -3893,6 +3894,25 @@ check('a_yes_said_aloud_is_to_the_newest_dangerous_question_in_sight', () => {
     expect(at(1_000 + ASK_FOR_MS) === null, 'none that folded by itself');
     const [button] = cardButtons(first.card).buttons;
     expect(button.read === true && button.main && !cardButtons(plain.card).buttons[0].read, 'the button keeps that it has to be read');
+});
+
+check('a_character_is_drawn_by_the_home_s_word_and_the_size_of_its_place', () => {
+    const file = (url: string): LookFile => ({ url });
+    const idle: LookMood = { from: 'idle', color: null, still: file('still'), loop: file('loop'), big: file('big'), enter: null };
+    const moods = Object.fromEntries(['idle', 'listen'].map((id) => [id, { ...idle }])) as CharacterLook['moods'];
+    const look: CharacterLook = {
+        rev: '1', character: { id: 'a:a', title: 'A', builtin: false }, draw: 'files', color: null, mark: null, portrait: null, glyph: null,
+        face: { x: 0.45, y: 0.5, size: 0.8 }, stand: null, moods,
+    };
+    expect(fileFor(idle, 128, false)?.url === 'loop' && fileFor(idle, 200, false)?.url === 'big', 'a big place takes the big loop');
+    expect(fileFor({ ...idle, big: null }, 200, false)?.url === 'loop', 'a hub on a speaker has none: the usual one is stretched');
+    expect(fileFor(idle, 200, true)?.url === 'still' && fileFor({ ...idle, loop: null }, 56, false)?.url === 'still', 'the first frame where nothing moves');
+    const near = placeFor(look, 20);
+    expect(Math.abs(near.left + look.face!.x * near.side - 0.5) < 1e-9 && near.side === 1.25, 'the head stands in the middle of a small place');
+    expect(placeFor(look, 64).side === 1 && placeFor({ ...look, face: null }, 20).side === 1, 'the whole figure');
+    expect(moodOf(look, 'sad') === look.moods.idle, 'a mood the hub does not say');
+    expect(hasMoods(look) && !hasMoods({ ...look, draw: 'deevi' }), 'the built-in one is drawn by his code');
+    expect(!hasMoods({ ...look, moods: { ...moods, idle: { ...idle, from: 'portrait' } } }), 'one picture is no set');
 });
 
 check('the_phones_rules_of_cards_and_the_desk_are_the_panel_s', () => {

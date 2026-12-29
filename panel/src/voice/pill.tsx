@@ -12,7 +12,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { type DiviMark, type DiviState, mountDivi } from '@duowave/mascot/mark';
 
-import { useFaceAvatar } from '../face/state';
+import { LookFace } from '../face/look-face';
+import { useFaceAvatar, useFaceLook } from '../face/state';
 import { language, tr } from '../i18n';
 import { KCloud, KHome } from '../kit/icons';
 import { useMediaUrl } from '../ui/media';
@@ -173,7 +174,10 @@ function pop(node: Element | null) {
  * capsule at rest hides it; the mouse over it, a talk or a work bring it back (16.12).
  */
 function Face({ face, ring, open, quiet }: { face: PillFace; ring?: number; open?: () => void; quiet?: boolean }) {
-    const avatar = useMediaUrl(useFaceAvatar());
+    const look = useFaceLook();
+    const picture = useFaceAvatar();
+    const avatar = useMediaUrl(look ? null : picture);
+    const figure = useRef<HTMLSpanElement>(null);
     const host = useRef<HTMLSpanElement>(null);
     const mark = useRef<DiviMark | null>(null);
     const state = MARK_STATE[face];
@@ -191,7 +195,7 @@ function Face({ face, ring, open, quiet }: { face: PillFace; ring?: number; open
         if (state === playing.current) return;
         playing.current = state;
         mark.current?.state(state);
-        pop(host.current);
+        pop(figure.current ?? host.current);
     }, [state]);
     return (
         <span
@@ -208,7 +212,12 @@ function Face({ face, ring, open, quiet }: { face: PillFace; ring?: number; open
                     <circle cx="14" cy="14" r="12.5" class="vpill-ring-left" style={{ animationDuration: `${ring}s` }} />
                 </svg>
             ) : null}
-            <span ref={host} class="vpill-mark" aria-hidden="true" hidden={!!avatar} />
+            <span ref={host} class="vpill-mark" aria-hidden="true" hidden={!!avatar || !!look} />
+            {look && (
+                <span ref={figure} class="vpill-mark">
+                    <LookFace look={look} mood={face} size={20} />
+                </span>
+            )}
             {avatar && <img class="vpill-mark vpill-avatar" src={avatar} alt="" aria-hidden="true" />}
         </span>
     );

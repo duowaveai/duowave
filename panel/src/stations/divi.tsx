@@ -13,6 +13,10 @@ import { useId } from 'preact/hooks';
 import { tr } from '../i18n';
 import { DIVI_BODY, diviEyes } from '@duowave/mascot/mark';
 import type { MoodId } from '@duowave/mascot';
+import { can } from '../api';
+import { LookFace } from '../face/look-face';
+import type { CharacterLook } from '../face/look';
+import { useFaceLook } from '../face/state';
 import { Mascot } from '../ui/mascot';
 import { Defs, Frame, Light, Shadow, stageWord, ringSpot, skinOf, useReducedMotion } from './kit';
 import type { StationArtProps, StationGlyphProps, StationStage } from './types';
@@ -25,16 +29,29 @@ export const DIVI_HIT = { x: 52, y: 27, w: 136, h: 150, r: 56 };
 
 const MOOD: Record<StationStage, MoodId> = { idle: 'idle', listen: 'listen', think: 'think', speak: 'speak' };
 
+/** A character drawn from files in the same frame, 240 by 200: its canvas is a square of 200, and the point it stands on
+ * comes over the light, whatever it holds beside it. */
+function Figure({ look, mood }: { look: CharacterLook; mood: MoodId }) {
+    const stand = look.stand ?? { x: 0.5, y: 0.88 };
+    return (
+        <span class="st2-look" style={{ left: `${((120 - stand.x * 200) / 240) * 100}%`, top: `${((176 - stand.y * 200) / 200) * 100}%` }}>
+            <LookFace look={look} mood={mood} size={200} />
+        </span>
+    );
+}
+
 export function DiviArt({ ring, stage, offline }: StationArtProps) {
     const uid = useId().replace(/[^A-Za-z0-9_-]/g, '');
     const id = (name: string): string => `divi-${name}-${uid}`;
     const reduced = useReducedMotion();
+    const look = useFaceLook(can('station.view'));
+    const mood = offline ? 'sleep' : MOOD[stage];
     // The light: a platform under Deevi, steady at rest, shimmering at work, like the ring on a speaker's top.
     const spot = ringSpot(120, 176, 62, 9, 1, 1.5);
     return (
         <Frame
             label={tr.stations.diviLabel(offline ? tr.stations.offlineDivi : stageWord(stage))}
-            overlay={<Mascot mood={offline ? 'sleep' : MOOD[stage]} interactive={false} shadow={false} label={false} class="st2-divi" />}
+            overlay={look ? <Figure look={look} mood={mood} /> : <Mascot mood={mood} interactive={false} shadow={false} label={false} class="st2-divi" />}
         >
             <Defs id={id} skin={skinOf('graphite')} />
             <Shadow rx={74} blur={`url(#${id('soft')})`} />

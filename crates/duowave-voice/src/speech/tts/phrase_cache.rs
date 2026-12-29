@@ -5,7 +5,8 @@
 //! Alice's answers in a third of a second anyway.
 //!
 //! On disk, the key is the voice and the text; both kinds of sound are kept — Ogg/Opus for a station, WAV for a
-//! computer. At most 20 MB: the phrases used least lately go first.
+//! computer. At most 20 MB: the phrases used least lately go first. A phrase made another way than now (`MADE`) is not
+//! read and goes with the next one kept: it would sound unlike the rest of the talk.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -16,6 +17,10 @@ use sha2::{Digest, Sha256};
 
 /// The store at most this big.
 pub const LIMIT_BYTES: u64 = 20 * 1024 * 1024;
+
+/// How the kept phrases are made, in their files' names: another mark when the same words of the same voice come out
+/// sounding otherwise, so that they are all made again. `even` — every voice at one loudness (audio/even.rs).
+const MADE: &str = "even";
 
 /// What kind of sound a phrase is kept as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,7 +67,7 @@ impl PhraseCache {
         hash.update(voice.as_bytes());
         hash.update([0]);
         hash.update(text.trim().as_bytes());
-        self.dir.join(format!("{}.{}", hex::encode(hash.finalize()), sound.extension()))
+        self.dir.join(format!("{}-{MADE}.{}", hex::encode(hash.finalize()), sound.extension()))
     }
 
     /// The phrase's sound, kept for this voice; reading it makes it the newest.
@@ -136,7 +141,7 @@ impl PhraseCache {
         Some((self.get(voice, sound, &known)?, rest))
     }
 
-    /// The store kept under its size: the files read or written longest ago go first.
+    /// The store kept under its size: the phrases made another way go, then the files read or written longest ago.
     fn evict(&self) {
         let Ok(entries) = std::fs::read_dir(&self.dir) else { return };
         let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = entries
@@ -146,6 +151,10 @@ impl PhraseCache {
                 meta.is_file().then(|| (meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len(), entry.path()))
             })
             .collect();
+        let made_now = |path: &Path| {
+            path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| stem.ends_with(&format!("-{MADE}")))
+        };
+        files.retain(|(_, _, path)| made_now(path) || std::fs::remove_file(path).is_err());
         let mut total: u64 = files.iter().map(|(_, size, _)| size).sum();
         files.sort();
         for (_, size, path) in files {
@@ -192,6 +201,21 @@ mod tests {
         assert_eq!(head("Делаюсь как могу."), None, "only at a word's end");
         assert_eq!(head("Сейчас посмотрю."), None);
         assert_eq!(cache.head("silero/xenia", Sound::Wav, "Часы: готово."), None, "kept as Ogg only");
+    }
+
+    /// Phrases kept before the voices were evened: said anew, and their files do not stay.
+    #[test]
+    fn a_phrase_made_another_way_is_made_again_and_its_file_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = PhraseCache::new(dir.path().to_path_buf());
+        cache.put("v", Sound::Opus, "Делаю.", b"now");
+        let now = cache.path("v", Sound::Opus, "Делаю.");
+        let before = now.with_file_name(now.file_name().unwrap().to_str().unwrap().replace("-even", ""));
+        std::fs::rename(&now, &before).unwrap();
+        assert!(cache.get("v", Sound::Opus, "Делаю.").is_none() && !cache.has("v", "Делаю."));
+        cache.put("v", Sound::Opus, "Готово.", b"now");
+        assert!(!before.exists());
+        assert!(cache.get("v", Sound::Opus, "Готово.").is_some());
     }
 
     #[test]

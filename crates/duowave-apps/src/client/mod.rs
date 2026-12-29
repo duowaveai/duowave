@@ -1077,7 +1077,7 @@ async fn hello(
     Ok(ok(json!({
         "protocol": PROTOCOL,
         "hub": { "id": hub.id, "name": hub.name, "version": crate::VERSION },
-        "can": ["now", "talk", "panel", "desk"],
+        "can": ["now", "talk", "panel", "desk", "look"],
         "answers": answers_of(&brain),
     })))
 }

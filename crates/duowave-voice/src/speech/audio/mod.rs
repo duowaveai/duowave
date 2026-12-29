@@ -1,5 +1,6 @@
-//! Audio: Ogg/Opus in and out, the codec, PCM levels and WAV, the gain, voicing.
+//! Audio: Ogg/Opus in and out, the codec, PCM levels and WAV, the gain, voicing, every voice at one loudness.
 
+pub mod even;
 pub mod gain;
 pub mod ogg_opus_demuxer;
 pub mod ogg_opus_encoder;

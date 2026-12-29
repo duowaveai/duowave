@@ -261,6 +261,16 @@ export function onAppVoice(listener: (message: LiveVoice) => void): () => void {
     return () => void voiceListeners.delete(listener);
 }
 
+const homeListeners = new Set<(name: string) => void>();
+
+/** The names of the home's changes, for what is no component (face/state.ts); `hello` — the channel opened anew. */
+export function onHomeChange(listener: (name: string) => void): () => void {
+    homeListeners.add(listener);
+    return () => {
+        homeListeners.delete(listener);
+    };
+}
+
 export function useLive(enabled: boolean, onChanged?: (name: string, subject?: string, change?: string) => void): LiveState {
     const [state, setState] = useState<LiveState>(EMPTY);
     const changed = useRef(onChanged);
@@ -274,6 +284,7 @@ export function useLive(enabled: boolean, onChanged?: (name: string, subject?: s
                     setState(withOwn(reduce(EMPTY, message)));
                     if (!VIA) ownRequests = reduce(EMPTY, message).requests;
                     changed.current?.('hello');
+                    homeListeners.forEach((listener) => listener('hello'));
                     return;
                 case 'request':
                     setState((now) => reduce(now, message));
@@ -287,6 +298,7 @@ export function useLive(enabled: boolean, onChanged?: (name: string, subject?: s
                     return;
                 case 'changed':
                     changed.current?.(message.name, message.subject, message.change);
+                    homeListeners.forEach((listener) => listener(message.name));
                     return;
                 case 'station':
                     if (!VIA) heardStation(message.station, message.message ?? null);

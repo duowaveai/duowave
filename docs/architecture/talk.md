@@ -141,6 +141,12 @@
 обрезанный потолком, модель повторяет короче; агент мастерской кэширует историю (Claude); готовые фразы своим голосом
 лежат запасом (`speech/tts/phrase_cache.rs`, до 20 МБ) — первая фраза строки слоя звучит сразу.
 
+Every voice comes out at one loudness, -19 LUFS (`speech/audio/even.rs`, 29.12.2026). `OwnSpeech` measures what the voice
+server gave and applies a gain that belongs to the voice, not to the phrase, before the sound is kept, encoded or played.
+Peaks are bent under -1 dBFS. A sound that comes ready in Ogg/Opus passes as it is: a helper's voice is evened on the
+helper, and a cloud's voice asked for Opus is not evened. A change of how phrases are made needs a new mark in
+`phrase_cache.rs` (`MADE`), so that the kept ones are made again.
+
 ## Thinking behind the door (`crates/duowave-brain/src/thinking/`, plan)
 
 Built 27.11.2026 on the branch `thinking`, beside the audio stage 3; not merged yet.

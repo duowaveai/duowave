@@ -3,7 +3,7 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
-## 0.46.0 — 28.12.2026
+## 0.46.0 — 29.12.2026
 
 - **Settings are nine pages.** Each page shows what people change, and the rest stands in one "More" at its bottom with a
   line that says what is inside. Dictation, Meeting notes and ScreenWave are cards on the page "Features". Quiet hours and
@@ -38,6 +38,12 @@ What a gateway user can see, release by release. The format follows
   A hub where nobody chose a voice takes the voice of the computer that joined.
 - **A task that waits for an answer can be cancelled** after its run has ended: in the lists, in the chat, in a project and
   in the open task.
+- **All voices of the home speak equally loud.** GigaEdge was about half as loud as Silero and Piper, and Pokka Mini was
+  quieter too. Now each voice made on your computer, your own cloned ones too, comes out at one loudness on the speaker,
+  the computer and the phone. There is nothing to set. The ready phrases are made again by themselves after the update.
+- **A character looks the same everywhere.** Its picture, its mark and its moods come from its package through the hub, so
+  the strip, the chat, a call and the desk show the one you chose, and change by themselves when you choose another. A
+  character without moods is shown by its picture.
 
 ## 0.45.0 — 28.12.2026
 

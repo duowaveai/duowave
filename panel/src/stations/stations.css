@@ -36,3 +36,5 @@
    height, so the box is 330 frame units tall (164.85 %) to make the body 141 units, from y 31 to 172 as the old drawing;
    it is 320 wide (133.33 %) so the waves fit. Clicks go to the frame (DIVI_HIT), not to him. */
 .st2-divi { position: absolute; left: -16.67%; top: -34.8%; width: 133.33%; height: 164.85%; pointer-events: none; }
+/* A character drawn from files (stations/divi.tsx, Figure): a square of 200 in the frame of 240 by 200. */
+.st2-look { position: absolute; width: 83.33%; height: 100%; pointer-events: none; }

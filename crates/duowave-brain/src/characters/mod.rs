@@ -17,6 +17,8 @@
 pub mod catchphrases;
 pub mod contributes;
 pub mod controller;
+pub mod look;
+pub mod picture;
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -32,7 +34,7 @@ use crate::dialog::persona_service::PersonaSource;
 use crate::dialog::system_prompt::{alice_positions, alice_text, is_package_character, persona_presets, ALICE};
 use crate::dialog::PersonaService;
 use crate::platform::http::ApiError;
-use crate::settings::definitions::Persona;
+use crate::settings::definitions::{Persona, PERSONA, ROOMS};
 use crate::storage::Db;
 use crate::utils::time::now_iso;
 use contributes::CharacterPackages;
@@ -244,6 +246,11 @@ pub struct CharactersService {
     known: RwLock<Vec<Result<Character, Rejected>>>,
     /// The characters' voices on a computer (`CharacterVoicing`); none on the station.
     voices: std::sync::OnceLock<Arc<dyn CharacterVoicing>>,
+    /// The pictures of the characters' looks (look.rs).
+    files: look::Files,
+    /// The looks as the screens were last told of them: the home's (no device) and the rooms' of their own, each by its
+    /// `rev`. None until the service starts.
+    told: Mutex<Option<BTreeMap<Option<String>, String>>>,
     tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
@@ -261,6 +268,8 @@ impl CharactersService {
             host,
             known: RwLock::new(Vec::new()),
             voices: std::sync::OnceLock::new(),
+            files: look::Files::default(),
+            told: Mutex::new(None),
             tasks: Mutex::new(Vec::new()),
         });
         service.sync();
@@ -317,15 +326,23 @@ impl CharactersService {
     /// The packages followed: their characters synced whenever one comes, goes or is updated.
     pub fn start(self: &Arc<Self>) {
         self.sync();
+        *self.told() = Some(self.looks_now());
         let me = Arc::downgrade(self);
         let task = self.events.on("characters", move |event| {
-            if let GatewayEvent::PackagesChanged { change, .. } = &*event {
+            let Some(characters) = me.upgrade() else { return };
+            match &*event {
                 // Hidden or shown again by its feed (docs/plans/custom-feeds.md): its characters go or come back.
-                if matches!(change.as_str(), "installed" | "updated" | "removed" | "hidden" | "shown") {
-                    if let Some(characters) = me.upgrade() {
-                        characters.sync();
-                    }
+                GatewayEvent::PackagesChanged { change, .. }
+                    if matches!(change.as_str(), "installed" | "updated" | "removed" | "hidden" | "shown") =>
+                {
+                    characters.sync();
                 }
+                // Another character chosen, for the home or for a room, here or by a copy of the settings.
+                GatewayEvent::PersonaChanged { .. } => characters.tell_looks(),
+                GatewayEvent::SettingsChanged { key, .. } if [PERSONA.key, ROOMS.key].contains(&key.as_str()) => {
+                    characters.tell_looks();
+                }
+                _ => {}
             }
         });
         self.tasks.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(task);
@@ -386,6 +403,73 @@ impl CharactersService {
             voices.lay_out(&valid);
         }
         *self.known.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = found;
+        self.tell_looks();
+    }
+
+    fn told(&self) -> std::sync::MutexGuard<'_, Option<BTreeMap<Option<String>, String>>> {
+        self.told.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The look of the home's character and of every room's own one, by their `rev`.
+    fn looks_now(&self) -> BTreeMap<Option<String>, String> {
+        let rooms = self.personas.rooms_with_characters();
+        std::iter::once(None)
+            .chain(rooms.into_iter().map(Some))
+            .filter_map(|place| {
+                let look = self.look(place.as_deref(), None, look::Set::Main).ok()?;
+                Some((place, look.rev))
+            })
+            .collect()
+    }
+
+    /// The screens hear that a look is another now (`character.look`), and only then: a choice of the same character,
+    /// its regulators and a package without a change in its look say nothing.
+    fn tell_looks(&self) {
+        if self.told().is_none() {
+            return;
+        }
+        let now = self.looks_now();
+        let Some(before) = self.told().replace(now.clone()) else { return };
+        let places: std::collections::BTreeSet<_> = before.keys().chain(now.keys()).cloned().collect();
+        for place in places {
+            // A room that has its own character from now on, or no more, is another look too.
+            if before.get(&place) != now.get(&place) {
+                self.events.emit(GatewayEvent::CharacterLook { place });
+            }
+        }
+    }
+
+    /// How a character looks (look.rs): the one named, or who answers in the room of `place`, or in the home. A
+    /// character chosen whose package is gone is shown as the built-in one.
+    pub fn look(
+        &self,
+        place: Option<&str>,
+        character: Option<&str>,
+        set: look::Set,
+    ) -> Result<look::LookView, ApiError> {
+        let active = || match place.and_then(|place| self.personas.character_of_room(place)) {
+            Some(own) => Some(own),
+            None => self.active_id(),
+        };
+        let id = character.map(str::to_string).or_else(active);
+        if let Some(found) = id.as_deref().and_then(|id| self.character(id)) {
+            let title = found.shown(&self.host.preferences()).title;
+            return Ok(self.files.look(&found, title, set));
+        }
+        let presets: Vec<_> = persona_presets().into_iter().map(|preset| self.personas.shown(preset)).collect();
+        let of = |id: &str| presets.iter().find(|preset| preset.id == id).map(|preset| preset.title.clone());
+        let title = id.as_deref().and_then(of);
+        if let (Some(id), None) = (character, &title) {
+            return Err(ApiError::not_found(crate::tr!(services::there_is_no_character, id = id)));
+        }
+        let id = id.filter(|_| title.is_some());
+        Ok(look::built_in(id, title.or_else(|| of(ALICE)).unwrap_or_default()))
+    }
+
+    /// A file of a look by the name in its address; None — no character here has it.
+    pub fn look_file(&self, name: &str) -> Option<look::Found> {
+        let characters: Vec<Character> = self.known().into_iter().filter_map(Result::ok).collect();
+        self.files.named(&characters, name)
     }
 
     /// The table: a row for each character of a package (its text with the default tones), none for a package gone.

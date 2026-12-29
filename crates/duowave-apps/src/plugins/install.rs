@@ -9,11 +9,15 @@
 //! — same size, same bytes — is a hard link to it, not written again, so the disk takes only what changed. On the
 //! station that is what lets an app of 14 MB on a /data of 15 MB update when only its manifest changed (the
 //! clean-path check, 18.11).
+//!
+//! On a station a character's pictures for a big place stay out (`big_pictures`): the archive is checked whole all the
+//! same, since its hash is taken before anything is unpacked.
 use std::collections::BTreeSet;
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::manifest::{valid_id, PackageKind};
@@ -23,6 +27,8 @@ use super::registry::{self, Candidate};
 pub const MAX_ARCHIVE: u64 = 16 * 1024 * 1024;
 /// What it may unpack into, at most.
 pub const MAX_UNPACKED: u64 = 32 * 1024 * 1024;
+/// A manifest is read up to here when only its pictures are asked.
+const MAX_MANIFEST: u64 = 2 * 1024 * 1024;
 /// How many files it may hold.
 pub const MAX_FILES: usize = 500;
 /// Files a browser would run on the panel's origin: none in a package.
@@ -89,6 +95,43 @@ pub struct Beside {
     /// The files (paths inside the package) the same as the installed version's at the same path, size and bytes:
     /// hard-linked to them, they take nothing of the disk.
     pub same: BTreeSet<PathBuf>,
+    /// The files this machine does without: neither counted nor written.
+    pub left_out: BTreeSet<PathBuf>,
+}
+
+/// The pictures of a package's characters for a big place (`look.moods.<mood>.big`, docs/plans/character-look.md), as
+/// paths inside the package: twice as heavy as all the rest of a look, and a station has some 30 MB for everything. The
+/// answer about the look names none of them then, and a screen stretches the usual ones. A file named for anything else
+/// too is not among them.
+pub fn big_pictures(manifest: &Value) -> BTreeSet<PathBuf> {
+    let characters = manifest.pointer("/contributes/characters").and_then(Value::as_array);
+    let (mut big, mut used) = (BTreeSet::new(), BTreeSet::new());
+    for look in characters.into_iter().flatten().filter_map(|character| character.get("look")) {
+        let moods = look.get("moods").and_then(Value::as_object);
+        let of_moods = moods.into_iter().flat_map(|moods| moods.values()).filter_map(Value::as_object).flatten();
+        for (key, file) in look.as_object().into_iter().flatten().chain(of_moods) {
+            let Some(path) = file.as_str().and_then(|file| inside(&Path::new("assets").join(file)).ok().flatten())
+            else {
+                continue;
+            };
+            if key == "big" { &mut big } else { &mut used }.insert(path);
+        }
+    }
+    &big - &used
+}
+
+/// What of an archive a station does without; nothing when its manifest does not read — `unpack` and the registry say so.
+fn left_out_of(bytes: &[u8]) -> BTreeSet<PathBuf> {
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
+    let manifest = archive.entries().ok().and_then(|entries| {
+        let mut entries = entries.take(MAX_FILES * 2).map_while(Result::ok);
+        let entry = entries.find(|entry| {
+            let path = entry.path().ok().and_then(|path| inside(&path).ok().flatten());
+            path.is_some_and(|path| path == Path::new("manifest.json"))
+        })?;
+        serde_json::from_reader(entry.take(MAX_MANIFEST)).ok()
+    });
+    manifest.map(|manifest: Value| big_pictures(&manifest)).unwrap_or_default()
 }
 
 impl Beside {
@@ -135,10 +178,12 @@ fn read_against(entry: &mut impl std::io::Read, old: Option<&Path>, limit: u64) 
 /// The archive's files beside the version installed in `previous` (none: a first install): the bytes unpacking
 /// would write and the files it would link instead — compared byte for byte as they are read, nothing written. The
 /// archive is in memory already; this is what the room on the disk is counted by, before anything is unpacked.
-/// Within the same limits as `unpack`; what `unpack` refuses besides is left to it.
-pub fn beside(bytes: &[u8], previous: Option<&Path>) -> Result<Beside, String> {
+/// Within the same limits as `unpack`; what `unpack` refuses besides is left to it. `station`: this machine is one, and
+/// does without the pictures for a big place.
+pub fn beside(bytes: &[u8], previous: Option<&Path>, station: bool) -> Result<Beside, String> {
     let broken = |error: std::io::Error| crate::tr!(plugins::archive_cannot_be, error = error);
-    let mut result = Beside { dir: previous.map(Path::to_path_buf), ..Beside::default() };
+    let left_out = if station { left_out_of(bytes) } else { BTreeSet::new() };
+    let mut result = Beside { dir: previous.map(Path::to_path_buf), left_out, ..Beside::default() };
     let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(bytes));
     let (mut entries, mut total) = (0usize, 0u64);
     for entry in archive.entries().map_err(broken)? {
@@ -156,6 +201,9 @@ pub fn beside(bytes: &[u8], previous: Option<&Path>) -> Result<Beside, String> {
         }
         let path = entry.path().map_err(broken)?.into_owned();
         let Some(relative) = inside(&path)? else { continue };
+        if result.left_out.contains(&relative) {
+            continue;
+        }
         let old = previous.map(|dir| dir.join(&relative));
         // A file of another size is not the same: not even read against it.
         let old = old.filter(|old| std::fs::metadata(old).is_ok_and(|meta| meta.len() == entry.size()));
@@ -204,6 +252,9 @@ pub fn unpack(bytes: &[u8], into: &Path, previous: Option<&Beside>) -> Result<()
                 files += 1;
                 if files > MAX_FILES {
                     return Err(crate::tr!(plugins::archive_has_more, max = MAX_FILES));
+                }
+                if previous.is_some_and(|previous| previous.left_out.contains(&relative)) {
+                    continue;
                 }
                 let extension = relative.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
                 if REFUSED.contains(&extension.as_str()) {
@@ -560,12 +611,12 @@ pub mod tests {
         install_archive(root.path(), &first, expected("arthur", "1.2.0", &first, &mut sha)).unwrap();
         let old = root.path().join("arthur/1.2.0");
 
-        let fresh = beside(&first, None).unwrap();
+        let fresh = beside(&first, None, false).unwrap();
         assert!(fresh.same.is_empty());
         assert!(fresh.changed_bytes > 2 * 300_000, "a first install writes every file");
 
         let update = package("1.3.0", &other[..]);
-        let counted = beside(&update, Some(&old)).unwrap();
+        let counted = beside(&update, Some(&old), false).unwrap();
         assert_eq!(counted.same, BTreeSet::from([PathBuf::from("assets/program")]));
         let manifest = character_manifest("arthur", "1.3.0").to_string().len() as u64;
         assert_eq!(counted.changed_bytes, manifest + 300_000, "the manifest and the changed tail");
@@ -587,6 +638,35 @@ pub mod tests {
         remove_other_versions(root.path(), "arthur", "1.3.0").unwrap();
         assert_eq!(std::fs::read(new.join("assets/program")).unwrap(), program);
         assert!(leftovers(root.path()).is_empty(), "{:?}", leftovers(root.path()));
+    }
+
+    /// A station does without the pictures for a big place, and nothing else of the package.
+    #[test]
+    fn a_station_leaves_out_the_pictures_for_a_big_place() {
+        let mut manifest = character_manifest("arthur", "1.2.0");
+        manifest["contributes"]["characters"][0]["look"] = json!({ "mark": "look/mark.webp", "moods": {
+            "idle": { "still": "look/idle-still.webp", "loop": "look/idle.webp", "big": "look/idle-big.webp" },
+            "sad": { "still": "look/sad.webp", "loop": "look/both.webp", "big": "look/both.webp" }
+        } });
+        let text = manifest.to_string();
+        let big = noise(500_000, 3);
+        let names =
+            ["mark", "idle-still", "idle", "idle-big", "sad", "both"].map(|name| format!("assets/look/{name}.webp"));
+        let mut items = vec![Item::File("manifest.json", text.as_bytes()), Item::Dir("assets/")];
+        items.extend(names.iter().map(|name| Item::File(name, if name.contains("big") { &big } else { b"small" })));
+        let bytes = archive(&items);
+        let mut sha = String::new();
+        for (station, stays) in [(false, true), (true, false)] {
+            let root = tempfile::tempdir().unwrap();
+            let counted = beside(&bytes, None, station).unwrap();
+            assert_eq!(counted.changed_bytes > 500_000, stays, "it is not counted when it is not written");
+            let placed = expected("arthur", "1.2.0", &bytes, &mut sha);
+            let placed = install_archive_beside(root.path(), &bytes, placed, Some(&counted)).unwrap();
+            assert_eq!(placed.dir.join("assets/look/idle-big.webp").exists(), stays);
+            for name in names.iter().filter(|name| !name.contains("big")) {
+                assert!(placed.dir.join(name).is_file(), "{name}");
+            }
+        }
     }
 
     /// The other versions go; the app's own data beside them (`.data`: a VPN's connections) and whatever is not a

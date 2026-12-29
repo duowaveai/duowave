@@ -297,3 +297,25 @@ button.k-face-row-words:focus-visible::after { outline: 2px solid var(--k-ink); 
     .k-face-setup:not(.is-inline) .k-face-who { grid-auto-columns: calc((100% - 16px) / 2.4); }
 }
 .k-face-setup .k-section-head > .k-section-aside:first-child { margin-left: auto; }
+
+/* A character drawn from its set of pictures (face/look-face.tsx): the box is the host's, the figure may lean out of it. */
+.k-look {
+    position: relative;
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+.k-look > img {
+    position: absolute;
+    max-width: none;
+    object-fit: contain;
+}
+.k-look > img.is-coming { animation: k-look-come 0.18s ease-out both; }
+.k-look > img.is-going { animation: k-look-go 0.12s 0.08s ease-in both; }
+@keyframes k-look-come { from { opacity: 0; } }
+@keyframes k-look-go { to { opacity: 0; } }
+.k-char-mark.is-look { border-radius: 0; overflow: visible; background: none; box-shadow: none; }
+.k-char-mark.is-look img { border-radius: 0; clip-path: none; object-fit: contain; }
+.k-char-mark.is-look.is-listening { filter: drop-shadow(0 0 2px var(--k-accent)); }
+.k-talk-divi.is-look { transform: scale(calc(1 + var(--loud) * 0.1)); }
