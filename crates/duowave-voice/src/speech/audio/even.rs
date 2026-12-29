@@ -76,7 +76,7 @@ impl Loudness {
     fn over(blocks: &[f64], gate: f64) -> Option<Loudness> {
         let (sum, count) =
             blocks.iter().filter(|&&energy| energy > gate).fold((0.0, 0.0), |(s, n), e| (s + e, n + 1.0));
-        (count > 0.0).then(|| Loudness { energy: sum / count, blocks: count })
+        (count > 0.0).then_some(Loudness { energy: sum / count, blocks: count })
     }
 
     pub fn lufs(&self) -> f64 {
