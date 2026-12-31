@@ -103,7 +103,7 @@ const en: Translation<typeof ru> = {
     setOpen: 'Open in settings',
 
     languagesTitle: 'Speech languages',
-    languagesNote: 'DuoWave hears and answers in these languages. The home’s speech language is chosen in «Look».',
+    languagesNote: 'DuoWave hears and answers in these languages. The home’s speech language is chosen in “Look and language”.',
     languagesChoose: 'Choose the speech language',
     languagesDraftNote: 'A native speaker has not checked the languages in a frame yet.',
     languagesNone: 'This hub sent no list of languages.',

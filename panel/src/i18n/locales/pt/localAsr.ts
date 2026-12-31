@@ -9,6 +9,7 @@ const pt: PartialTranslation<typeof ru> = {
     backendRocm: 'na GPU da AMD',
     backendCpu: 'no processador',
     backendThis: 'neste computador',
+    backendThis__mac: 'neste Mac',
 
     downloading: (done: number, total: number) => `baixando o modelo · ${done} de ${total} MB`,
     loadingWhile: (serving: string) => `carregando um novo modelo enquanto ${serving} continua funcionando`,
@@ -22,6 +23,7 @@ const pt: PartialTranslation<typeof ru> = {
     titleFailed: 'A escuta não começou',
     titleSetup: 'Preparando para escutar',
     downloadingNote: 'Baixando o modelo de reconhecimento de fala uma única vez. Depois disso, ele roda neste computador, offline.',
+    downloadingNote__mac: 'Baixando o modelo de reconhecimento de fala uma única vez. Depois disso, ele roda neste Mac, offline.',
     progressLabel: 'Modelo de reconhecimento',
     notStarted: 'O reconhecimento não começou.',
     listening: (serving: string) => `Por enquanto, ${serving} está escutando.`,

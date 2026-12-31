@@ -31,10 +31,10 @@ const tl: PartialTranslation<typeof ru> = {
     speechLabel: 'Wika ng pananalita sa home',
     speechAbout:
         'Sa wika na ito sumasagot ang DuoWave kapag hindi malinaw ang wika ng parirala. Dito rin nagsasalita ang mga app, iskedyul at notification. Ang pariralang nasa ibang wika mula sa listahan ay nauunawaan at sinasagitan sa sariling wika nito.',
-    speechOnlyAdmin: (name: string) => `Wika ng pananalita sa home: ${name}. Administrator lang ang nagpapalit nito.`,
+    speechOnlyAdmin: (name: string) => `Wika ng pananalita sa home: ${name}. Ang may-ari lang ang nagpapalit nito.`,
     speechUnset: 'Hindi napili',
+    roleAdmin: 'May-ari',
 
-    roleAdmin: 'Administrator',
     roleMember: 'Kasambahay',
     roleGuest: 'Bisita',
     people: 'Mga Tao',
@@ -164,12 +164,14 @@ const tl: PartialTranslation<typeof ru> = {
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Mga network ng home',
     homeNetworksAbout:
-        'Itinuturing ng Hub na bahay ang mga device sa mga network na ito: pwede nilang buksan ang panel at sumali sa home. Nagbibigay ang private network ng address sa phone at Mac kung saan nakikita ang Hub kahit nasa labas ng bahay. Kahit alin pwede: Tailscale, NetBird, ZeroTier, WireGuard o VPN sa router.',
+        'Itinuturing ng Hub na bahay ang mga device sa mga network na ito: pwede nilang buksan ang panel at sumali sa home. Nagbibigay ang private network ng address sa phone at computer kung saan nakikita ang Hub kahit nasa labas ng bahay. Kahit alin pwede: Tailscale, NetBird, ZeroTier, WireGuard o VPN sa router.',
     homeNetworksBase: 'Mula sa mga setting ng server',
     homeNetworksPrivate: 'mga network ng home at ang computer na ito',
+    homeNetworksPrivate__mac: 'mga network ng home at ang Mac na ito',
     homeNetworksRemove: 'Alisin',
     homeNetworksAdd: 'Idagdag',
     homeNetworksOffer: (name: string) => `${name} sa computer na ito`,
+    homeNetworksOffer__mac: (name: string) => `${name} sa Mac na ito`,
     homeNetworksOfferWarn: 'Ang lahat ng device sa idinagdag na network ay pwedeng magbukas ng panel. Idagdag lang ang sarili mong private network.',
     homeNetworksTyped: 'Ibang network',
     homeNetworksTypedNote: 'Halimbawa 100.64.0.0/10 o 10.8.0.0/24.',

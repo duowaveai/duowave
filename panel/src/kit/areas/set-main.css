@@ -25,6 +25,7 @@
 /* A row whose value is a model name: the name gives way to the title and is cut with «…», never pushed out. */
 .k-set-main-picks .k-row-value { flex: 0 1 auto; min-width: 0; max-width: 60%; }
 .k-set-main-clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 480px) { .k-row > .k-row-value > .k-set-main-clip { white-space: normal; } }
 
 /* The found-here chip stands where a row's second line stands (the kit's chip is 2 points taller than the board's, so
    no gap above it: the row keeps the board's height). */
@@ -167,4 +168,11 @@
     .k-set-main-time.is-day { min-width: 0; }
     .k-set-main-fields { grid-template-columns: minmax(0, 1fr); }
     .k-set-main-inline > .k-btn { flex: 1 1 100%; }
+}
+
+/* «Нужно взглянуть» on a phone: the buttons go under the words, which beside two buttons stood one under another. */
+@media (max-width: 760px) {
+    .k-home-look > .k-row { flex-wrap: wrap; }
+    .k-home-look > .k-row > .k-row-main { flex: 1 1 70%; }
+    .k-home-look > .k-row > .k-row-end { margin-left: auto; }
 }

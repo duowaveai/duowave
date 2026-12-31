@@ -89,8 +89,9 @@
 
 /* A row with a drawing (the onboarding's «Доступы», decision 33): the drawing of the system's window at the left, the
    button under the text. The drawing takes the panel's colours (--k-*), not the system's: it shows where to press. */
-.perm-row.has-pic { flex-direction: row; align-items: flex-start; gap: 16px; padding: 12px; border: 0; border-radius: var(--k-r-card); }
-.perm-row.has-pic .perm-text { padding-top: 2px; }
+.perm-row.has-pic { flex-flow: row wrap; align-items: flex-start; gap: 12px 16px; padding: 12px; border: 0; border-radius: var(--k-r-card); }
+/* Beside the drawing, or under it where the place is narrow (the key's card of the first steps). */
+.perm-row.has-pic .perm-text { flex: 1 1 200px; padding-top: 2px; }
 .perm-act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; }
 .perm-act .perm-link { margin: 0; }
 .perm-pic { flex: none; width: 160px; height: 100px; display: block; overflow: visible; }

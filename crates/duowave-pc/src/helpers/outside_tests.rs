@@ -14,6 +14,7 @@ use tokio::sync::watch;
 use super::super::link::{client_config, decode_chunk, encode_chunk, Out, Pinned, Wire, WireSink};
 use super::super::pipes::{PipeDoor, Pipes, Refused};
 use super::*;
+use crate::secrets::SecretsService;
 
 const NAME: &str = "k3xq9m2pfa.hubs.example";
 

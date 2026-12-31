@@ -448,6 +448,42 @@ pub fn open_settings(item: Item) -> Result<(), String> {
     opened.map(|_| ()).map_err(|error| crate::tr!(services::settings_did_not, error = error.to_string()))
 }
 
+/// The item's settings page with the guide window beside it (a Mac): every way to a permission shows which switch to
+/// turn.
+pub fn open_with_guide(item: Item) -> Result<(), String> {
+    open_settings(item)?;
+    if cfg!(target_os = "macos") {
+        if let Some(port) = port() {
+            port.guide(item, true);
+        }
+    }
+    Ok(())
+}
+
+/// For a button pressed once: the system's question, which comes only the first time and puts DuoWave on the settings'
+/// list, and that list itself. Accessibility and Screen Recording, a Mac's.
+pub fn ask_and_open(item: Item) -> Result<(), String> {
+    let no_app = || crate::tr!(touch::only_app_permits);
+    if item == Item::ScreenRecording {
+        crate::touch::port::port().ok_or_else(no_app)?.ask_screen_recording();
+    } else {
+        crate::dictation::port::port().ok_or_else(no_app)?.ask_trust();
+    }
+    if cfg!(target_os = "macos") {
+        open_with_guide(item)?;
+    }
+    Ok(())
+}
+
+/// The guide after the system's own question, whose button opens System Settings (owner, 19.12: no guide came up there).
+pub fn guide_after_ask(item: Item) {
+    if cfg!(target_os = "macos") {
+        if let Some(port) = port() {
+            port.guide_after_ask(item);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

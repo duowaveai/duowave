@@ -251,6 +251,14 @@ pub struct WorkResult {
     /// The result as it came, for the panel (up to 64 KB).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<String>,
+    /// The run had ended with it and waited for the person's answer, and was stopped instead: it is what the run came to,
+    /// and not why it stopped.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub before_stop: bool,
+    /// The agent ended and the folder is as it was: whether its task is done, only its words say, so a screen draws no
+    /// tick (31.12: «Изменений нет» with a green one, the page asked for was not made).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unchanged: bool,
 }
 
 /// A thing a work made or changed (docs/plans/agent-first-decisions.md, stage 1): a draft, a card, a file, a theme, a
@@ -863,6 +871,19 @@ impl Work {
     /// Its thing is gone (deleted from the desk and the drafts).
     pub fn removed(&self) -> bool {
         self.result.as_ref().is_some_and(|result| result.end == Some(End::Removed))
+    }
+
+    /// Its run is over and its own question waits: with the person's answer it goes on, and ends once more (layer 1 of
+    /// docs/plans/continuous-talk-b9-fixes.md).
+    pub fn ended_asking(&self) -> bool {
+        let asks = |question: &Question| question.kind == Some(super::asked::Kind::Question) && question.waits();
+        self.state == WorkState::Ready && self.question.as_ref().is_some_and(asks)
+    }
+
+    /// Stopped when its run had ended and only its question waited: the stop has nothing of its own to say, for what the
+    /// result says was said before it.
+    pub fn let_go(&self) -> bool {
+        self.state == WorkState::Stopped && self.result.as_ref().is_some_and(|result| result.before_stop)
     }
 
     /// Ready or not finished, and nobody said what becomes of it yet.

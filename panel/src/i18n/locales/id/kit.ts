@@ -33,6 +33,7 @@ const id: PartialTranslation<typeof ru> = {
         rows: 'Baris',
         rowTitle: 'Pendengaran',
         rowSub: 'Mengenali ucapan di komputer ini',
+        rowSub__mac: 'Mengenali ucapan di Mac ini',
         works: 'berfungsi',
         toggleTitle: 'Jaga komputer tetap terjaga',
         toggleSub: 'Agen menyelesaikan pekerjaannya saat Anda tidak ada. Layar boleh mati.',

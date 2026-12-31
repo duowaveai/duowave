@@ -13,6 +13,9 @@
 # usual Alice; `duowave station retry` turns the gateway on again. A gateway that runs and answers — without internet,
 # with its computer asleep — is never touched.
 #
+# An update on a full disk takes the old program away before the new one is whole there (src/updates/install.rs
+# `move_to_disk`). Cut in those seconds, the station has no program: this puts it back before a start (`bring_back`).
+#
 # Its pid files say «<pid> <boot id>»: a pid from before a power cut, now another process's, is not ours.
 DIR=${DUOWAVE_DIR:-/data/opt/duowave}
 CFG=${DUOWAVE_CFG:-/system/vendor/quasar/quasar.cfg}
@@ -24,6 +27,9 @@ LOOP=$DIR/gateway-loop.pid
 CHILD=$DIR/gateway.pid
 WATCH=$DIR/gateway-watch.pid
 STARTED=$DIR/gateway.started
+# How the gateway ended the last times, and that the watch cut a hung one short: the next start reads the first.
+ENDED=$DIR/gateway-ended
+HUNG=$DIR/gateway-hung
 CRASHES=$DIR/crashes
 HANGS=$DIR/hangs
 PAUSE=${DUOWAVE_RESPAWN_PAUSE:-5}
@@ -153,15 +159,71 @@ quick() {
     give_back "$1"
 }
 
+# How the gateway ended, in the journal and in `gateway-ended`, a line an end, the last five: seconds, the code (128 and
+# the signal: 137 killed, 134 it gave up itself, 139 a bad address), why, the memory available after it, KB. Why:
+# `memory` — the kernel says it killed it for memory, `hung` — the watch did, `fell` — anything else. A gateway that
+# ends by itself with 0 is no news. On 29.12.2026 a speaker's hub was gone in the middle of an update, and nothing there
+# could tell why.
+tell_end() {
+    [ "$1" = 0 ] && [ ! -f "$HUNG" ] && return 0
+    why=fell
+    if [ -f "$HUNG" ]; then
+        why=hung
+    elif ${DUOWAVE_DMESG_CMD:-dmesg} 2>/dev/null | grep -qiE "kill(ed)? process $2([^0-9]|\$)"; then
+        why=memory
+    fi
+    rm -f "$HUNG"
+    left=$(sed -n 's/^MemAvailable: *\([0-9]*\).*/\1/p' "$PROC/meminfo" 2>/dev/null)
+    note "$(date -u +%Y-%m-%dT%H:%M:%SZ) the gateway ended: code $1, $why; $((${left:-0} / 1024)) MB of memory available after it"
+    {
+        tail -n 4 "$ENDED" 2>/dev/null
+        echo "$(date +%s) $1 $why ${left:-0}"
+    } >"$ENDED.new"
+    mv -f "$ENDED.new" "$ENDED"
+}
+
+# What the trial's mark says of the new version (src/updates/trial.rs `Trying`): one line of JSON.
+trying() { sed -n "s/.*\"$1\" *: *\"\([^\"]*\)\".*/\1/p" "$DIR/trying" 2>/dev/null | head -n 1; }
+
+# The program is there; or an update was cut while it put the new one in the old one's place, and it comes back: from
+# the packed copy kept for that (`<program>.kept.gz`), else from memory, where it was tried. Only whole, by the sum in
+# the trial's mark, and under its name only then. Never while a gateway runs: that one is putting it there itself.
+bring_back() {
+    [ -n "$BIN" ] || return 1
+    [ -x "$BIN" ] && return 0
+    [ -d "${BIN%/*}" ] && [ -z "$(serving)" ] || return 1
+    tried=$(trying program)
+    case "$tried" in /tmp/duowave-[0-9]*) ;; *) tried= ;; esac
+    [ -f "$BIN.kept.gz" ] || [ -f "$tried" ] || return 1
+    wanted=$(trying sha256)
+    for from in "$BIN.kept.gz" "$tried"; do
+        [ -f "$from" ] || continue
+        case "$from" in
+            *.gz) gunzip -c "$from" >"$BIN.new" 2>/dev/null ;;
+            *) cat "$from" >"$BIN.new" 2>/dev/null ;;
+        esac || continue
+        [ -z "$wanted" ] || [ "$(sha256sum "$BIN.new" 2>/dev/null | cut -d' ' -f1)" = "$wanted" ] || continue
+        chmod 755 "$BIN.new" && sync && mv -f "$BIN.new" "$BIN" || continue
+        sync
+        note "an update was cut before the new program was whole on the disk: it is back from $from"
+        return 0
+    done
+    rm -f "$BIN.new"
+    note "an update was cut before the new program was whole on the disk, and it could not be brought back"
+    return 1
+}
+
 # Started again if it stops; an update replaces the program and starts it in the same process (exec).
 run() {
     mkdir -p "$DATA"
-    while [ -x "$BIN" ] && [ ! -f "$DIR/disabled" ]; do
+    while [ ! -f "$DIR/disabled" ] && bring_back; do
         started=$(date +%s)
         echo "$started" >"$STARTED"
         DATA_DIR=$DATA "$BIN" serve </dev/null >>"$LOG" 2>&1 &
-        remember "$CHILD" $!
-        wait $!
+        gateway=$!
+        remember "$CHILD" "$gateway"
+        wait "$gateway"
+        tell_end $? "$gateway"
         ended=$(date +%s)
         if [ $((ended - started)) -lt "$QUICK" ]; then quick "$ended"; else rm -f "$CRASHES"; fi
         [ -f "$DIR/disabled" ] && break
@@ -194,10 +256,27 @@ keep_watch() {
         echo "safety net: no answer on /health for $((PROBE * MISSES)) s; the gateway is restarted" >>"$LOG"
         hung=$(count "$HANGS" "$now" "$HANG_WINDOW")
         pid=$(pid_of "$CHILD")
+        : >"$HUNG"
         kill "$pid" 2>/dev/null
         sleep "${DUOWAVE_KILL_WAIT_SECS:-10}"
         alive "$CHILD" serve && kill -9 "$pid" 2>/dev/null
         [ "$hung" -ge 3 ] && give_back "$now"
+    done
+}
+
+# Beside an update's move to the disk (src/updates/mod.rs `watch_trial`), until its mark is gone. The loop that runs then
+# may be the one of the version before: it ends when it finds no program on the disk, and knows nothing of `bring_back`.
+# A gateway that fell in the move would stay down until a restart of the station. A stop on purpose takes the loop's pid
+# file away: nothing to bring back then.
+mind() {
+    while [ -f "$DIR/trying" ] && [ -f "$LOOP" ]; do
+        sleep "$PAUSE"
+        [ -f "$LOOP" ] || return 0
+        alive "$LOOP" gateway.sh && continue
+        [ -z "$(serving)" ] || continue
+        note "the gateway ended in the middle of an update, and nothing was left to start it: started again"
+        start
+        return 0
     done
 }
 
@@ -214,10 +293,11 @@ detached() {
 }
 
 start() {
-    # /data wiped (a factory reset), the package removed, or the safety net gave the station back: nothing to start.
-    [ -n "$BIN" ] && [ -x "$BIN" ] || return 0
+    # /data wiped (a factory reset), the package removed, the safety net gave the station back, or the hub moved back to
+    # a computer: nothing to start.
     [ -f "$DIR/disabled" ] && return 0
     alive "$LOOP" gateway.sh && return 0
+    bring_back || return 0
     mkdir -p "$DATA"
     # Kept under 256 KB: the station's /data is small.
     [ -f "$LOG" ] && [ "$(wc -c <"$LOG")" -gt 262144 ] && mv "$LOG" "$LOG.old"
@@ -280,6 +360,11 @@ case "${1:-}" in
         sleep 1
         start
         ;;
+    # voice.sh asks at boot, before it decides where the voice goes: is there a program to send it to.
+    program) bring_back || exit 1 ;;
+    # An update asks for it before it moves its program; `minding` is that one, on its own.
+    mind) detached minding ;;
+    minding) mind ;;
     # Each says its own pid too: had setsid to fork, the one start() noted would be gone.
     run)
         remember "$LOOP" $$
@@ -293,7 +378,7 @@ case "${1:-}" in
         if alive "$CHILD" serve; then
             echo "gateway: running (pid $(pid_of "$CHILD"))"
         elif [ -f "$DIR/disabled" ]; then
-            echo "gateway: off — the safety net gave the station back (duowave station retry)"
+            echo "gateway: off — by the safety net, or since the hub moved back to a computer (duowave station retry)"
         else
             echo "gateway: not running"
         fi

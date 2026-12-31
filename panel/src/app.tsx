@@ -4,6 +4,7 @@ import { AccessCatalog, ApiError, Health, MovedGateway, SessionSnapshot, Station
 import { noteAvailability } from './availability';
 import { tr } from './i18n';
 import { settingsPlace } from './builtin';
+import { goesBack, lookHome, toOwnPanel } from './hub-back-run';
 import { useLive, useStationLive } from './live';
 import { inPhoneApp } from './phone-app';
 import { Reach, isReachable, reachOf } from './presence';
@@ -37,10 +38,10 @@ import { WorkshopScreen } from './screens/workshop';
 import { FittingWindow, WorkshopWindow } from './screens/workshop-window';
 import { SettingsWindow } from './screens/set/window';
 import { ChatsDrawer } from './screens/projects';
+import { noteSpeechNews } from './screens/speech-news';
 import { closeCube, openCube, useCube } from './shell/cube';
 import { closeChatsList, openChatsList, useChatsList } from './shell/chats-list';
 import { onSearchOpen } from './shell/search-open';
-import { DeviceWindowHost } from './screens/device-window';
 import { DeviceMark, HubAwayNotice, HubChatPage } from './shell/device-mark';
 import { SpeakerCard, useEarOf } from './screens/speaker-card';
 import { OwnPage } from './screens/helper-pc';
@@ -48,8 +49,8 @@ import { Boundary, Slot } from './shell/slot';
 import { useTheme } from './shell/theme';
 import { DIVI_DRAWING, drawingOf } from './stations';
 import { MovedBanner } from './ui/moved-banner';
-import { UpdateBanner } from './ui/update-banner';
-import { OWN_READ_MS, readOwnUpdateStatus, readUpdateStatus, useOfferedUpdate } from './updates';
+import { UpdatesStrip } from './screens/updates-strip';
+import { readHomeUpdates, useUpdatesReader } from './updates';
 import { syncMarks, syncPackages } from './plugins/loader';
 import { notePackageChange, runtimeOnly } from './plugins/versions';
 import { noteAppWord } from './plugins/words';
@@ -91,34 +92,39 @@ import { scrollsItself } from './chat/task';
 import { noteDeskChange } from './shell/widgets';
 import { notePinnedCard } from './screens/pinned-card';
 import { windowKey as appWindowKey } from './window-key';
-import { UpdateWindow } from './ui/update-window';
 import { VoiceAwayBanner } from './ui/voice-away-banner';
+
+/** How often the window looks whether its hub is still there, and how soon again once it is not. */
+const HOME_LOOK_MS = 30_000;
+const HOME_AGAIN_MS = 4_000;
 
 /**
  * Пульт колонки во всё окно (этап 4) смотрит, помогает ли ей ещё этот компьютер: его /health — напрямую, без прохода.
  * Перестал (шлюз вернулся на компьютер, помощь выключили) — окно снова пульт компьютера. Окно центра по связи (этап 7
  * плана home-setup-flow) остаётся, пока компьютер помнит этот центр, и когда связь ненадолго пропала.
+ *
+ * It goes when the computer said so twice: right after the hub came back, the computer's gateway starts again, and a page
+ * asked for in between does not open. A speaker's window looks at once: one opened by an old address does not stay on a
+ * hub that is there no more. A move back that this window follows takes it away itself (hub-back-run.ts).
  */
 function useLeaveWhenNotHelping(): void {
     useEffect(() => {
         if (!TOP_VIA || !VIA || FLOAT) return;
-        const check = async (): Promise<void> => {
-            try {
-                const response = await fetch('/health', { headers: { Accept: 'application/json' } });
-                if (!response.ok) return;
-                const health = ((await response.json()) as { message?: Health }).message;
-                const placement = health?.placement;
-                if (!placement) return;
-                const placed = placement.stations?.find((entry) => entry.key === VIA) ?? (placement.station?.key === VIA ? placement.station : undefined);
-                if (placement.role === 'pc' && placed && placed.placement !== 'pc') return;
-                if (placement.role === 'pc' && placement.centre?.key === VIA) return;
-                location.replace(`${location.pathname}${location.hash}`);
-            } catch {
-                // компьютер не ответил — ничего не решаем
-            }
+        const key = VIA;
+        let gone = false;
+        let timer = 0;
+        const later = (ms: number): void => {
+            timer = window.setTimeout(() => void check(), ms);
         };
-        const id = window.setInterval(() => void check(), 30_000);
-        return () => window.clearInterval(id);
+        const check = async (): Promise<void> => {
+            const stays = goesBack() || (await lookHome(key));
+            if (stays === false && gone) return toOwnPanel();
+            // The computer did not answer: nothing is decided, what it said before stands.
+            if (stays !== null) gone = !stays;
+            later(gone ? HOME_AGAIN_MS : HOME_LOOK_MS);
+        };
+        later(VIA_LINK ? HOME_LOOK_MS : 0);
+        return () => window.clearTimeout(timer);
     }, []);
 }
 
@@ -321,8 +327,8 @@ export function App() {
         if (name === 'work.path') return notePathMove(subject);
         // A task does something else now: its row alone is read again (chat/live-row.ts).
         if (name === 'work.doing') return noteWorkDoing(subject);
-        // Новая версия или канал открылся заново (пока его не было, шлюз мог найти версию или поставить её).
-        if (name === 'update.available' || name === 'hello') void readUpdateStatus();
+        // A new version, or something went on at home; the channel opened anew — it may have happened meanwhile.
+        if (['update.available', 'home.updates.changed', 'helpers.up', 'helpers.down', 'helpers.changed', 'hello'].includes(name) && can('system.update')) void readHomeUpdates();
         // Ухо приложения этого компьютера: есть ли, его клавиша и выключатели (voice/app-voice.ts).
         if (name === 'hello' || name === 'settings.changed') void readAppVoice();
         // Части плагинов меняются, когда пакеты включают, ставят, обновляют, — не когда их код загрузился или выгрузился.
@@ -341,6 +347,8 @@ export function App() {
         noteHelperKey(name, change);
         // Помощник пришёл, ушёл, список сменился: «Помощники» перечитывают его и сразу после своего ответа (helpers.ts).
         noteHelpersNews(name);
+        // Who hears, who speaks or with what has changed: their common list is read again (screens/speech-news.ts).
+        noteSpeechNews(name);
         // Устройства дома: строка вверху, «Устройства», сцена стола перечитывают список (home-devices.ts).
         noteHomeDevicesNews(name);
         // Просятся в дом по коду: карточка «Разрешить» у администратора перечитывает список (home-join.ts).
@@ -447,21 +455,8 @@ export function App() {
         })();
     }, []);
 
-    // Что шлюз знает о новой версии: для точки на «Дом» и строки на главном экране. Без живого канала — раз в час.
-    // В окне колонки — и что знает сам компьютер (updates.ts, OWN_READ_MS): его находку живой канал окна не несёт.
-    useEffect(() => {
-        if (auth !== 'ok') return;
-        void readUpdateStatus();
-        void readOwnUpdateStatus();
-        const timer = window.setInterval(() => void readUpdateStatus(), 60 * 60_000);
-        const ownTimer = VIA ? window.setInterval(() => void readOwnUpdateStatus(), OWN_READ_MS) : undefined;
-        return () => {
-            window.clearInterval(timer);
-            if (ownTimer !== undefined) window.clearInterval(ownTimer);
-        };
-    }, [auth]);
-    const offered = useOfferedUpdate();
-    const [hiddenUpdate, setHiddenUpdate] = useState(() => remembered('glass-update-later'));
+    // What the home knows of new versions: the dots, the strip over a place, «Обновления» (updates.ts).
+    useUpdatesReader(auth === 'ok' && can('system.update'));
 
     // Что пульт помнит о человеке — на шлюзе (shell/memory.ts): при входе и когда к вкладке вернулись, — вдруг на другом
     // устройстве что-то поменяли (место в «Папках», слой разработчика).
@@ -625,12 +620,15 @@ export function App() {
         setSetupId(null);
     };
     /** Встать туда, куда ведёт место: раздел, его вкладка, открытое во вкладке. Адрес не трогает. */
+    /** The device whose page was open in the settings: they open again where they were left. */
+    const lastDevice = useRef<string | undefined>();
     const settle = (place: Place): void => {
         // The cube's address opens its window over the place where the person is.
         if (place.section === 'cube') return openCube(place.tab, place.item, place.query);
         const tab = place.tab;
         const key = tabKey(place.section, place.query);
         setSection(place.section);
+        if (place.section === 'settings' && tab === 'devices') lastDevice.current = place.item;
         if (tab) setTabs((old) => (old[key] === tab ? old : { ...old, [key]: tab }));
         else if (exact(place.section)) setTabs((old) => (key in old ? Object.fromEntries(Object.entries(old).filter(([name]) => name !== key)) : old));
         setOpened({ item: tab ? place.item : undefined, query: place.query });
@@ -688,7 +686,8 @@ export function App() {
         }
         // Пустая вкладка — раздел как есть, без запомненной (док открывает «Настройки» списком на телефоне).
         const remembered = tab === '' || exact(named.section) ? undefined : tabs[tabKey(named.section, query)];
-        const place: Place = { section: named.section, tab: named.tab ?? remembered, item: named.tab ? named.item : undefined, query: named.query };
+        const itemOf = (): string | undefined => (named.tab ? named.item : named.section === 'settings' && remembered === 'devices' ? lastDevice.current : undefined);
+        const place: Place = { section: named.section, tab: named.tab ?? remembered, item: itemOf(), query: named.query };
         // Пустая вкладка и забывает запомненную: иначе раздел строился бы по ней же (link.tab) — «Все работы» открывали
         // последнюю открытую работу, а не список (замечание 6 теста 19.11).
         const key = tabKey(named.section, query);
@@ -711,7 +710,7 @@ export function App() {
         navigate({ section: 'home', query: {} }, true);
     };
     // Этап 4: компьютер помогает колонке — его окно и есть её пульт. Весь пульт идёт к колонке через проход компьютера;
-    // своё у компьютера — «Настройки» → «Этот компьютер». `?local` оставляет пульт компьютера (разработчику).
+    // своё у компьютера — «Настройки» → «Этот компьютер». Обратный путь — useLeaveWhenNotHelping и hub-back-run.ts.
     // Пока идут «Первые шаги» — открыты или не дошли до конца, — пульт остаётся здесь: компьютер становится помощником
     // посреди шага «Колонка» (перенос записал колонку), а шаги дальше («Кто отвечает», персонаж) ведёт этот пульт и
     // пишет на колонку сам (screens/onb/*). Закончили или закрыли — тогда в окно колонки.
@@ -729,7 +728,7 @@ export function App() {
     const second = !!VIA || role.role === 'helper';
     // Its «Чат» and «Проекты» are the hub's, through the pass, when the hub is a speaker (docs/plans/one-interface-later.md,
     // item 1, variant А of 07.12): the talk is kept at the hub. A hub that is another computer (`link:`) and this
-    // computer's own panel of a Turbo (`?local`, the first steps) still say «Разговор идёт на хабе».
+    // computer's own panel of a Turbo (the first steps) still say «Разговор идёт на хабе».
     const hubChat = !!VIA && !VIA_LINK;
     // A speaker that hears for a hub, opened by its own address: its short page (one-interface-devices.md, D8).
     const earOf = useEarOf(VIA ? null : health);
@@ -844,21 +843,8 @@ export function App() {
                 {onSpeaker && health?.placement?.voice?.local === false && <VoiceAwayBanner />}
                 {/* Кто просится в дом по коду (этап 2 плана home-setup-flow): на любом экране, у администратора. */}
                 <JoinRequests />
-                {/* Срочный выпуск не прячется: «скрыть» у прошлой версии его не касается. */}
-                {/* Not on «Обновления и копии» itself: its own card says the same and has the same button. */}
-                {offered && (offered.critical || offered.version !== hiddenUpdate) && !(section === 'settings' && linkTab === 'app') && (
-                    <UpdateBanner
-                        version={offered.version}
-                        critical={offered.critical}
-                        auto={offered.auto}
-                        computer={offered.computer && !!VIA}
-                        onOpen={() => go('settings', 'updates')}
-                        onHide={() => {
-                            setHiddenUpdate(offered.version);
-                            remember('glass-update-later', offered.version);
-                        }}
-                    />
-                )}
+                {/* Not on «Обновления» itself: its own card says the same and has the same button. */}
+                {!(section === 'settings' && linkTab === 'updates') && <UpdatesStrip />}
             </>
         ),
         noStation,
@@ -1096,9 +1082,6 @@ export function App() {
             {faceState.can && <CanWindow />}
             {cube.open && <CubeWindow />}
             {/* A device's window over any place (docs/plans/one-interface-devices.md, D3). */}
-            <DeviceWindowHost />
-            {/* How an update goes, over everything: what came down, then the install and the restart. */}
-            <UpdateWindow />
             {overlays}
         </PanelContext.Provider>
     );

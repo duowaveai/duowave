@@ -56,7 +56,7 @@ const tl: PartialTranslation<typeof ru> = {
     appMissing: 'Wala sa mga catalog ng Home na ito',
     appWaits: 'Hindi pa naka-install',
     appThere: 'Nandoon na',
-    appAdmin: 'Admin ang nag-i-install ng mga App',
+    appAdmin: 'Ang may-ari ang nag-i-install ng mga App',
     update: 'I-update',
 
     stepSet: (name: string) => `Dinadagdag ang set na ${name}`,
@@ -111,6 +111,7 @@ const tl: PartialTranslation<typeof ru> = {
     importZipNote: 'Ang archive ng plugin na may .claude-plugin/plugin.json sa loob.',
     importZipPick: 'Pumili ng archive',
     importFolder: 'Folder sa computer na ito',
+    importFolder__mac: 'Folder sa Mac na ito',
     importFolderPlaceholder: '/path/to/plugin',
     importFolderNote: 'Ang buong path papunta sa folder ng plugin.',
     importReading: 'Binabasa ang plugin…',

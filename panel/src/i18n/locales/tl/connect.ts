@@ -16,19 +16,25 @@ const tl: PartialTranslation<typeof ru> = {
     uninstallReboot: 'Nire-reboot ang Speaker',
     problemNoSsh: 'Sumasagot ang Speaker, pero hindi tumatakbo ang SSH dito (sarado ang port 2222). Buksan muna ang root at SSH gamit ang hackalice wiki, ito ang step 2 nito.',
     problemStationOff: 'Hindi sumasagot ang Speaker sa address na ito: naka-on ba ito? Nasa parehong Wi-Fi ba ang computer at ang Speaker, hindi sa guest?',
+    problemStationOff__mac: 'Hindi sumasagot ang Speaker sa address na ito: naka-on ba ito? Nasa parehong Wi-Fi ba ang Mac at ang Speaker, hindi sa guest?',
     problemNoRoute:
         'Walang daan papunta sa Speaker mula sa computer na ito. Naka-off ito o nasa ibang network, o hinihindian ng computer na makapasok ang DuoWave sa home network: nakakaharang ang VPN, firewall o antivirus. Sa Mac, i-check ang “Privacy & Security” → “Local Network” → DuoWave.',
+    problemNoRoute__mac:
+        'Walang daan papunta sa Speaker mula sa Mac na ito. Naka-off ito o nasa ibang network, o hinihindian ng Mac na makapasok ang DuoWave sa home network: nakakaharang ang VPN, firewall o antivirus. Sa Mac, i-check ang “Privacy & Security” → “Local Network” → DuoWave.',
     problemSshSlow:
         'Sumasagot ang Speaker at bukas ang SSH port nito, pero hindi sumagot ang SSH sa loob ng 5 segundo: abala ang Speaker. Maghintay ng isang minuto at i-check ulit. Kung hindi tumulong, i-restart ang Speaker.',
     problemSshClosed:
         'Sumasagot ang Speaker at bukas ang SSH port nito, pero agad na nagsara ang koneksyon. Maghintay ng ilang minuto at i-check ulit. Kung hindi tumulong, i-restart ang Speaker.',
     problemNoConnect:
         'Hindi nabuksan ng computer na ito ang koneksyon sa Speaker. Baka hinaharang ng firewall o antivirus ang DuoWave. Ang sinabi ng system ay nasa DuoWave log (gateway.log).',
+    problemNoConnect__mac:
+        'Hindi nabuksan ng Mac na ito ang koneksyon sa Speaker. Baka hinaharang ng firewall o antivirus ang DuoWave. Ang sinabi ng system ay nasa DuoWave log (gateway.log).',
     problemNoConfig: 'Walang quasar.cfg ang Speaker kung saan inaasahan ito ng DuoWave: hindi pa nito kilala ang Model na ito.',
     problemHostKeyChanged: 'Hindi ang SSH key ng Speaker ang nakita noon: ibang Speaker ito sa parehong address, o na-reflash ito. Huminto ang DuoWave nang hindi binabago ang kahit ano.',
     problemAuthFailed: 'Tinanggihan ng Speaker ang SSH: pumapasok ang DuoWave bilang root nang walang password, tulad ng setup sa wiki. Kung may sariling password ang root sa Speaker, i-type ito.',
     rootPasswordLabel: 'Root password ng Speaker',
     rootPasswordAbout: 'Naka-encrypt itong itinatago ng DuoWave sa computer na ito, at dito ito mag-sign in mula ngayon. Ang password na hindi tumugma ay hindi itinatago.',
+    rootPasswordAbout__mac: 'Naka-encrypt itong itinatago ng DuoWave sa Mac na ito, at dito ito mag-sign in mula ngayon. Ang password na hindi tumugma ay hindi itinatago.',
     rootPasswordCheck: 'I-check gamit ang password',
     rootPasswordWrong: 'Maling password.',
     problemUnreachable: 'Hindi tumutugon ang Speaker sa address na ito: parehong network? Hindi guest? Walang client isolation sa router?',
@@ -48,7 +54,7 @@ const tl: PartialTranslation<typeof ru> = {
     commandLabel: 'Command para sa Speaker',
     copied: 'Na-copy',
     copy: 'I-copy',
-    adminConnects: 'Ang administrator ang nagkokonekta ng Speaker.',
+    adminConnects: 'Ang may-ari ang nagkokonekta ng Speaker.',
     phoneTitle: 'Panel sa iyong telepono',
     phoneText: 'Buksan ang address na ito sa iyong telepono sa parehong Wi-Fi network at mag-sign in gamit ang password ng Panel.',
     phonePrivate: (network: string) => `Sa ${network}: buksan ang address na ito sa teleponong may naka-on na ${network} at mag-sign in gamit ang password ng Panel.`,
@@ -57,6 +63,7 @@ const tl: PartialTranslation<typeof ru> = {
     findTitle: 'Hi! Hahanapin natin ang iyong Speaker',
     stepOf: (step: number, all: number) => `Step ${step} ng ${all}`,
     findHint: 'Dapat nasa parehong home Wi-Fi network ang computer at ang Speaker',
+    findHint__mac: 'Dapat nasa parehong home Wi-Fi network ang Mac at ang Speaker',
     next: 'Susunod',
     cancel: 'Kanselahin',
     searching: 'Naghahanap ng mga Speaker sa network…',
@@ -101,8 +108,7 @@ const tl: PartialTranslation<typeof ru> = {
     planReboot: 'Tatagal ito nang humigit-kumulang isang minuto, tapos kokonekta ito sa Hub. Kung hindi ito makakonekta sa loob ng 3 minuto, mag-aalok ang Hub na ibalik ang dating estado.',
     otherGatewayBefore: 'Gumagana na ang Speaker sa ibang Hub:',
     otherGatewayAfter: '. Pagkatapos lumipat, mawawala ito sa Hub na iyon, at ibabalik ito doon ng “Restore”.',
-    voiceGoes: (where: string) =>
-        `Kasalukuyang napupunta ang Bokes ${where}. Pagkatapos ikonekta, gumagana ang Speaker tulad ng dati, sa mode na “Speaker”. I-on ang sarili mong mga feature isa-isa: “Mga Setting” → “Mga Device” → ang Speaker → “Sino ang sasagot”.`,
+    voiceGoes: (where: string) => `Ang Boses ngayon ay ${where}. Pagkatapos ikonekta, gumagana ang Speaker tulad ng dati, sa mode na “Speaker”. I-on ang sarili mong mga feature isa-isa: “Mga Setting”, ang Speaker sa listahan, “Sino ang sumasagot”.`,
     updatesBefore: 'Hindi naka-disable ang mga firmware update. Babalik sa stock ang Speaker sa isang update at maaaring masaraan ang root.',
     updatesLink: 'I-disable sila tulad ng paglalarawan sa wiki',
     firmwareChanged: 'Na-update ang Speaker: pinalitan ng firmware ang quasar.cfg nito, at hindi nakakabit ang kopya namin sa boot. Stock na Speaker ito ngayon. Muling bubuuin ng “Connect” ang kopya.',

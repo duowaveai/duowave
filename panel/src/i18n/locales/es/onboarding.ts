@@ -43,6 +43,7 @@ const es: PartialTranslation<typeof ru> = {
     byAddressOpen: 'Un hub en un servidor o en otra red',
     byAddressLabel: 'La dirección del hub',
     byAddressNote: 'Por ejemplo 100.101.102.103 o un nombre en una red privada. No hace falta el puerto salvo que se haya cambiado. Este ordenador y el hub deben estar en una misma red: la del hogar o una privada.',
+    byAddressNote__mac: 'Por ejemplo 100.101.102.103 o un nombre en una red privada. No hace falta el puerto salvo que se haya cambiado. Este Mac y el hub deben estar en una misma red: la del hogar o una privada.',
     byAddressWrong: 'Eso no es una dirección. Ejemplo: 100.101.102.103:7780',
     byAddressGo: 'Conectar',
     whereComputer: 'hub: este ordenador',
@@ -91,6 +92,7 @@ const es: PartialTranslation<typeof ru> = {
 
     helperTitle: (name: string) => `El hogar ya está aquí: su hub es el altavoz «${name}»`,
     helperAbout: 'Este ordenador se convierte en Turbo: ayuda al hub mientras está encendido. No tendrá un hogar propio. Los personajes, la memoria y las personas se quedan en el hub.',
+    helperAbout__mac: 'Este Mac se convierte en Turbo: ayuda al hub mientras está encendido. No tendrá un hogar propio. Los personajes, la memoria y las personas se quedan en el hub.',
     helperVoice: 'Dice las respuestas',
     helperVoiceSub: 'las respuestas suenan con la voz del personaje',
     helperEar: 'Reconoce la voz',
@@ -98,6 +100,7 @@ const es: PartialTranslation<typeof ru> = {
     helperHeavy: 'Se encarga de las tareas pesadas',
     helperHeavySub: 'un modelo en el ordenador, widgets y juegos cuando lo pides',
     helperStays: 'La memoria, los personajes, las apps y los ajustes se quedan en el hub, compartidos por todo el hogar. Si este ordenador se duerme, el hub sigue funcionando.',
+    helperStays__mac: 'La memoria, los personajes, las apps y los ajustes se quedan en el hub, compartidos por todo el hogar. Si este Mac se duerme, el hub sigue funcionando.',
     helperPassword: (name: string) => `Contraseña del panel del hub «${name}»`,
     helperPasswordHint: 'la que configuraste en el hub',
     helperLinkNote: 'El ordenador y el hub se comunican solo dentro de tu red. Para desconectarlos, ve a «Ajustes» → «Dispositivos».',
@@ -131,8 +134,11 @@ const es: PartialTranslation<typeof ru> = {
     helperByCode: 'Con un código',
     // “What this computer gives” (onb/turbo.tsx)
     turboTitle: (name: string) => `Lo que este ordenador le da al hogar «${name}»`,
+    turboTitle__mac: (name: string) => `Lo que este Mac le da al hogar «${name}»`,
     turboAbout:
         'Mientras el ordenador esté encendido, reconoce la voz para el altavoz, habla con la voz del personaje y ejecuta el modelo. Apaga lo que no necesites. El altavoz usará la nube o su propia voz en su lugar.',
+    turboAbout__mac:
+        'Mientras el Mac esté encendido, reconoce la voz para el altavoz, habla con la voz del personaje y ejecuta el modelo. Apaga lo que no necesites. El altavoz usará la nube o su propia voz en su lugar.',
     turboLink: (name: string) => `Conexión con el altavoz «${name}»`,
     turboLinkUp: 'El altavoz ve el ordenador, la ayuda funciona.',
     turboLinkDown: 'El altavoz no ve el ordenador. Permite DuoWave en el firewall y comprueba que ambos estén en la misma red.',
@@ -195,7 +201,6 @@ const es: PartialTranslation<typeof ru> = {
     moveAlready: 'Ya hecho: DuoWave funciona como elegiste.',
     moveNoStation: 'Primero conecta el altavoz: vuelve un paso atrás.',
     moveRoom: 'Si al altavoz le falta espacio, DuoWave se queda en el ordenador y el altavoz se conecta a él. Así también funciona.',
-    moveLater: 'Puedes hacer esto después en «Ajustes» → «Hogar» → «Hub».',
 
     characterTitle: '¿Quién hablará contigo?',
     characterAbout: 'Un personaje es una manera y una voz. El modelo sigue siendo el mismo. Cámbialo cuando quieras: «Personaje» en el dock.',

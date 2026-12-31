@@ -29,33 +29,15 @@ const bn: PartialTranslation<typeof ru> = {
     canceled: (title: string) => `বাতিল: “${title}” আর অপেক্ষা করছে না।`,
     canceledStopped: (title: string) => `বাতিল: “${title}”-এর মডেল ডাউনলোড থামানো হয়েছে।`,
 
-    tabVoice: 'ভয়েস',
-    tabHearing: 'শোনা',
-    tabsLabel: 'ভয়েস ও শনাক্তকরণ',
 
-    computerVoiceShort: 'কম্পিউটারের ভয়েস',
-    whoseVoice: 'কার ভয়েসে উত্তর আসে',
     computerDown: 'কম্পিউটার অফলাইনে আছে। ফিরে আসা পর্যন্ত স্পিকারের ভয়েসে উত্তর আসে।',
-    allByComputer: (voice?: string) => (voice ? `সব উত্তর কম্পিউটারের “${voice}” ভয়েসে শোনায়।` : 'সব উত্তর কম্পিউটারের ভয়েসে শোনায়।'),
-    ourByComputer: (voice?: string) =>
-        voice ? `আমাদের উত্তর কম্পিউটারের “${voice}” ভয়েসে শোনায়, আর স্পিকারের নিজের উত্তর স্পিকারের ভয়েসে শোনায়।` : 'আমাদের উত্তর কম্পিউটারের ভয়েসে শোনায়, আর স্পিকারের নিজের উত্তর স্পিকারের ভয়েসে শোনায়।',
-    aliceAnswers: 'স্পিকারের ভয়েসে উত্তর আসে।',
-    alice: 'স্পিকার',
-    cloudVoice: 'ক্লাউড ভয়েস',
-    allByCloud: 'সব উত্তর ক্লাউড ভয়েসে শোনায়।',
-    ourByCloud: 'আমাদের উত্তর ক্লাউড ভয়েসে শোনায়, আর স্পিকারের নিজের উত্তর স্পিকারের ভয়েসে শোনায়। “আপনার AI”-তে সব উত্তর ক্লাউড ভয়েসে।',
 
-    ownVoicesHere: 'নিজের ভয়েসগুলো কম্পিউটারে আছে',
-    ownRecognitionHere: 'নিজের শনাক্তকরণ কম্পিউটারে আছে',
     absentVoiceNote: 'নিজের ভয়েসগুলো Turbo কম্পিউটারে ইনস্টল হয় আর স্পিকারে শোনায়। এটা ছাড়া ক্লাউড ভয়েস বা স্পিকারের ভয়েসে উত্তর আসে।',
     absentAsrNote: 'নিজের শনাক্তকরণ Turbo কম্পিউটারে ইনস্টল হয়। এটা ছাড়া ক্লাউড বা স্পিকারের ক্লাউড শোনে।',
-    openComputerVoices: 'কম্পিউটারের ভয়েসগুলো খুলুন',
-    openComputerHearing: 'কম্পিউটারের শোনা খুলুন',
-    computerNoVoiceHere: 'কম্পিউটার অনলাইনে আছে, কিন্তু তাতে এখনো কোনো ভয়েস নেই, তাই স্পিকারের ভয়েসে উত্তর আসে। ভয়েস কম্পিউটারের ভয়েসগুলোর মধ্যে ইনস্টল হয়।',
 
     readingCatalog: 'ক্যাটালগ পড়া হচ্ছে…',
+    guardVoice: 'এখন “আপনার AI” মোড চলছে, এতে স্পিকারের নিজের ক্লাউড নেই। স্পিকারের নিজের ভয়েস নিলে “স্পিকার + আপনার AI” মোড চালু হবে, আর স্পিকারে উত্তর বলে শোনাবে সেই ক্লাউড। সম্মত হতে আবার চাপুন।',
 
-    guardVoice: 'আপনি “আপনার AI”-তে আছেন, স্পিকারের ক্লাউড ছাড়া। স্পিকারের ভয়েস সেটা ফিরিয়ে আনবে, আর স্পিকারের ক্লাউড আপনার উত্তর বলবে। সম্মত হতে আবার চাপুন।',
     guardRecognition: 'আপনি “আপনার AI”-তে আছেন। স্পিকারের ক্লাউডের শোনা পুরো স্পিকারকে তার নিজের সহায়কের কাছে নিয়ে যায়, “স্পিকার” মোডে। সম্মত হতে আবার চাপুন।',
 
     loadingVoiceModel: 'ভয়েস মডেল লোড হচ্ছে। এক মিনিট পর্যন্ত লাগতে পারে…',
@@ -98,10 +80,13 @@ const bn: PartialTranslation<typeof ru> = {
     choose: 'বেছে নিন',
     delete: 'মুছুন',
     speakingNow: 'এখন বলছে',
+    voiceDidNotStart: 'চালু হয়নি',
 
     hearingTitle: 'এখন শুনছে',
     hearingWindow: 'শোনার মডেল',
     hearingWindowAbout: 'এই কম্পিউটার কী দিয়ে কথা চেনে',
+    hearingWindowAbout__mac: 'এই Mac কী দিয়ে কথা চেনে',
+    hearingWindowOf: (name: string) => `${name} যা দিয়ে কথা চিনে নেয়`,
     hearingRelay: '“স্পিকার” মোডে স্পিকারের ক্লাউড কথা চেনে',
     hearingWorking: (model: string) => `${model} চলছে`,
     serverSilent: 'সার্ভার চুপ',
@@ -125,6 +110,7 @@ const bn: PartialTranslation<typeof ru> = {
     languageVoicesAbout: 'সঙ্গে সঙ্গে ডাউনলোড হবে আর চালু হবে',
     voicesWindow: 'উত্তরের ভয়েস',
     voicesWindowAbout: 'DuoWave কোন ভয়েসে উত্তর দেয়',
+    voicesWindowOf: (name: string) => `${name} যেসব ভয়েসে উত্তর দেয়`,
     ownVoiceServerLabel: 'নিজের ভয়েস সার্ভার',
     characterVoicesTitle: 'চরিত্রের ভয়েস',
     ownOnTop: (own: string, character: string) => `এখন “${character}”-এর বদলে আপনার ভয়েস “${own}” শোনাচ্ছে।`,
@@ -151,7 +137,7 @@ const bn: PartialTranslation<typeof ru> = {
     searchLabel: 'ভয়েস খুঁজুন',
     scrollMore: (n: number) => `আরও ${n}, নিচে স্ক্রল করুন`,
     nothingFound: 'কিছু পাওয়া যায়নি। ফিল্টার বা সার্চ রিসেট করুন।',
-    adminOnly: 'শুধু অ্যাডমিন মডেল ডাউনলোড আর বদলাতে পারেন।',
+    adminOnly: 'শুধু মালিক মডেল ডাউনলোড আর বদলাতে পারেন।',
     noOwnServerSpeaker: 'নিজের ভয়েস সার্ভার সেট করা নেই (TTS_OWN_URL), তাই শুধু স্পিকারের ভয়েস বেছে নেওয়া যায়।',
     noOwnServerComputer: 'নিজের ভয়েস সার্ভার সেট করা নেই (TTS_OWN_URL), তাই বলার কিছু নেই।',
 };

@@ -179,7 +179,7 @@ const words: PartialTranslation<typeof ru> = {
     keepWho: 'Wer es weiß',
     keepWhoAbout: 'Vorerst das ganze Zuhause. Jeder Eintrag merkt sich, wer ihn gesagt hat, und später wird das Gedächtnis nach Personen geteilt.',
     voiceLock:
-        'Per Sprache lässt sich das Gedächtnis nicht ausschalten oder löschen. Nur hier, und nur mit dem Recht „Gedächtnis ändern“. Rechte vergibt ein Administrator auf der Seite „Personen und Zugriff“.',
+        'Per Sprache lässt sich das Gedächtnis nicht ausschalten oder löschen. Nur hier, und nur mit dem Recht „Gedächtnis ändern“. Rechte vergibt der Besitzer auf der Seite „Personen und Zugriff“.',
 
     widgetOff: 'Aus',
     widgetPausedUntil: (time: string) => `Pausiert bis ${time}`,

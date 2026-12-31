@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::core::private::Private;
 use crate::door::{Doing, DoingKind, Event, Expects, Failure, Outcome, WaitWhy, What};
+use crate::skills::capabilities::CapabilityName;
 use crate::talk::{Parts, Talk, TalkEvent, Why};
 
 /// How a turn ended, for its line.
@@ -36,6 +37,8 @@ struct Kept {
     /// The turn answered other than in words: a device was told to act, the phrase went to the device's own
     /// assistant, a question was asked, or a work was named.
     acted: bool,
+    /// The phrase went to the device's own assistant: the turn has no words of its own.
+    handed: bool,
     ended: bool,
     /// The name for people of the tool told last (`tool`): a late round's `wait` says it again.
     tool: Option<String>,
@@ -216,6 +219,21 @@ impl Out {
     pub fn tools_late(&self) {
         let name = self.kept().tool.clone();
         self.wait(WaitWhy::Tool, None, name);
+    }
+
+    /// The phrase handed to the device's own assistant, which answers it: whose it is, the words it gets instead of
+    /// the phrase's. `words` are ours for a device that could not hand it over after all (the assistant went off the
+    /// line meanwhile): it reads on only then, so they are not among the turn's said words.
+    pub fn hand_off(&self, capability: CapabilityName, text: Option<String>, words: &str) {
+        self.kept().handed = true;
+        self.send(What::Handoff { capability: Some(capability.as_str().to_string()), text });
+        for text in crate::dialog::split_phrases(words) {
+            self.send(What::say_written(text, None));
+        }
+    }
+
+    pub fn handed_off(&self) -> bool {
+        self.kept().handed
     }
 
     pub fn ask(&self, question: &str, text: Option<String>, expects: Expects) {

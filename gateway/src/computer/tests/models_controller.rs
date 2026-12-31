@@ -24,7 +24,7 @@ use crate::models::models_controller::*;
 use crate::platform::http::{ApiError, ApiResult, Body, Caller, Uses};
 
 /// An empty registry: the catalog is the showcase.
-async fn registry() -> String {
+pub(super) async fn registry() -> String {
     let router = Router::new().route("/tree", get(|| async { axum::Json(json!([])) }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();

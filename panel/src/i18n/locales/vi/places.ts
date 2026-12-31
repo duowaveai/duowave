@@ -23,7 +23,8 @@ const words: PartialTranslation<typeof ru> = {
     backBusy: 'Đang trả về…',
 
     copiesTitle: 'Bản sao lưu và lưới an toàn',
-    stationUpdatesLead: 'Máy tính này cập nhật Loa: bản mới của nó được cài tại đây bằng “Cập nhật lên …”. Bản sao cài đặt của nó cũng được lấy tại đây.',
+    stationUpdatesLead: 'Máy tính này chuyển phiên bản mới cho Loa. Bản sao cài đặt của Loa cũng được tạo tại đây.',
+    stationUpdatesLead__mac: 'Máy Mac này chuyển phiên bản mới cho Loa. Bản sao cài đặt của Loa cũng được tạo tại đây.',
 
     devTitle: 'Dành cho nhà phát triển',
     workshop: 'Xưởng',
@@ -49,6 +50,8 @@ const words: PartialTranslation<typeof ru> = {
     showHiddenPackagesAbout: 'các gói bị nguồn giữ ẩn: trong danh mục, khi chọn nhân vật và bằng giọng nói, từ mọi nguồn',
     hiddenPackagesNow: (titles: string) => `Các gói ẩn đang hiện: ${titles}.`,
     hiddenPackagesNone: 'Hiện không có gói nào bị nguồn giữ ẩn.',
+    duowaveSubscription: 'Gói đăng ký DuoWave',
+    duowaveSubscriptionAbout: 'gói và các ngân sách của gói, thính giác và giọng nói của DuoWave. Khi tắt, ngôi nhà hoạt động như trước và không hiển thị những thứ này',
     hiddenClose: 'Ẩn các tùy chọn ẩn',
     thinkingTitle: 'Suy nghĩ',
     thinkingAbout: 'Mọi biến thể và con số của Suy nghĩ trong một cài đặt. Có hiệu lực từ câu tiếp theo.',
@@ -111,6 +114,7 @@ const words: PartialTranslation<typeof ru> = {
     firstSmall: (model: string) => `Mô hình nhỏ: ${model}`,
     firstSmallPick: 'Mô hình nhỏ',
     firstSmallPickAbout: 'Mô hình nhanh, tốt nhất trên máy tính này. Nó chỉ quyết định sau khi vượt qua kiểm tra.',
+    firstSmallPickAbout__mac: 'Mô hình nhanh, tốt nhất trên máy Mac này. Nó chỉ quyết định sau khi vượt qua kiểm tra.',
     firstSmallOff: 'Không có mô hình nhỏ',
     firstSmallNone: 'Chưa chọn mô hình nhỏ: mô hình chính trả lời',
     firstPassed: (right: number, total: number) => `Vượt qua kiểm tra: ${right} trên ${total}`,
@@ -120,7 +124,7 @@ const words: PartialTranslation<typeof ru> = {
     firstCheck: 'Kiểm tra',
     firstAim: 'Câu nói khi việc đang chạy',
     firstAimAbout:
-        'Khi các việc đang chạy, Mô hình nhỏ quyết định câu nói dành cho việc nào và cần làm gì với nó. Mỗi câu như vậy là một lần gọi Mô hình. Câu nói và tên các việc được gửi tới nhà cung cấp của nó. Mô hình cục bộ trên Mac hoặc Turbo giữ chúng ở nhà. Trong bóng tối, Mô hình chỉ ghi lại câu trả lời để so sánh. Có thể bật sau khi kiểm tra.',
+        'Khi các việc đang chạy, Mô hình nhỏ quyết định câu nói dành cho việc nào và cần làm gì với nó. Mỗi câu như vậy là một lần gọi Mô hình. Câu nói và tên các việc được gửi tới nhà cung cấp của nó. Mô hình cục bộ trên Hub hoặc Turbo giữ chúng ở nhà. Trong bóng tối, Mô hình chỉ ghi lại câu trả lời để so sánh. Có thể bật sau khi kiểm tra.',
     firstAimOff: 'Tắt',
     firstAimShadow: 'Trong bóng tối',
     firstAimOn: 'Bật',
@@ -181,6 +185,8 @@ const words: PartialTranslation<typeof ru> = {
     exportTitle: 'Xuất sự kiện',
     exportAbout:
         'Gửi nhật ký sự kiện của Công việc đến trình thu thập OpenTelemetry của bạn. Mặc định tắt. Gửi từ máy tính này, mỗi lần một ít, vài giây một lần. Dữ liệu cũ không được gửi, chỉ những gì xảy ra sau khi bạn bật.',
+    exportAbout__mac:
+        'Gửi nhật ký sự kiện của Công việc đến trình thu thập OpenTelemetry của bạn. Mặc định tắt. Gửi từ máy Mac này, mỗi lần một ít, vài giây một lần. Dữ liệu cũ không được gửi, chỉ những gì xảy ra sau khi bạn bật.',
     exportOn: 'Xuất sự kiện',
     exportUrl: 'Địa chỉ trình thu thập',
     exportUrlNote: 'Địa chỉ OTLP qua HTTP. /v1/logs sẽ được thêm nếu chưa có ở cuối.',

@@ -20,6 +20,7 @@ const words: PartialTranslation<typeof ru> = {
     byButton: 'lewat tombol',
     byTimer: 'sesuai jadwal',
     here: 'di komputer ini',
+    here__mac: 'di Mac ini',
     atStation: (name) => `di speaker ${name}`,
     chat: 'Obrolan',
     project: 'Proyek',

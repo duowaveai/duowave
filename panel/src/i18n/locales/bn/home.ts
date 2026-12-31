@@ -13,7 +13,7 @@ const bn: PartialTranslation<typeof ru> = {
     reconnecting: 'স্পিকার নতুন মোডে আবার সংযুক্ত হচ্ছে…',
     collapse: 'গুটান',
     more: 'আরও',
-    adminSwitches: ' এটি একজন অ্যাডমিন পাল্টান।',
+    adminSwitches: ' এটি মালিক পাল্টান।',
     yandexEar: 'স্পিকারের ক্লাউড শোনা',
     yandexEarNote: 'নিজের শোনা না থাকলে স্পিকারের ক্লাউড প্রশ্নটি চিনে নেয়, আর উত্তর দেয় আপনার AI। এর জন্য ভয়েস স্পিকারের ক্লাউডে যায়।',
     autoNow: (mode, reason, since, from) => `এখন “${mode}”: ${since} থেকে ${reason}। “${from}” আবার পাওয়া গেলে ফিরে যাব।`,

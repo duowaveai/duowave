@@ -22,7 +22,8 @@ const ur: PartialTranslation<typeof ru> = {
     presetsSection: 'تیار شدہ',
     ownSection: 'آپ کے اپنے',
     ownProgram: 'اپنا پروگرام',
-    ownProgramText: 'اس Mac پر کمانڈ: npx، uvx یا آپ کی اپنی فائل۔',
+    ownProgramText: 'اس کمپیوٹر پر کمانڈ: npx، uvx یا آپ کی اپنی فائل۔',
+    ownProgramText__mac: 'اس Mac پر کمانڈ: npx، uvx یا آپ کی اپنی فائل۔',
     ownAddress: 'اپنا پتہ',
     ownAddressText: 'پتے پر سرور: Streamable HTTP یا پرانا SSE۔',
     pasteJson: 'JSON پیسٹ کریں',
@@ -89,14 +90,17 @@ const ur: PartialTranslation<typeof ru> = {
         music: 'موسیقی',
         other: 'دیگر',
     },
+    programAbout: 'MCP سرور جو DuoWave اس کمپیوٹر پر چلائے گا',
+    programAbout__mac: 'MCP سرور جو DuoWave اس Mac پر چلائے گا',
 
-    programAbout: 'MCP سرور جو DuoWave اس Mac پر چلائے گا',
     fieldName: 'نام',
     programNamePlaceholder: 'مثلاً فائلیں',
     fieldCommand: 'کمانڈ',
     fieldArgs: 'دورانے خالی جگہ سے الگ کریں',
     fieldEnv: 'متغیر، ہر لائن پر ایک: NAME=value',
     programWarning:
+        'DuoWave یہ کمانڈ کمپیوٹر پر جیسی کی تیسی چلائے گا، شیل کے بغیر، اپنے فولڈر میں اور صرف ان متغیرات کے ساتھ۔ صرف وہ پروگرام جوڑیں جن پر آپ بھروسہ کرتے ہیں۔',
+    programWarning__mac:
         'DuoWave یہ کمانڈ Mac پر جیسی کی تیسی چلائے گا، شیل کے بغیر، اپنے فولڈر میں اور صرف ان متغیرات کے ساتھ۔ صرف وہ پروگرام جوڑیں جن پر آپ بھروسہ کرتے ہیں۔',
 
     addressAbout: 'نیٹ ورک پر MCP سرور',
@@ -126,6 +130,8 @@ const ur: PartialTranslation<typeof ru> = {
     loginAgain: 'دوبارہ سائن ان کریں',
     loginByYou: 'آپ خود سروس کے صفحے پر سائن ان کرتے ہیں۔',
     loginPhoneNote:
+        'اس کمپیوٹر پر سائن ان خود مکمل ہو جاتا ہے۔ فون پر سائن ان کے بعد براؤزر localhost پتے کی خرابی دکھاتا ہے۔ اُس صفحے کا پتہ کاپی کر کے یہاں پیسٹ کریں۔',
+    loginPhoneNote__mac:
         'اس Mac پر سائن ان خود مکمل ہو جاتا ہے۔ فون پر سائن ان کے بعد براؤزر localhost پتے کی خرابی دکھاتا ہے۔ اُس صفحے کا پتہ کاپی کر کے یہاں پیسٹ کریں۔',
     returnedLabel: 'سائن ان کے بعد صفحے کا پتہ',
     finishLogin: 'سائن ان مکمل کریں',
@@ -179,7 +185,7 @@ const ur: PartialTranslation<typeof ru> = {
     voiceAllowed: 'آواز سے اجازت ہے',
     voiceAllowedSpeaker: 'اسپیکر قریب کے ہر ایک کو سنتا ہے۔ ذاتی چیزوں کے لیے بند کر دیں۔',
     voiceAllowedMic: 'مائیکروفون قریب کے ہر ایک کو سنتا ہے۔ ذاتی چیزوں کے لیے بند کر دیں۔',
-    adminOnly: 'صرف منتظم کے لیے',
+    adminOnly: 'صرف مالک کے لیے',
     adminOnlySub: 'گھر کے افراد اسے جانچ کی چیٹ میں نہیں دیکھیں گے۔',
     outsideAnswers: 'انٹرنیٹ سے جوابات',
     outsideAnswersSub: 'ان کے بعد ماڈل اُس جواب میں کچھ نہیں بدلتا۔',

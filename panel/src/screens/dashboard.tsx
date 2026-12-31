@@ -1,6 +1,6 @@
 import { FunctionComponent } from 'preact';
 import { createPortal } from 'preact/compat';
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import {
     ApiError,
@@ -89,6 +89,7 @@ import { tr } from '../i18n';
 import { devMode } from '../shell/dev';
 import { byMode } from '../words';
 import { useHelpers } from '../helpers';
+import { useUid } from '../kit/uid';
 import { backupPlace } from './brain-backup';
 import { fallLine, turboOf } from './turbo-model';
 import { AsleepLine, FallLine, TurboBody, TurboSlot } from './turbo-scene';
@@ -133,9 +134,6 @@ const TRIP: Array<[number, TripStage]> = [
     [5560, 'done'],
     [9560, 'idle'],
 ];
-
-/** Где нажимается рисунок, который сам этого не говорит: корпус Лайт 2 в рамке 240×200. */
-const LITE2_HIT = { x: 17, y: 17, w: 206, h: 176, r: 48 };
 
 /** Сколько ждать между перечитываниями моделей, характера и подключений: они меняются редко. */
 const REFRESH_MS = 15_000;
@@ -309,7 +307,7 @@ export function Dashboard({ health, session, drawing, online, trip, skew = 0, ve
     // Персонажи нужны только сцене «Минимала»: цвет того, кто влетает в колонку.
     const wantCharacters = useRef(minimal);
     wantCharacters.current = minimal;
-    const blur = `dash-blur-${useId().replace(/[^A-Za-z0-9_-]/g, '')}`;
+    const blur = `dash-blur-${useUid().replace(/[^A-Za-z0-9_-]/g, '')}`;
     const timers = useRef<number[]>([]);
     const alive = useRef(true);
     const loading = useRef(false);
@@ -465,9 +463,9 @@ export function Dashboard({ health, session, drawing, online, trip, skew = 0, ve
 
     const context: SpecContext = { data, nodes, health, openSettings: onOpenSettings, openSheet: setSheet };
     const { art } = scene;
-    /** Рисунок колонки — 240×200 точек; нажимается её корпус — где он, говорит рисунок (у ДиВи — его тело). */
+    /** Рисунок колонки — 240×200 точек; где её корпус (он нажимается) и где её свет, говорит рисунок. */
     const k = art.size / 240;
-    const hit = drawing.hit ?? LITE2_HIT;
+    const { hit } = drawing;
     const artStage = (shown === 'done' ? 'idle' : shown) as StationStage;
 
     // Смена колонки: прежняя уходит вправо, новая выезжает слева из глубины (только «Минимал» и без «меньше движения»).
@@ -489,14 +487,16 @@ export function Dashboard({ health, session, drawing, online, trip, skew = 0, ve
     useEffect(() => () => window.clearTimeout(swapTimer.current), []);
     const artBox = { left: `${art.left}px`, top: `${art.top}px`, width: `${art.size}px`, height: `${art.size * ART_RATIO}px` };
 
-    // Второе тело: Турбо рядом со шлюзом; у колонки без Турбо — пустое место для него; у одинокого компьютера без
-    // встроенного Турбо — ничего (стартовый стол остаётся простым). Под сценой — что встанет вместо Турбо, если уснёт.
+    // Второе тело: Турбо рядом со шлюзом; у колонки без Турбо — пустое место для него. Под сценой — что встанет вместо
+    // Турбо, если уснёт. The hub's own computer is no Турбо (docs/plans/hub-and-devices.md, «Words»): nothing stands
+    // beside it, the scene itself says what it does.
     const station = health?.placement?.role === 'station';
-    const turbo = turboOf(helpers.view);
+    const found = turboOf(helpers.view);
+    const turbo = found?.builtin ? undefined : found;
     const openHome = onOpenHome ?? (() => undefined);
     // Турбо, у которого голос не готов: карточка ведёт прямо на его страницу, где голос ставится (проверка начисто
     // 18.11, п. 31: «Говорит — не готово», а куда идти — не видно).
-    const voiceMissing = !!turbo && !turbo.builtin && turbo.abilities.some((ability) => ability.id === 'voice' && !ability.ready);
+    const voiceMissing = !!turbo && turbo.abilities.some((ability) => ability.id === 'voice' && !ability.ready);
     const openTurbo = turbo && voiceMissing && onOpenTurbo ? () => onOpenTurbo(turbo.helper.id) : openHome;
     // Под сценой (узкое окно, столбец) у блока свой крестик; над свободным столом крестик у его рамки (ниже).
     const sideOf = (onHide?: () => void) =>
@@ -515,7 +515,7 @@ export function Dashboard({ health, session, drawing, online, trip, skew = 0, ve
         cloudVoice: cloudOn('tts'),
         backup: !!backup && backup.helper !== turbo?.helper.id && !(backup.cloud && away !== 'any'),
     });
-    const asleep = turbo && !turbo.builtin && !turbo.up && turbo.helper.allowed !== false;
+    const asleep = turbo && !turbo.up && turbo.helper.allowed !== false;
     // На свободном столе второе тело не стоит рядом с колонкой, а висит поверх стола у правого края: места у виджетов
     // не берёт, закрывается крестиком; закрыто — у колонки точка-молния.
     const large = face === 'large';
@@ -739,8 +739,8 @@ export function Dashboard({ health, session, drawing, online, trip, skew = 0, ve
                             style={{
                                 left: `${scene.nodes.voice.x}px`,
                                 top: `${scene.nodes.voice.y}px`,
-                                '--fly-x': `${scene.ring.x - scene.nodes.voice.x}px`,
-                                '--fly-y': `${scene.ring.y - scene.nodes.voice.y}px`,
+                                '--fly-x': `${art.left + drawing.ring.x * k - scene.nodes.voice.x}px`,
+                                '--fly-y': `${art.top + drawing.ring.y * k - scene.nodes.voice.y}px`,
                             }}
                         >
                             <span class="dash-fly-orb" style={{ '--g': orb }}>
@@ -773,7 +773,7 @@ export function Dashboard({ health, session, drawing, online, trip, skew = 0, ve
                     )}
                     {!!side && turboHidden && (
                         <button
-                            class={`dash-turbo-dot${turbo ? (turbo.up || turbo.builtin ? '' : ' is-off') : ' is-empty'}`}
+                            class={`dash-turbo-dot${turbo ? (turbo.up ? '' : ' is-off') : ' is-empty'}`}
                             style={{ left: `${chipsOf(scene).turbo}px`, top: `${scene.nodes.voice.y - 14}px` }}
                             aria-label={tr.desk.turboShow}
                             title={tr.desk.turboShow}

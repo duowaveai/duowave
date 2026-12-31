@@ -280,7 +280,7 @@ div.k-apps-cell-open:hover .k-row-t { text-decoration: none; }
 @media (max-width: 560px) {
     .k-row:has(> .k-row-value):has(> .k-row-end > .k-apps-chev) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-content: center; row-gap: 2px; }
     .k-row:has(> .k-row-end > .k-apps-chev) > :is(.k-apps-tile, .k-row-end) { grid-row: 1 / span 2; }
-    .k-row:has(> .k-row-end > .k-apps-chev) > .k-row-value { grid-area: 2 / 2; white-space: normal; }
+    .k-row:has(> .k-row-end > .k-apps-chev) > .k-row-value { grid-area: 2 / 2; max-width: none; white-space: normal; text-align: left; }
     /* «Обновить DuoWave» stands under a pale card's words, for the same reason. */
     .k-apps-cell.is-dim { flex-wrap: wrap; row-gap: 8px; }
     .k-apps-cell.is-dim > .k-apps-cell-open { flex-basis: 100%; }

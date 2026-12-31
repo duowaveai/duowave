@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use super::media_types::MediaItem;
+use crate::core::origin::Origin;
 use crate::ear::Command;
 use crate::utils::time::now_ms;
 
@@ -89,12 +90,33 @@ pub struct PlayerState {
     /// Where the items added to the queue end («добавь в очередь», a plugin's `add`): the next added go here, after
     /// the earlier ones and before the rest of the queue. Kept while the queue stays the same.
     pub added_until: usize,
+    /// Whose words began it, until something of it sounds or they stop it.
+    pub asked: Option<Asked>,
+}
+
+/// Whose words began a play: they are told when nothing of it begins to sound (`PlaybackWatch::nothing_instead`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    pub by: Origin,
+    /// When another item was first put in place of one that did not begin.
+    pub instead_since: Option<u64>,
+}
+
+impl Asked {
+    fn new(by: &Origin) -> Asked {
+        Asked { by: by.clone(), instead_since: None }
+    }
 }
 
 impl PlayerState {
     /// Whether the item plays through the gateway's own relay (`/media/stream/…`): the fallback was taken already.
     pub fn via_gateway(&self) -> bool {
         self.queue.get(self.index).is_some_and(|item| item.url.contains(RELAY_PATH))
+    }
+
+    /// The person stopped it before anything of it sounded: nothing is tried in its place.
+    pub fn stopped_unbegun(&self) -> bool {
+        self.started_at.is_none() && self.stop_asked_at.is_some()
     }
 
     /// Where in the item it stands by our own count (ms): where this play began, and how long it played since the
@@ -130,6 +152,9 @@ pub type ReplaceHook = Box<dyn Fn(&str, &PlayerState) + Send + Sync>;
 const END_SLACK_MS: i64 = 3000;
 /// A stop this soon after ours is ours.
 const OUR_STOP_MS: i64 = 3000;
+/// So long another item is put in place of one that did not begin, when a person asked for it: then they are told, and
+/// nothing begins after that. A speaker takes some ten seconds to give up on each.
+const INSTEAD_FOR_MS: u64 = 20_000;
 
 fn base36(mut n: u64) -> String {
     const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
@@ -154,9 +179,10 @@ pub type WayHook = Box<dyn Fn(&str, &MediaItem) -> Option<String> + Send + Sync>
 pub struct MediaPlayer {
     players: Mutex<HashMap<String, PlayerState>>,
     plays: AtomicU64,
-    /// Per device: the request going on it last and where its station fetches our /media.
-    requests: Mutex<HashMap<String, (String, Option<String>)>>,
-    /// Per device: where it fetches our /media when no request said it (the computer: the gateway on localhost).
+    /// Per device: the request going on it last.
+    requests: Mutex<HashMap<String, String>>,
+    /// Per device: where it fetches our /media, as its connection or its last request said (the computer: the gateway
+    /// on localhost).
     bases: Mutex<HashMap<String, String>>,
     started: OnceLock<StartHook>,
     replaced: OnceLock<ReplaceHook>,
@@ -171,16 +197,19 @@ impl MediaPlayer {
     /// The request going on a device now, and where its station fetches our /media: what the player starts from
     /// here on is that request's.
     pub fn note_request(&self, device: &str, request: &str, media_base: Option<String>) {
-        self.requests.lock().unwrap().insert(device.to_string(), (request.to_string(), media_base));
+        self.requests.lock().unwrap().insert(device.to_string(), request.to_string());
+        if let Some(base) = media_base {
+            self.set_media_base(device, &base);
+        }
     }
 
-    /// Where a device's station fetches our /media, as its last request said.
+    /// Where a device fetches our /media.
     pub fn media_base(&self, device: &str) -> Option<String> {
-        let said = self.requests.lock().unwrap().get(device).and_then(|(_, base)| base.clone());
-        said.or_else(|| self.bases.lock().unwrap().get(device).cloned())
+        self.bases.lock().unwrap().get(device).cloned()
     }
 
-    /// Where a device fetches our /media when its requests do not say it: the computer's player, on localhost.
+    /// Where a device fetches our /media: a station's says it as it comes on the line, before any phrase of its own, so
+    /// what is asked for it from a phone or the computer plays too; the computer's player is on localhost.
     pub fn set_media_base(&self, device: &str, base: &str) {
         self.bases.lock().unwrap().insert(device.to_string(), base.to_string());
     }
@@ -209,12 +238,33 @@ impl MediaPlayer {
 
     /// audio_play, and for a track (not a live radio) the request for the next one.
     pub fn play(&self, device: &str, queue: Vec<MediaItem>, index: usize, offset_ms: u64) -> Vec<Command> {
+        self.play_for(device, queue, index, offset_ms, None)
+    }
+
+    /// `play` for somebody's words: they are told when nothing of it begins to sound. None: nobody's — a timer's, a
+    /// button's.
+    pub fn play_for(
+        &self,
+        device: &str,
+        queue: Vec<MediaItem>,
+        index: usize,
+        offset_ms: u64,
+        by: Option<&Origin>,
+    ) -> Vec<Command> {
         let (directives, replaced) = {
             let mut players = self.players.lock().unwrap();
-            self.start(&mut players, device, queue, index, offset_ms)
+            self.start(&mut players, device, queue, index, offset_ms, by.map(Asked::new))
         };
         self.tell_replaced(device, replaced);
         directives
+    }
+
+    /// Whose words began this play, once: nothing of it began to sound. None: something did, they stopped it or went on
+    /// to another, or nobody asked.
+    pub fn take_asked(&self, device: &str, play_id: &str) -> Option<Origin> {
+        let mut players = self.players.lock().unwrap();
+        let state = players.get_mut(device).filter(|state| state.play_id == play_id)?;
+        state.asked.take().map(|asked| asked.by)
     }
 
     /// The play a new one took the place of, told outside the players' lock.
@@ -233,12 +283,13 @@ impl MediaPlayer {
         mut queue: Vec<MediaItem>,
         index: usize,
         offset_ms: u64,
+        asked: Option<Asked>,
     ) -> (Vec<Command>, Option<PlayerState>) {
         let Some(item) = queue.get_mut(index) else { return (Vec::new(), None) };
         self.choose_way(device, item);
         let item = item.clone();
         let play_id = self.new_play_id();
-        let request = self.requests.lock().unwrap().get(device).map(|(request, _)| request.clone());
+        let request = self.requests.lock().unwrap().get(device).cloned();
         // The same queue going on (the next item, «дальше», «продолжи»): its added items keep their place.
         let added_until = players
             .get(device)
@@ -256,6 +307,7 @@ impl MediaPlayer {
             queued: None,
             request,
             added_until,
+            asked,
         };
         let replaced = players.insert(device.to_string(), state).filter(|before| {
             before.state == PlayState::Playing && before.queue.get(before.index).is_some_and(|was| was.id != item.id)
@@ -280,12 +332,19 @@ impl MediaPlayer {
         }
     }
 
-    /// Another queue in place of this play's (a plugin chose the next station): true when it still played.
+    /// Another queue in place of this play's (a plugin chose the next station): true when it still played. Not over the
+    /// person's own stop, nor `INSTEAD_FOR_MS` after the first one put in its place.
     pub fn replace(&self, device: &str, play_id: &str, queue: Vec<MediaItem>) -> bool {
         let mut players = self.players.lock().unwrap();
         let Some(state) = players.get_mut(device).filter(|state| state.play_id == play_id) else { return false };
-        if queue.is_empty() {
+        if queue.is_empty() || state.stopped_unbegun() {
             return false;
+        }
+        if let Some(asked) = &mut state.asked {
+            let now = now_ms();
+            if now.saturating_sub(*asked.instead_since.get_or_insert(now)) > INSTEAD_FOR_MS {
+                return false;
+            }
         }
         state.queue = queue;
         state.index = 0;
@@ -316,11 +375,28 @@ impl MediaPlayer {
         true
     }
 
+    /// What goes on after this play, found once it had started (a plugin's `next`): in place of the rest of the queue,
+    /// after the item the station was given to play next and after what a person added. False when the play is over.
+    pub fn go_on_with(&self, device: &str, play_id: &str, items: Vec<MediaItem>) -> bool {
+        let mut players = self.players.lock().unwrap();
+        let Some(state) = players.get_mut(device).filter(|state| state.play_id == play_id) else { return false };
+        if items.is_empty() {
+            return false;
+        }
+        let after_queued = state.queued.as_ref().map_or(0, |queued| queued.index + 1);
+        let kept = (state.index + 1).max(after_queued).max(state.added_until).min(state.queue.len());
+        state.queue.truncate(kept);
+        let known: std::collections::HashSet<String> = state.queue.iter().map(|item| item.id.clone()).collect();
+        state.queue.extend(items.into_iter().filter(|item| !known.contains(&item.id)));
+        true
+    }
+
     /// We stop or pause what plays: its on_stopped is ours, not the end of the item; clear_queue drops the next.
     pub fn stopping(&self, device: &str, now: u64) {
         if let Some(state) = self.players.lock().unwrap().get_mut(device) {
             state.stop_asked_at = Some(now);
             state.queued = None;
+            state.asked = None;
         }
     }
 
@@ -357,12 +433,15 @@ impl MediaPlayer {
             PlayerEvent::Finished => PlayState::Finished,
         };
         state.at = now;
+        if event != PlayerEvent::Failed {
+            state.asked = None;
+        }
         if event == PlayerEvent::Started {
             state.started_at = Some(now);
         }
         if event == PlayerEvent::Finished && state.index + 1 < state.queue.len() {
             let (queue, next) = (state.queue.clone(), state.index + 1);
-            let (directives, replaced) = self.start(&mut players, device, queue, next, 0);
+            let (directives, replaced) = self.start(&mut players, device, queue, next, 0, None);
             drop(players);
             self.tell_replaced(device, replaced);
             return Some(directives);
@@ -388,14 +467,20 @@ impl MediaPlayer {
 
     /// The item `delta` away in the queue (0: this one again) from `offset_ms`; None past either end.
     pub fn step(&self, device: &str, delta: i64, offset_ms: u64) -> Option<Vec<Command>> {
+        self.step_for(device, delta, offset_ms, None)
+    }
+
+    /// `step` for somebody's words («дальше», «продолжи»), as `play_for`. None: a button, or the same play going on (a
+    /// retry, another station in its place) — it is still theirs who asked for it.
+    pub fn step_for(&self, device: &str, delta: i64, offset_ms: u64, by: Option<&Origin>) -> Option<Vec<Command>> {
         let mut players = self.players.lock().unwrap();
         let state = players.get(device)?;
         let index = state.index as i64 + delta;
         if delta != 0 && (index < 0 || index >= state.queue.len() as i64) {
             return None;
         }
-        let queue = state.queue.clone();
-        let (directives, replaced) = self.start(&mut players, device, queue, index.max(0) as usize, offset_ms);
+        let (queue, asked) = (state.queue.clone(), by.map(Asked::new).or_else(|| state.asked.clone()));
+        let (directives, replaced) = self.start(&mut players, device, queue, index.max(0) as usize, offset_ms, asked);
         drop(players);
         self.tell_replaced(device, replaced);
         Some(directives)
@@ -522,6 +607,84 @@ mod tests {
         player.play("h:test", vec![item("b", None), item("n1", None)], 0, 0);
         assert!(player.add("h:test", vec![item("y", None)]));
         assert_eq!(ids(&player), ["b", "y", "n1"]);
+    }
+
+    #[test]
+    fn goes_on_with_what_was_found_after_the_start_and_keeps_what_a_person_added() {
+        let player = MediaPlayer::new();
+        let ids = |player: &MediaPlayer| -> Vec<String> {
+            player.current("h:test").unwrap().1.queue.iter().map(|item| item.id.clone()).collect()
+        };
+        let mix = || vec![item("a", None), item("m1", None), item("m2", None)];
+        let directives = player.play("h:test", vec![item("a", None), item("r1", None), item("r2", None)], 0, 0);
+        let first = play_id_of(&directives[0]);
+        player.on_event("h:test", PlayerEvent::Started, &first, 1_000);
+        assert!(!player.go_on_with("h:test", "p-old", mix()), "the person went on meanwhile");
+        assert!(!player.go_on_with("h:test", &first, Vec::new()));
+        assert!(player.add("h:test", vec![item("x", None)]));
+        assert!(player.go_on_with("h:test", &first, mix()));
+        assert_eq!(ids(&player), ["a", "x", "m1", "m2"], "the added one is next, what plays is not doubled");
+        assert_eq!(player.current("h:test").unwrap().1.play_id, first, "the music goes on");
+        // Given to the station already, the next one stays.
+        let directives = player.play("h:test", vec![item("a", None), item("r1", None), item("r2", None)], 0, 0);
+        let first = play_id_of(&directives[0]);
+        player.next("h:test", &first).unwrap();
+        assert!(player.go_on_with("h:test", &first, mix()));
+        assert_eq!(ids(&player), ["a", "r1", "m1", "m2"]);
+    }
+
+    /// 31.12: each refused station gave way to the next, eighteen in a row. For somebody's words that ends in time to
+    /// tell them, and it never goes over a «стоп» said before anything sounded.
+    #[test]
+    fn another_item_takes_the_place_of_one_that_did_not_begin_for_a_while_and_not_over_a_stop() {
+        let player = MediaPlayer::new();
+        let asked = Origin::station("kitchen", true);
+        let play = |by: Option<&Origin>| play_id_of(&player.play_for("kitchen", vec![item("a", None)], 0, 0, by)[0]);
+        let instead = |play_id: &str| player.replace("kitchen", play_id, vec![item("b", None)]);
+        let long_ago = || {
+            let mut players = player.players.lock().unwrap();
+            let asked = players.get_mut("kitchen").unwrap().asked.as_mut().unwrap();
+            asked.instead_since = asked.instead_since.map(|since| since - INSTEAD_FOR_MS - 1);
+        };
+
+        let first = play(Some(&asked));
+        assert!(instead(&first));
+        let second = play_id_of(&player.step("kitchen", 0, 0).unwrap()[0]);
+        assert!(instead(&second), "the next one too");
+        long_ago();
+        assert!(!instead(&second), "it is time to tell them");
+        assert_eq!(player.take_asked("kitchen", &second), Some(asked.clone()));
+        assert_eq!(player.take_asked("kitchen", &second), None, "once");
+
+        // «Дальше», «продолжи» are words of their own: their time begins anew.
+        let third = play(Some(&asked));
+        assert!(instead(&third));
+        long_ago();
+        let fourth = play_id_of(&player.step_for("kitchen", 0, 0, Some(&asked)).unwrap()[0]);
+        assert!(instead(&fourth));
+
+        let stopped = play(None);
+        player.stopping("kitchen", 5);
+        assert!(!instead(&stopped));
+        // Paused, gone on at the device and broken off: another takes its place, as before.
+        let sounded = play(None);
+        player.on_event("kitchen", PlayerEvent::Started, &sounded, 6);
+        player.stopping("kitchen", 7);
+        player.on_event("kitchen", PlayerEvent::Started, &sounded, 8);
+        assert!(instead(&sounded));
+    }
+
+    /// Where a device fetches our /media: a speaker says it as it connects, before any phrase, and the last word wins.
+    #[test]
+    fn a_device_s_address_is_known_from_its_connection_and_the_newest_wins() {
+        let player = MediaPlayer::new();
+        assert_eq!(player.media_base("kitchen"), None);
+        player.set_media_base("kitchen", "http://192.0.2.10/media");
+        assert_eq!(player.media_base("kitchen").as_deref(), Some("http://192.0.2.10/media"));
+        player.note_request("kitchen", "r1", None);
+        assert_eq!(player.media_base("kitchen").as_deref(), Some("http://192.0.2.10/media"), "a request without one");
+        player.note_request("kitchen", "r2", Some("http://192.0.2.20/media".into()));
+        assert_eq!(player.media_base("kitchen").as_deref(), Some("http://192.0.2.20/media"));
     }
 
     #[test]

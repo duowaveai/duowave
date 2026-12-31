@@ -6,7 +6,7 @@
 // place of one. A place that has no card of the work reads it from the hub's feed (`useWorkCard`).
 
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useContext, useEffect, useState } from 'preact/hooks';
 
 import { api, problemOf, type ClientCardView, type ClientNowView } from '../api';
 import { sendLine } from '../chat/send';
@@ -14,6 +14,8 @@ import { noteTalkChange, useTalkVersion } from '../chat/state';
 import { tr } from '../i18n';
 import { Button, Input, type ButtonKind } from '../kit/parts';
 import { openTaskInApp } from '../phone-app';
+import { PanelContext } from '../shell/context';
+import { tapCard } from '../ui/account-page';
 import { answersOf, cardOfWork, type CardButton } from './answers-model';
 import '../kit/areas/face.css';
 
@@ -33,14 +35,16 @@ export interface TapWays {
 export function useCardTap(item: ClientCardView | null | undefined, ways: TapWays): { busy: string | null; problem: string | null; tap: (key: string, fn: string, input?: unknown) => void } {
     const [busy, setBusy] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
+    const panel = useContext(PanelContext);
     const tap = (key: string, fn: string, input?: unknown) => {
         if (!item) return;
         if (fn === 'panel') return ways.onOpen?.();
         setBusy(key);
         setProblem(null);
-        api.clientTap(item.id, fn, input ?? {})
+        tapCard(item.id, fn, input ?? {})
             .then((tapped) => {
                 if (tapped.open === 'panel') ways.onOpen?.();
+                if (tapped.open === 'thinking') panel?.go('settings', 'thinking');
                 // «Ответить быстро»: the phrase again, now the face's (docs/plans/agent-first.md, decision 9).
                 if (tapped.again) sendLine(tapped.again, { thread: ways.thread, task: ways.task }, { again: true });
                 ways.onSaid?.(tapped.said ?? '');

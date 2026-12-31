@@ -4,7 +4,7 @@
 // panel shows the same setup inline.
 // - The character: `/api/v1/characters`, chosen as on the character's page (a voice that needs a model opens its window).
 // - The manner: ready sets of the three regulators «Ирония», «Теплота», «Подробность» (system_prompt.rs), kept here;
-//   «Тонкая настройка» opens the regulators on «Настройки» → «Персонаж».
+//   «Тонкая настройка» opens the page «ДиВи» of the settings, where the regulators stand under the same chips.
 // - The voice: the ready voices of this computer (`/api/v1/speech/variants`). A press chooses the voice and the
 //   character says a phrase in it: `POST /api/v1/talk/speech` speaks in the home's voice and takes no other one, so a
 //   voice is heard once it is chosen (docs/plans/one-interface-later.md, item 6).

@@ -1,6 +1,6 @@
 {
   "language": "uk",
-  "version": 2,
+  "version": 3,
   "format": 1,
   "status": "draft",
   "commands": {
@@ -688,7 +688,10 @@
       "last": "Це було останнє.",
       "first": "Це перше.",
       "nothing_to_play": "Вмикати нічого.",
-      "nothing_to_add": "Додати в чергу нічого."
+      "nothing_to_add": "Додати в чергу нічого.",
+      "radio_silent": "Радіо не заграло.",
+      "music_silent": "Музика не заграла.",
+      "silent": "Увімкнути «{title}» не вийшло."
     },
     "smart_home": {
       "not_connected": "Розумний дім не підключено.",

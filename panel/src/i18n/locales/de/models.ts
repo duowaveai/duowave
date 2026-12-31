@@ -29,33 +29,15 @@ const de: PartialTranslation<typeof ru> = {
     canceled: (title: string) => `Abgebrochen: „${title}“ wartet nicht mehr.`,
     canceledStopped: (title: string) => `Abgebrochen: Das Laden des Modells für „${title}“ ist gestoppt.`,
 
-    tabVoice: 'Stimme',
-    tabHearing: 'Hören',
-    tabsLabel: 'Stimme und Erkennung',
 
-    computerVoiceShort: 'Computerstimme',
-    whoseVoice: 'Wessen Stimme antwortet',
     computerDown: 'Der Computer ist offline. Bis er zurück ist, antwortet die Stimme des Lautsprechers.',
-    allByComputer: (voice?: string) => (voice ? `Alle Antworten klingen in der Stimme „${voice}“.` : 'Alle Antworten klingen in der Stimme des Computers.'),
-    ourByComputer: (voice?: string) =>
-        voice ? `Unsere Antworten klingen in der Stimme „${voice}“, die von Yandex in der Stimme des Lautsprechers.` : 'Unsere Antworten klingen in der Stimme des Computers, die von Yandex in der Stimme des Lautsprechers.',
-    aliceAnswers: 'Die Stimme des Lautsprechers antwortet.',
-    alice: 'Lautsprecher',
-    cloudVoice: 'Cloud-Stimme',
-    allByCloud: 'Alle Antworten klingen in der Cloud-Stimme.',
-    ourByCloud: 'Unsere Antworten klingen in der Cloud-Stimme, die eigenen Antworten des Lautsprechers klingen in seiner Stimme. In „Ihre KI“ sind alle Antworten in der Cloud-Stimme.',
 
-    ownVoicesHere: 'Eigene Stimmen liegen auf dem Computer',
-    ownRecognitionHere: 'Eigene Erkennung liegt auf dem Computer',
     absentVoiceNote: 'Eigene Stimmen werden auf dem Turbo-Computer installiert und klingen über den Lautsprecher. Ohne ihn antwortet die Cloud-Stimme oder die Stimme des Lautsprechers.',
     absentAsrNote: 'Eigene Erkennung wird auf dem Turbo-Computer installiert. Ohne ihn hört die Cloud oder die Cloud des Lautsprechers zu.',
-    openComputerVoices: 'Stimmen des Computers öffnen',
-    openComputerHearing: 'Hören des Computers öffnen',
-    computerNoVoiceHere: 'Der Computer ist online, hat aber noch keine Stimme, deshalb antwortet die Stimme des Lautsprechers. Die Stimme wird unter den Stimmen des Computers installiert.',
 
     readingCatalog: 'Katalog wird gelesen…',
+    guardVoice: 'Sie sind in „Ihre KI“, ohne die Cloud des Lautsprechers. Die Stimme des Lautsprechers schaltet den Modus auf „Lautsprecher + Ihre KI“ um, und die Cloud des Lautsprechers spricht die Antworten auf dem Lautsprecher. Zum Zustimmen erneut drücken.',
 
-    guardVoice: 'Sie sind in „Ihre KI“, ohne die Cloud des Lautsprechers. Die Stimme des Lautsprechers bringt sie zurück, und die Cloud des Lautsprechers spricht Ihre Antworten aus. Zum Zustimmen erneut drücken.',
     guardRecognition: 'Sie sind in „Ihre KI“. Das Hören durch die Cloud des Lautsprechers gibt den ganzen Lautsprecher an seinen eigenen Assistenten zurück, in den Modus „Lautsprecher“. Zum Zustimmen erneut drücken.',
 
     loadingVoiceModel: 'Das Stimmmodell wird geladen. Das dauert bis zu einer Minute…',
@@ -98,10 +80,13 @@ const de: PartialTranslation<typeof ru> = {
     choose: 'Auswählen',
     delete: 'Löschen',
     speakingNow: 'spricht jetzt',
+    voiceDidNotStart: 'nicht gestartet',
 
     hearingTitle: 'Hört gerade zu',
     hearingWindow: 'Hörmodelle',
     hearingWindowAbout: 'Womit dieser Computer Sprache erkennt',
+    hearingWindowAbout__mac: 'Womit dieser Mac Sprache erkennt',
+    hearingWindowOf: (name: string) => `Womit ${name} Sprache erkennt`,
     hearingRelay: 'im Modus „Lautsprecher“ erkennt die Cloud des Lautsprechers die Sprache',
     hearingWorking: (model: string) => `${model} läuft`,
     serverSilent: 'der Server schweigt',
@@ -125,6 +110,7 @@ const de: PartialTranslation<typeof ru> = {
     languageVoicesAbout: 'sofort laden und einschalten',
     voicesWindow: 'Antwortstimme',
     voicesWindowAbout: 'In welcher Stimme DuoWave antwortet',
+    voicesWindowOf: (name: string) => `Mit welchen Stimmen ${name} antwortet`,
     ownVoiceServerLabel: 'Eigener Sprachserver',
     characterVoicesTitle: 'Stimmen der Figuren',
     ownOnTop: (own: string, character: string) => `Jetzt klingt Ihre Stimme „${own}“ statt der von „${character}“.`,
@@ -151,7 +137,7 @@ const de: PartialTranslation<typeof ru> = {
     searchLabel: 'Stimmen suchen',
     scrollMore: (n: number) => `${n} weitere, nach unten scrollen`,
     nothingFound: 'Nichts gefunden. Setzen Sie die Filter oder die Suche zurück.',
-    adminOnly: 'Nur die Administration darf Modelle laden und wechseln.',
+    adminOnly: 'Nur der Besitzer darf Modelle laden und wechseln.',
     noOwnServerSpeaker: 'Der eigene Sprachserver ist nicht eingerichtet (TTS_OWN_URL), deshalb lässt sich nur die Stimme des Lautsprechers auswählen.',
     noOwnServerComputer: 'Der eigene Sprachserver ist nicht eingerichtet (TTS_OWN_URL), deshalb gibt es nichts zum Sprechen.',
 };

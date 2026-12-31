@@ -260,6 +260,17 @@ pub const CLOUD_SPEECH: SettingDefinition<Value> = SettingDefinition {
     parse: |value| value.is_object().then(|| value.clone()),
 };
 
+/// DuoWave's voices as the cloud hub last listed them (src/speech/cloud_speech.rs): `{base, tier, voices, defaults}`
+/// in the contract's own shape. Kept so a start speaks before the list is read again: a speaker alone stands on
+/// this voice. Each gateway keeps its own (placement/transfer.rs, `LOCAL_SETTINGS`). No key is in it.
+pub const DUOWAVE_VOICES: SettingDefinition<Value> = SettingDefinition {
+    key: "duowave_voices",
+    scope: SettingScope::Global,
+    description: "Голоса DuoWave",
+    sensitive: false,
+    parse: |value| value.is_object().then(|| value.clone()),
+};
+
 /// The person the desktop app's own window signs in as without a password (docs/plans/onboarding-computer.md,
 /// part K): this computer's owner, by their id. The computer's own (`LOCAL_SETTINGS`): a move never carries it.
 pub const PANEL_WINDOW_OWNER: SettingDefinition<String> = SettingDefinition {
@@ -538,6 +549,29 @@ pub const DUOWAVE_INVITE: SettingDefinition<String> = SettingDefinition {
     sensitive: false,
     parse: |value| value.as_str().filter(|code| invite_code(code)).map(str::to_string),
 };
+
+/// DuoWave's subscription (docs/plans/cloud-subscription.md, «The switch»): its hearing and voice, the account's card,
+/// the budgets and their questions. A hidden developer's option, off until the subscription is checked: off, nobody
+/// sees or hears of it, and a home signed in with DuoWave works as it did before it. Read in one place, by «Мозг»,
+/// which turns the account's board on or off by it (`AccountBoard::turn`).
+pub const DUOWAVE_SUBSCRIPTION: SettingDefinition<bool> = SettingDefinition {
+    key: "duowave_subscription",
+    scope: SettingScope::Global,
+    description: "Подписка DuoWave: слух, голос и бюджеты",
+    sensitive: false,
+    parse: Value::as_bool,
+};
+
+/// What a person answered when a budget at DuoWave ended, by the use (docs/plans/cloud-subscription.md, stage 3): go
+/// on with a key of their own, or wait. Kept so a restart does not ask again, and let go when that budget is full.
+pub const DUOWAVE_CHOICES: SettingDefinition<BTreeMap<crate::core::account::Use, crate::core::account::Chosen>> =
+    SettingDefinition {
+        key: "duowave_choices",
+        scope: SettingScope::Global,
+        description: "Ответы на конец бюджета DuoWave",
+        sensitive: false,
+        parse: |value| serde_json::from_value(value.clone()).ok(),
+    };
 
 /// An invitation's code as the page takes it: letters, digits, `_` and `-`, up to 64.
 pub fn invite_code(text: &str) -> bool {
@@ -1300,9 +1334,10 @@ pub const HELPERS: SettingDefinition<Vec<crate::core::helpers::HelperSetting>> =
 };
 
 /// «Где работает» (docs/plans/one-interface.md, stage 10, item 6): the device the person chose for one ability —
-/// `hearing`, `voice`, `model` — by its entry's id in `helpers`, or `self` for this computer. The home takes it while it
-/// gives that ability, and goes by the list's order otherwise. Unset — the order alone, as before. Each gateway's own:
-/// it does not travel with the settings package.
+/// `hearing`, `voice`, `model` — by its entry's id in `helpers`, or `self` for this computer; `cloud` (a speaker's hub:
+/// hearing, voice) and `yandex` (hearing) name who does it when it is no device (docs/plans/hub-and-devices.md, stage 5).
+/// The home takes it while it gives that ability, and goes by the list's order otherwise. Unset — the order alone, as
+/// before. Each gateway's own: it does not travel with the settings package.
 pub const HELPERS_CHOSEN: SettingDefinition<BTreeMap<String, String>> = SettingDefinition {
     key: "helpers_chosen",
     scope: SettingScope::Global,
@@ -1556,6 +1591,168 @@ pub const HOME_VOICE_ENGINES: SettingDefinition<BTreeMap<String, String>> = Sett
     description: "Модель голоса персонажа на Турбо",
     sensitive: false,
     parse: as_string_record,
+};
+
+/// A model or a voice the home chose for a computer that was away (docs/plans/hub-and-devices.md, stage 4).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingChoice {
+    /// The card's id among the computer's models.
+    pub model: String,
+    /// One voice of a card with several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
+    /// Its name for people, as the computer's own list said it.
+    pub title: String,
+    /// When it was made.
+    pub at: String,
+    /// The person who made it, by id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// The work goes to this computer too, once it took the model.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub take: bool,
+    /// The home's character when a voice was chosen: another one chosen since comes with its own voice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub character: Option<String>,
+    /// The computer refused it, in its own words: not given again, shown until another is chosen or this is called off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+/// An update the home asked of a computer: one that is away gets it when it is on the line again, a day after at the
+/// latest; one that took it is kept here until its new version is seen, so that a computer that starts again is
+/// «Обновляется», not away.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingUpdate {
+    /// The computer alone, or the speaker it gives its version to after it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all: bool,
+    pub at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// When the computer took it, and the version it goes to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+}
+
+/// What waits for one computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerWaits {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hearing: Option<WaitingChoice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<WaitingChoice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update: Option<WaitingUpdate>,
+}
+
+impl ComputerWaits {
+    pub fn is_empty(&self) -> bool {
+        self.hearing.is_none() && self.voice.is_none() && self.update.is_none()
+    }
+}
+
+/// What the home chose for its computers while they were away (crates/duowave-home/src/helpers/computer.rs), by a
+/// computer's own id (`HelperSetting::helper_id`): it may be reached by two entries, and a new pairing keeps the id.
+/// Given once it is on the line. The home's: it travels with the hub.
+pub const COMPUTERS_WAITING: SettingDefinition<BTreeMap<String, ComputerWaits>> = SettingDefinition {
+    key: "computers_waiting",
+    scope: SettingScope::Global,
+    description: "Выбрано для компьютеров, пока они спят",
+    sensitive: false,
+    parse: as_serde,
+};
+
+/// A computer's models and voices as it said them last.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KnownComputer {
+    pub at: String,
+    /// The answer of its `/home/v1/computer?brief`.
+    pub computer: Value,
+}
+
+/// The models and voices of the home's computers as last seen, by a computer's own id: a model is chosen for one that
+/// sleeps out of these. Each hub's own (`transfer::LOCAL_SETTINGS`): the next one asks anew.
+pub const COMPUTERS_KNOWN: SettingDefinition<BTreeMap<String, KnownComputer>> = SettingDefinition {
+    key: "computers_known",
+    scope: SettingScope::Global,
+    description: "Модели и голоса компьютеров дома",
+    sensitive: false,
+    parse: as_serde,
+};
+
+/// How the update of one device ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Done,
+    Failed,
+    /// The device itself found nothing newer.
+    Latest,
+    /// Before it began: by a person, after a day of waiting, or with the device gone from the home.
+    CalledOff,
+    /// A speaker whose computer did not get the version it was to give it.
+    Left,
+}
+
+/// One device of «Обновить всё» (crates/duowave-home/src/updates/home).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceUpdate {
+    /// Its id in the list of the home's devices.
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    pub to: String,
+    /// A speaker takes it from the feed, without its computer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alone: bool,
+    /// When it was asked, or was last seen to go on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked: Option<String>,
+    #[serde(default, skip_serializing_if = "crate::settings::definitions::is_zero")]
+    pub tries: u32,
+    /// A computer that slept: its update waits for it (`WaitingUpdate`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub left: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<Outcome>,
+    /// Why it did not go in, in words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+fn is_zero(number: &u32) -> bool {
+    *number == 0
+}
+
+/// «Обновить всё» as it goes, or as it ended last: the devices in the order they are updated.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeUpdate {
+    /// The newest of the versions they get.
+    pub version: String,
+    pub at: String,
+    /// Who pressed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    pub devices: Vec<DeviceUpdate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<String>,
+}
+
+/// The hub goes on with it after its own update started it again. Each hub's own (`transfer::LOCAL_SETTINGS`).
+pub const HOME_UPDATE: SettingDefinition<HomeUpdate> = SettingDefinition {
+    key: "home_update",
+    scope: SettingScope::Global,
+    description: "Обновление всех устройств дома",
+    sensitive: false,
+    parse: as_serde,
 };
 
 /// On a Турбо: «Что этот компьютер даёт дому» (docs/plans/turbo-devices.md) — by the kind of a device (`midi`, `screen`,

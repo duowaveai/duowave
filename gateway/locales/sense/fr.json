@@ -1,6 +1,6 @@
 {
   "language": "fr",
-  "version": 6,
+  "version": 7,
   "format": 1,
   "status": "draft",
   "fold": {
@@ -199,6 +199,19 @@
     "quiet": [
       "tais-toi", "chut", "silence", "arrête de parler", "ne parle pas", "ne parle plus", "la ferme", "assez parlé",
       "parle pas", "taisez-vous", "ta gueule", "ferme-la", "baisse d'un ton", "chuuut", "pas de bavardage"
+    ]
+  },
+  "call": {
+    "end": [
+      "raccroche", "raccroche maintenant", "raccrocher", "raccrochez", "tu peux raccrocher", "vous pouvez raccrocher",
+      "termine l'appel", "terminer l'appel", "terminez l'appel", "mets fin à l'appel", "mettre fin à l'appel",
+      "arrête l'appel", "coupe l'appel", "fin de l'appel", "termine la conversation", "terminer la conversation",
+      "terminons la conversation", "mets fin à la conversation", "arrête la conversation", "fin de la conversation",
+      "déconnecte-toi", "arrête d'écouter", "arrête de m'écouter", "n'écoute plus", "tu peux arrêter d'écouter"
+    ],
+    "bye": [
+      "au revoir", "ciao", "tchao", "bye", "bye bye", "à bientôt", "à plus", "à plus tard", "à la prochaine",
+      "bonne journée", "bonne soirée"
     ]
   }
 }

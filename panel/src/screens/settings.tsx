@@ -1,5 +1,5 @@
-// The parts of «Люди и доступ» and of «Приложение» (docs/plans/settings-simple.md; the pages are set/access.tsx and
-// set/app.tsx): the people of the home and their rights, the keys for scripts and agents, the links of the apps, one's own
+// The parts of «Люди и доступ» and of «Вид и язык» (docs/plans/settings-simple.md; the pages are set/access.tsx and
+// set/look.tsx): the people of the home and their rights, the keys for scripts and agents, the links of the apps, one's own
 // sign-in, the permissions of this computer, the history of changes; the language, the desk's shortcuts, «Пройти первые
 // шаги». Each part is seen by whoever has a right to it; the gateway checks every action.
 
@@ -742,7 +742,7 @@ export function Permissions({ perms }: { perms: PermissionsState }) {
     return (
         <Section title={tr.permissions.sectionTitle}>
             <p class="k-sub">{tr.permissions.sectionAbout}</p>
-            <PermissionRows perms={perms} />
+            <PermissionRows perms={perms} look="onb" pictures="missing" />
         </Section>
     );
 }

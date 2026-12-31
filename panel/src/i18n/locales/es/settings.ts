@@ -32,10 +32,10 @@ const es: PartialTranslation<typeof ru> = {
     speechLabel: 'Idioma de voz del hogar',
     speechAbout:
         'DuoWave responde en él cuando no está claro el idioma de la frase. Las apps, los horarios y las notificaciones también lo hablan. Una frase en otro idioma de la lista se entiende y se responde en su propio idioma.',
-    speechOnlyAdmin: (name: string) => `Idioma de voz del hogar: ${name}. Lo cambia el administrador.`,
+    speechOnlyAdmin: (name: string) => `Idioma de voz del hogar: ${name}. Lo cambia el dueño.`,
     speechUnset: 'Sin elegir',
+    roleAdmin: 'Dueño',
 
-    roleAdmin: 'Administrador',
     roleMember: 'Del hogar',
     roleGuest: 'Invitado',
     people: 'Personas',
@@ -165,12 +165,14 @@ const es: PartialTranslation<typeof ru> = {
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Redes del hogar',
     homeNetworksAbout:
-        'El hub cuenta los dispositivos de estas redes como del hogar: pueden abrir el panel y unirse al hogar. Una red privada le da al teléfono y al Mac una dirección con la que se ve el hub también fuera de casa. Sirve cualquiera: Tailscale, NetBird, ZeroTier, WireGuard o una VPN en el router.',
+        'El hub cuenta los dispositivos de estas redes como del hogar: pueden abrir el panel y unirse al hogar. Una red privada le da al teléfono y al equipo una dirección con la que se ve el hub también fuera de casa. Sirve cualquiera: Tailscale, NetBird, ZeroTier, WireGuard o una VPN en el router.',
     homeNetworksBase: 'De los ajustes del servidor',
     homeNetworksPrivate: 'redes del hogar y este equipo',
+    homeNetworksPrivate__mac: 'redes del hogar y este Mac',
     homeNetworksRemove: 'Quitar',
     homeNetworksAdd: 'Añadir',
     homeNetworksOffer: (name: string) => `${name} en este equipo`,
+    homeNetworksOffer__mac: (name: string) => `${name} en este Mac`,
     homeNetworksOfferWarn: 'Todos los dispositivos de una red añadida pueden abrir el panel. Añade solo tu propia red privada.',
     homeNetworksTyped: 'Otra red',
     homeNetworksTypedNote: 'Por ejemplo 100.64.0.0/10 o 10.8.0.0/24.',

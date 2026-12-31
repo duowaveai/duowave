@@ -289,6 +289,7 @@ impl Connector for PassportConnector {
             permission: LINE_ONLY.to_string(),
             run,
             read_only: true,
+            plays: false,
             outside: false,
             spoken: false,
             kept: None,

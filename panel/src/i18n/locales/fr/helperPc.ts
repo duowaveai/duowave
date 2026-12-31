@@ -11,13 +11,16 @@ const fr: PartialTranslation<typeof ru> = {
     reportSelect: 'Impossible de le copier : sélectionnez le texte ci-dessous et copiez-le.',
     modelsLabel: 'Modèles sur cet ordinateur',
     hearingTitle: 'Ouïe sur cet ordinateur',
+    hearingTitle__mac: 'Ouïe sur ce Mac',
     hearingAbout: 'modèles de reconnaissance que l’enceinte emprunte à l’ordinateur',
+    hearingAbout__mac: 'modèles de reconnaissance que l’enceinte emprunte au Mac',
     voicesTitle: 'Voix sur cet ordinateur',
+    voicesTitle__mac: 'Voix sur ce Mac',
     voicesAbout: 'toutes prêtes et les vôtres, dont l’enceinte se sert via l’ordinateur',
     sharesTitle: 'Ce que cet ordinateur donne à la maison',
     sharesNothing: 'rien n’est branché pour le moment',
     sharesSensitive: 'Désactivé par défaut : la maison ne reçoit une caméra, un micro et des appareils « clavier » que si vous les activez ici.',
-    sharesAdminOnly: 'Seul un administrateur peut modifier cela.',
+    sharesAdminOnly: 'Seul le propriétaire peut modifier cela.',
 };
 
 export default fr;

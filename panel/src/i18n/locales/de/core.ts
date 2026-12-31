@@ -95,6 +95,7 @@ const de: PartialTranslation<typeof ru> = {
     sourceHome: 'Zuhause',
     sourceHistory: 'Verlauf',
     sourceThisComputer: 'dieser Computer',
+    sourceThisComputer__mac: 'dieser Mac',
 
     // app.tsx
     reachWordsOnline: 'online',
@@ -107,6 +108,7 @@ const de: PartialTranslation<typeof ru> = {
     tabStation: (name: string) => `Lautsprecher „${name}“`,
     tabStationNoName: 'Lautsprecher',
     tabThisComputer: 'Dieser Computer',
+    tabThisComputer__mac: 'Dieser Mac',
     workshop: 'Werkstatt',
     statusNoAnswer: 'antwortet nicht',
     statusNoStation: 'Lautsprecher nicht verbunden',
@@ -183,7 +185,7 @@ const de: PartialTranslation<typeof ru> = {
     whyPcAsleep: 'der Computer schläft',
     notePcAsleep: 'Der Computer schläft oder ist aus — der Lautsprecher hat nirgendwohin mit der Stimme. Der Lautsprecher bleibt stumm, bis der Computer aufwacht.',
     titleSilent: 'Der Lautsprecher ist stumm',
-    noteOwnNeedsPc: '„Ihre KI“ auf einem Lautsprecher allein braucht Cloud-Gehör und eine Cloud-Stimme („Stimme“ und „Gehör“ in den Einstellungen des Lautsprechers) oder einen Turbo. Bis dahin arbeitet der Lautsprecher im Modus „Lautsprecher + Ihre KI“.',
+    noteOwnNeedsPc: '„Ihre KI“ auf einem Lautsprecher allein braucht Cloud-Gehör und eine Cloud-Stimme (die Seiten „Gespräch“ und „Deevi“ in den Einstellungen) oder einen Turbo. Bis dahin arbeitet der Lautsprecher im Modus „Lautsprecher + Ihre KI“.',
     notePcOfflineSwitched: 'Der Turbo ist offline, und Cloud-Gehör und -Stimme fehlen — der Lautsprecher ist von selbst von „Ihre KI“ zu „Lautsprecher + Ihre KI“ gewechselt. Er wechselt zurück, sobald der Turbo aufwacht.',
     hopVoiceToYandex: 'Die Stimme geht in die Cloud des Lautsprechers, der Lautsprecher antwortet',
     titleAliceAnswers: 'Der Lautsprecher antwortet gerade',

@@ -127,8 +127,10 @@ pub const LOCAL_SETTINGS: &[&str] = &[
     "tts_own",
     "asr_model",
     "voice_pending",
-    // The station's cloud hearing and voice (src/speech/cloud_speech.rs): the station's own.
+    // The station's cloud hearing and voice (src/speech/cloud_speech.rs): the station's own. So is the list of
+    // DuoWave's voices it keeps for a start.
     "cloud_speech",
+    "duowave_voices",
     // Where a computer hears and speaks, and the variant that set it (src/speech/cloud_speech.rs): the computer's own.
     "computer_speech",
     // Who this computer's app window signs in as without a password (src/access): the computer's own.
@@ -170,6 +172,12 @@ pub const LOCAL_SETTINGS: &[&str] = &[
     "home_ear",
     // The model a Турбо's centre named for a character's voice (src/home_server/voice_plan.rs): the Турбо's own.
     "turbo_voice_engines",
+    // When a person chose this computer's model and voice (src/models), and what a hub last saw of its computers
+    // (src/helpers/computer.rs): the next hub asks them anew.
+    "computer_choices",
+    "computers_known",
+    // «Обновить всё» under way (src/updates/home): the hub that goes on with it after its own start.
+    "home_update",
     // What a Турбо gives its home of its devices and folders (docs/plans/turbo-devices.md): the computer's own.
     "turbo_shares",
     // The computer's own ear and its key (src/channel, docs/plans/audio-interface-3.md, part К): this computer's.
@@ -939,6 +947,9 @@ pub struct Keep<'a> {
     /// row) is this device's own model here, so it answers with it while the centre is away. A centre's provider at a
     /// local address is the centre's own machine, not this one: left out here.
     pub own: bool,
+    /// Its own programs alone, each with its secrets, when `own` does not say it: a station takes none, so what comes back
+    /// from it does not know them.
+    pub programs: bool,
     /// The Telegram bot this device runs stays as it is (`connector_telegram` and its token): the home has none yet and
     /// did not take this one.
     pub telegram: bool,
@@ -974,12 +985,12 @@ fn own_program(row: &Map<String, Value>) -> bool {
     row.get("transport").and_then(Value::as_str) == Some("stdio")
 }
 
-/// This device's own rows (`Keep::own`): its local models and its programs, by table.
-fn own_rows(db: &Db) -> rusqlite::Result<Vec<(&'static str, Map<String, Value>)>> {
+/// This device's own rows by table: its programs, and its local models too when `models` (`Keep::own`).
+fn own_rows(db: &Db, models: bool) -> rusqlite::Result<Vec<(&'static str, Map<String, Value>)>> {
     db.with(|connection| {
         let mut own = Vec::new();
         for row in rows_of(connection, "llm_providers")? {
-            if local_model(&row) {
+            if models && local_model(&row) {
                 own.push(("llm_providers", row));
             }
         }
@@ -1024,9 +1035,9 @@ pub fn import_keeping(
             .filter_map(|row| row.get("id").and_then(Value::as_str).map(str::to_string))
             .collect()
     };
-    // This device's own rows, read before anything is cleared (`Keep::own`).
-    let mine: Vec<(&'static str, Map<String, Value>)> = if keep.own {
-        own_rows(db).map_err(|error| crate::tr!(placement::duowave_database_error, error = error))?
+    // This device's own rows, read before anything is cleared (`Keep::own`, `Keep::programs`).
+    let mine: Vec<(&'static str, Map<String, Value>)> = if keep.own || keep.programs {
+        own_rows(db, keep.own).map_err(|error| crate::tr!(placement::duowave_database_error, error = error))?
     } else {
         Vec::new()
     };
@@ -1254,6 +1265,8 @@ pub fn apply_incoming(
     station: bool,
     pictures_root: Option<&Path>,
 ) -> Option<Imported> {
+    // No move goes on at a start: what one that was cut had kept aside is nobody's.
+    drop_aside(state_dir);
     let settings = incoming_file(state_dir);
     let plugins = incoming_plugins_file(state_dir);
     if !settings.exists() && !plugins.exists() {
@@ -1294,7 +1307,10 @@ fn apply_settings(file: &Path, db: &Db, secrets: &SecretsService, station: bool)
     let text = std::fs::read(file).ok()?;
     let outcome = serde_json::from_slice::<Bundle>(&text)
         .map_err(|error| format!("набор настроек не читается: {error}"))
-        .and_then(|bundle| import(db, secrets, &bundle, station).map(|imported| (imported, bundle)));
+        .and_then(|bundle| {
+            let keep = Keep { programs: !station && bundle.from == "station", ..Keep::default() };
+            import_keeping(db, secrets, &bundle, station, keep).map(|imported| (imported, bundle))
+        });
     match outcome {
         Ok((imported, bundle)) => {
             let _ = std::fs::remove_file(file);
@@ -1377,6 +1393,38 @@ pub fn incoming_file(state_dir: &Path) -> PathBuf {
 /// The plugins' state a move back left for the computer's start (`PluginsPackage`).
 pub fn incoming_plugins_file(state_dir: &Path) -> PathBuf {
     state_dir.join("incoming-plugins.json")
+}
+
+/// Where a move back keeps what it took from the station until it is over. A start applies only what was handed over:
+/// taken as it came, it stood in the place of this computer's own settings and keys at the next start, with the hub
+/// still at the station after a move that failed or was cut.
+fn aside(file: &Path) -> PathBuf {
+    file.with_extension("json.coming")
+}
+
+/// `bytes` for `file` (`incoming_file`, `incoming_plugins_file`), kept aside: the settings' keys are among them, so they
+/// are for this account alone.
+pub fn put_aside(file: &Path, bytes: &[u8]) -> Result<(), String> {
+    super::station_fs::write_atomic(&aside(file), bytes)?;
+    super::station_fs::restrict(&aside(file));
+    Ok(())
+}
+
+/// The move is over: what it kept aside is for the next start.
+pub fn hand_over(state_dir: &Path) -> std::io::Result<()> {
+    for file in [incoming_file(state_dir), incoming_plugins_file(state_dir)] {
+        if aside(&file).exists() {
+            std::fs::rename(aside(&file), &file)?;
+        }
+    }
+    Ok(())
+}
+
+/// Nothing kept aside: before a move back takes anything, and after one that failed.
+pub fn drop_aside(state_dir: &Path) {
+    for file in [incoming_file(state_dir), incoming_plugins_file(state_dir)] {
+        let _ = std::fs::remove_file(aside(&file));
+    }
 }
 
 fn stamp() -> String {
@@ -2250,6 +2298,54 @@ mod tests {
         assert!(dir.path().join("incoming-settings.json.failed").exists());
     }
 
+    /// A hub moved to a speaker and back: the connections that are programs of the computer stay on it. The speaker took
+    /// none, so its package does not know them, and they went with their keys.
+    #[test]
+    fn what_comes_back_from_a_station_leaves_the_computers_own_programs() {
+        let connection = |db: &Db, id: &str, transport: &str| {
+            db.with(|c| {
+                c.execute(
+                    "INSERT INTO mcp_servers (id, title, transport, config, created_at, updated_at) VALUES (?1, ?1, ?2, '{}', 'now', 'now')",
+                    params![id, transport],
+                )
+            })
+            .unwrap();
+        };
+        let connections = |db: &Db| -> Vec<String> {
+            db.with(|c| c.prepare("SELECT id FROM mcp_servers ORDER BY id")?.query_map([], |row| row.get(0))?.collect())
+                .unwrap()
+        };
+        let (pc, pc_secrets, _) = gateway();
+        connection(&pc, "files", "stdio");
+        pc_secrets.set("mcp:files:token", Some("files-not-a-real-key")).unwrap();
+        connection(&pc, "notion", "http");
+        pc_secrets.set("mcp:notion:token", Some("notion-not-a-real-key")).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let give = |bundle: &Bundle| {
+            put_aside(&incoming_file(dir.path()), &serde_json::to_vec(bundle).unwrap()).unwrap();
+            hand_over(dir.path()).unwrap();
+        };
+
+        let (station, station_secrets, _) = gateway();
+        give(&export(&pc, &pc_secrets, "pc").unwrap());
+        apply_incoming(dir.path(), &station, &station_secrets, true, None).unwrap();
+        assert_eq!(connections(&station), ["notion"], "a speaker runs no programs of a computer");
+        connection(&station, "todoist", "http");
+        station.with(|c| c.execute("DELETE FROM mcp_servers WHERE id = 'notion'", [])).unwrap();
+        station_secrets.delete("mcp:notion:token").unwrap();
+
+        // Taken, and the move not over: nothing for a start, and nothing of a move that was cut stays beside it.
+        put_aside(&incoming_file(dir.path()), b"{}").unwrap();
+        assert!(apply_incoming(dir.path(), &pc, &pc_secrets, false, None).is_none());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        give(&export(&station, &station_secrets, "station").unwrap());
+        apply_incoming(dir.path(), &pc, &pc_secrets, false, None).unwrap();
+        assert_eq!(connections(&pc), ["files", "todoist"], "its program stays, the rest is as the speaker had it");
+        assert_eq!(pc_secrets.get("mcp:files:token").as_deref(), Some("files-not-a-real-key"));
+        assert_eq!(pc_secrets.get("mcp:notion:token"), None);
+    }
+
     /// A package's own switch and data for one plugin, as `plugins` reads them.
     fn plugin(db: &Db, id: &str, enabled: bool, kv: &[(&str, &str)]) {
         crate::plugins::registry::set_enabled(db, id, enabled, None, None).unwrap();
@@ -2793,7 +2889,7 @@ mod tests {
         .unwrap();
         pc_secrets.set("connector:telegram:token", Some("123:not-a-real-token")).unwrap();
 
-        let keep = Keep { tables: &["api_keys"], own: true, telegram: true };
+        let keep = Keep { tables: &["api_keys"], own: true, programs: true, telegram: true };
         import_keeping(&pc, &pc_secrets, &theirs, false, keep).unwrap();
         let ids = |db: &Db, table: &str| -> Vec<String> {
             db.with(|c| {
@@ -2826,7 +2922,7 @@ mod tests {
         );
 
         // The home has a bot of its own (or took this one): the home's settings win, this one goes.
-        let keep = Keep { tables: &["api_keys"], own: true, telegram: false };
+        let keep = Keep { tables: &["api_keys"], own: true, programs: true, telegram: false };
         import_keeping(&pc, &pc_secrets, &theirs, false, keep).unwrap();
         assert_eq!(pc_secrets.get("connector:telegram:token"), None);
         assert_eq!(ids(&pc, "llm_providers"), ["lmstudio", "openrouter"], "the next copy keeps it the same");

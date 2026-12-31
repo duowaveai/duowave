@@ -74,7 +74,7 @@ export default {
     installFirstTitle: (title: string, to: string) => `Установить «${title}» ${to}?`,
     installTitle: (to: string) => `Установить версию ${to}?`,
     aboutFirstPlugin: 'Это первая установка. Код будет работать в DuoWave с этими правами.',
-    aboutFirstTheme: 'Это первая установка. Тема появится в «Оформлении».',
+    aboutFirstTheme: 'Это первая установка. Тема появится на странице «Вид и язык».',
     aboutFromTo: (from: string, to: string) => `Сейчас стоит ${from}, станет ${to}.`,
     approveTrial: (minutes: number) => `Одобрить и пробовать ${minutes} мин`,
     tryMinutes: (minutes: number) => `Пробовать ${minutes} мин`,
@@ -220,11 +220,13 @@ export default {
     statusNotOnSpeaker: 'на колонке не стоит',
     statusOnGateway: (version: string) => `стоит ${version}`,
     statusOnComputer: (version: string) => `на этом компьютере ${version}`,
+    statusOnComputer__mac: (version: string) => `на этом Маке ${version}`,
     writtenHere: 'Пишется здесь, а работает на колонке, и без компьютера.',
     check: 'Проверить',
     installOnSpeaker: 'Установить на колонку…',
     trialOnSpeaker: 'Проба на колонке…',
     installOnComputer: 'Установить на этот компьютер…',
+    installOnComputer__mac: 'Установить на этот Мак…',
     installEllipsis: 'Установить…',
     trialEllipsisSpeaker: 'Проба на колонке…',
     trialEllipsisVoice: 'Проба…',
@@ -250,7 +252,7 @@ export default {
     journalLast: (ago: string) => `последняя запись ${ago}`,
 
     // Экран
-    adminOnly: 'Мастерская открыта администратору: черновик становится кодом в DuoWave.',
+    adminOnly: 'Мастерская открыта владельцу: черновик становится кодом в DuoWave.',
     historyTitle: 'История приложений',
     historyAbout: 'Каждый шаг и каждая версия хранятся: черновик и установленное можно вернуть к любой записи.',
 };

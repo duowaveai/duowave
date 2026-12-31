@@ -92,6 +92,7 @@ const words: PartialTranslation<typeof ru> = {
     modelTitle: 'Model ng Alaala',
     modelAbout: 'Nag-iisip para sa alaala tuwing gabi. Hiwalay itong pinipili sa Model ng mga sagot.',
     addHomeModel: 'Idinadagdag ang Model sa home sa page na “Pag-iisip”: Ollama o LM Studio sa computer na ito.',
+    addHomeModel__mac: 'Idinadagdag ang Model sa home sa page na “Pag-iisip”: Ollama o LM Studio sa Mac na ito.',
     optionHome: 'Sarili, sa bahay',
     optionHomeIs: (title: string, model: string) => `Sarili, sa bahay: ${title}, ${model}`,
     optionBrain: 'Pareho sa mga sagot',

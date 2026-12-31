@@ -157,7 +157,8 @@ impl TaskExecutor {
             _ => None,
         };
         let (summary, more) = retold.as_deref().map(split_summary).unwrap_or((None, None));
-        Told { summary, more, data: data.map(|data| data.chars().take(DATA_LIMIT).collect()), error: None }
+        let data = data.map(|data| data.chars().take(DATA_LIMIT).collect());
+        Told { summary, more, data, ..Told::default() }
     }
 }
 

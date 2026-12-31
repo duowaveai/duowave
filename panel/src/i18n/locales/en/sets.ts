@@ -56,7 +56,7 @@ const en: Translation<typeof ru> = {
     appMissing: 'Not in this home’s catalogs',
     appWaits: 'Not installed',
     appThere: 'Already here',
-    appAdmin: 'The admin installs apps',
+    appAdmin: 'The owner installs apps',
     update: 'Update',
 
     stepSet: (name: string) => `Adding the set ${name}`,
@@ -111,6 +111,7 @@ const en: Translation<typeof ru> = {
     importZipNote: 'The plugin’s archive with .claude-plugin/plugin.json inside.',
     importZipPick: 'Choose an archive',
     importFolder: 'A folder on this computer',
+    importFolder__mac: 'A folder on this Mac',
     importFolderPlaceholder: '/path/to/plugin',
     importFolderNote: 'The full path to the plugin’s folder.',
     importReading: 'Reading the plugin…',

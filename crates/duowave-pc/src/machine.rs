@@ -80,6 +80,8 @@ pub struct Facts {
     pub free_disk_gb: Option<f64>,
     /// None: not known (the panel takes it as no laptop).
     pub laptop: Option<bool>,
+    /// What it looks like, for its picture: `laptop`, `mini`, `imac`, `pc`; none in a container.
+    pub form: Option<&'static str>,
     pub tier: Tier,
 }
 
@@ -90,6 +92,7 @@ pub async fn read(platform: &PlatformInfo, data_dir: &Path) -> Facts {
     let free_disk_gb = free_disk_gb(data_dir);
     let _ = GPU.set(platform.gpu.kind);
     let laptop = if platform.docker { Some(false) } else { laptop().await };
+    let form = if platform.docker { None } else { form().await };
     Facts {
         app: crate::permissions::routes::desktop(),
         os: crate::permissions::os(),
@@ -99,6 +102,7 @@ pub async fn read(platform: &PlatformInfo, data_dir: &Path) -> Facts {
         gpu: platform.gpu.kind,
         free_disk_gb,
         laptop,
+        form,
         tier: tier(ram_gb, platform.gpu.kind, free_disk_gb),
     }
 }
@@ -152,6 +156,43 @@ pub fn container_limit(v2: Option<&str>, v1: Option<&str>) -> Option<u64> {
 fn free_disk_gb(dir: &Path) -> Option<f64> {
     let mb = crate::operations::system_memory::free_disk_mb(dir)?;
     Some((mb as f64 / 1024.0 * 10.0).round() / 10.0)
+}
+
+/// Tells the rest of the program what this computer looks like (`core::build::own_form`): once, at the start.
+pub async fn tell_form() {
+    if in_container() {
+        return;
+    }
+    if let Some(form) = form().await {
+        crate::core::build::set_own_form(form);
+    }
+}
+
+/// What this computer looks like.
+async fn form() -> Option<&'static str> {
+    let family = tokio::task::spawn_blocking(mac_family).await.ok().flatten();
+    form_of(family.as_deref(), laptop().await)
+}
+
+fn mac_family() -> Option<String> {
+    cfg!(target_os = "macos").then(crate::core::identity::home::mac_family).flatten()
+}
+
+/// The form by a Mac's family («MacBook Air», «Mac mini», «iMac»), else by the battery: a Mac of a family not known
+/// that has none stands on a table, any other computer without one is a box with a monitor.
+pub fn form_of(family: Option<&str>, laptop: Option<bool>) -> Option<&'static str> {
+    match family {
+        Some(family) if family.starts_with("MacBook") => Some("laptop"),
+        // A Studio is the same box, only higher.
+        Some("Mac mini" | "Mac Studio") => Some("mini"),
+        Some("Mac Pro") => Some("pc"),
+        Some(family) if family.starts_with("iMac") => Some("imac"),
+        _ => match laptop? {
+            true => Some("laptop"),
+            false if cfg!(target_os = "macos") => Some("imac"),
+            false => Some("pc"),
+        },
+    }
 }
 
 /// Whether this computer is a laptop, read once: a battery does not come and go.
@@ -278,6 +319,24 @@ mod tests {
         assert_eq!(tier(None, GpuKind::Apple, None), Tier::Normal, "nothing known is not weak");
         assert!(Tier::Normal.takes_better() && Tier::Strong.takes_better() && !Tier::Weak.takes_better());
         assert_eq!(serde_json::to_value(Tier::Strong).unwrap(), serde_json::json!("strong"));
+    }
+
+    #[test]
+    fn a_computer_looks_as_its_family_and_its_battery_say() {
+        assert_eq!(form_of(Some("MacBook Air"), Some(true)), Some("laptop"));
+        assert_eq!(form_of(Some("Mac mini"), Some(false)), Some("mini"));
+        assert_eq!(form_of(Some("Mac Studio"), Some(false)), Some("mini"), "the same box, only higher");
+        assert_eq!(form_of(Some("iMac Pro"), Some(false)), Some("imac"));
+        assert_eq!(form_of(Some("Mac Pro"), Some(false)), Some("pc"));
+        assert_eq!(form_of(None, Some(true)), Some("laptop"));
+        let on_a_table = if cfg!(target_os = "macos") { "imac" } else { "pc" };
+        assert_eq!(form_of(None, Some(false)), Some(on_a_table));
+        assert_eq!(form_of(Some("Mac"), Some(true)), Some("laptop"), "a family not known: by the battery");
+        assert_eq!(form_of(None, None), None, "nothing known is not said");
+        for form in ["laptop", "mini", "imac", "pc"] {
+            assert_eq!(crate::core::build::known_form(form), Some(form));
+        }
+        assert_eq!(crate::core::build::known_form("tower"), None);
     }
 
     #[test]

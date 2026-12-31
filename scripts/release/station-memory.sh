@@ -115,6 +115,13 @@ else
 fi
 sleep "${STATION_MEMORY_SETTLE_SECS:-30}"
 within "an empty gateway" "$(anon_kb "/proc/$pid/status")" gatewayMb
+# Off for the process whatever the kernel gives to everybody (gateway/src/main.rs, `no_huge_pages`). Linux 5.0 and newer
+# say it here.
+case $(sed -n 's/^THP_enabled:[^0-9]*//p' "/proc/$pid/status") in
+    0) echo "ok the gateway takes no transparent huge pages" ;;
+    '') echo "this kernel does not say whether the gateway takes huge pages" ;;
+    *) fail "the gateway takes transparent huge pages: its memory is counted in pieces of 2 MB" ;;
+esac
 kill "$pid"
 wait "$pid" || true
 

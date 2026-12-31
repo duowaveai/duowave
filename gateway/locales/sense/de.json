@@ -1,6 +1,6 @@
 {
   "language": "de",
-  "version": 6,
+  "version": 7,
   "format": 1,
   "status": "draft",
   "fold": {
@@ -216,6 +216,21 @@
     "quiet": [
       "sei still", "still", "ruhe", "sei ruhig", "hör auf zu reden", "nicht reden", "quatsch nicht", "red nicht",
       "halt die klappe", "pssst", "schweig", "hör auf zu sprechen", "pscht", "pschitt", "genug geredet"
+    ]
+  },
+  "call": {
+    "end": [
+      "leg auf", "leg jetzt auf", "leg bitte auf", "auflegen", "du kannst auflegen", "du kannst jetzt auflegen",
+      "beende den anruf", "anruf beenden", "den anruf beenden", "beende das telefonat", "beende das gespräch",
+      "gespräch beenden", "das gespräch beenden", "beende die unterhaltung", "unterhaltung beenden",
+      "brich den anruf ab", "brich das gespräch ab", "trenn die verbindung", "anruf beendet", "gespräch beendet",
+      "ende des gesprächs", "hör auf zuzuhören", "hör nicht mehr zu", "nicht mehr zuhören",
+      "du kannst aufhören zuzuhören", "du musst nicht mehr zuhören"
+    ],
+    "bye": [
+      "tschüss", "tschüß", "tschüssi", "tschau", "ciao", "ciao ciao", "auf wiedersehen", "wiedersehen",
+      "auf wiederhören", "bis dann", "bis bald", "bis später", "mach's gut", "machs gut", "schönen tag noch", "bye",
+      "bye bye"
     ]
   }
 }

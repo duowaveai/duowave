@@ -135,6 +135,31 @@ async fn the_model_goes_through_the_connection_the_home_directly_and_a_down_serv
     assert_eq!(asked.lock().unwrap().len(), 1, "not one connection out while the server is down");
 }
 
+/// The apps speak by a service whose key is in the safe, whether or not the home answers with it: its addresses go the
+/// way chosen for it, not past the table.
+#[tokio::test]
+async fn a_service_whose_voice_the_apps_may_take_has_a_row_of_its_own() {
+    let _turn = TURN.lock().await;
+    let _fresh = Fresh;
+    let (egress, _settings, _dir) = egress(&[]);
+    egress.rebuild();
+    assert!(egress.table().row("voice:soniox").is_none(), "no key, no row");
+    for card in crate::speech::services::cards::CARDS {
+        egress.secrets.set(card.key.at, Some("a-key")).unwrap();
+    }
+    provider(&egress, "gemini", "gemini", None);
+    egress.rebuild();
+    let table = egress.table();
+    let hosts = |id: &str| table.row(id).map(|row| row.goer.hosts.clone()).unwrap_or_default();
+    let soniox = hosts("voice:soniox");
+    assert!(
+        soniox.iter().any(|host| host == "tts-rt.soniox.com") && soniox.len() > 1,
+        "all of its addresses: {soniox:?}"
+    );
+    assert!(table.row("voice:groq").is_none(), "one that only hears speaks for nobody");
+    assert!(table.row("voice:gemini").is_none(), "Thinking's own row takes it");
+}
+
 #[tokio::test]
 async fn all_through_the_server_alice_too_and_off_is_as_before() {
     let _turn = TURN.lock().await;

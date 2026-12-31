@@ -92,6 +92,7 @@ const words: PartialTranslation<typeof ru> = {
     modelTitle: 'Modelo de memoria',
     modelAbout: 'Piensa por la memoria de noche. Se elige aparte del modelo de las respuestas.',
     addHomeModel: 'Un modelo en casa se añade en la página «Pensamiento»: Ollama o LM Studio en este equipo.',
+    addHomeModel__mac: 'Un modelo en casa se añade en la página «Pensamiento»: Ollama o LM Studio en este Mac.',
     optionHome: 'Propio, en casa',
     optionHomeIs: (title: string, model: string) => `Propio, en casa: ${title}, ${model}`,
     optionBrain: 'Igual que las respuestas',

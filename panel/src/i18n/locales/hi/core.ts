@@ -95,6 +95,7 @@ const hi: PartialTranslation<typeof ru> = {
     sourceHome: 'घर',
     sourceHistory: 'हिस्ट्री',
     sourceThisComputer: 'यह कंप्यूटर',
+    sourceThisComputer__mac: 'यह Mac',
 
     // app.tsx
     reachWordsOnline: 'ऑनलाइन',
@@ -107,6 +108,7 @@ const hi: PartialTranslation<typeof ru> = {
     tabStation: (name: string) => `स्पीकर “${name}”`,
     tabStationNoName: 'स्पीकर',
     tabThisComputer: 'यह कंप्यूटर',
+    tabThisComputer__mac: 'यह Mac',
     workshop: 'वर्कशॉप',
     statusNoAnswer: 'जवाब नहीं दे रहा',
     statusNoStation: 'स्पीकर कनेक्ट नहीं है',
@@ -183,7 +185,7 @@ const hi: PartialTranslation<typeof ru> = {
     whyPcAsleep: 'कंप्यूटर सो रहा है',
     notePcAsleep: 'कंप्यूटर सो रहा है या बंद है — स्पीकर आवाज़ कहीं भेज नहीं सकता। जब तक कंप्यूटर जागता नहीं, स्पीकर चुप रहेगा।',
     titleSilent: 'स्पीकर चुप है',
-    noteOwnNeedsPc: 'अकेले स्पीकर पर “आपका AI” सिर्फ़ क्लाउड सुनने और क्लाउड आवाज़ के साथ चलता है (स्पीकर की सेटिंग्स में “आवाज़” और “सुनना”) या Turbo के साथ। तब तक स्पीकर “स्पीकर + आपका AI” मोड में काम करता है।',
+    noteOwnNeedsPc: 'अकेले स्पीकर पर “आपका AI” सिर्फ़ क्लाउड सुनने और क्लाउड आवाज़ के साथ चलता है (सेटिंग्स में “बातचीत” और “Deevi” पेज) या Turbo के साथ। तब तक स्पीकर “स्पीकर + आपका AI” मोड में काम करता है।',
     notePcOfflineSwitched: 'Turbo ऑफ़लाइन है और क्लाउड सुनने व आवाज़ की सुविधा नहीं है — स्पीकर अपने आप “आपका AI” से “स्पीकर + आपका AI” पर चला गया। Turbo के जागते ही वापस आ जाएगा।',
     hopVoiceToYandex: 'आवाज़ स्पीकर के क्लाउड को जाती है, स्पीकर जवाब देता है',
     titleAliceAnswers: 'अभी स्पीकर जवाब दे रहा है',

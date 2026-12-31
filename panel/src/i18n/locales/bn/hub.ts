@@ -15,6 +15,7 @@ const bn: PartialTranslation<typeof ru> = {
     unpin: 'আনপিন করুন',
     waitsShort: 'অপেক্ষা করছে',
     footHere: 'এই কম্পিউটার',
+    footHere__mac: 'এই Mac',
     footSpeaker: 'স্পিকার',
     footHome: (where: string) => `বাড়ি · ${where}`,
     footNear: (n: number) => `অনলাইনে, ${n}টি ডিভাইস`,
@@ -66,15 +67,16 @@ const bn: PartialTranslation<typeof ru> = {
     cardTurnOffTitle: (title: string) => `“${title}” বন্ধ করবেন?`,
     cardTurnOffText: 'এজেন্ট ও অ্যাপ আর এর টুল নেবে না। এখান থেকেই আবার চালু করতে পারবেন।',
     // «Дом» (stage 4).
-    thisMac: 'এই Mac',
     hubName: 'হাব',
     hubHere: 'এই কম্পিউটারে চলছে',
     hubOnSpeaker: 'স্পিকারে চলছে',
     hubOn: (name: string) => `“${name}”-এ চলছে`,
-    hubTitleHere: 'এই কম্পিউটারের হাব',
-    hubTitleSpeaker: 'স্পিকারের হাব',
-    hubTitleOn: (name: string) => `“${name}”-এর হাব`,
-    hubOnline: 'অনলাইনে',
+    hubLine: (name: string, state: string) => `হাব: ${name}, ${state}`,
+    whoDoesAll: 'সব ডিভাইসের জন্য কে কী করে',
+    whoDoes: 'কে কী করে',
+    thinks: 'ভাবে',
+    cloud: 'ক্লাউড',
+    agentOn: 'এজেন্ট চালু আছে',
     allInTasks: 'সব «কাজ»-এ',
     needsAnswer: 'উত্তর দরকার',
     workCopy: (what: string) => `কপি করুন: ${what}`,
@@ -82,6 +84,7 @@ const bn: PartialTranslation<typeof ru> = {
     agents: 'এজেন্ট',
     agentsAdd: 'নিজের এজেন্ট যুক্ত করুন',
     agentsAddSub: 'Hermes, OpenClaw বা অন্য কোনোটি, যা আপনার আগে থেকেই আছে',
+    agentsSettings: 'এজেন্টের সেটিংস',
     agentsPage: 'এজেন্ট কীভাবে কাজ করে, তার স্কিল ও মডেল',
     devices: 'ডিভাইস',
     // Settings (stage 5).
@@ -95,7 +98,8 @@ const bn: PartialTranslation<typeof ru> = {
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     settingWords: {
         features: 'ফিচার সুবিধা ডিকটেশন মিটিং স্ক্রিন',
-        app: 'অ্যাপ চেহারা থিম গাঢ় ডার্ক হালকা লাইট রং ব্যাকগ্রাউন্ড ওয়ালপেপার ডেস্ক প্রথম ধাপ ভাষা অনুবাদ কথা আপডেট ভার্সন',
+        look: 'অ্যাপ চেহারা থিম গাঢ় ডার্ক হালকা লাইট রং ব্যাকগ্রাউন্ড ওয়ালপেপার ডেস্ক প্রথম ধাপ ভাষা অনুবাদ কথা আপডেট ভার্সন',
+        updates: 'আপডেট ভার্সন সংস্করণ নতুন ভার্সন আপডেট চেক পরীক্ষা',
         persona: 'চরিত্র স্বভাব ভঙ্গি ভয়েস কণ্ঠ কথা বলা সময় ঘড়ি টাইম জোন নীরব সময় রাত সকাল সময়সূচি রিমাইন্ডার নজরদারি অ্যালার্ম',
         thinking: 'মডেল চিন্তা ভাবা এআই ai কী openrouter chatgpt খরচ টাকা ollama lm studio ক্লাউড ভূমিকা দ্রুত ফাস্ট স্মার্ট ব্যাকআপ গভীরতা',
         memory: 'স্মৃতি মেমোরি মনে রাখা ভুলে যাওয়া',
@@ -115,6 +119,7 @@ const bn: PartialTranslation<typeof ru> = {
     } as Partial<Record<string, string>>,
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     weakComputer: 'এই কম্পিউটার নিজে মডেল চালাতে দুর্বল: উত্তর ধীর হবে। ক্লাউড মডেলই ভালো।',
+    weakComputer__mac: 'এই Mac নিজে মডেল চালাতে দুর্বল: উত্তর ধীর হবে। ক্লাউড মডেলই ভালো।',
 };
 
 export default bn;

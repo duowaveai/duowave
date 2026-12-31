@@ -18,6 +18,7 @@ use tower::ServiceExt;
 use crate::app::App;
 use crate::channel::{Deps, Hear, NoTrips, Recognized, Speak, VoiceChannel};
 use crate::config::{Config, Env};
+use crate::ear::player::NoPlayer;
 use crate::ear::port::fake::FakePort;
 use crate::ear::port::{Canceller, Echo};
 use crate::settings::definitions::{EchoCheck, TalkVoice, TALK_VOICE};
@@ -74,10 +75,13 @@ fn with_port(port: Arc<FakePort>) -> (Arc<App>, Arc<Mutex<Vec<crate::course::Eve
         },
         says_work: Arc::new(|_: &str| true),
         place: crate::channel::computer_place(),
+        player: Arc::new(NoPlayer),
+        home_minute: Arc::new(|| 0),
         own: None,
         took: Arc::new(|_| {}),
         turn_model: None,
         voice_model: None,
+        live: None,
     });
     assert!(app.pc.voice.set(channel).is_ok());
     (app, course)

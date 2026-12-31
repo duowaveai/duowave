@@ -14,6 +14,14 @@ const id: PartialTranslation<typeof ru> = {
     noteOwnYandex: 'kami dulu, sisanya diambil alih speaker',
     noteYandex: 'diserahkan sepenuhnya ke speaker',
     noteOff: 'tidak ada: permintaan masuk ke “Belum didukung”',
+    musicOwn: 'hanya folder “Musik” Anda dan aplikasi musik',
+    musicOwnYandex: 'folder “Musik” Anda dulu, yang tidak ada di sana diputar speaker',
+    musicFolder: 'Folder “Musik”',
+    musicEmpty: 'Masih kosong. Taruh lagu Anda di sini',
+    musicAlso: {
+        mac: (name: string) => `Folder “Musik” di Mac “${name}” juga diputar`,
+        computer: (name: string) => `Folder “Musik” di komputer “${name}” juga diputar`,
+    },
     waitingGateway: 'Menunggu hub…',
     search: 'Cari',
     searchLabel: 'Cari kemampuan',
@@ -25,7 +33,7 @@ const id: PartialTranslation<typeof ru> = {
     relayNote: 'Mode sekarang “Speaker”: ini berlaku di “Speaker + AI Anda” dan “AI Anda”. ',
     ownNote: 'Mode sekarang “AI Anda”: langkah “Speaker” dilewati, dan di “Speaker + AI Anda” langkah tersebut bekerja apa adanya. ',
     mayEditNote: 'Ketuk baris untuk memilih siapa yang menjawab. Pilihan langsung berlaku, tanpa mulai ulang. ',
-    adminOnlyNote: 'Hanya administrator yang bisa memilih siapa yang menjawab. ',
+    adminOnlyNote: 'Hanya pemilik yang bisa memilih siapa yang menjawab. ',
     envDefault: 'ROUTES di .env tetap menjadi bawaan untuk basis data baru.',
     envChanged: ' Perubahan dari panel sekarang berlaku. ',
     envIsDefault: ' Bawaan sekarang berlaku. ',
@@ -37,7 +45,7 @@ const id: PartialTranslation<typeof ru> = {
     applying: 'Menerapkan…',
     apply: 'Terapkan',
     cancel: 'Batal',
-    adminOnly: 'Hanya administrator yang bisa memilih siapa yang menjawab.',
+    adminOnly: 'Hanya pemilik yang bisa memilih siapa yang menjawab.',
 };
 
 export default id;

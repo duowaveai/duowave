@@ -43,6 +43,9 @@ pub enum PriceSource {
     Harness,
     /// An agent's own estimate, as its `usage_update` said it (stage 3б).
     Agent,
+    /// The service's own count of what an answer cost (DuoWave's `charged_tokens`,
+    /// docs/plans/cloud-subscription-contract.md, section 6).
+    Service,
 }
 
 impl PriceSource {
@@ -54,6 +57,7 @@ impl PriceSource {
             PriceSource::Local => "local",
             PriceSource::Harness => "harness",
             PriceSource::Agent => "agent",
+            PriceSource::Service => "service",
         }
     }
 
@@ -65,6 +69,7 @@ impl PriceSource {
             PriceSource::Local,
             PriceSource::Harness,
             PriceSource::Agent,
+            PriceSource::Service,
         ]
         .into_iter()
         .find(|source| source.as_str() == text)

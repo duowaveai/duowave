@@ -24,7 +24,7 @@ const uk: PartialTranslation<typeof ru> = {
     screenRecording: 'Запис екрана',
     screenRecordingWhy: 'Щоб керувати екраном голосом: DuoWave бачить, куди натиснути.',
     firewall: 'Брандмауер',
-    firewallWhy: 'Брандмауер Windows не пускає колонку до цього комп’ютера.',
+    firewallWhy: 'Брандмауер Windows не пускає до цього комп’ютера інші пристрої: колонку, телефон, другий комп’ютер.',
     firewallWhyLinux: 'Брандмауер (ufw або firewalld) не пускає колонку, телефон і хаб до цього комп’ютера й заважає їх знайти.',
     networkProfile: 'Публічна мережа',
     networkProfileWhy: (names: string) =>
@@ -42,6 +42,7 @@ const uk: PartialTranslation<typeof ru> = {
     stepsFirewall: 'Windows попросить дозвіл адміністратора.',
     stepsFirewallLinux: 'Система попросить пароль. DuoWave відкриє свій порт і пошук пристроїв лише для домашніх мереж.',
     notHere: 'Кнопки працюють лише в додатку DuoWave на цьому комп’ютері.',
+    notHere__mac: 'Кнопки працюють лише в додатку DuoWave на цьому Mac.',
     failed: 'Не вийшло. Спробуйте ще раз.',
 
     pictureCaption: 'Так виглядає вікно macOS. Натисніть у ньому «Дозволити».',
@@ -64,6 +65,7 @@ const uk: PartialTranslation<typeof ru> = {
     guideClose: 'Закрити підказку',
 
     sectionTitle: 'Дозволи цього комп’ютера',
+    sectionTitle__mac: 'Дозволи цього Mac',
     sectionAbout: 'Що система має дозволити DuoWave. Галочки оновлюються самі.',
     sectionEmpty: 'На цьому комп’ютері нічого дозволяти не треба.',
 

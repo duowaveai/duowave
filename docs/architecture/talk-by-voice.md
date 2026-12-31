@@ -110,6 +110,13 @@ sequenceDiagram
     E->>D: the thought is over: text, language, voice, how it was opened
 ```
 
+**Heard while it is said.** A cloud with a line (Gemini, Soniox: `crates/duowave-speech/src/services/line.rs`)
+gets a piece as it grows, from its first voice on. Its words show at once in the pill, in the phone's field and in a
+dictation, and are settled soon after the pause (`crates/duowave-hearing/src/line.rs`, `Hear::line`). Words not settled
+are only shown: «Чутьё» and the door get the piece as it was settled, and the waits below are the same. A line that
+breaks, or takes over 3 s to settle, loses no word: the piece is recognized whole. What is said over the answer, and to
+a speaker, goes by whole pieces.
+
 **An app's word is heard twice.** The word's program hears a pattern in the sound, and other speech has it now and then.
 When the word's package asks for it (`contributes.activators[].check`), the home's own recognition hears the same two
 seconds with 0.3 s after them, then without (`crates/duowave-ears/src/channel/word.rs`). The ear opens at once and does
@@ -117,6 +124,12 @@ not wait for this. Text with nothing like the word closes it, with no sound and 
 their sound, because recognition writes a made-up name in many ways («Эй, Диви», «ADV»). The word stands when the check
 cannot tell: recognition is in a cloud, failed, took over 3 s, or wrote in letters the comparison does not know. A press
 of the key makes the listening the person's own. Each check is written as `talk.word`. A speaker's words are not checked.
+
+**A word heard on a speaker** presses the speaker's own button (`wake_by_activator`, `crates/duowave-yandex-station`),
+and the word's wait ends with the request the speaker begins. No request in 1.2 s: the button is pressed once more. A
+speaker short of processor (`/proc/loadavg` over 1.5 for each core) begins late, so there the wait is 3 s: a second press
+would cut the listening the first one began. After each wake the speaker opens one more connection, for the sound of the
+word alone. Words and our own speech never go to that one (`SessionRegistry::newest`).
 
 Over an answer, or while one is thought, the check comes first. The answer is paused, a third of a second as a rule and
 1.5 s at most. The word was none: the answer goes on from where it was, and Thinking hears nothing of it. The word stands
@@ -136,9 +149,9 @@ A thought is a minute long at most. A piece «Слух» failed on is asked agai
 they were not caught, and no half of a phrase goes.
 
 **Languages.** The words are data, not code: `gateway/locales/sense/<code>.json` (14 languages) holds the lists
-`thought` (short, hanging, wait), `window.close`, `steer` (stop, cancel, quiet, filler, nod, status, …). Russian and
-English are built in, the rest come signed from the catalog when the language is first heard or chosen. A phrase's
-language is decided once (`locale::phrase::decide`: what «Слух» detected, the model's own, the letters, the home's) and
+`thought` (short, hanging, wait), `window.close`, `steer` (stop, cancel, quiet, filler, nod, status, …), `call` (end,
+bye). Russian and English are built in, the rest come signed from the catalog when the language is first heard or chosen.
+A phrase's language is decided once (`locale::phrase::decide`: what «Слух» detected, the model's own, the letters, the home's) and
 goes with the phrase. A language with no pack yet is asked by its letters' languages, then goes to the models.
 
 ## 3. Our own sound in the microphone
@@ -307,6 +320,7 @@ flowchart TD
 | `agent` | answer, think, or give it to the agent? to which task? | an agent's name | after its check | yes |
 | `act` | what does it do to the works here? | yes | after its check | never: the face with its tools |
 | `allow` | is this a yes to the dangerous question? | yes | after its check, never in a reading | after its check |
+| `answered` | did the person already answer what the home asks about an agent's call? | no | no | after its check, else the person is asked |
 | `line`, `speak` | what the home says by itself | no | no | yes, `line` after its check |
 
 - **A decision model** (Jev of TypeSafe, one at OpenRouter, or one on a server of the home's own) gives a probability
@@ -332,6 +346,55 @@ The order inside a turn (`thinking/mod.rs`, `turn`), the first that takes the ph
 What is said when words were taken in by a work, or wait for their turn, is chosen in one place for every queue
 (`talk/taken.rs`).
 
+### A question with options, and a microphone turned off
+
+- **A choice is said with its options** (`talk/said_options.rs`): the fast model puts the question and the options into one
+  phrase, and without it in three seconds the home lists them. A question that names them already is said as it is.
+- **A microphone turned off by hand opens only by hand.** Every way of listening goes through one gate (`Channel::listen`): the
+  window under a question, a session's listening on, a word. The question stays on the screen. With the microphone on again
+  the talk listens, and what is said answers the question that still stands. A press of the talk key hears one thought.
+- **What the home asks about an agent's call** is asked in that task: home-questions.
+
+### What ends a call in words
+
+To a person «Разговор» is a call, so the words for a call end it (`Words::ends_call`). The whole phrase has to be such
+words, with fillers, a thanks and the assistant's name around them.
+
+- **It asks to**: «сбрось звонок», «положи трубку», «отключайся» (`call.end`). Thinking ends the talk before any model
+  (`thinking/fast.rs`, `talk_asked`), whatever works go on: they go on without the call. The computer says «Хорошо,
+  больше не слушаю», a phone closes the talk at once. «Отмени звонок» is not among them, it is of the calendar.
+- **A goodbye**: «спасибо, пока», «до связи» (`call.bye`). It is answered as any phrase, then the call ends. As the answer
+  to a question («Что ей написать?») it is only an answer, and «а пока…» is a thought that goes on.
+- «Спасибо», «хватит», «всё» (`window.close`) end the call too, once answered, but not while a work of it acts.
+- Any other words are the face's: its tool `talk_mode`.
+
+### A live model in a call
+
+Off by default («Разговор» → «Дополнительно» → «Живой разговор»). In a call the person began on this computer a live
+model of a cloud hears and speaks by itself, and hands every request to DuoWave
+(plans/audio-providers.md, stage 4).
+
+```mermaid
+flowchart LR
+    mic["Microphone"] --> line["The line: services/live.rs<br/>GPT-Live, Gemini"]
+    line -- "the model's voice" --> out["Speaker"]
+    line -- "a request, in the person's words" --> chan["channel/live.rs"]
+    chan -- "a phrase" --> think["Thinking"]
+    think -- "the answer, piece by piece" --> chan --> line
+    line -- "what it answered by itself" --> chan -- "Told::Aside" --> mem["The chat and the talk's memory"]
+```
+
+- For Thinking it is a talk as any other: the same door, the same phrases, the same events back.
+- No pieces are cut and no waits are counted: the model hears when a phrase is over. «Стоп», «подожди» and a phrase over
+  the answer are still found in the person's words here, and the sound ends at once. So are the words that end the call:
+  a model that answers them by itself, with no request, leaves it 2.5 s after them, once it is silent.
+- The channel's own ear opens for what the model must not hear for us: the answer to a dangerous question, a session of
+  a part, an app's word. The model hears silence meanwhile.
+- Private words, a dangerous question, notices and a timer's line are said by our own voice, and so is an answer the model
+  did not begin in eight seconds.
+- A line that breaks leaves the call to our own ear and voice, with the last eight seconds of the sound. The island and
+  the chat's call say so, and why.
+
 ## 7. What the log says
 
 `course_events`, written through `CourseLog`. Numbers and choices; the words only where the table says so in
@@ -345,6 +408,7 @@ What is said when words were taken in by a work, or wait for their turn, is chos
 | `talk.joined` | a phrase said while Thinking worked: joined, alone, stopped, another |
 | `talk.line` | a line of ours, to its end or cut, and what cut it |
 | `talk.session` | a session began or ended, and why |
+| `talk.live` | a live model's line in a call: opened, failed, broke or left, how many requests it handed over and how many phrases it answered by itself |
 | `window.taken`, `window.dropped` | what the open window did with a phrase, and the voice |
 | `work.answer_refused` | a «да» that did not count, `why` = `other_voice` among the rest |
 | `offer.open`, `offer.answered` | the face's offer |
@@ -367,6 +431,7 @@ FROM course_events WHERE kind = 'talk.over' ORDER BY at DESC LIMIT 20;
 | The talk key | `talk_key` | a Mac: the right ⌥, with ⌥Space beside it until one is chosen. Elsewhere Alt+Space |
 | «Слышит ли компьютер себя» → «Проверить» | `talk_voice` → `echo` | not made; a failed one keeps speaking over off |
 | «Разговор после ответа» | `talk_voice` → `after_answer` | off |
+| «Живой разговор» | `cloud_speech` → `live` | off |
 | «Мозг» → «Модель решений» | `sense.models` → `small` | none |
 | «Кто может разрешать» | `yes.from` | voice at the computer: all but the most dangerous |
 
@@ -382,6 +447,7 @@ The numbers in the ear are constants at the head of `channel/mod.rs` (`BARGE_*`,
 | The device's sound, as the ear sees it | `crates/duowave-voice/src/ear/port.rs`; a Mac `desktop/src-tauri/src/audio_port.rs`, Windows and Linux `pc_port.rs` |
 | Pieces and pauses | `channel/endpoint.rs`, the hearing core's `endpoint` |
 | Smart Turn beside the words | `channel/shadow.rs`, `crates/duowave-hearing/src/turn/` |
+| A live model in a call | `channel/live.rs`; its line `crates/duowave-speech/src/services/live.rs`, a file for each service beside it; which model, `HomeLive` in `gateway/src/computer/voice.rs` |
 | A phrase's voice in the channel | `channel/voices.rs` |
 | The app's own echo canceller | `crates/duowave-hearing/src/echo.rs`, `echo/` (`own.rs`: the line to a port, `software.rs`: AEC3, `seen.rs`: headphones) |
 | Who takes the echo out, and the reference | `Echo`, `Canceller` in `crates/duowave-voice/src/ear/port.rs`; `desktop/src-tauri/src/audio_port.rs` (a Mac), `pc_port.rs` (Windows, Linux) |
@@ -400,7 +466,7 @@ The numbers in the ear are constants at the head of `channel/mod.rs` (`BARGE_*`,
 
 ```bash
 # The ear: pieces, sessions, speaking over, voices. A test's clock, no sound needed.
-cargo test -p duowave-ears --features computer-ear --lib
+cargo test -p duowave-ears --lib
 # Every stop and wait word of all 14 packs over our voice.
 cargo test -p duowave-sense --lib words
 # The voices' model on made sounds, the lines, the sample; the app's echo canceller on made noise.

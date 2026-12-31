@@ -14,6 +14,7 @@ html[data-theme='dark'] {
     --brand-deepseek: #5786FE;
     --brand-mistral: #FA520F;
     --brand-groq: currentColor;
+    --brand-elevenlabs: currentColor;
     --brand-homeassistant: #18BCF2;
     --brand-notion: currentColor;
     --brand-todoist: #E44332;
@@ -43,6 +44,7 @@ html[data-theme='light'] {
     --brand-deepseek: #5786FE;
     --brand-mistral: #FA520F;
     --brand-groq: currentColor;
+    --brand-elevenlabs: currentColor;
     --brand-homeassistant: currentColor;
     --brand-notion: #000000;
     --brand-todoist: #E44332;

@@ -116,6 +116,9 @@ pub const EXECUTOR: &str = "executor";
 /// A plugin's intent that took over the words of a built-in rule carries that rule's intent: when the plugin lets
 /// them go (it has nothing, or it failed), the built-in implementation serves them.
 pub const FALLBACK: &str = "fallback";
+/// A plugin's intent whose phrase names the plugin («включи из ютуба …»): the person chose who serves it, so the route
+/// of its capability does not give it to another. A route that is off stays off.
+pub const NAMED: &str = "named";
 
 /// Quick rules that come and go while the gateway runs: the plugins' phrases, the talk layer's.
 pub trait ExtraRules: Send + Sync {
@@ -398,6 +401,8 @@ impl Router {
             return built_in;
         };
         match built_in {
+            // «Включи сказку **из ютуба**»: said to the app by its name, so our tales neither take it nor stand in.
+            Some(_) if js::is_true(&found.intent.params, NAMED) => Some(found),
             None => Some(found),
             Some(rule) if rule.intent.capability == found.intent.capability => {
                 if let Ok(fallback) = serde_json::to_value(&rule.intent) {
@@ -426,6 +431,12 @@ impl Router {
         interceptors.iter().find_map(|interceptor| interceptor(intent, input)).unwrap_or_else(|| intent.clone())
     }
 
+    /// Whether a request of this capability goes on to Yandex when we have nothing for it: its route has Yandex
+    /// («свой + Яндекс» in the panel) and Yandex is up.
+    pub fn goes_on(&self, capability: CapabilityName, yandex_available: bool) -> bool {
+        yandex_available && self.routes().route(capability).contains(&RouteStep::Yandex)
+    }
+
     pub fn resolve(&self, intent: &Intent, yandex_available: bool, principal: Option<&Principal>) -> Resolution {
         if let Some(principal) = principal {
             if !can(Some(principal), &use_of(intent.capability)) {
@@ -443,8 +454,10 @@ impl Router {
         }
         let skill = self.implementation(intent);
         let usable = skill.clone().filter(|skill| skill.available());
-        // And our own track only we know: its next, its like are ours, whatever the route says of Yandex.
-        if let (true, Some(usable)) = (js::is_true(&intent.params, "ours"), &usable) {
+        // And our own track only we know: its next, its like are ours, whatever the route says of Yandex. So is a phrase
+        // that names the app it is for.
+        let ours = js::is_true(&intent.params, "ours") || js::is_true(&intent.params, NAMED);
+        if let (true, Some(usable)) = (ours, &usable) {
             return Resolution::Own(usable.clone());
         }
         let yandex_up = route.contains(&RouteStep::Yandex) && yandex_available;
@@ -726,6 +739,10 @@ mod tests {
         assert_eq!(r.resolve(&like(json!({"external": true})), true, None), Resolution::Yandex);
         // Neither ours nor known to be Yandex's: the route decides.
         assert_eq!(r.resolve(&like(json!({})), true, None), Resolution::Yandex);
+        // A phrase that names its app is the app's; a route that is off gives it to nobody.
+        assert_eq!(r.resolve(&like(json!({NAMED: true})), true, None).kind(), "own");
+        let off = Router::new(RouteTable::parse("own,yandex", "playback=off"), vec![Arc::new(PlaybackSkill::new())]);
+        assert_ne!(off.resolve(&like(json!({NAMED: true})), true, None).kind(), "own");
         let decision = r.decide(&RouteInput { device_state: playing(), ..input("Мне нравится.") });
         let (rule, intent, _) = quick(&decision).unwrap();
         assert_eq!((rule, intent.action.as_str()), ("like", "like"));

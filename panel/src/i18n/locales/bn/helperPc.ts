@@ -11,13 +11,16 @@ const bn: PartialTranslation<typeof ru> = {
     reportSelect: 'কপি করা গেল না: নিচের লেখাটি সিলেক্ট করে কপি করুন।',
     modelsLabel: 'এই কম্পিউটারের মডেল',
     hearingTitle: 'এই কম্পিউটারের শোনার ক্ষমতা',
+    hearingTitle__mac: 'এই Mac-এর শোনার ক্ষমতা',
     hearingAbout: 'রিকগনিশন মডেল, যা স্পিকার কম্পিউটার থেকে ধার নেয়',
+    hearingAbout__mac: 'রিকগনিশন মডেল, যা স্পিকার Mac থেকে ধার নেয়',
     voicesTitle: 'এই কম্পিউটারের ভয়েস',
+    voicesTitle__mac: 'এই Mac-এর ভয়েস',
     voicesAbout: 'রেডিমেড ও আপনার নিজের, যা দিয়ে স্পিকার কম্পিউটারের মাধ্যমে কথা বলে',
     sharesTitle: 'এই কম্পিউটার বাড়িকে যা দেয়',
     sharesNothing: 'এখন কিছুই কানেক্ট করা নেই',
     sharesSensitive: 'ডিফল্টভাবে বন্ধ: ক্যামেরা, মাইক্রোফোন ও কীবোর্ড-জাতীয় ডিভাইস বাড়ি পায় শুধু যদি আপনি এখানে চালু করেন।',
-    sharesAdminOnly: 'শুধু একজন অ্যাডমিন এটি বদলাতে পারেন।',
+    sharesAdminOnly: 'শুধু মালিক এটি বদলাতে পারেন।',
 };
 
 export default bn;

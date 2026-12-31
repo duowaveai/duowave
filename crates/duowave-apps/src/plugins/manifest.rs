@@ -34,6 +34,10 @@ const DEFAULT_MEMORY_MB: u64 = 4;
 const DEFAULT_STORAGE_MB: u64 = 1;
 const MAX_PHRASES: usize = 50;
 const MAX_TOOLS: usize = 20;
+/// What people call an app in a phrase (`names`): so many words, each of so many letters. A short one would be found at
+/// the start of a word that is nobody's name.
+const MAX_NAMES: usize = 8;
+const NAME_LETTERS: std::ops::RangeInclusive<usize> = 4..=30;
 const MAX_SETTINGS: usize = 30;
 /// A licence line, as the catalog's card shows it.
 pub const MAX_LICENSE: usize = 200;
@@ -666,6 +670,15 @@ pub fn fits(runs: &[Placement], placement: Placement) -> bool {
     runs.contains(&placement) || (placement == Placement::StationServer && runs.contains(&Placement::Station))
 }
 
+/// One of `names`: a single word, as a phrase has it once normalized (no punctuation left but what stands inside a
+/// word). The signs inside a word are its letters' («यूट्यूब»), so it is not asked to be letters and digits alone.
+fn said_name(name: &str) -> bool {
+    let name = crate::skills::text::normalize(name);
+    NAME_LETTERS.contains(&name.chars().count())
+        && name.contains(char::is_alphabetic)
+        && !name.contains([' ', '-', '\'', ':'])
+}
+
 #[derive(Debug, Clone)]
 pub struct Manifest {
     /// `plugin` when the manifest does not say.
@@ -720,6 +733,9 @@ pub struct Manifest {
     /// `connects`: the services of «Подключения» (their ids there: `telegram`) the app signs in to with the person's own
     /// account. The service's window offers the app beside the hub's own way (docs/plans/duogram-page.md).
     pub connects: Vec<String>,
+    /// `names`: what people call it in a phrase, in every language it hears («ютуб», «youtube»), normalized. A phrase of
+    /// its own with such a word is the app's whatever the route of its capability says: the person named it.
+    pub names: Vec<String>,
     /// `languages` (docs/plans/i18n.md): the languages it speaks, the first the one its own texts are in. Not given —
     /// `["ru"]`, the household's first language.
     pub languages: Vec<String>,
@@ -1768,6 +1784,20 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
             Vec::new()
         }
     };
+    let names = match root.get("names") {
+        None => Vec::new(),
+        Some(Value::Array(list))
+            if matches!(kind, PackageKind::App | PackageKind::Plugin)
+                && list.len() <= MAX_NAMES
+                && list.iter().all(|name| name.as_str().is_some_and(said_name)) =>
+        {
+            list.iter().filter_map(Value::as_str).map(crate::skills::text::normalize).collect()
+        }
+        Some(_) => {
+            problems.push(crate::tr!(plugins::app_names_up_to, max = MAX_NAMES));
+            Vec::new()
+        }
+    };
     let connects = match root.get("connects") {
         None => Vec::new(),
         Some(Value::Array(list)) if list.len() <= 4 && list.iter().all(|id| id.as_str().is_some_and(valid_id)) => {
@@ -1943,6 +1973,7 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
         data_version,
         covers,
         connects,
+        names,
         languages,
         locales,
     })
@@ -3876,6 +3907,32 @@ mod tests {
         ] {
             let (specs, problems) = parse(wrong.clone());
             assert!(specs.is_empty() && !problems.is_empty(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn an_app_says_how_people_call_it() {
+        assert!(check(&radio()).unwrap().names.is_empty());
+        let named = |names: Value| {
+            let mut app = radio();
+            app["names"] = names;
+            check(&app)
+        };
+        assert_eq!(named(json!(["Ютуб", "YouTube"])).unwrap().names, ["ютуб", "youtube"]);
+        assert_eq!(named(json!(["यूट्यूब", "یوٹیوب"])).unwrap().names, ["यूट्यूब", "یوٹیوب"], "signs are of their letters");
+        for wrong in [
+            json!("ютуб"),
+            json!(["мой"]),
+            json!(["мой ютуб"]),
+            json!(["you-tube"]),
+            json!(["2026"]),
+            json!([7]),
+            json!(vec!["радиола"; 9]),
+        ] {
+            assert!(
+                named(wrong.clone()).unwrap_err().problems.iter().any(|problem| problem.starts_with("names:")),
+                "{wrong}"
+            );
         }
     }
 

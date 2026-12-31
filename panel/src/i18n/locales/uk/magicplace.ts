@@ -99,7 +99,7 @@ const uk: PartialTranslation<typeof ru> = {
     worksWith: (titles: string) => `працює з ${titles}`,
     setOpen: 'Відкрити в налаштуваннях',
     languagesTitle: 'Мови мовлення',
-    languagesNote: 'Цими мовами DuoWave чує й відповідає. Мову мовлення дому вибирають в «Оформленні».',
+    languagesNote: 'Цими мовами DuoWave чує й відповідає. Мову мовлення дому вибирають на сторінці «Вигляд і мова».',
     languagesChoose: 'Вибрати мову мовлення',
     languagesDraftNote: 'Мови в рамці носій мови ще не перевірив.',
     languagesNone: 'Цей хаб не надіслав списку мов.',

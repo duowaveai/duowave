@@ -18,9 +18,9 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use super::contract::{Abilities, Ability, HelperIdentity, HubTake};
+pub use super::kept_name;
 use super::link::{link_key_hash, new_link_key, Binding};
 use crate::core::events::{Actor, EventBus, GatewayEvent};
-use crate::core::identity::home::clean_name;
 use crate::core::identity::principal::PrincipalKind;
 use crate::platform::http::{ApiError, Caller};
 use crate::secrets::SecretsService;
@@ -59,8 +59,6 @@ pub fn givable(ability: Ability) -> bool {
 }
 /// The gateways a client keeps; the oldest seen goes.
 pub const GATEWAYS: usize = 16;
-/// The longest name kept of a home or a gateway.
-const NAME_KEPT: usize = 60;
 /// How often the last-seen times are written otherwise.
 const WRITE_EVERY: Duration = Duration::from_secs(600);
 
@@ -71,11 +69,6 @@ fn key_secret(id: &str) -> String {
 
 pub fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-/// A name as kept: cleaned, at most 60 characters.
-pub fn kept_name(name: &str) -> String {
-    clean_name(name).chars().take(NAME_KEPT).collect()
 }
 
 /// A confirmed link client, as its key found it, with what its pairing bound (none when paired before that was kept).

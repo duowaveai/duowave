@@ -2,7 +2,7 @@
 // DuoWave app keeps this page in a hidden window and plays in it the radio, music and tales asked of the computer, or of
 // a home without a station. What plays, the pause and the volume are the gateway's; the page follows it and tells what
 // happened: started, finished, failed. HLS the <audio> cannot take itself (not WebKit) goes through the gateway (MP3 by
-// ffmpeg).
+// ffmpeg), and so does a station whose own address did not play: a packed app on a Mac is refused plain http.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -37,6 +37,8 @@ export function HerePlayerPage() {
     }, [version]);
 
     const word = (playId: string, event: HerePlayerWord): Promise<unknown> => api.herePlayerWord(playId, event).catch(() => undefined);
+    // The stream goes through the gateway, and the page reads the new link. No such way for it: it failed.
+    const relay = (playId: string): void => void api.herePlayerWord(playId, 'relay').catch(() => word(playId, 'failed'));
 
     // What sounds: a new play loads from its offset, a pause pauses, nothing is silence.
     useEffect(() => {
@@ -59,8 +61,7 @@ export function HerePlayerPage() {
             loaded.current = key;
             const hls = item.format === 'HLS' && !item.url.includes(RELAYED);
             if (hls && element.canPlayType('application/vnd.apple.mpegurl') === '') {
-                // Not WebKit: the stream goes through the gateway, and the page reads the new link.
-                void api.herePlayerWord(item.playId, 'relay').catch(() => word(item.playId, 'failed'));
+                relay(item.playId);
                 return;
             }
             element.src = item.url;
@@ -95,7 +96,11 @@ export function HerePlayerPage() {
         if (current.current) void word(current.current, 'finished');
     };
     const failed = (): void => {
-        if (current.current && loaded.current) void word(current.current, 'failed');
+        const [playId, link] = loaded.current?.split(' ') ?? [];
+        if (!playId || !link || current.current !== playId) return;
+        // What is not ours has the gateway's way left, once: its link is the gateway's own after that.
+        if (link.startsWith(`${location.origin}/`)) void word(playId, 'failed');
+        else relay(playId);
     };
 
     return (

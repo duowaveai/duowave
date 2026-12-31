@@ -51,7 +51,7 @@ const uk: PartialTranslation<typeof ru> = {
     appOffTitle: 'VPN вимкнено',
     appOffAbout: 'Підписки й налаштування на місці. Увімкніть VPN, і він працюватиме як раніше.',
     appOffTurnOn: 'Увімкнути VPN',
-    appOffAdmin: 'Увімкнути VPN може адміністратор дому.',
+    appOffAdmin: 'Увімкнути VPN може власник дому.',
 
     placesSearch: 'Знайти країну або місто',
     sortLabel: 'Порядок серверів',
@@ -106,6 +106,7 @@ const uk: PartialTranslation<typeof ru> = {
     customRemoveOf: (host: string) => `Прибрати ${host}`,
     customEmpty: 'Своїх адрес немає.',
     always: 'Дім, цей комп\'ютер і колонки завжди відкриваються напряму.',
+    always__mac: 'Дім, цей Mac і колонки завжди відкриваються напряму.',
 
     subscriptions: 'Підписки',
     aboutTitle: 'Що можна підключити',

@@ -23,6 +23,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// The languages whose catalogs are compiled in; every other comes as a language pack.
 const BUILT_IN: &[&str] = &["ru", "en"];
 
+/// `<key>__mac`: how a key's text reads on a Mac (`ON_A_MAC` of src/locale/text.rs).
+const ON_A_MAC: &str = "__mac";
+
 /// A module per area of the Russian catalogs with a constant per key (its Russian in it), every key, and the other
 /// built-in catalogs' files.
 fn locale_keys(locales: &Path) -> Result<String, Box<dyn std::error::Error>> {
@@ -52,9 +55,17 @@ fn locale_keys(locales: &Path) -> Result<String, Box<dyn std::error::Error>> {
             if !named {
                 return Err(format!("{}: the key {key:?} is not a lower-case name", file.display()).into());
             }
+            // A key's words on a Mac are its sibling's, not a key of their own (src/locale/text.rs, `ON_A_MAC`).
+            if let Some(common) = key.strip_suffix(ON_A_MAC) {
+                if !texts.contains_key(common) {
+                    return Err(format!("{}: {key:?} without its {common:?}", file.display()).into());
+                }
+                continue;
+            }
+            let mac = texts.get(&format!("{key}{ON_A_MAC}"));
             writeln!(
                 code,
-                "    pub const {key}: crate::locale::text::Key = crate::locale::text::Key {{ id: \"{area}.{key}\", source: {source:?} }};"
+                "    pub const {key}: crate::locale::text::Key = crate::locale::text::Key {{ id: \"{area}.{key}\", source: {source:?}, mac: {mac:?} }};"
             )?;
             all.push(format!("{area}::{key}"));
         }

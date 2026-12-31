@@ -39,9 +39,9 @@ const tl: PartialTranslation<typeof ru> = {
     emptyComputer: 'Wala pa. Pindutin ang “Sabihin” at magtanong, at lalabas dito ang request habang sumasagot si DuoWave.',
     loading: 'Naglo-load…',
     more: 'Pa',
+    noRightStation: 'Nakikita ng sinumang binigyan ng may-ari ng karapatan sa journal ang sinabi sa Speaker.',
+    noRightComputer: 'Nakikita ng sinumang binigyan ng may-ari ng karapatan sa journal ang sinabi sa DuoWave.',
 
-    noRightStation: 'Nakikita ng sinumang binigyan ng administrator ng karapatan sa journal ang sinabi sa Speaker.',
-    noRightComputer: 'Nakikita ng sinumang binigyan ng administrator ng karapatan sa journal ang sinabi kay DuoWave.',
     unsupported: 'Hindi pa suportado',
     unsupportedEmpty: 'Walang laman: lahat ng hiniling ay naasikaso na ng iba.',
     opened: (activator: 'word' | 'button' | 'answer' | 'text', name?: string) =>

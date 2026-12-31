@@ -1,15 +1,15 @@
-// «Вид пульта» (Настройки → Оформление): вид, режим и тема в этом браузере (docs/plans/desk.md). Вид — стол и док или
-// боковая панель — схемой раскладки; режим — сегментом; тема — встроенный «Минимал» и темы пакетов, которые его
-// перекрашивают. Администратор может сделать свою тему на основе выбранной — черновиком в «Плагины» → «Мастерская».
+// The parts of «Вид и язык» (screens/set/look.tsx): light or dark of this screen, the backgrounds of the theme, the built-in
+// themes and those of the packages. The owner can make a theme of one's own from the chosen one: a draft in «Мастерская».
 
 import { can, sessionStore } from '../api';
 import { KCheck } from '../kit/icons';
-import { Row } from '../kit/parts';
+import { Row, Segments } from '../kit/parts';
 import { usePanel } from './context';
 import { type ModePick, useTheme } from './theme';
 import { GLASS, MINIMAL } from './themes';
 import type { Mode, Theme, ThemeBackground } from './themes';
 import { tr } from '../i18n';
+import '../kit/areas/set-look.css';
 
 /** Схема темы её цветами: стол с колонкой и доком снизу. */
 function ViewGlyph({ theme, mode }: { theme: Theme; mode: Mode }) {
@@ -74,47 +74,22 @@ function BackgroundRow({ theme, mode, value, onPick }: { theme: Theme; mode: Mod
     );
 }
 
-/** The desk in a theme's colours, wide: the picture of «Вид» on «Приложение». */
-function DeskPicture({ theme, mode }: { theme: Theme; mode: Mode }) {
-    const tone = theme.palette[mode];
-    const card = { fill: tone['glass-bg'], stroke: tone['glass-border'] };
+/** «Светлая или тёмная»: light, dark or as the system, of this screen. */
+export function ModeSegments() {
+    const { pick, setMode } = useTheme();
     return (
-        <svg width="196" height="92" viewBox="0 0 196 92" aria-hidden="true">
-            <rect width="196" height="92" fill={tone.bg} />
-            <rect x="12" y="12" width="38" height="24" rx="7" {...card} />
-            <rect x="12" y="42" width="38" height="24" rx="7" {...card} />
-            <rect x="146" y="12" width="38" height="24" rx="7" {...card} />
-            <circle cx="98" cy="34" r="17" fill="none" stroke={tone.orbit ?? tone['glass-border']} stroke-width="1.5" />
-            <circle cx="98" cy="34" r="7" fill={tone['bar-off']} />
-            <rect x="54" y="68" width="88" height="16" rx="8" fill={tone['strong-bg']} stroke={tone['strong-border']} />
-            <circle cx="98" cy="76" r="4.5" fill={tone.accent} />
-        </svg>
-    );
-}
-
-/** «Вид»: as the system, light, dark, each as a picture of the desk in the chosen theme. */
-export function ModePictures() {
-    const { theme, pick, setMode } = useTheme();
-    const picks: Array<{ id: ModePick; title: string; halves: Mode[] }> = [
-        { id: 'auto', title: tr.shell.modeAuto, halves: ['light', 'dark'] },
-        { id: 'light', title: modeName(theme, 'light'), halves: ['light'] },
-        { id: 'dark', title: modeName(theme, 'dark'), halves: ['dark'] },
-    ];
-    return (
-        <div class="k-look-modes" role="radiogroup" aria-label={tr.shell.modeLabel}>
-            {picks.map((entry) => (
-                <button key={entry.id} type="button" role="radio" aria-checked={pick === entry.id} class="k-look-mode" onClick={() => setMode(entry.id)}>
-                    <span class={`k-look-pic${entry.halves.length > 1 ? ' is-split' : ''}`}>
-                        {entry.halves.map((mode) => (
-                            <span key={mode}>
-                                <DeskPicture theme={theme} mode={mode} />
-                            </span>
-                        ))}
-                    </span>
-                    <span class="k-look-name">{entry.title}</span>
-                </button>
-            ))}
-        </div>
+        <Segments<ModePick>
+            role="group"
+            size="sm"
+            label={tr.shell.modeLabel}
+            value={pick}
+            onChange={setMode}
+            items={[
+                { id: 'light', label: tr.shell.modeLight },
+                { id: 'dark', label: tr.shell.modeDark },
+                { id: 'auto', label: tr.shell.modeAuto },
+            ]}
+        />
     );
 }
 
@@ -125,8 +100,11 @@ export function Backgrounds() {
     return <BackgroundRow theme={theme} mode={mode} value={background} onPick={(id) => setBackground(mode, id)} />;
 }
 
-/** The themes and one's own from the chosen one: rows of the fold. */
-export function ThemeRows() {
+/** The name of the theme shown now. */
+export const useThemeTitle = (): string => themeTitle(useTheme().theme);
+
+/** The themes and one's own from the chosen one: the rows of the window «Тема», which `onLeave` closes. */
+export function ThemeRows({ onLeave }: { onLeave: () => void }) {
     const panel = usePanel();
     const { theme, mode, themes, setTheme } = useTheme();
     return (
@@ -138,13 +116,19 @@ export function ThemeRows() {
                     ))}
                 </div>
             )}
-            {isAdmin() && <Row title={tr.shell.makeOwnTheme} sub={tr.shell.makeOwnThemeAbout(themeTitle(theme))} onClick={() => panel.go('skills', 'workshop', undefined, { new: 'theme', base: theme.id })} />}
+            {isAdmin() && (
+                <Row
+                    title={tr.shell.makeOwnTheme}
+                    sub={tr.shell.makeOwnThemeAbout(themeTitle(theme))}
+                    onClick={() => {
+                        onLeave();
+                        panel.go('skills', 'workshop', undefined, { new: 'theme', base: theme.id });
+                    }}
+                />
+            )}
         </>
     );
 }
-
-const modeName = (theme: Theme, mode: Mode): string =>
-    theme.modes[mode] === MINIMAL.modes[mode] ? (mode === 'dark' ? tr.shell.themeMinimalDark : tr.shell.themeMinimalLight) : theme.modes[mode];
 
 const isAdmin = (): boolean => can('plugins.manage') && sessionStore.get()?.role === 'admin';
 

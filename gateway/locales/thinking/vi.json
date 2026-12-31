@@ -1,6 +1,6 @@
 {
   "language": "vi",
-  "version": 3,
+  "version": 4,
   "format": 1,
   "status": "draft",
   "not_that": ["không phải", "không phải vậy", "không phải ý tôi", "bạn hiểu sai rồi", "sai rồi", "à không, ý tôi là"],
@@ -11,7 +11,19 @@
     "done": "Xong rồi.",
     "refused": "Được rồi, tôi sẽ không làm.",
     "no_answer": "Thiết bị không phản hồi.",
-    "no_device": "Ở đây không có thiết bị đó."
+    "no_device": "Ở đây không có thiết bị đó.",
+    "stopped": "Đã tắt {place}.",
+    "paused": "Đã tạm dừng {place}.",
+    "resumed": "Đang phát lại {place}.",
+    "next": "Đang phát bài tiếp theo {place}.",
+    "previous": "Đang phát bài trước {place}.",
+    "volume": "Âm lượng {level} {place}.",
+    "muted": "Đã tắt tiếng {place}.",
+    "unmuted": "Đã bật tiếng {place}.",
+    "done_there": "Đã xong {place}.",
+    "on_named": "trên loa «{name}»",
+    "on_speaker": "trên loa",
+    "on_computer": "trên máy tính"
   },
   "told": {
     "remembered": "Đã ghi nhớ.",

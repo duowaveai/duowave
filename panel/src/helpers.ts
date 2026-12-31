@@ -6,7 +6,7 @@ import type { FunctionComponent } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
 import { ApiError, api, problemOf } from './api';
-import type { Ability, Away, HelperKind, HelpersView } from './api';
+import type { Ability, Away, HelperKind, HelpersView, WhereRow } from './api';
 import { tr } from './i18n';
 import {
     IconDownload,
@@ -84,6 +84,27 @@ export function abilityAbout(id: Ability): string {
     }[id];
 }
 
+/**
+ * Who does an ability for the home now. The hub says it itself (`now`) for all but the agent's works: those go to its own
+ * computer when it gives them, else to the first helper of the list that does (`Helpers::pick`).
+ */
+export function giverNow(view: HelpersView | null | undefined, ability: Ability): WhereRow | undefined {
+    if (!view) return undefined;
+    const said = view.now.find((row) => row.ability === ability);
+    if (said || ability !== 'works') return said;
+    const gives = (id: string): boolean => {
+        const helper = view.helpers.find((entry) => entry.id === id);
+        return !!helper?.enabled && !helper.without.includes(ability) && (!!helper.builtin || helper.state === 'up') && helper.abilities.some((entry) => entry.id === ability && entry.ready);
+    };
+    const order = [...view.helpers.filter((entry) => entry.builtin), ...view.helpers.filter((entry) => !entry.builtin)];
+    const giver = order.find((entry) => gives(entry.id));
+    return giver ? { ability, by: 'helper', helper: giver.id, name: giver.name, first: true } : { ability, by: 'none', first: false };
+}
+
+/** Whether the hub's own device does it: by itself, or by the helper built into it, which the hub calls «Этот компьютер». */
+export const byHub = (row: WhereRow | undefined, view: HelpersView | null | undefined): boolean =>
+    row?.by === 'here' || (row?.by === 'helper' && !!view?.helpers.find((entry) => entry.id === row.helper)?.builtin);
+
 /** «дома» · «мой сервер» · «облако». */
 export function placeTitle(kind: HelperKind): string {
     return { home: tr.helpers.placeHome, own: tr.helpers.placeOwn, cloud: tr.helpers.placeCloud }[kind];
@@ -147,6 +168,9 @@ const outdate = (): void => {
     generation++;
     reading = null;
 };
+
+/** The helpers as last read, for what draws nothing itself (the search of settings). */
+export const helpersNow = (): HelpersView | undefined => cache ?? undefined;
 
 /**
  * Read `/api/v1/helpers` now (one request however many ask); 404 — an older gateway. `fresh` — after a change whose

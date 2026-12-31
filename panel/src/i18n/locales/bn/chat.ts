@@ -91,6 +91,7 @@ const bn: PartialTranslation<typeof ru> = {
     stateFailed: 'হলো না',
     stateStopped: 'থামানো হয়েছে',
     statePaused: 'বিরতিতে আছে',
+    stateUnchanged: 'কোনো বদল নেই',
     stateUnfinished: 'শেষ হয়নি',
     progressLabel: (title: string) => `«${title}» কীভাবে এগোচ্ছে`,
     foldedWorking: 'দিয়ে দেওয়া হয়েছে',
@@ -120,6 +121,7 @@ const bn: PartialTranslation<typeof ru> = {
     keyPlaceholder: 'কী পেস্ট করুন',
     keySave: 'সেভ করুন',
     keyNote: 'কীটা এই কম্পিউটারেই থাকবে। এটা কথাবার্তায় বা মডেলে কখনো যায় না।',
+    keyNote__mac: 'কীটা এই Mac-এই থাকবে। এটা কথাবার্তায় বা মডেলে কখনো যায় না।',
     keySaved: (title: string) => `কী ${title} সেভ হয়েছে`,
     // The sentence that took back what the answer said was done (docs/plans/agent-first-decisions.md, stage 6).
     correction: 'সংশোধন: এটা করা হয়নি',

@@ -27,6 +27,9 @@ const TAB_ALIASES: Record<string, Record<string, string>> = {
 /** A connection of «Мои»: the cube, and its card or window when one is named (`#/cube/mine/connection:<key>`). */
 const connection = (item: string | undefined): [string, string | undefined, string | undefined] => ['cube', 'mine', item ? `connection:${item}` : undefined];
 
+/** A device by its id has its page in the settings; the devices all together are on «Дом» (docs/plans/hub-and-devices.md). */
+const devicePlace = (item: string | undefined): [string, string | undefined, string | undefined] => (item ? ['settings', 'devices', item] : ['home', 'devices', undefined]);
+
 /**
  * Moved places (docs/plans/simpler-hub.md, stage 2). The dock has «Чат» (`#/chat`, a project's chat `#/chat/<id>`),
  * «Задачи» (`#/tasks`, a task `#/tasks/w-<work>`, a work `#/tasks/<work>`) and «Стол» (`#/desk`, a project's desk
@@ -39,8 +42,8 @@ const connection = (item: string | undefined): [string, string | undefined, stri
 function moved(section: string, tab: string | undefined, item: string | undefined, query: Record<string, string>): [string, string | undefined, string | undefined] {
     switch (section) {
         case 'home':
-            // «Дом» (stage 4): a device's window is `#/home/devices/<id>`, «Добавить устройство» `#/home/devices/add`.
-            return tab === 'devices' ? ['home', 'devices', item] : ['home', undefined, undefined];
+            // «Дом» lists the devices; a device's page and «Добавить» stand in the settings (hub-and-devices.md).
+            return tab === 'devices' ? devicePlace(item) : ['home', undefined, undefined];
         case 'desk':
             return ['desk', tab, undefined];
         case 'widget':
@@ -117,8 +120,7 @@ function moved(section: string, tab: string | undefined, item: string | undefine
                 case 'helper':
                 case 'placement':
                 case 'devices':
-                    // «Устройства» are a part of «Дом» (docs/plans/simpler-hub.md, stage 4).
-                    return ['home', 'devices', item];
+                    return devicePlace(item);
                 case 'overview':
                     return ['home', undefined, undefined];
                 case 'hearing':
@@ -153,12 +155,33 @@ function moved(section: string, tab: string | undefined, item: string | undefine
 type Settled = [string, string | undefined, string | undefined, string?];
 
 /**
- * The nine pages of the settings (docs/plans/settings-simple.md), after every former name was led to its page: «Модель» is
- * «Мышление», «Персонаж» and «Время и расписание» are «ДиВи», «Голос и слух» «Разговор», the talk's history «Журнал»;
- * «Вид», «Язык» and «Обновления и копии» are «Приложение»; «Обзор» and «Устройства» are «Дом», «Подключения» «Мои».
+ * Rows that went to another page, by the page an address still names (docs/plans/hub-and-devices.md, «Where every row of
+ * today goes»). `this`, `hub` and `speaker` are the device's names for an address that does not know its id
+ * (`askedDevice` of home-model.ts).
  */
-function settled([section, tab, item]: [string, string | undefined, string | undefined]): Settled {
+const MOVED_ROWS: Record<string, Record<string, [string, string?]>> = {
+    app: { login: ['devices', 'this'], awake: ['devices', 'this'], updates: ['updates'], backYandex: ['devices', 'speaker'] },
+    talk: {
+        mic: ['devices', 'this'],
+        key: ['devices', 'this'],
+        aloud: ['devices', 'this'],
+        sounds: ['devices', 'this'],
+        output: ['devices', 'this'],
+        backByVoice: ['devices', 'speaker'],
+    },
+    privacy: { hub: ['devices', 'hub'] },
+};
+
+/**
+ * The pages of the settings (docs/plans/hub-and-devices.md), after every former name was led to its page: «Модель» is
+ * «Мышление», «Персонаж» and «Время и расписание» are «ДиВи», «Голос и слух» «Разговор», the talk's history «Журнал»;
+ * «Приложение» is «Вид и язык», «Обзор» «Дом», «Подключения» «Мои». `row` is the one the address asks for: it is followed to
+ * where it stands now.
+ */
+function settled([section, tab, item]: [string, string | undefined, string | undefined], row: string | undefined): Settled {
     if (section !== 'settings') return [section, tab, item];
+    const gone = tab && row ? MOVED_ROWS[tab]?.[row] : undefined;
+    if (gone) return ['settings', gone[0], gone[1]];
     switch (tab) {
         case 'model':
             return ['settings', 'thinking', item];
@@ -172,12 +195,10 @@ function settled([section, tab, item]: [string, string | undefined, string | und
             return item === 'hearing' ? ['settings', 'talk', undefined, 'hearing'] : ['settings', 'talk', item];
         case 'time':
             return item === 'schedule' ? ['settings', 'persona', 'schedule'] : ['settings', 'persona', undefined, 'quiet'];
-        case 'look':
-            return ['settings', 'app', undefined];
+        case 'app':
+            return ['settings', 'look', undefined];
         case 'language':
-            return ['settings', 'app', undefined, 'language'];
-        case 'updates':
-            return ['settings', 'app', undefined, 'updates'];
+            return ['settings', 'look', undefined, 'language'];
         case 'access':
             return [section, tab, item === 'people' ? undefined : item];
         case 'privacy':
@@ -186,7 +207,7 @@ function settled([section, tab, item]: [string, string | undefined, string | und
         case 'overview':
             return ['home', undefined, undefined];
         case 'devices':
-            return ['home', 'devices', item];
+            return devicePlace(item);
         case 'connections':
             return connection(item);
         default:
@@ -200,7 +221,7 @@ const withRow = (query: Record<string, string>, row: string | undefined): Record
 export function normalizePlace(place: Place): Place {
     const named = SECTION_ALIASES[place.section] ?? place.section;
     const tab = place.tab ? (TAB_ALIASES[named]?.[place.tab] ?? place.tab) : undefined;
-    const [section, nextTab, item, row] = settled(moved(named, tab, place.item, place.query));
+    const [section, nextTab, item, row] = settled(moved(named, tab, place.item, place.query), place.query.row);
     return { ...place, section, tab: nextTab, item, query: withRow(place.query, row) };
 }
 
@@ -227,12 +248,10 @@ export function parsePlace(hash: string): Place | null {
     const named = SECTION_ALIASES[parts[0]] ?? parts[0];
     const query: Record<string, string> = {};
     for (const [key, value] of new URLSearchParams(search)) query[key] = value;
-    const [section, tab, item, row] = settled(moved(
-        named,
-        parts[1] ? (TAB_ALIASES[named]?.[parts[1]] ?? parts[1]) : undefined,
-        parts.length > 2 ? parts.slice(2).join('/') : undefined,
-        query,
-    ));
+    const [section, tab, item, row] = settled(
+        moved(named, parts[1] ? (TAB_ALIASES[named]?.[parts[1]] ?? parts[1]) : undefined, parts.length > 2 ? parts.slice(2).join('/') : undefined, query),
+        query.row,
+    );
     return { section, tab, item, query: withRow(query, row) };
 }
 

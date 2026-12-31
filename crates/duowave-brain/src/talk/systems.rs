@@ -20,6 +20,7 @@ use super::asked::Kind;
 use super::executor::{
     Began, ByVoice, Closed, Doing, Executor, Facts, NotAnswered, Put, Report, Reporter, Started, Told,
 };
+use super::folder::NamedTask;
 use super::layer::AgentReach;
 use super::origin::{Activator, Origin};
 use super::pack::{self, fill};
@@ -367,6 +368,9 @@ pub struct SystemExecutor {
     known: Mutex<HashMap<String, Known>>,
     /// The targets of works the layer started → their id in the system, once it answered.
     ids: Mutex<HashMap<String, String>>,
+    /// The runs over while a start was being answered, for each such start by its work: a run that short ends before
+    /// its work is told where it is, and its end finds no work then.
+    over_early: Mutex<HashMap<String, Vec<Over>>>,
     /// Events of kinds the contract has no use for yet.
     unknown: AtomicU64,
     /// Whether each agent of «Кто берёт задачи» was ready at the last look: a change writes `agent.state`.
@@ -374,6 +378,14 @@ pub struct SystemExecutor {
     /// The works handed to the home's agent, not to one named, until their start answers: one whose agent turns out
     /// away goes on to the next of «Кто берёт задачи» (the hand check of 09.12, finding 15).
     home_handed: Mutex<std::collections::HashSet<String>>,
+}
+
+/// A run that is over, by the layer's target of it.
+#[derive(Debug, Clone)]
+struct Over {
+    at: String,
+    state: SystemState,
+    line: Option<String>,
 }
 
 /// A system's state as the layer's record keeps it.
@@ -395,11 +407,24 @@ fn takes_brief(system: &dyn WorkSystem) -> bool {
     system.can().start && system.about().plug != "agent-link"
 }
 
-/// A future run beside the caller: the executor's verbs are not async, the systems' are.
+#[cfg(test)]
+tokio::task_local! {
+    /// Within it a system answers before the one that asked it goes on (`beside`).
+    static ANSWERS_FIRST: ();
+}
+
+/// A future run beside the caller: the executor's verbs are not async, the systems' are. Another thread may take it, and
+/// it may come to its end before the caller's next line.
 fn beside(future: impl std::future::Future<Output = ()> + Send + 'static) {
-    if let Ok(handle) = tokio::runtime::Handle::try_current() {
-        handle.spawn(future);
+    let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
+    #[cfg(test)]
+    if ANSWERS_FIRST.try_with(|_| ()).is_ok() {
+        std::thread::scope(|scope| {
+            scope.spawn(|| handle.block_on(ANSWERS_FIRST.scope((), future)));
+        });
+        return;
     }
+    handle.spawn(future);
 }
 
 impl SystemExecutor {
@@ -441,6 +466,7 @@ impl SystemExecutor {
             reports: OnceLock::new(),
             known: Mutex::new(HashMap::new()),
             ids: Mutex::new(HashMap::new()),
+            over_early: Mutex::new(HashMap::new()),
             unknown: AtomicU64::new(0),
             seen_agents: Mutex::new(HashMap::new()),
             home_handed: Mutex::new(std::collections::HashSet::new()),
@@ -633,18 +659,10 @@ impl SystemExecutor {
             .ok_or_else(|| "no such work there".to_string())?;
         self.follow(&work.id, &id);
         self.stage_task(&work.id, text);
-        let started = Executor::start(self, work).inspect_err(|_| {
+        Executor::start(self, work).inspect_err(|_| {
             locked(&self.after).remove(&work.id);
             locked(&self.tasks).remove(&work.id);
         })?;
-        if let Some(layer) = self.layer.upgrade() {
-            layer.works.update(&work.id, |work| {
-                // Put back to wait for its agent already: its last turn stays its thing.
-                if !work.state.paused() {
-                    work.target = Some(started.target);
-                }
-            });
-        }
         Ok(())
     }
 
@@ -703,10 +721,7 @@ impl SystemExecutor {
             self.stage_before(&work.id, before);
         }
         match Executor::start(self, &work) {
-            Ok(started) => {
-                layer.works.update(&work.id, |work| work.target = Some(started.target.clone()));
-                true
-            }
+            Ok(_) => true,
             Err(why) => {
                 tracing::warn!(target: "talk", "{}: the next agent did not start it: {why}", work.id);
                 false
@@ -1214,6 +1229,18 @@ impl SystemExecutor {
         }
     }
 
+    /// A run is over, and its work with it; kept as well for the starts being answered now (`over_early`).
+    fn over(&self, over: Over) {
+        for early in locked(&self.over_early).values_mut() {
+            early.push(over.clone());
+        }
+        self.ended(over);
+    }
+
+    fn ended(&self, over: Over) {
+        self.report(Report::Ended { target: over.at, state: work_state(over.state), line: over.line, title: None });
+    }
+
     pub(super) fn heard(&self, system: &str, event: SystemEvent) {
         let target = |work: &str| format!("{system}/{work}");
         // A work whose record ended — stopped, handed to another agent, answered — or that a person holds takes no
@@ -1269,8 +1296,13 @@ impl SystemExecutor {
                         known.line = line.clone();
                     }
                 });
+                if state == SystemState::Working {
+                    if let Some(layer) = self.layer.upgrade() {
+                        layer.account_goes(&at);
+                    }
+                }
                 if !state.going() {
-                    self.report(Report::Ended { target: at, state: work_state(state), line, title: None });
+                    self.over(Over { at, state, line });
                 }
             }
             SystemEvent::Step { work, line } => {
@@ -1294,9 +1326,14 @@ impl SystemExecutor {
                     known.doing = None;
                     known.outcome = Some(outcome);
                 });
-                // Its run is over: nobody there takes an answer any more.
-                locked(&self.questions).remove(&at);
-                self.report(Report::Ended { target: at, state: work_state(state), line, title: None });
+                // Its run is over: nobody there takes an answer any more. The home's own question about what it asked for
+                // is the home's to hear, whenever the answer comes (docs/plans/home-questions.md).
+                let mut questions = locked(&self.questions);
+                if questions.get(&at).is_some_and(|question| !question.home) {
+                    questions.remove(&at);
+                }
+                drop(questions);
+                self.over(Over { at, state, line });
             }
             SystemEvent::Asks { work, question } => {
                 let at = target(&work);
@@ -1328,15 +1365,19 @@ impl SystemExecutor {
                     layer.answered_elsewhere(SYSTEM_EXECUTOR, &at);
                 }
             }
-            SystemEvent::Limit { work, until } => {
+            SystemEvent::Limit { work, until, account } => {
                 let at = target(&work);
+                let limit = if account.is_some() { "account" } else { "system" };
                 self.step_event(
                     &at,
                     course::kinds::STEP_LIMIT,
                     None,
-                    Some(serde_json::json!({ "limit": "system", "until": until })),
+                    Some(serde_json::json!({ "limit": limit, "until": until })),
                 );
-                self.keep(&at, |known| known.state = SystemState::WaitsLimit)
+                self.keep(&at, |known| known.state = SystemState::WaitsLimit);
+                if let (Some(usage), Some(layer)) = (account, self.layer.upgrade()) {
+                    layer.account_waits(&at, usage);
+                }
             }
             SystemEvent::Left { .. } => {}
             SystemEvent::Settled { work, ask, word, error } => {
@@ -1593,6 +1634,12 @@ impl Executor for SystemExecutor {
         let stood = goes_on.then(|| work.clone());
         let systems = self.systems.clone();
         let remote = self.remote_folders();
+        // The work's address until the system answers, written before it is asked and by nobody after: the answer comes
+        // on its own thread (`beside`), at times before the caller's next line, and an address written over the run's
+        // own leaves its end with no work to end.
+        if let Some(layer) = self.layer.upgrade() {
+            layer.works.update(&work.id, |now| now.target = Some(provisional.clone()));
+        }
         beside(async move {
             // The system's place of the work folder: its project at the folder's path, or the path itself for a
             // system that names its projects by a path.
@@ -1612,9 +1659,15 @@ impl Executor for SystemExecutor {
                     }
                 }
             }
+            if let Some(me) = me.upgrade() {
+                locked(&me.over_early).insert(work_id.clone(), Vec::new());
+            }
             let started = system.start(start).await;
             let Some(me) = me.upgrade() else { return };
             let to_home = locked(&me.home_handed).remove(&work_id);
+            if started.is_err() {
+                locked(&me.over_early).remove(&work_id);
+            }
             match started {
                 Err(refusal) if refusal.away && to_home && me.fall_through(&work_id, &id, begun) => {}
                 // Its agent is not there after all: a work going on waits for it, where it was.
@@ -1631,13 +1684,22 @@ impl Executor for SystemExecutor {
                         known.line = seen.line.clone();
                     });
                     me.report(Report::Working(Began {
-                        target: real,
-                        work: Some(work_id),
+                        target: real.clone(),
+                        work: Some(work_id.clone()),
                         face: None,
                         title: seen.title,
                         brief: String::new(),
                         origin,
                     }));
+                    // The work knows its run now, so an end from here on finds it, and one that came before is told again.
+                    let early = locked(&me.over_early).remove(&work_id).unwrap_or_default();
+                    if let Some(over) = early.into_iter().find(|over| over.at == real) {
+                        me.keep(&real, |known| {
+                            known.state = over.state;
+                            known.line = over.line.clone();
+                        });
+                        me.ended(over);
+                    }
                 }
                 Err(refusal) => me.report(Report::Ended {
                     target: at,
@@ -1841,7 +1903,7 @@ impl Executor for SystemExecutor {
         let known = self.known(work)?;
         let outcome = known.outcome.unwrap_or_default();
         let failed = known.state == SystemState::Failed;
-        // The summary is a sentence of the spoken «done» («Готово. {summary}», ready.rs). An agent's card says its own
+        // The summary is a sentence of the spoken end («Готово. {summary}», ready.rs). An agent's card says its own
         // words instead (docs/plans/own-agent/result-cards.md, «Where the card shows») while it is the work's latest
         // word: a card replied at, or shown before the person answered the work, is of an earlier moment, and the
         // agent's words after it are the end (the hand check of 11.12, work 408).
@@ -1878,7 +1940,8 @@ impl Executor for SystemExecutor {
             (Some(spoken), None) => Some(sentence(spoken)),
             (None, more) => more,
         };
-        Some(Told { summary: said.clone().filter(|_| !failed), more, data, error: if failed { said } else { None } })
+        let error = said.clone().filter(|_| failed);
+        Some(Told { summary: said.filter(|_| !failed), more, data, error, how_far: outcome.how_far })
     }
 }
 
@@ -1994,15 +2057,16 @@ impl super::TalkLayer {
 
     /// A work in a folder given to a work system (owner decision 8): of the kind `system`, its system leads it by its
     /// own rules. The words said. `new` — a new one even while another of the system goes on in the folder.
-    pub(super) fn start_in_system(
+    pub(super) fn start_in_system<'a>(
         &self,
         origin: Origin,
         system: &str,
         folder: &str,
         folder_name: &str,
-        task: &str,
+        task: impl Into<NamedTask<'a>>,
         new: bool,
     ) -> Result<String, super::work_tools::Refusal> {
+        let task = task.into();
         let executor = self.systems().ok_or_else(|| super::work_tools::Refusal::Failed("no work systems".into()))?;
         // A work of this system goes on in the folder: «Добавить туда или начать новую?» — the answer «новую» comes back
         // here through the question (ready.rs) with the wish as it was.
@@ -2014,10 +2078,11 @@ impl super::TalkLayer {
             .filter(|work| executor.folder_of(&work.id).as_deref() == Some(folder))
             .max_by_key(|work| work.updated_at);
         if let Some(work) = going.filter(|_| !new && executor.takes_words(system)) {
-            let words = &pack::of(self.lang(&origin.device)).work.system;
+            let words = &pack::of(self.lang_of_origin(&origin)).work.system;
             let question = fill(words.add_or_new, &[("title", &work.title)]);
             let wish = super::asked::Pending {
-                text: task.to_string(),
+                text: task.words.to_string(),
+                title: task.title.map(str::to_string),
                 question: Some(question.clone()),
                 in_system: Some(super::asked::InSystem {
                     system: system.to_string(),
@@ -2026,7 +2091,7 @@ impl super::TalkLayer {
                 }),
                 ..super::asked::Pending::default()
             };
-            self.asked.ask_with(&origin.device, &work.id, Kind::Similar, wish);
+            self.asked.ask_from(&origin, &work.id, Kind::Similar, wish);
             return Ok(question);
         }
         self.begin_in_system(origin, system, folder, folder_name, task, None).map(|(said, _)| said)
@@ -2036,17 +2101,18 @@ impl super::TalkLayer {
     /// work handed over (docs/plans/course-and-lessons.md, section 3): its course and `from_work`, and the brief as its
     /// task. Without, the folder's lessons go before the task (section 4). The record keeps the task as the person
     /// gave it; the system gets the whole.
-    pub(super) fn begin_in_system(
+    pub(super) fn begin_in_system<'a>(
         &self,
         origin: Origin,
         system: &str,
         folder: &str,
         folder_name: &str,
-        task: &str,
+        task: impl Into<NamedTask<'a>>,
         carry: Option<&super::handoff::Carry>,
     ) -> Result<(String, Work), super::work_tools::Refusal> {
+        let task = task.into();
+        let (title, task) = (task.name(), task.words);
         let executor = self.systems().ok_or_else(|| super::work_tools::Refusal::Failed("no work systems".into()))?;
-        let title = super::folder::title_of(task);
         // A work handed over goes on with its carried text, no phrase of the person's.
         let heard = carry.is_none().then(|| self.heard_from(&origin)).flatten();
         let work = self.works.create(super::works::NewWork {
@@ -2075,8 +2141,8 @@ impl super::TalkLayer {
             executor.stage_task(&work.id, &whole);
         }
         executor.stage(&work.id, folder);
-        let started = Executor::start(executor.as_ref(), &work).map_err(super::work_tools::Refusal::Failed)?;
-        let work = self.works.update(&work.id, |work| work.target = Some(started.target.clone())).unwrap_or(work);
+        Executor::start(executor.as_ref(), &work).map_err(super::work_tools::Refusal::Failed)?;
+        let work = self.works.get(&work.id).unwrap_or(work);
         self.told(&work, "started");
         let who = executor.who(&work).unwrap_or_else(|| system.to_string());
         let words = &pack::of(self.lang_of_work(&work)).work.system;
@@ -2105,32 +2171,34 @@ impl super::TalkLayer {
 
     /// A task for an agent of its own (docs/plans/own-agent/first-version.md): a work of that system with no folder,
     /// begun at once. Only the home's admin gives one. The words said.
-    pub fn start_anywhere(
+    pub fn start_anywhere<'a>(
         &self,
         origin: Origin,
         system: &str,
-        task: &str,
+        task: impl Into<NamedTask<'a>>,
     ) -> Result<String, super::work_tools::Refusal> {
         self.start_anywhere_work(origin, system, task).map(|(said, _)| said)
     }
 
     /// The same, with the work begun: the words said and its id — a screen opens the work's card at once (the
     /// phones' note of 17.12, point 4), as a folder's start gives it.
-    pub fn start_anywhere_work(
+    pub fn start_anywhere_work<'a>(
         &self,
         origin: Origin,
         system: &str,
-        task: &str,
+        task: impl Into<NamedTask<'a>>,
     ) -> Result<(String, String), super::work_tools::Refusal> {
+        let NamedTask { words: task, title } = task.into();
+        let title = title.map(str::trim).filter(|title| !title.is_empty());
         use super::work_tools::Refusal;
         let executor = self.systems().ok_or_else(|| Refusal::Failed("no work systems".into()))?;
-        let pack = pack::of(self.lang(&origin.device));
+        let pack = pack::of(self.lang_of_origin(&origin));
         if let Some(refused) = self.agent_refused(&origin, AgentReach::NoFolder, pack.work.system.agent_admin_only) {
             tracing::info!(target: "talk", "{system}: a task refused, not the home's admin");
             return Err(Refusal::Said(refused));
         }
         let heard = self.heard_from(&origin);
-        let begin = Begin { heard: heard.as_deref(), ..Begin::default() };
+        let begin = Begin { title, heard: heard.as_deref(), ..Begin::default() };
         let work = match self.begin_anywhere(origin, system, task, begin) {
             Ok(work) => {
                 tracing::info!(target: "talk", "{system}: a task begun as work {}", work.id);
@@ -2254,8 +2322,8 @@ impl super::TalkLayer {
             self.enqueue(&work, None);
             return Ok(self.works.get(&work.id).unwrap_or(work));
         }
-        let started = Executor::start(executor.as_ref(), &work).map_err(Refusal::Failed)?;
-        let work = self.works.update(&work.id, |work| work.target = Some(started.target.clone())).unwrap_or(work);
+        Executor::start(executor.as_ref(), &work).map_err(Refusal::Failed)?;
+        let work = self.works.get(&work.id).unwrap_or(work);
         self.told(&work, "started");
         Ok(work)
     }
@@ -2300,7 +2368,7 @@ impl super::TalkLayer {
         use super::work_tools::Refusal;
         let work = self.works.get(work).filter(|work| work.card.is_some()).ok_or(Refusal::NoThing)?;
         let executor = self.systems().ok_or_else(|| Refusal::Failed("no work systems".into()))?;
-        let pack = pack::of(self.lang(&origin.device));
+        let pack = pack::of(self.lang_of_origin(&origin));
         // Words to the agent's task: a task with no folder, unless it was begun in one.
         let reach = if executor.folder_of(&work.id).is_some() { AgentReach::Folder } else { AgentReach::NoFolder };
         if let Some(refused) = self.agent_refused(&origin, reach, pack.work.system.agent_admin_only) {
@@ -2368,7 +2436,7 @@ impl super::TalkLayer {
                 self.told(&noted, "note");
             }
             tracing::info!(target: "talk", "work {}: a reply repeats its task — no new work, its result answers", work.id);
-            let pack = pack::of(self.lang(&origin.device));
+            let pack = pack::of(self.lang_of_origin(&origin));
             let ready = fill(pack.work.say.ready_line, &[("title", &work.title)]);
             let result =
                 work.result.as_ref().map(|result| result.summary.clone().unwrap_or_else(|| result.line.clone()));
@@ -2402,7 +2470,7 @@ impl super::TalkLayer {
         if !can.anywhere || !can.tell_after {
             return None;
         }
-        let pack = pack::of(self.lang(&origin.device));
+        let pack = pack::of(self.lang_of_origin(&origin));
         if let Some(refused) = self.agent_refused(&origin, AgentReach::NoFolder, pack.work.system.agent_admin_only) {
             return Some(Err(Refusal::Said(refused)));
         }
@@ -2439,11 +2507,10 @@ impl super::TalkLayer {
             let next = self.works.get(&next.id).unwrap_or(next);
             return Some(Ok((self.said_waiting(&next, None, pack.language), next)));
         }
-        let started = match Executor::start(executor.as_ref(), &next) {
-            Ok(started) => started,
-            Err(why) => return Some(Err(Refusal::Failed(why))),
-        };
-        let next = self.works.update(&next.id, |next| next.target = Some(started.target.clone())).unwrap_or(next);
+        if let Err(why) = Executor::start(executor.as_ref(), &next) {
+            return Some(Err(Refusal::Failed(why)));
+        }
+        let next = self.works.get(&next.id).unwrap_or(next);
         self.told(&next, "started");
         // «Передала … дополнение к «…»»: the work it adds to. Of the home's own agent, that it goes on.
         let said = match who == pack.work.system.agent_to {
@@ -2461,23 +2528,38 @@ impl super::TalkLayer {
         // sheet shows it: as it came.
         let work = self.works.of_target(SYSTEM_EXECUTOR, target);
         let foreign = question.own && work.as_ref().is_some_and(|work| self.foreign(work, &question.text).is_some());
-        if let (true, Some(work), Ok(runtime)) = (foreign, work, tokio::runtime::Handle::try_current()) {
+        // A choice whose options its words do not name is said aloud with them (said_options.rs): the fast model puts
+        // them in one question first.
+        let choice = question.own
+            && question.sheet.is_none()
+            && super::said_options::unheard(&question.text, Some(&question.expects)).is_some()
+            && self.may_say_options();
+        if let (true, Some(work), Ok(runtime)) = (foreign || choice, work, tokio::runtime::Handle::try_current()) {
             let (me, target, system) = (self.me.clone(), target.to_string(), system.to_string());
             let mut question = question.clone();
             runtime.spawn(async move {
                 let Some(layer) = me.upgrade() else { return };
-                if let Some(said) = layer.in_work_language(&work, super::retold::Outside::Ask, &question.text).await {
-                    question.text = said;
+                if foreign {
+                    let said = layer.in_work_language(&work, super::retold::Outside::Ask, &question.text).await;
+                    question.text = said.unwrap_or(question.text);
                 }
-                layer.system_asks_now(&target, &system, &question);
+                let options = super::said_options::unheard(&question.text, Some(&question.expects));
+                let said = match options.filter(|_| choice) {
+                    Some(options) => {
+                        let who = (!question.home).then_some(system.as_str());
+                        layer.options_in_short(who, &question.text, options, layer.lang_of_work(&work)).await
+                    }
+                    None => None,
+                };
+                layer.system_asks_now(&target, &system, &question, said);
             });
             return;
         }
-        self.system_asks_now(target, system, question);
+        self.system_asks_now(target, system, question, None);
     }
 
-    /// A system's question, as said.
-    fn system_asks_now(&self, target: &str, system: &str, question: &Question) {
+    /// A system's question, as said; `aloud` — its words for the voice, when they are others.
+    fn system_asks_now(&self, target: &str, system: &str, question: &Question, aloud: Option<String>) {
         let expects = (question.expects != Expects::YesNo).then(|| question.expects.clone());
         let sheet = question.sheet.clone().map(|mut sheet| {
             sheet["ask"] = serde_json::Value::String(question.id.clone());
@@ -2494,6 +2576,8 @@ impl super::TalkLayer {
             step: question.step.as_deref().map(super::gates::digest),
             aloud_after: question.aloud_after_ms.map(std::time::Duration::from_millis),
             about: question.about.clone(),
+            home: question.home,
+            aloud,
         };
         self.ask_work(SYSTEM_EXECUTOR, target, system, &question.text, asking, kind, question.own);
     }
@@ -2544,7 +2628,8 @@ impl super::TalkLayer {
     ) {
         // Words or a choice it waits for are its own question; a yes or no may be a step to allow.
         let own = expects.as_ref().is_some_and(|expects| !matches!(expects, Expects::YesNo));
-        let asking = Asking { expects, danger, sheet: None, wait, step: None, aloud_after: None, about: None };
+        let (sheet, step, aloud_after, about, aloud) = (None, None, None, None, None);
+        let asking = Asking { expects, danger, sheet, wait, step, aloud_after, about, home: false, aloud };
         self.ask_work(executor, target, who, what, asking, Kind::Permission, own);
     }
 
@@ -2554,7 +2639,7 @@ impl super::TalkLayer {
     /// then what a voice here can do (`sheet::voice_of`).
     #[allow(clippy::too_many_arguments)]
     fn ask_work(&self, executor: &str, target: &str, who: &str, what: &str, asking: Asking, kind: Kind, own: bool) {
-        let Asking { expects, danger, sheet, wait, step, aloud_after, about } = asking;
+        let Asking { expects, danger, sheet, wait, step, aloud_after, about, home, aloud } = asking;
         let Some(work) = self.works.going_on(executor, target) else { return };
         let words = &pack::of(self.lang_of_work(&work)).work.system;
         // A question that is one already (an agent's «Купить за 3000?») is said as it is; a command to allow asks
@@ -2566,13 +2651,24 @@ impl super::TalkLayer {
         let own_words = expects.as_ref().is_some_and(|expects| !matches!(expects, Expects::YesNo));
         let gate = super::gates::of_sheet(sheet.as_ref(), own_words);
         let danger = if gate == super::gates::PAY { Some(Danger::Money) } else { danger };
+        // The home's own question about what the system asked it for is nobody's words but the home's.
+        let asked_by = |what: &str| match home {
+            true => what.trim_end().to_string(),
+            false => fill(pattern, &[("system", who), ("what", what.trim_end())]),
+        };
         let text = match &sheet {
             Some(sheet) => super::sheet::voice_of(sheet, self.said_how(&work, danger)),
-            None => fill(pattern, &[("system", who), ("what", what.trim_end())]),
+            None => asked_by(what),
         };
+        // By ear the options of a choice are nowhere but in its words (said_options.rs).
+        let unheard = super::said_options::unheard(what, expects.as_ref()).filter(|_| sheet.is_none());
+        let aloud = unheard.map(|options| {
+            let pack = pack::of(self.lang_of_work(&work));
+            aloud.unwrap_or_else(|| asked_by(&super::said_options::plain(pack, what, options)))
+        });
         // The voice says what the step does, in plain words; the screens show it as it is written.
         let about = about.filter(|_| sheet.is_none());
-        let said = about.as_ref().map(|step| self.said_plain(&work, who, step, danger));
+        let said = about.as_ref().map(|step| self.said_plain(&work, who, step, danger)).or(aloud);
         // Its program shows it in its terminal, where the person has the first word. One nobody sees there is said at
         // once, or as soon as a command was put in words.
         let terminal = aloud_after.is_some();
@@ -2615,6 +2711,10 @@ struct Asking {
     aloud_after: Option<std::time::Duration>,
     /// The step it asks to allow, for the voice (said_step.rs).
     about: Option<super::system::StepAsked>,
+    /// The home's own question (`system::Question::home`).
+    home: bool,
+    /// Its words for the voice with the options in them, when a model made them (said_options.rs).
+    aloud: Option<String>,
 }
 
 /// The systems' API (docs/plans/work-systems.md, stage 1): for whoever may change the gateway's settings.
@@ -2873,6 +2973,7 @@ mod tests {
             wait_ms: None,
             step: None,
             aloud_after_ms: Some(60),
+            home: false,
             about: None,
         };
         let mut aloud = || {
@@ -2901,6 +3002,63 @@ mod tests {
         system.asks(&id, question("q2"));
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert_eq!(aloud(), 1);
+    }
+
+    /// By ear a choice is nothing without what there is to choose (29.12: «Где работать?» with its two buttons on the
+    /// screen). The screen's words stay as they were, and the home's own question is not said as the system's.
+    #[tokio::test]
+    async fn a_choice_is_said_aloud_with_its_options() {
+        let (layer, system) = env(StandIn::full("claude-code"));
+        let id = system.begin_outside("Опечатка в README");
+        let target = format!("claude-code/{id}");
+        until("the outside work", || layer.works().of_target(SYSTEM_EXECUTOR, &target).is_some()).await;
+        let question = |ask: &str, home: bool| Question {
+            id: ask.into(),
+            text: "Где работать?".into(),
+            expects: Expects::Choice { options: vec!["dev-env".into(), "duowave-public".into()] },
+            dangerous: false,
+            danger: None,
+            sheet: None,
+            own: true,
+            home,
+            wait_ms: None,
+            step: None,
+            aloud_after_ms: None,
+            about: None,
+        };
+        let asked = || layer.works().of_target(SYSTEM_EXECUTOR, &target).unwrap().question.unwrap();
+        system.asks(&id, question("q1", false));
+        assert_eq!(asked().text, "Stand-in claude-code спрашивает: Где работать?");
+        assert!(asked().voice().contains("Где работать? dev-env или duowave-public?"), "{}", asked().voice());
+        assert!(asked().voice().starts_with("Stand-in claude-code"), "{}", asked().voice());
+        system.tell_all(SystemEvent::Answered { work: id.clone(), ask: "q1".into() });
+        system.asks(&id, question("q2", true));
+        assert_eq!(asked().text, "Где работать?");
+        assert_eq!(asked().voice(), "Где работать? dev-env или duowave-public?");
+    }
+
+    /// «Какую?» about two works: whoever reads the person's words knows who does each and where, for «ту, что делает
+    /// Codex» names no title.
+    #[tokio::test]
+    async fn the_home_tells_the_works_of_a_choice_by_their_doer() {
+        use crate::talk::asked::{Kind, Pending};
+        let (layer, system) = env(StandIn::full("claude-code"));
+        let id = system.begin_outside("Отчёт");
+        let target = format!("claude-code/{id}");
+        until("the outside work", || layer.works().of_target(SYSTEM_EXECUTOR, &target).is_some()).await;
+        let work = layer.works().of_target(SYSTEM_EXECUTOR, &target).unwrap().id;
+        let call = layer.asked.begin_call();
+        let origin = Origin { call: Some(call.clone()), ..Origin::computer(Activator::Text) };
+        let waits = Pending {
+            question: Some("Какую: «Отчёт» или «Проверка»?".into()),
+            choices: vec![work, "gone".into()],
+            names: vec!["Отчёт".into(), "Проверка".into()],
+            ..Pending::default()
+        };
+        layer.asked.ask_from(&origin, "", Kind::Which, waits);
+        let known = layer.asks_of_call(&call).unwrap().known;
+        assert!(known.details["1"].starts_with("Stand-in claude-code"), "{known:?}");
+        assert_eq!(known.details.len(), 1, "nothing is made up of a work that is gone: {known:?}");
     }
 
     /// Finding 35 of the hand checks of 27.12: the screens show the command, the voice says what the program wants, in
@@ -2940,6 +3098,7 @@ mod tests {
             wait_ms: None,
             step: None,
             aloud_after_ms: Some(40),
+            home: false,
             about: Some(StepAsked {
                 kind: "execute".into(),
                 tool: "Bash".into(),
@@ -3105,7 +3264,9 @@ mod tests {
         assert_eq!(layer.works().of_thing(SYSTEM_EXECUTOR, &target).len(), 1, "no second work of the session");
         let now = layer.now(crate::talk::COMPUTER, crate::memory::text::Lang::Ru);
         assert!(now.contains("Stand-in claude-code (начата не здесь, папка «p1») «Анализ видео»"), "{now}");
-        assert!(now.contains("Проекты: p1."), "{now}");
+        // No work folder of the home: the place of a program's sessions is where nothing can be begun.
+        assert!(!now.contains("Проекты: p1."), "{now}");
+        assert!(now.contains("Работу тут не начать, здесь только сеансы программ: p1."), "{now}");
     }
 
     /// A system that cannot take words or stop is not asked to: the flags hold.
@@ -3196,7 +3357,7 @@ mod stage_3 {
         let mut guest = Origin::computer(Activator::Text);
         guest.role = Some(Role::Guest);
         let said = layer.answer(guest, &work.id, Kind::Permission, false, Answer::Yes).await;
-        assert_eq!(said, "Разрешать может только администратор дома.");
+        assert_eq!(said, "Разрешать может только владелец дома.");
         // The panel: the work waits for the person, and its button answers it (the hand check of 27.11 found both
         // missing).
         assert!(layer.waiting().iter().any(|waiting| waiting.id == work.id), "«Ждут вас»");
@@ -3676,7 +3837,7 @@ mod own_agent {
         let refused = layer.start_folder_said(guest, "сравни цены", None, Some("гермес")).unwrap_err();
         assert_eq!(
             refused.for_person(pack::of(crate::memory::text::Lang::Ru)),
-            "Поручить агенту может только администратор дома."
+            "Поручить агенту может только владелец дома."
         );
         assert_eq!(executor.anywhere().len(), 1);
     }
@@ -3926,12 +4087,13 @@ mod own_agent {
                 wait_ms: None,
                 step: None,
                 aloud_after_ms: None,
+                home: false,
                 about: None,
             };
             [
                 SystemEvent::Plan { work: work.clone(), entries, sub: None, own: false },
                 SystemEvent::Step { work: work.clone(), line: "Пишу карточку".into() },
-                SystemEvent::Limit { work: work.clone(), until: None },
+                SystemEvent::Limit { work: work.clone(), until: None, account: None },
                 SystemEvent::State {
                     work: work.clone(), state: SystemState::Working, line: Some("Работаю".into())
                 },
@@ -4106,7 +4268,7 @@ mod speaker_voice {
     }
 
     /// «Нельзя»: as before, the voice at a speaker gives an agent nothing; «Безопасное» (the default, set or never
-    /// set) and «Всё, как администратору»: a task with no folder goes. A member signed in at the panel is not the
+    /// set) and «Любые»: a task with no folder goes. A member signed in at the panel is not the
     /// household's voice: only the admin's, as before.
     #[tokio::test]
     async fn a_task_with_no_folder_goes_as_the_admin_set_it() {
@@ -4132,7 +4294,7 @@ mod speaker_voice {
         let _agent = with_agent(&layer);
         let mut member = Origin::computer(Activator::Text);
         member.role = Some(Role::Member);
-        assert_eq!(give(&layer, member), "Поручить агенту может только администратор дома.");
+        assert_eq!(give(&layer, member), "Поручить агенту может только владелец дома.");
     }
 
     /// No settings to read: the voice at a speaker gives nothing, a failing store must not widen anyone's rights.
@@ -4265,13 +4427,13 @@ mod speaker_voice {
         let mut member = Origin::computer(Activator::Text);
         member.role = Some(Role::Member);
         let said = layer.words_answer(&member, &work, "Паста");
-        assert_eq!(said.as_deref(), Some("Разрешать может только администратор дома."));
+        assert_eq!(said.as_deref(), Some("Разрешать может только владелец дома."));
         assert_eq!(system.replies().len(), 1, "the member's words reached nothing");
         assert!(asks().is_some(), "the question still waits");
     }
 
-    /// An agent's question of rights: a voice at a speaker allows what is not dangerous only at «Всё, как
-    /// администратору», and a dangerous one never in a home as it comes. Its «нет» is taken from anybody (fault 8 of
+    /// An agent's question of rights: a voice at a speaker allows what is not dangerous only at «Любые»,
+    /// and a dangerous one never in a home as it comes. Its «нет» is taken from anybody (fault 8 of
     /// docs/plans/dangerous-yes.md): what it stops harms nobody.
     #[tokio::test]
     async fn the_voice_at_a_speaker_allows_as_the_settings_say_and_refuses_always() {
@@ -4488,6 +4650,139 @@ mod words_taken {
         until("the one that waited goes on with the yes", || system.tasks().len() == 2).await;
         assert!(system.tasks()[1].contains("«npm run deploy»: yes, do it now"), "{:?}", system.tasks());
         assert!(layer.works().get(&asks).unwrap().going());
+    }
+
+    /// A task that waits for the budget of the home's account when the hub stops (docs/plans/cloud-subscription.md,
+    /// stage 3): its question goes with the run that asked it, the task goes on by itself at the next start, and with
+    /// the budget still spent it asks again.
+    #[tokio::test]
+    async fn a_task_held_by_the_budget_goes_on_after_a_restart_and_asks_again() {
+        use crate::core::account::{Choice, HoldWhy, Use};
+        use crate::dialog::brain::AccountAsk;
+        use crate::talk::account::AccountDesk;
+        use crate::talk::asked::Kind;
+        struct Spent;
+        impl AccountDesk for Spent {
+            fn asks(&self, _usage: Use) -> Option<AccountAsk> {
+                Some(AccountAsk {
+                    words: "Бюджет задач закончился.".into(),
+                    question: "Бюджет задач закончился. Что делать?".into(),
+                    why: HoldWhy::Budget,
+                    page: Some("topup"),
+                    own: None,
+                    waits: true,
+                    until: None,
+                })
+            }
+
+            fn choose(&self, _usage: Use, _choice: Choice, _who: Option<&str>) -> Result<String, String> {
+                Ok(String::new())
+            }
+        }
+        let desk: Arc<dyn AccountDesk> = Arc::new(Spent);
+        let run = |layer: &TalkLayer, id: &str| {
+            let target = layer.works().get(id)?.target?;
+            target.strip_prefix("bb/").filter(|run| !run.starts_with('~')).map(str::to_string)
+        };
+        let limit = |system: &StandIn, run: String| {
+            system.tell_all(SystemEvent::Limit { work: run, until: None, account: Some(Use::Agent) });
+        };
+        let asks = |layer: &TalkLayer, id: &str| {
+            layer.works().get(id).unwrap().question.and_then(|question| question.kind) == Some(Kind::Account)
+        };
+
+        let (layer, system, db) = env(keeps_its_talk());
+        layer.set_account(&desk);
+        let id = layer.begin_anywhere(admin(), "bb", "Собери сайт", Default::default()).unwrap().id;
+        until("its run", || run(&layer, &id).is_some()).await;
+        limit(&system, run(&layer, &id).unwrap());
+        until("the question", || asks(&layer, &id)).await;
+        layer.close();
+        system.end(&run(&layer, &id).unwrap(), SystemState::Interrupted, "");
+        drop(layer);
+
+        let (layer, system) = start(&db, keeps_its_talk());
+        layer.set_account(&desk);
+        layer.hold_cut();
+        let held = layer.works().get(&id).unwrap();
+        assert!(held.state.paused() && held.question.is_none(), "{held:?}");
+        layer.restarted().await;
+        until("it goes on", || system.tasks().len() == 1 && run(&layer, &id).is_some()).await;
+        limit(&system, run(&layer, &id).unwrap());
+        until("it asks again", || asks(&layer, &id)).await;
+        assert!(layer.works().get(&id).unwrap().going() && layer.works().all(None, None).len() == 1);
+    }
+
+    /// A system answers on a thread of its own, at times before the one that gave it the work goes on. However the work
+    /// begins, it is where its run is then, and the run's end is its end. On 30.12 an address written after the answer
+    /// took the place of the run's own: the end found no work, and now and then a task of an agent went on for ever.
+    #[tokio::test]
+    async fn a_work_whose_system_answers_first_is_where_its_run_is() {
+        let all_ways = async {
+            let (layer, system, _db) = env(keeps_its_talk());
+            let work = |id: &str| layer.works().get(id).unwrap();
+            let at = |id: &str| work(id).target.unwrap();
+            let begin = |begin: Begin<'_>| layer.begin_anywhere(admin(), "bb", "Собери сайт", begin).unwrap().id;
+            let task = begin(Begin::default());
+            assert_eq!(at(&task), "bb/w1", "a task given");
+            layer.pause_work(&task, "person:admin", false).unwrap();
+            layer.resume_work(&task, "person:admin").unwrap();
+            assert_eq!(at(&task), "bb/w2", "held, and told to go on");
+            let asked = crate::talk::works::Asked { continues: Some(task.clone()), ..Default::default() };
+            let next = begin(Begin { asked, ..Begin::default() });
+            assert_eq!(work(&next).state, WorkState::Queued);
+            system.end("w2", SystemState::Ready, "Сайт собран.");
+            assert!(!work(&task).going(), "its end is heard");
+            assert_eq!(at(&next), "bb/w3", "out of the queue");
+            system.end("w3", SystemState::Ready, "Меню добавлено.");
+            let followed = layer.follow_up_linked(&work(&next), "Теперь карту", None, admin(), false);
+            assert_eq!(at(&followed.unwrap().unwrap().1.id), "bb/w4", "words after its end");
+            let site = || crate::talk::systems::RemoteFolder {
+                entry: String::new(),
+                folder: "sayt".into(),
+                name: "Сайт".into(),
+                path: "/work/site".into(),
+                system: "bb".into(),
+            };
+            layer.systems().unwrap().set_remote_folders(Arc::new(move || vec![site()]));
+            let placed = layer.begin_in_system(admin(), "bb", "sayt", "Сайт", "Почини меню", None);
+            assert_eq!(at(&placed.unwrap().1.id), "bb/w5", "in a folder");
+        };
+        ANSWERS_FIRST.scope((), all_ways).await;
+    }
+
+    /// A run shorter than the answer to its start is over before its work is told where it is: the work ends with it.
+    #[tokio::test]
+    async fn a_run_over_before_its_start_is_answered_ends_its_work() {
+        let (layer, system, _db) = env(keeps_its_talk());
+        system.end_at_once("Собирать нечего.");
+        let id = layer.begin_anywhere(admin(), "bb", "Собери сайт", Default::default()).unwrap().id;
+        until("its end", || layer.works().get(&id).unwrap().state == WorkState::Done).await;
+        let work = layer.works().get(&id).unwrap();
+        assert_eq!(work.target.as_deref(), Some("bb/w1"));
+        assert!(work.result.unwrap().line.contains("Собирать нечего."));
+    }
+
+    /// The same when the home's agent turns out away, and the next one takes the work.
+    #[tokio::test]
+    async fn a_work_that_goes_on_to_the_next_agent_is_where_its_run_is() {
+        let to_the_next = async {
+            let layer = TalkLayer::new(Some(Arc::new(crate::storage::Db::memory())), EventBus::new());
+            let systems = Systems::new();
+            let agent = |id: &str| {
+                let agent = Arc::new(StandIn::new(id, Can { takes: true, ..keeps_its_talk().can }));
+                systems.add(agent.clone());
+                agent
+            };
+            let (first, _next) = (agent("aa"), agent("bb"));
+            SystemExecutor::new(&layer, &systems, false);
+            first.away.store(true, Ordering::Relaxed);
+            first.shut.store(true, Ordering::Relaxed);
+            let begin = Begin { to_home: true, ..Begin::default() };
+            let id = layer.begin_anywhere(admin(), "aa", "Собери сайт", begin).unwrap().id;
+            assert_eq!(layer.works().get(&id).unwrap().target.as_deref(), Some("bb/w1"));
+        };
+        ANSWERS_FIRST.scope((), to_the_next).await;
     }
 
     fn keeps_its_talk() -> StandIn {
@@ -4795,10 +5090,10 @@ mod words_taken {
         let waiting = layer.works().get(&work.id).unwrap();
         assert_eq!(
             layer.words_answer(&member, &waiting, "Паста").as_deref(),
-            Some("Разрешать может только администратор дома.")
+            Some("Разрешать может только владелец дома.")
         );
         let said = layer.answer(member, &work.id, Kind::Question, false, Answer::No).await;
-        assert_eq!(said, "Разрешать может только администратор дома.");
+        assert_eq!(said, "Разрешать может только владелец дома.");
         waits("a member's words and «нет»");
         assert_eq!(answers(&db, &work.id).len(), 2, "nothing more in the course");
     }

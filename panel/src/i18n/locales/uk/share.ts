@@ -5,7 +5,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
 
 const uk: PartialTranslation<typeof ru> = {
-    rightsAdminOnly: 'зв’язки додатка дозволяє адміністратор',
+    rightsAdminOnly: 'зв’язки додатка дозволяє власник',
     cannotAsk: 'панель не може спитати',
     badSender: 'from: person або app/<id>',
     cannotShare: 'панель не може показати «Поділитися»',
@@ -18,7 +18,7 @@ const uk: PartialTranslation<typeof ru> = {
     draftNoShare: 'чернетка не надсилає',
     draftNoFolder: 'у чернетки немає своєї папки',
     draftSettings: 'налаштування чернетки змінюються в майстерні',
-    settingsAdminOnly: 'налаштування додатка змінює адміністратор',
+    settingsAdminOnly: 'налаштування додатка змінює власник',
     title: 'Поділитися',
     textOnly: 'текст',
     fileNotReady: (why: string) => `Файл не готовий: ${why}`,

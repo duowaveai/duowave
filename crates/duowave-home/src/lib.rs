@@ -6,15 +6,16 @@
 //! own names.
 
 // The floors below under their own names, as the gateway passes them: `crate::core`, `crate::plugins` read as they did.
-pub use duowave_apps::{apps, bus, capabilities, client, connectors, mcp, midi, plugins, screen};
+pub use duowave_apps::{apps, bus, capabilities, client, connectors, icons, mcp, midi, plugins, screen};
 pub use duowave_base::{config, core, course, locale, operations, platform, secrets, settings, storage, utils};
 pub use duowave_base::{route_needs, tr, ApiError, VERSION};
 pub use duowave_brain::{characters, clock, dialog, inbox, memory, oauth, outbox, router, skills, sleep, talk, tasks};
-#[cfg(feature = "yandex-station")]
-pub use duowave_ears::activator;
-pub use duowave_ears::{gateway, live, requests, stations};
+pub use duowave_request_logs::{live, requests};
 pub use duowave_rights::{access, rights};
 pub use duowave_voice::{ear, models, speech, voice_lab};
+#[cfg(feature = "yandex-station")]
+pub use duowave_yandex_station::activator;
+pub use duowave_yandex_station::{gateway, stations};
 
 pub mod egress;
 pub mod health_status;

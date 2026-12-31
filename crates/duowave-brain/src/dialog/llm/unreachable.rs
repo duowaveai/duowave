@@ -29,7 +29,7 @@ impl LlmClient for Unreachable {
     }
 
     fn stream(&self, _request: LlmRequest, _cancel: CancellationToken) -> LlmStream {
-        let failure = SpokenFailure { phrase: self.phrase.clone(), detail: self.phrase.clone() };
+        let failure = SpokenFailure { phrase: self.phrase.clone(), detail: self.phrase.clone(), held: None };
         futures::stream::iter([Err(anyhow::Error::new(failure))]).boxed()
     }
 }

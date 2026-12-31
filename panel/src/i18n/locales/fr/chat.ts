@@ -91,6 +91,7 @@ const fr: PartialTranslation<typeof ru> = {
     stateFailed: 'échoué',
     stateStopped: 'arrêté',
     statePaused: 'en pause',
+    stateUnchanged: 'aucun changement',
     stateUnfinished: 'inachevé',
     progressLabel: (title: string) => `Avancement de « ${title} »`,
     foldedWorking: 'transmis',
@@ -120,6 +121,7 @@ const fr: PartialTranslation<typeof ru> = {
     keyPlaceholder: 'Collez la clé',
     keySave: 'Enregistrer',
     keyNote: 'La clé reste sur cet ordinateur. Elle ne va jamais dans la conversation ni vers le modèle.',
+    keyNote__mac: 'La clé reste sur ce Mac. Elle ne va jamais dans la conversation ni vers le modèle.',
     keySaved: (title: string) => `Clé ${title} enregistrée`,
     // The sentence that took back what the answer said was done (docs/plans/agent-first-decisions.md, stage 6).
     correction: 'Correction : cela n’a pas été fait',

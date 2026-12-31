@@ -35,6 +35,7 @@ const uk: PartialTranslation<typeof ru> = {
         rows: 'Рядки',
         rowTitle: 'Слух',
         rowSub: 'Розпізнає мовлення на цьому комп’ютері',
+        rowSub__mac: 'Розпізнає мовлення на цьому Mac',
         works: 'працює',
         toggleTitle: 'Не давати комп’ютеру засинати',
         toggleSub: 'Агент доробляє справи, поки вас немає. Екран може згаснути.',

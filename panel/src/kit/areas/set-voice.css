@@ -48,10 +48,6 @@
 .k-set-voice-under.is-inner { padding: 8px 0 0; }
 .k-set-voice-under .k-chips { gap: 6px; }
 .k-set-voice-note { margin: 0; font-size: 13px; line-height: 19px; color: var(--k-sub); overflow-wrap: anywhere; }
-/* What a modifier alone still needs, beside its button. */
-.k-set-voice-key-access { display: flex; align-items: center; gap: 8px 16px; padding: 10px 12px; border-radius: var(--k-r-inner); background: var(--k-hover); font-size: 13px; line-height: 19px; color: var(--k-sub); }
-.k-set-voice-key-access > span { flex: 1; min-width: 0; }
-.k-set-voice-key-access > .k-btn { flex: none; }
 .k-set-voice-note.is-ok { color: var(--k-accent-text); }
 .k-set-voice-note.is-warn { color: var(--k-warn); }
 .k-set-voice-note.is-error { color: var(--k-danger); }
@@ -87,6 +83,9 @@
     color: var(--k-on-ink);
 }
 .k-set-voice-mark.is-on { background: var(--k-ink); box-shadow: none; }
+/* Chosen, and on its way: a wheel stands there until it works. */
+.k-set-voice-mark.is-going { box-shadow: none; color: var(--k-sub); }
+.k-set-voice-mark > .k-spinner { width: 16px; height: 16px; box-sizing: border-box; }
 
 @media (max-width: 760px) {
     .k-set-voice-under { padding-left: 16px; }
@@ -222,7 +221,28 @@
 .k-touch-setup-dot.is-done { background: rgb(92, 120, 255); opacity: 0.55; }
 .k-touch-setup-dot.is-now { background: rgb(92, 120, 255); }
 
-/* «Слух и голос»: one of several to choose from, with what can be done with it on the right (docs/plans/settings-simple.md). */
+/* «Кто распознаёт речь» and «Голос ДиВи»: a list under each one who does it, his name over it, at the right what it costs
+   in privacy (docs/plans/hub-and-devices.md, boards `AHear`, `AVoice`). */
+.k-speech-groups { display: flex; flex-direction: column; gap: 18px; }
+.k-speech-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.k-speech-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0 6px; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.k-speech-group-head > svg { flex: none; }
+.k-speech-group-head > h3 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--k-text); }
+.k-speech-group > .k-where { align-self: flex-start; margin: 2px 0 4px; }
+
+/* The search over the same list: the field, then the filters that divide it (speech-find.tsx). */
+.k-speech-find { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.k-speech-find .k-chips { gap: 6px; }
+/* The window keeps its height while the search narrows the list: the filters stay under the pointer. */
+.k-win-body:has(> .k-speech-find) { flex-basis: 100dvh; }
+
+/* On a phone the label under a window's name takes one line: the window's picture gives its place to it. */
+@media (max-width: 480px) {
+    .k-win-head:has(.k-win-meta > .k-where) > .k-win-icon { display: none; }
+    .k-win-meta > .k-where { padding: 4px 10px 4px 8px; font-size: 12px; }
+}
+
+/* One of several to choose from, with what can be done with it on the right (docs/plans/settings-simple.md). */
 .k-speech-pick + .k-speech-pick { border-top: 1px solid var(--k-line); }
 .k-speech-pick-line { display: flex; align-items: center; flex-wrap: wrap; min-height: 60px; padding-right: 12px; }
 .k-speech-pick-line > .k-row-end { margin-left: auto; padding: 8px 0; }
@@ -240,4 +260,3 @@
 .k-key-way-ico { display: inline-flex; margin-bottom: 6px; color: var(--k-text); }
 
 /* The microphone is refused: the title, then the system's own row with its button. */
-.k-talk-denied { display: flex; flex-direction: column; gap: 10px; }

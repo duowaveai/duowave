@@ -9,6 +9,7 @@ const tr: PartialTranslation<typeof ru> = {
     backendRocm: "AMD GPU'sunda",
     backendCpu: 'işlemcide',
     backendThis: 'bu bilgisayarda',
+    backendThis__mac: 'bu Mac’te',
 
     downloading: (done: number, total: number) => `Model indiriliyor · ${done} / ${total} MB`,
     loadingWhile: (serving: string) => `${serving} çalışmaya devam ederken yeni model yükleniyor`,
@@ -22,6 +23,7 @@ const tr: PartialTranslation<typeof ru> = {
     titleFailed: 'Dinleme başlatılamadı',
     titleSetup: 'Dinlemeye hazırlanıyor',
     downloadingNote: 'Konuşma tanıma modeli yalnızca bir kez indirilir. Ardından bu bilgisayarda, çevrimdışı çalışır.',
+    downloadingNote__mac: 'Konuşma tanıma modeli yalnızca bir kez indirilir. Ardından bu Mac’te, çevrimdışı çalışır.',
     progressLabel: 'Tanıma modeli',
     notStarted: 'Tanıma başlatılamadı.',
     listening: (serving: string) => `Şimdilik ${serving} dinliyor.`,

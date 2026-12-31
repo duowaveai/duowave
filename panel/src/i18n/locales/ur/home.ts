@@ -13,7 +13,7 @@ const words: PartialTranslation<typeof ru> = {
     reconnecting: 'اسپیکر نئے موڈ میں دوبارہ جڑ رہا ہے…',
     collapse: 'چھپائیں',
     more: 'مزید',
-    adminSwitches: ' یہ ایڈمن بدلتا ہے۔',
+    adminSwitches: ' یہ مالک بدلتا ہے۔',
     yandexEar: 'اسپیکر کا کلاؤڈ سماعت',
     yandexEarNote: 'اپنی سماعت کے بغیر سوال اسپیکر کا کلاؤڈ پہچانتا ہے اور آپ کا AI جواب دیتا ہے۔ اس کے لیے آواز اسپیکر کے کلاؤڈ جاتی ہے۔',
     autoNow: (mode, reason, since, from) => `ابھن ”${mode}“: ${reason} منذ ${since}۔ جب ”${from}“ واپس آئے گا تو میں اس پر لوٹ جاؤں گا۔`,

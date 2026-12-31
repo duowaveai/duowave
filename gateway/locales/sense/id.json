@@ -1,6 +1,6 @@
 {
   "language": "id",
-  "version": 6,
+  "version": 7,
   "format": 1,
   "status": "draft",
   "fold": {},
@@ -207,6 +207,20 @@
       "diam", "diam saja", "jangan bicara", "jangan ngomong", "berhenti bicara", "berhenti ngomong",
       "sudah jangan bicara", "hening", "diam kamu", "sst", "ssst", "senyap", "cukup ngomongnya", "tutup mulut",
       "diam sedikit", "syuh"
+    ]
+  },
+  "call": {
+    "end": [
+      "tutup telepon", "tutup teleponnya", "tutup telponnya", "tutup panggilan", "tutup panggilannya",
+      "akhiri panggilan", "akhiri panggilannya", "akhiri telepon", "akhiri teleponnya", "matikan telepon",
+      "matikan teleponnya", "matikan panggilan", "matikan panggilannya", "putuskan panggilan", "putuskan panggilannya",
+      "putuskan sambungan", "akhiri percakapan", "akhiri percakapannya", "akhiri obrolan", "akhiri obrolannya",
+      "sudahi panggilannya", "sudahi obrolannya", "panggilan selesai", "berhenti mendengarkan", "berhenti dengarkan",
+      "jangan dengarkan lagi", "tidak usah dengarkan lagi"
+    ],
+    "bye": [
+      "dadah", "bye", "bye bye", "babai", "selamat tinggal", "sampai jumpa", "sampai jumpa lagi", "sampai nanti",
+      "sampai ketemu lagi"
     ]
   }
 }

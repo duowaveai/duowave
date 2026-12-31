@@ -1,6 +1,6 @@
 {
   "language": "ru",
-  "version": 2,
+  "version": 3,
   "format": 1,
   "status": "checked",
   "not_that": [
@@ -43,7 +43,19 @@
     "done": "Готово.",
     "refused": "Хорошо, не буду.",
     "no_answer": "Устройство не ответило.",
-    "no_device": "Здесь такого устройства нет."
+    "no_device": "Здесь такого устройства нет.",
+    "stopped": "Выключено {place}.",
+    "paused": "Пауза {place}.",
+    "resumed": "Снова играет {place}.",
+    "next": "Включено следующее {place}.",
+    "previous": "Включено предыдущее {place}.",
+    "volume": "Громкость {level} {place}.",
+    "muted": "Звук выключен {place}.",
+    "unmuted": "Звук включён {place}.",
+    "done_there": "Сделано {place}.",
+    "on_named": "на колонке «{name}»",
+    "on_speaker": "на колонке",
+    "on_computer": "на компьютере"
   },
   "told": {
     "remembered": "Запомнено.",

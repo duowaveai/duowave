@@ -51,7 +51,7 @@ const ur: PartialTranslation<typeof ru> = {
     ruleOffPublish: 'اس پروجیکٹ میں ایجنٹ کچھ پوچھے بغیر کوڈ بھیجے گا۔',
     ruleOff: 'بند کریں',
     ruleKeep: 'رکھیں',
-    ruleAdminOnly: 'سوال صرف ایڈمن بند کر سکتا ہے۔',
+    ruleAdminOnly: 'سوال صرف مالک بند کر سکتا ہے۔',
     results: 'نتیجے',
     soFar: 'اب تک کیا ہوا',
     week: 'اس ہفتے',

@@ -9,6 +9,7 @@ const tr: PartialTranslation<typeof ru> = {
     more: 'Katalogda başka karakterler de var: tek dokunuşla yükleyin, aynı şekilde kaldırın.',
     noteStation: 'Seçtiğiniz karakter, Hoparlöre söylediklerinize yanıt verir. Müzik ve alarmlar Hoparlörde kalır.',
     noteComputer: 'Karakter bilgisayar üzerinden konuşur: hoparlörlerinden ya da kulaklığınızdan.',
+    noteComputer__mac: 'Karakter Mac üzerinden konuşur: hoparlörlerinden ya da kulaklığınızdan.',
     listen: 'Dinle',
     playing: 'Çalıyor…',
     listenTo: (name: string) => `Dinle: ${name}`,
@@ -26,6 +27,7 @@ const tr: PartialTranslation<typeof ru> = {
     stationMissed: (problem: string) => `Ses seçildi, ama Hoparlör kendi karakterini korudu: ${problem}`,
 
     stationNotCentre: 'Hoparlör bağlı, ama DuoWave henüz ona taşınmadı — şimdilik Hub bu bilgisayar. Burada seçtiğiniz de birlikte taşınır.',
+    stationNotCentre__mac: 'Hoparlör bağlı, ama DuoWave henüz ona taşınmadı — şimdilik Hub bu Mac. Burada seçtiğiniz de birlikte taşınır.',
     moveNow: 'Şimdi taşı',
     moveNoStation: 'Hoparlör çevrimiçi değil — «Hoparlör» adımında bağlayın. O zamana kadar Hub bu bilgisayar; seçtikleriniz birlikte taşınır.',
     moveLost: 'Taşıma yarıda kaldı ve devam etmedi — «Karakter» adımında «Şimdi taşı»ya basın.',

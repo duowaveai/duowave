@@ -56,6 +56,7 @@ const hi: PartialTranslation<typeof ru> = {
     weatherCity: 'शहर',
     weatherCityPlaceholderSpeaker: 'खाली: स्पीकर के टाइम ज़ोन का शहर',
     weatherCityPlaceholderOwn: 'खाली: कंप्यूटर के टाइम ज़ोन का शहर',
+    weatherCityPlaceholderOwn__mac: 'खाली: Mac के टाइम ज़ोन का शहर',
     check: 'जाँचें',
     checkedOk: (ago: string, text: string) => `${ago} जाँचा गया: ${text}`,
     checkedFail: (ago: string, text: string) => `काम नहीं कर रहा: ${text}. ${ago} जाँचा गया।`,
@@ -157,6 +158,7 @@ const hi: PartialTranslation<typeof ru> = {
     systemReady: 'तैयार',
     systemNotReady: 'तैयार नहीं',
     systemsAbout: 'DuoWave के अलावा इस कंप्यूटर पर दूसरी सिस्टम भी काम कर सकती हैं, जैसे bb और T3 Code। DuoWave उन्हें खुद ढूँढ लेता है जब वे इंस्टॉल होती हैं।',
+    systemsAbout__mac: 'DuoWave के अलावा इस Mac पर दूसरी सिस्टम भी काम कर सकती हैं, जैसे bb और T3 Code। DuoWave उन्हें खुद ढूँढ लेता है जब वे इंस्टॉल होती हैं।',
     systemCanTitle: 'क्या कर सकती है',
     systemCan: (list: string) => `यह ${list} कर सकती है।`,
     toolReady: 'तैयार',
@@ -226,6 +228,13 @@ const hi: PartialTranslation<typeof ru> = {
     byHandInstall: 'प्लगिन इंस्टॉल करें',
     byHandRemove: 'प्लगिन हटाएँ',
     byHandElsewhere: (title: string, path: string) => `${title} पहले से ${path} फ़ोल्डर का दूसरा DuoWave प्लगिन जानता है। पहले «प्लगिन हटाएँ» कमांड से उसे हटाएँ, फिर यह इंस्टॉल करें।`,
+    byHandElsewhereLine: 'दूसरे DuoWave से जुड़ा है',
+    byHandElsewhereAbout: (title: string) =>
+        `इस कंप्यूटर पर एक और DuoWave है, और ${title} अभी अपने सेशन की खबर उसे देता है। यहाँ वे नहीं सुनाई देते: न काम में कुछ जोड़ सकते हैं, न सवाल का जवाब दे सकते हैं, न सेशन रोक सकते हैं।`,
+    byHandElsewhereAbout__mac: (title: string) =>
+        `इस Mac पर एक और DuoWave है, और ${title} अभी अपने सेशन की खबर उसे देता है। यहाँ वे नहीं सुनाई देते: न काम में कुछ जोड़ सकते हैं, न सवाल का जवाब दे सकते हैं, न सेशन रोक सकते हैं।`,
+    byHandMove: 'यहाँ जोड़ें',
+    byHandMoved: (title: string) => `हो गया। DuoWave इसके बाद शुरू हुए ${title} सेशन सुनेगा।`,
     byHandOldLine: 'DuoWave प्लगिन को अपडेट करना है',
     byHandOld: (title: string, heard: string, need: string) =>
         `${title} के लिए DuoWave का प्लगिन पुराना है: वर्ज़न ${heard} इंस्टॉल है, ${need} चाहिए। जब तक अपडेट न हो, DuoWave टर्मिनल सेशन के स्टेप नहीं देखता और ख़तरनाक स्टेप को चलने से पहले रोक नहीं सकता।`,

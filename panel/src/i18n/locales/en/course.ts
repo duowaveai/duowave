@@ -87,6 +87,7 @@ const en: Translation<typeof ru> = {
         'desk.change': 'Desk changed',
         'card.updated': 'Card updated',
         'home.call': 'The agent called the home',
+        'home.asked': 'The home asked about the agent’s call',
         'skill.change': 'Skill',
         'connection.change': 'Connection',
         'set.change': 'Set',

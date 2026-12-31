@@ -44,7 +44,8 @@ const en: Translation<typeof ru> = {
     examples: {
         own: { t: 'Make your own', s: 'Describe what you need: a widget, a skill or a window. The workshop makes it and shows it.' },
         vEn: { t: 'English voices', s: 'Voices for English: the character answers in the language you asked in.' },
-        vOwn: { t: 'Your own voice', s: 'A voice from a sample, made in the voice lab on this computer.' },
+        vOwn: { t: 'Your own voice', s: 'A voice from a sample, made in the voice lab on this computer.',
+        s__mac: 'A voice from a sample, made in the voice lab on this Mac.' },
         mShort: { t: 'Short and to the point', s: 'One or two sentences, no preamble. “How long to work?” “22 minutes.”' },
         mNanny: { t: 'Nanny', s: 'Soft, simple and caring, for children: fairy tales, “why is the sky blue”.' },
         mTeacher: { t: 'English teacher', s: 'Answers and corrects along the way: “it is I went, not I goed”.' },

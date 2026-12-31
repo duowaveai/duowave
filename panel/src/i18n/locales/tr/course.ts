@@ -87,6 +87,7 @@ const tr: PartialTranslation<typeof ru> = {
         'desk.change': 'Ana ekran değişti',
         'card.updated': 'Kart güncellendi',
         'home.call': 'Ajan Eve seslendi',
+        'home.asked': 'Ev, ajanın isteğini sordu',
         'skill.change': 'Beceri',
         'connection.change': 'Bağlantı',
         'set.change': 'Küme',

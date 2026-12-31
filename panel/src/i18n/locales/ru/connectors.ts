@@ -60,6 +60,7 @@ export default {
     weatherCity: 'Город',
     weatherCityPlaceholderSpeaker: 'Пусто: город по часовому поясу колонки',
     weatherCityPlaceholderOwn: 'Пусто: город по часовому поясу компьютера',
+    weatherCityPlaceholderOwn__mac: 'Пусто: город по часовому поясу Мака',
     // Окно сервиса
     check: 'Проверить',
     checkedOk: (ago: string, text: string) => `Проверено ${ago}: ${text}`,
@@ -169,6 +170,7 @@ export default {
     systemNotReady: 'не готова',
     systemsAbout:
         'Кроме DuoWave работы могут делать другие системы на этом компьютере, например bb и T3 Code. DuoWave находит их сам, если они стоят.',
+    systemsAbout__mac: 'Кроме DuoWave работы могут делать другие системы на этом Маке, например bb и T3 Code. DuoWave находит их сам, если они стоят.',
     systemCanTitle: 'Что умеет',
     systemCan: (list: string) => `Умеет ${list}.`,
     // ИИ-инструменты: Claude Code и агенты карточек
@@ -239,6 +241,13 @@ export default {
     byHandInstall: 'Установить плагин',
     byHandRemove: 'Убрать плагин',
     byHandElsewhere: (title: string, path: string) => `${title} уже знает другой плагин DuoWave из папки ${path}. Сначала уберите его командами «Убрать плагин», потом установите этот.`,
+    byHandElsewhereLine: 'Подключён к другой DuoWave',
+    byHandElsewhereAbout: (title: string) =>
+        `На этом компьютере есть ещё одна DuoWave, и ${title} сейчас рассказывает о своих сеансах ей. Здесь их не слышно: дополнить задание, ответить на вопрос или остановить не получится.`,
+    byHandElsewhereAbout__mac: (title: string) =>
+        `На этом Маке есть ещё одна DuoWave, и ${title} сейчас рассказывает о своих сеансах ей. Здесь их не слышно: дополнить задание, ответить на вопрос или остановить не получится.`,
+    byHandMove: 'Подключить сюда',
+    byHandMoved: (title: string) => `Готово. DuoWave услышит сеансы ${title}, начатые после этого.`,
     byHandOldLine: 'Плагин DuoWave нужно обновить',
     byHandOld: (title: string, heard: string, need: string) =>
         `Плагин DuoWave для ${title} устарел: стоит версия ${heard}, нужна ${need}. Пока он старый, DuoWave не видит шагов в сессиях из терминала и не может остановить опасный шаг до того, как он выполнится.`,

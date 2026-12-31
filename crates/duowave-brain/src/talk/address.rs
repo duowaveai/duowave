@@ -334,6 +334,20 @@ impl TalkLayer {
         asks || self.executor(&work.executor).is_none_or(|executor| executor.takes_words(work))
     }
 
+    /// Whether a work begun elsewhere takes no words from here: what `takes_words` refuses, said wherever the work is
+    /// named, so nobody promises words that have no way to it.
+    pub fn unheard(&self, work: &Work) -> bool {
+        work.outside && !self.takes_words(work)
+    }
+
+    /// Why a work takes no words now, in its system's own words. None: it takes them, or its system did not say.
+    pub fn why_unheard(&self, work: &Work) -> Option<String> {
+        if self.takes_words(work) {
+            return None;
+        }
+        self.executor(&work.executor)?.why_no_words(work)
+    }
+
     /// The talk of a session its system only watches (finding 24 of the hand checks of 26.12: «сделай ещё 2 подобных
     /// файла», said in a Claude Code session's own talk, went to the home's agent, who saw neither the session nor its
     /// folder and ended «Готово» with nothing made). Words there are for the session: when they have no way to it, the

@@ -24,7 +24,7 @@ const vi: PartialTranslation<typeof ru> = {
     screenRecording: 'Ghi màn hình',
     screenRecordingWhy: 'Để điều khiển màn hình bằng giọng nói: DuoWave nhìn thấy chỗ cần nhấn.',
     firewall: 'Tường lửa',
-    firewallWhy: 'Tường lửa Windows không cho Loa kết nối tới máy tính này.',
+    firewallWhy: 'Tường lửa Windows không cho các thiết bị khác kết nối tới máy tính này: Loa, điện thoại, máy tính thứ hai.',
     firewallWhyLinux: 'Tường lửa (ufw hoặc firewalld) không cho Loa, điện thoại và Hub kết nối tới máy tính này và khiến chúng không tìm thấy nó.',
     networkProfile: 'Mạng công cộng',
     networkProfileWhy: (names: string) =>
@@ -42,6 +42,7 @@ const vi: PartialTranslation<typeof ru> = {
     stepsFirewall: 'Windows sẽ xin quyền quản trị viên.',
     stepsFirewallLinux: 'Hệ thống sẽ xin mật khẩu của bạn. DuoWave chỉ mở cổng và tìm thiết bị của mình cho các mạng nhà thôi.',
     notHere: 'Các nút chỉ hoạt động trong Ứng dụng DuoWave trên máy tính này.',
+    notHere__mac: 'Các nút chỉ hoạt động trong Ứng dụng DuoWave trên máy Mac này.',
     failed: 'Không thành công. Thử lại nhé.',
 
     pictureCaption: 'Cửa sổ macOS trông như thế này. Hãy nhấn “Cho phép” trong đó.',
@@ -64,6 +65,7 @@ const vi: PartialTranslation<typeof ru> = {
     guideClose: 'Đóng gợi ý',
 
     sectionTitle: 'Quyền trên máy tính này',
+    sectionTitle__mac: 'Quyền trên máy Mac này',
     sectionAbout: 'Những gì hệ thống cần cho phép DuoWave. Các dấu tích tự cập nhật.',
     sectionEmpty: 'Không cần cho phép gì trên máy tính này.',
 

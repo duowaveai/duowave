@@ -107,6 +107,7 @@ const words: PartialTranslation<typeof ru> = {
     addFolder: 'Folder kerja',
     addNoFolder: 'Tanpa folder',
     addFolderNote: 'Folder berisi kode di komputer ini. Agen bekerja di salinannya sendiri, file Anda tidak berubah.',
+    addFolderNote__mac: 'Folder berisi kode di Mac ini. Agen bekerja di salinannya sendiri, file Anda tidak berubah.',
     addFolders: 'Atur folder',
     addNoFiles: 'Tugas di folder kerja dikirim tanpa file.',
     addAtOnceNote: 'Agen langsung mulai',

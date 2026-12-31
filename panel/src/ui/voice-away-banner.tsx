@@ -5,6 +5,8 @@
 import { useState } from 'preact/hooks';
 
 import { api, can, problemOf } from '../api';
+import { goesOn } from '../hub-back';
+import { useBackRun } from '../hub-back-run';
 import { tr } from '../i18n';
 import { KWave } from '../kit/icons';
 import { Banner, Button } from '../kit/parts';
@@ -13,6 +15,7 @@ export function VoiceAwayBanner() {
     const t = tr.placement;
     const [busy, setBusy] = useState(false);
     const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+    const returns = goesOn(useBackRun());
     const back = async () => {
         setBusy(true);
         setSaid(null);
@@ -25,6 +28,8 @@ export function VoiceAwayBanner() {
             setBusy(false);
         }
     };
+    // The hub goes back to the computer and the voice goes there first: this button would undo the move.
+    if (returns) return null;
     return (
         <Banner
             role="status"

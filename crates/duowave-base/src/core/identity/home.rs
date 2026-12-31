@@ -429,7 +429,7 @@ pub fn name_for_reader(name: &str) -> String {
 /// «Компьютер Mac» (step 11 check, finding 5). Asked once: the product's name in the device tree on Apple silicon
 /// («MacBook Pro (14-inch, Nov 2024)»), else the model's identifier of an Intel Mac («Macmini8,1»). Nothing personal:
 /// not the computer's own name, which often carries its owner's.
-fn mac_family() -> Option<String> {
+pub fn mac_family() -> Option<String> {
     static FAMILY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     FAMILY
         .get_or_init(|| {

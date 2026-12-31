@@ -9,6 +9,7 @@ const pt: PartialTranslation<typeof ru> = {
     more: 'Mais personagens no catálogo: instale com um toque, remova do mesmo jeito.',
     noteStation: 'O personagem escolhido responde ao que você diz para o alto-falante. Música e alarmes ficam com o alto-falante.',
     noteComputer: 'O personagem fala pelo computador: pelos alto-falantes dele ou pelos seus fones.',
+    noteComputer__mac: 'O personagem fala pelo Mac: pelos alto-falantes dele ou pelos seus fones.',
     listen: 'Ouvir',
     playing: 'Tocando…',
     listenTo: (name: string) => `Ouvir: ${name}`,
@@ -26,6 +27,7 @@ const pt: PartialTranslation<typeof ru> = {
     stationMissed: (problem: string) => `A voz foi escolhida, mas o alto-falante manteve o personagem: ${problem}`,
 
     stationNotCentre: 'O alto-falante está conectado, mas o DuoWave ainda não passou para ele — por enquanto este computador é o hub. O que você escolher aqui vai junto.',
+    stationNotCentre__mac: 'O alto-falante está conectado, mas o DuoWave ainda não passou para ele — por enquanto este Mac é o hub. O que você escolher aqui vai junto.',
     moveNow: 'Mover agora',
     moveNoStation: 'O alto-falante não está online — conecte-o na etapa “Alto-falante”. Até lá, este computador é o hub; o que você escolher vai junto.',
     moveLost: 'A mudança foi interrompida e não retomou — toque em “Mover agora” na etapa “Personagem”.',

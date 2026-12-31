@@ -35,6 +35,7 @@ const de: PartialTranslation<typeof ru> = {
     cancel: 'Abbrechen',
     retry: 'Erneut versuchen',
     stepChecking: 'Computer wird geprüft',
+    stepChecking__mac: 'Mac wird geprüft',
     stepServer: 'Umgebung des Dexter-Servers wird eingerichtet',
     stepClient: 'Umgebung des Dexter-Clients wird eingerichtet',
     stepModel: (got: string, total: string) => `Modell wird geladen: ${got} von ${total}`,
@@ -49,6 +50,7 @@ const de: PartialTranslation<typeof ru> = {
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB Grafikspeicher, ${memory} GB Arbeitsspeicher`,
     machineNoCard: (chip: string, memory: number) => `${chip}, keine NVIDIA-Karte, ${memory} GB Arbeitsspeicher`,
     machineOther: 'Dieser Computer',
+    machineOther__mac: 'Dieser Mac',
     checkAgain: 'Erneut prüfen',
     // What this computer lacks (docs/plans/touch-windows-linux.md, «What the others are told»)
     lack: {
@@ -72,13 +74,9 @@ const de: PartialTranslation<typeof ru> = {
 
     // Permissions
     permissionsSection: 'macOS-Berechtigungen',
-    accessibility: 'Bedienungshilfen',
     accessibilitySub: 'In anderen Programmen klicken und tippen.',
-    screen: 'Bildschirmaufnahme',
     screenSub: 'Den Bildschirm sehen, um zu wissen, wo geklickt wird.',
-    allowed: 'Erlaubt',
-    allow: 'Erlauben',
-    permissionHint: 'Wenn das System nicht gefragt hat, schalten Sie DuoWave in den geöffneten „Systemeinstellungen“ ein. Die Bildschirmaufnahme funktioniert vielleicht erst nach einem Neustart von DuoWave.',
+    permissionHint: 'Die Bildschirmaufnahme funktioniert vielleicht erst nach einem Neustart von DuoWave.',
 
     // Shared with DuoWave
     thinkingTitle: 'Denken für den Bildschirm',
@@ -120,10 +118,13 @@ const de: PartialTranslation<typeof ru> = {
     whoValue: 'Nur Sie',
     whoStations: 'Sie und die Lautsprecher des Zuhauses',
     whoSub: 'Von diesem Computer: mit der eigenen Taste, der Schaltfläche und den Worten „Am Computer …“ oder „ScreenWave …“. Nicht von Lautsprechern.',
+    whoSub__mac: 'Von diesem Mac: mit der eigenen Taste, der Schaltfläche und den Worten „Am Computer …“ oder „ScreenWave …“. Nicht von Lautsprechern.',
     whoStationsSub: 'Von diesem Computer und den Lautsprechern des Zuhauses: „Alice, am Computer …“.',
+    whoStationsSub__mac: 'Von diesem Mac und den Lautsprechern des Zuhauses: „Alice, am Computer …“.',
     whoStationsWarn: 'Stimmen werden noch nicht unterschieden: Jeder neben einem Lautsprecher könnte dem Bildschirm einen Befehl geben.',
     phonesTitle: 'Telefone',
     phonesSub: 'Sprachbefehle an den Bildschirm von den Telefonen des Zuhauses, zu Hause und unterwegs. Senden, kaufen oder löschen nur auf diesem Computer.',
+    phonesSub__mac: 'Sprachbefehle an den Bildschirm von den Telefonen des Zuhauses, zu Hause und unterwegs. Senden, kaufen oder löschen nur auf diesem Mac.',
 
     // A work acts
     actingTitle: 'DuoWave steuert den Bildschirm',
@@ -141,6 +142,7 @@ const de: PartialTranslation<typeof ru> = {
     rightDangerousSub: 'Nur mit Erlaubnis. Wer sie geben darf, wählen Sie unter „Einstellungen“ → „Personen und Zugriff“.',
     rightOnline: 'Den Bildschirm einem Modell über das Internet zeigen',
     rightOnlineSub: 'Wenn das Denken nicht auf diesem Computer läuft, gehen die Bildschirmfotos dorthin.',
+    rightOnlineSub__mac: 'Wenn das Denken nicht auf diesem Mac läuft, gehen die Bildschirmfotos dorthin.',
     passwords: 'Passwörter und Kartendaten',
     passwordsSub: 'Die gibt nur Sie ein.',
     never: 'Nie',
@@ -183,6 +185,7 @@ const de: PartialTranslation<typeof ru> = {
     setupStepOf: (step: number, of: number) => `Schritt ${step} von ${of}`,
     setupModelTitle: (model: string) => `Modell ${model} laden`,
     setupModelSub: 'Es sieht den Bildschirm und findet, wo gedrückt wird. Es läuft auf diesem Computer.',
+    setupModelSub__mac: 'Es sieht den Bildschirm und findet, wo gedrückt wird. Es läuft auf diesem Mac.',
     setupModelGoOn: 'Sie können weitergehen, während das Modell geladen wird.',
     setupShareNote: 'Beim ersten Befehl fragt Linux, ob der Bildschirm gezeigt und die Steuerung erlaubt werden soll. Wählen Sie den Bildschirm und erlauben Sie beides.',
     setupScreenTitle: 'Bildschirmaufnahme erlauben',

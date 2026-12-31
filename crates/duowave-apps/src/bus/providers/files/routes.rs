@@ -125,7 +125,8 @@ struct SizeQuery {
     address: String,
 }
 
-/// How many files a folder holds and how big it is — counted up to 50 000 entries and 5 seconds.
+/// How many files a folder holds and how big it is — counted up to 50 000 entries and 5 seconds. Of the music, whose
+/// folder besides this one plays (`also`): the window «Музыка» says where songs are looked for.
 async fn size(Uses(bus): Uses<Arc<Bus>>, caller: Caller, Query(query): Query<SizeQuery>) -> ApiResult<Value> {
     caller.permitted(PLUGINS_MANAGE)?;
     let files = files(&bus)?;
@@ -134,7 +135,8 @@ async fn size(Uses(bus): Uses<Arc<Bus>>, caller: Caller, Query(query): Query<Siz
     let root =
         path::existing(&spot.root, &spot.rest).map_err(|_| ApiError::not_found(crate::tr!(plugins::this_folder_is)))?;
     let counted = tokio::task::spawn_blocking(move || count(&root)).await.map_err(ApiError::internal)?;
-    Ok(ok(json!({ "files": counted.0, "bytes": counted.1, "partial": counted.2 })))
+    let also = (address.as_str() == super::MUSIC_FOLDER).then(|| files.music_turbo()).flatten();
+    Ok(ok(json!({ "files": counted.0, "bytes": counted.1, "partial": counted.2, "also": also })))
 }
 
 /// Files and bytes below a folder, links not followed; stops at its limits (`partial`).

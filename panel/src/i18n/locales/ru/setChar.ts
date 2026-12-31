@@ -9,6 +9,8 @@ export default {
         jokes: 'С шутками',
         stricter: 'Строже',
     },
+    /** Under «Как отвечает», over the ready manners: what a press does to the regulators below. */
+    mannersNote: 'Кнопка ставит сразу три настройки ниже. Любую можно поменять и отдельно.',
     // «Все персонажи»
     path: 'Путь',
     allTitle: 'Все персонажи',

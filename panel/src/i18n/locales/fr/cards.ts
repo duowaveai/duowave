@@ -69,7 +69,7 @@ const words: PartialTranslation<typeof ru> = {
         minimal: 'Minimal',
         light: 'Clair',
         dark: 'Sombre',
-        themeNote: 'Ces interrupteurs changent le thème de tout le tableau de bord, comme « Apparence ».',
+        themeNote: 'Ces interrupteurs changent le thème de tout le tableau de bord, comme « Apparence et langue ».',
         tableTitle: 'Le tableau des places',
         part: 'Partie',
         places: {

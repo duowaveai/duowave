@@ -51,7 +51,7 @@ const ur: PartialTranslation<typeof ru> = {
     appOffTitle: 'VPN بند ہے',
     appOffAbout: 'آپ کی سبسکرپشنز اور ترتیبات ابھی بھی موجود ہیں۔ VPN آن کریں اور یہ پہلے جیسا چلے گا۔',
     appOffTurnOn: 'VPN آن کریں',
-    appOffAdmin: 'گھر کا ایڈمن ہی VPN آن کر سکتا ہے۔',
+    appOffAdmin: 'گھر کا مالک ہی VPN آن کر سکتا ہے۔',
 
     placesSearch: 'ملک یا شہر تلاش کریں',
     sortLabel: 'سرورز کی ترتیب',
@@ -106,6 +106,7 @@ const ur: PartialTranslation<typeof ru> = {
     customRemoveOf: (host: string) => `${host} ہٹائیں`,
     customEmpty: 'کوئی اپنے پتے نہیں۔',
     always: 'گھر، یہ کمپیوٹر اور اسپیکر ہمیشہ براہِ راست کھلتے ہیں۔',
+    always__mac: 'گھر، یہ Mac اور اسپیکر ہمیشہ براہِ راست کھلتے ہیں۔',
 
     subscriptions: 'سبسکرپشنز',
     aboutTitle: 'آپ کیا جوڑ سکتے ہیں',

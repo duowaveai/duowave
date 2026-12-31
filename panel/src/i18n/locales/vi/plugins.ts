@@ -9,6 +9,7 @@ const words: PartialTranslation<typeof ru> = {
     midiUnavailable: (why: string) => `Bàn phím MIDI: ${why}`,
     midiNone: 'bản dựng DuoWave này không có',
     zoneLocal: 'máy tính này',
+    zoneLocal__mac: 'máy Mac này',
     zoneHome: 'ở nhà',
     zoneAway: 'ngoài nhà',
     midiListening: (devices: string, zones: string) => `Đang lắng nghe bàn phím: ${devices} · ${zones}`,
@@ -78,7 +79,7 @@ const words: PartialTranslation<typeof ru> = {
     toolsAbout: 'AI tự gọi khi cần',
     sourcesTitle: 'Nguồn',
     eventsTitle: 'Sự kiện',
-    adminOnly: 'Chỉ quản trị viên mới có thể bật, cấu hình và sửa các Ứng dụng.',
+    adminOnly: 'Chỉ chủ nhà mới có thể bật, cấu hình và sửa các Ứng dụng.',
 };
 
 export default words;

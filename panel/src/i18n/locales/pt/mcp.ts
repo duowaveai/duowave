@@ -22,7 +22,8 @@ const pt: PartialTranslation<typeof ru> = {
     presetsSection: 'Prontos',
     ownSection: 'Seus',
     ownProgram: 'Programa próprio',
-    ownProgramText: 'Um comando neste Mac: npx, uvx ou seu próprio arquivo.',
+    ownProgramText: 'Um comando neste computador: npx, uvx ou seu próprio arquivo.',
+    ownProgramText__mac: 'Um comando neste Mac: npx, uvx ou seu próprio arquivo.',
     ownAddress: 'Endereço próprio',
     ownAddressText: 'Um servidor em um endereço: Streamable HTTP ou SSE antigo.',
     pasteJson: 'Colar JSON',
@@ -89,14 +90,17 @@ const pt: PartialTranslation<typeof ru> = {
         music: 'Música',
         other: 'Outros',
     },
+    programAbout: 'Um servidor MCP que o DuoWave vai iniciar neste computador',
+    programAbout__mac: 'Um servidor MCP que o DuoWave vai iniciar neste Mac',
 
-    programAbout: 'Um servidor MCP que o DuoWave vai iniciar neste Mac',
     fieldName: 'Nome',
     programNamePlaceholder: 'Por exemplo, Arquivos',
     fieldCommand: 'Comando',
     fieldArgs: 'Argumentos separados por espaços',
     fieldEnv: 'Variáveis, uma por linha: NOME=valor',
     programWarning:
+        'O DuoWave executa este comando no computador como está, sem shell, em sua própria pasta e só com estas variáveis. Conecte apenas programas de confiança.',
+    programWarning__mac:
         'O DuoWave executa este comando no Mac como está, sem shell, em sua própria pasta e só com estas variáveis. Conecte apenas programas de confiança.',
 
     addressAbout: 'Um servidor MCP na rede',
@@ -126,6 +130,8 @@ const pt: PartialTranslation<typeof ru> = {
     loginAgain: 'Entrar de novo',
     loginByYou: 'Você mesmo entra na página do serviço.',
     loginPhoneNote:
+        'Neste computador o login termina sozinho. No celular, depois do login, o navegador mostra um erro de endereço localhost. Copie o endereço daquela página e cole aqui.',
+    loginPhoneNote__mac:
         'Neste Mac o login termina sozinho. No celular, depois do login, o navegador mostra um erro de endereço localhost. Copie o endereço daquela página e cole aqui.',
     returnedLabel: 'Endereço da página depois do login',
     finishLogin: 'Concluir o login',
@@ -179,7 +185,7 @@ const pt: PartialTranslation<typeof ru> = {
     voiceAllowed: 'Permitido por voz',
     voiceAllowedSpeaker: 'Qualquer pessoa por perto é ouvida pelo alto-falante. Desligue para coisas pessoais.',
     voiceAllowedMic: 'Qualquer pessoa por perto é ouvida pelo microfone. Desligue para coisas pessoais.',
-    adminOnly: 'Só o administrador',
+    adminOnly: 'Só o dono',
     adminOnlySub: 'Os moradores não o verão no chat de teste.',
     outsideAnswers: 'Respostas da internet',
     outsideAnswersSub: 'Depois delas o modelo não altera nada nessa resposta.',

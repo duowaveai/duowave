@@ -9,7 +9,12 @@ import { devMode } from '../shell/dev';
 import { AccessCatalog, Health, RoutesSetting, api, can, problemOf } from '../api';
 import { CAPABILITIES, CapabilityMeta, capabilityIcon } from '../capabilities';
 import { capabilityIconComponent } from '../icons';
+import { useOpenFolder } from '../folders/open';
+import { pairOf } from '../device-word';
+import { deviceWord, useHomeDevices } from '../home-devices';
 import { ChoiceGroup, ChoiceRow } from '../kit/areas/set-home';
+import { sizeWords } from '../kit/file-thumb';
+import { KWave } from '../kit/icons';
 import { Chip, Note, Row, SearchField, Section, Tile } from '../kit/parts';
 import { SaveBar, Sheet } from '../ui/sheet';
 import { tr } from '../i18n';
@@ -32,10 +37,13 @@ function routeChip(route: string | undefined): { tone: Tone; label: string } {
     }
 }
 
-/** What the window offers: the values ROUTES understands. */
-const options = (): Array<{ value: string; note: string }> => [
-    { value: 'own', note: tr.routes.noteOwn },
-    { value: 'own,yandex', note: tr.routes.noteOwnYandex },
+const MUSIC = 'music';
+
+/** What the window offers: the values ROUTES understands. For music «свой» is a folder, so the words name it: people
+ *  could not guess where it is looked for (29.12.2026). */
+const options = (capability: string): Array<{ value: string; note: string }> => [
+    { value: 'own', note: capability === MUSIC ? tr.routes.musicOwn : tr.routes.noteOwn },
+    { value: 'own,yandex', note: capability === MUSIC ? tr.routes.musicOwnYandex : tr.routes.noteOwnYandex },
     { value: 'yandex', note: tr.routes.noteYandex },
     { value: 'off', note: tr.routes.noteOff },
 ];
@@ -47,6 +55,8 @@ interface Props {
     title?: string;
     /** Inside a window that names it already: no caption of its own. */
     bare?: boolean;
+    /** Closes the window this list is in: a device's stands over every place, the one a row leads to as well. */
+    onLeave?: () => void;
 }
 
 /** Capabilities come from the gateway's catalog (a new one shows at once), the icons are the panel's. */
@@ -59,7 +69,44 @@ function capabilitiesOf(catalog: AccessCatalog | null): CapabilityMeta[] {
     }));
 }
 
-export function RoutesScreen({ health, catalog, title = tr.routes.whoAnswers, bare = false }: Props) {
+/** The home's own music, as the bus names its folder. */
+const MUSIC_FOLDER = 'files/home/Music';
+
+/** The folder «свой» plays from: how much is in it, and the way there. A hub without «Папки» (the speaker) has no row. */
+function MusicFolder({ from, onSpeaker, onLeave }: { from: string; onSpeaker: boolean; onLeave?: () => void }) {
+    const openFolder = useOpenFolder(from);
+    const home = useHomeDevices().view;
+    const [size, setSize] = useState<Awaited<ReturnType<typeof api.folderSize>> | null>(null);
+    useEffect(() => {
+        api.folderSize(MUSIC_FOLDER)
+            .then(setSize)
+            .catch(() => setSize(null));
+    }, []);
+    // A hub on a speaker has no room for songs: with no computer giving its folder there is nowhere to send a person.
+    if (!size || (onSpeaker && !size.files && !size.also)) return null;
+    const giver = home?.devices.find((device) => device.kind === 'computer' && device.name === size.also);
+    const also = size.also && pairOf(tr.routes.musicAlso, giver ? deviceWord(giver, false) : 'computer')(size.also);
+    const lines = [size.files && tr.folders.sizeLine(size.files, sizeWords(size.bytes), size.partial), also];
+    return (
+        <Section label={tr.routes.musicFolder} group>
+            <Row
+                icon={
+                    <Tile>
+                        <KWave size={16} />
+                    </Tile>
+                }
+                title={tr.routes.musicFolder}
+                sub={lines.filter(Boolean).join('. ') || tr.routes.musicEmpty}
+                onClick={() => {
+                    onLeave?.();
+                    openFolder(MUSIC_FOLDER);
+                }}
+            />
+        </Section>
+    );
+}
+
+export function RoutesScreen({ health, catalog, title = tr.routes.whoAnswers, bare = false, onLeave }: Props) {
     const served = health?.skills?.served;
     const implemented = health?.skills?.implemented;
     const mayEdit = can('routes.edit');
@@ -163,7 +210,7 @@ export function RoutesScreen({ health, catalog, title = tr.routes.whoAnswers, ba
                     }
                 >
                     <ChoiceGroup label={tr.routes.sheetLabel(sheet.title)}>
-                        {options().map((option) => {
+                        {options(sheet.name).map((option) => {
                             const current = routes[sheet.name] === option.value;
                             const marked = pending === option.value || (current && !pending);
                             return (
@@ -187,6 +234,7 @@ export function RoutesScreen({ health, catalog, title = tr.routes.whoAnswers, ba
                             );
                         })}
                     </ChoiceGroup>
+                    {sheet.name === MUSIC && <MusicFolder from={title} onSpeaker={health?.placement?.role === 'station'} onLeave={onLeave} />}
                     {!mayEdit && <p class="k-sub">{tr.routes.adminOnly}</p>}
                 </Sheet>
             )}

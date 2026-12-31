@@ -29,33 +29,15 @@ const es: PartialTranslation<typeof ru> = {
     canceled: (title: string) => `Cancelado: «${title}» ya no espera.`,
     canceledStopped: (title: string) => `Cancelado: se detuvo la descarga del modelo para «${title}».`,
 
-    tabVoice: 'Voz',
-    tabHearing: 'Escucha',
-    tabsLabel: 'Voz y reconocimiento',
 
-    computerVoiceShort: 'Voz del ordenador',
-    whoseVoice: 'Qué voz responde',
     computerDown: 'El ordenador no está conectado. Hasta que vuelva, responde la voz del altavoz.',
-    allByComputer: (voice?: string) => (voice ? `Todas las respuestas suenan con la voz «${voice}».` : 'Todas las respuestas suenan con la voz del ordenador.'),
-    ourByComputer: (voice?: string) =>
-        voice ? `Nuestras respuestas suenan con la voz «${voice}», y las del altavoz con la voz del altavoz.` : 'Nuestras respuestas suenan con la voz del ordenador, y las del altavoz con la voz del altavoz.',
-    aliceAnswers: 'Responde la voz del altavoz.',
-    alice: 'Altavoz',
-    cloudVoice: 'Voz en la nube',
-    allByCloud: 'Todas las respuestas suenan con la voz en la nube.',
-    ourByCloud: 'Nuestras respuestas suenan con la voz en la nube, y las respuestas propias del altavoz suenan con la voz del altavoz. En «Tu IA» todas las respuestas son en la nube.',
 
-    ownVoicesHere: 'Las voces propias están en el ordenador',
-    ownRecognitionHere: 'El reconocimiento propio está en el ordenador',
     absentVoiceNote: 'Las voces propias se instalan en el ordenador Turbo y suenan por el altavoz. Sin él responde la voz en la nube o la voz del altavoz.',
     absentAsrNote: 'El reconocimiento propio se instala en el ordenador Turbo. Sin él escucha la nube o la nube del altavoz.',
-    openComputerVoices: 'Abrir las voces del ordenador',
-    openComputerHearing: 'Abrir la escucha del ordenador',
-    computerNoVoiceHere: 'El ordenador está conectado, pero aún no tiene voz, así que responde la voz del altavoz. La voz se instala entre las voces del ordenador.',
 
     readingCatalog: 'Leyendo el catálogo…',
+    guardVoice: 'Estás en el modo «Tu IA», que funciona sin la nube del altavoz. Con la voz del altavoz se activará el modo «Altavoz + tu IA», y esa nube dará voz a las respuestas en el altavoz. Pulsa otra vez para aceptar.',
 
-    guardVoice: 'Estás en «Tu IA», sin la nube del altavoz. La voz del altavoz la trae de vuelta, y la nube del altavoz dará voz a tus respuestas. Pulsa otra vez para aceptar.',
     guardRecognition: 'Estás en «Tu IA». La escucha por la nube del altavoz entrega todo el altavoz a su propio asistente, en el modo «Altavoz». Pulsa otra vez para aceptar.',
 
     loadingVoiceModel: 'Cargando el modelo de voz. Tarda hasta un minuto…',
@@ -98,10 +80,13 @@ const es: PartialTranslation<typeof ru> = {
     choose: 'Elegir',
     delete: 'Eliminar',
     speakingNow: 'hablando ahora',
+    voiceDidNotStart: 'no se inició',
 
     hearingTitle: 'Escuchando ahora',
     hearingWindow: 'Modelos de escucha',
     hearingWindowAbout: 'Con qué reconoce la voz este ordenador',
+    hearingWindowAbout__mac: 'Con qué reconoce la voz este Mac',
+    hearingWindowOf: (name: string) => `Con qué reconoce la voz «${name}»`,
     hearingRelay: 'en el modo «Altavoz», la nube del altavoz reconoce la voz',
     hearingWorking: (model: string) => `funciona ${model}`,
     serverSilent: 'el servidor no responde',
@@ -125,6 +110,7 @@ const es: PartialTranslation<typeof ru> = {
     languageVoicesAbout: 'se descargan y se activan a la vez',
     voicesWindow: 'Voz de respuesta',
     voicesWindowAbout: 'Con qué voz responde DuoWave',
+    voicesWindowOf: (name: string) => `Con qué voces responde «${name}»`,
     ownVoiceServerLabel: 'Servidor de voz propia',
     characterVoicesTitle: 'Voces de los personajes',
     ownOnTop: (own: string, character: string) => `Ahora suena tu voz «${own}» en lugar de la de «${character}».`,
@@ -151,7 +137,7 @@ const es: PartialTranslation<typeof ru> = {
     searchLabel: 'Buscar voces',
     scrollMore: (n: number) => `${n} más, desplázate hacia abajo`,
     nothingFound: 'No se encontró nada. Restablece los filtros o la búsqueda.',
-    adminOnly: 'Solo el administrador puede descargar y cambiar modelos.',
+    adminOnly: 'Solo el dueño puede descargar y cambiar modelos.',
     noOwnServerSpeaker: 'El servidor de voz propia no está configurado (TTS_OWN_URL), así que solo se puede elegir la voz del altavoz.',
     noOwnServerComputer: 'El servidor de voz propia no está configurado (TTS_OWN_URL), así que no hay con qué hablar.',
 };

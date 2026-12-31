@@ -128,6 +128,8 @@ const fr: PartialTranslation<typeof ru> = {
     cloudAsks: 'Questions en mots via le cloud',
     cloudAsksNote:
         'Une application peut en interroger une autre en mots (« qu’est-ce que j’ai demain ? »). Un modèle répond, et s’il est dans le cloud, ce que savent les applications peut partir dans le cloud. Quand c’est désactivé, les questions en mots ne vont qu’à votre propre modèle sur cet ordinateur.',
+    cloudAsksNote__mac:
+        'Une application peut en interroger une autre en mots (« qu’est-ce que j’ai demain ? »). Un modèle répond, et s’il est dans le cloud, ce que savent les applications peut partir dans le cloud. Quand c’est désactivé, les questions en mots ne vont qu’à votre propre modèle sur ce Mac.',
     waitingYes: (n: number) => `Attendent votre « oui » : ${n}.`,
 };
 

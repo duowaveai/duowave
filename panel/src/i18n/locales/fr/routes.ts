@@ -14,6 +14,14 @@ const fr: PartialTranslation<typeof ru> = {
     noteOwnYandex: 'le nôtre d’abord, et l’enceinte prend ce qu’il ne connaît pas',
     noteYandex: 'confié entièrement à l’enceinte',
     noteOff: 'personne : la demande va dans « Pas encore pris en charge »',
+    musicOwn: 'seulement votre dossier « Musique » et les applis de musique',
+    musicOwnYandex: 'd’abord votre dossier « Musique », et l’enceinte joue ce qui n’y est pas',
+    musicFolder: 'Dossier « Musique »',
+    musicEmpty: 'Vide pour l’instant. Mettez-y vos morceaux',
+    musicAlso: {
+        mac: (name: string) => `Le dossier « Musique » du Mac « ${name} » est lu aussi`,
+        computer: (name: string) => `Le dossier « Musique » de l’ordinateur « ${name} » est lu aussi`,
+    },
     waitingGateway: 'En attente du hub…',
     search: 'Rechercher',
     searchLabel: 'Rechercher des capacités',
@@ -25,7 +33,7 @@ const fr: PartialTranslation<typeof ru> = {
     relayNote: 'Le mode est « Enceinte » : ceci prend effet dans « Enceinte + votre IA » et « Votre IA ». ',
     ownNote: 'Le mode est « Votre IA » : les étapes « Enceinte » sont ignorées, et dans « Enceinte + votre IA » elles fonctionnent telles quelles. ',
     mayEditNote: 'Touchez une ligne pour choisir qui répond. Le choix s’applique aussitôt, sans redémarrage. ',
-    adminOnlyNote: 'Seul l’administrateur peut choisir qui répond. ',
+    adminOnlyNote: 'Seul le propriétaire peut choisir qui répond. ',
     envDefault: 'ROUTES dans .env reste la valeur par défaut pour une nouvelle base.',
     envChanged: ' Les modifications du tableau de bord sont en vigueur. ',
     envIsDefault: ' La valeur par défaut est en vigueur. ',
@@ -37,7 +45,7 @@ const fr: PartialTranslation<typeof ru> = {
     applying: 'Application…',
     apply: 'Appliquer',
     cancel: 'Annuler',
-    adminOnly: 'Seul l’administrateur peut choisir qui répond.',
+    adminOnly: 'Seul le propriétaire peut choisir qui répond.',
 };
 
 export default fr;

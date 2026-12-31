@@ -29,33 +29,15 @@ const tr: PartialTranslation<typeof ru> = {
     canceled: (title: string) => `Vazgeçildi: “${title}” artık beklemiyor.`,
     canceledStopped: (title: string) => `Vazgeçildi: “${title}” için model indirmesi durduruldu.`,
 
-    tabVoice: 'Ses',
-    tabHearing: 'Duyma',
-    tabsLabel: 'Ses ve tanıma',
 
-    computerVoiceShort: 'Bilgisayar sesi',
-    whoseVoice: 'Hangi ses yanıtlıyor',
     computerDown: 'Bilgisayar çevrimdışı. Dönene kadar Hoparlörün sesi yanıtlar.',
-    allByComputer: (voice?: string) => (voice ? `Tüm yanıtlar bilgisayarın “${voice}” sesiyle seslenir.` : 'Tüm yanıtlar bilgisayarın sesiyle seslenir.'),
-    ourByComputer: (voice?: string) =>
-        voice ? `Bizim yanıtlarımız bilgisayarın “${voice}” sesiyle, Hoparlörün kendi yanıtları Hoparlörün sesiyle seslenir.` : 'Bizim yanıtlarımız bilgisayarın sesiyle, Hoparlörün kendi yanıtları Hoparlörün sesiyle seslenir.',
-    aliceAnswers: 'Hoparlörün sesi yanıtlar.',
-    alice: 'Hoparlör',
-    cloudVoice: 'Bulut sesi',
-    allByCloud: 'Tüm yanıtlar bulut sesiyle seslenir.',
-    ourByCloud: 'Bizim yanıtlarımız bulut sesiyle, Hoparlörün kendi yanıtları Hoparlörün sesiyle seslenir. “Kendi Yapay Zekânız”da tüm yanıtlar bulut sesindedir.',
 
-    ownVoicesHere: 'Kendi sesler bilgisayarda durur',
-    ownRecognitionHere: 'Kendi tanıma bilgisayarda durur',
     absentVoiceNote: 'Kendi sesler Turbo bilgisayara kurulur ve Hoparlörden seslenir. Olmadan bulut sesi ya da Hoparlörün sesi yanıtlar.',
     absentAsrNote: 'Kendi tanıma Turbo bilgisayara kurulur. Olmadan bulut ya da Hoparlörün bulutu dinler.',
-    openComputerVoices: 'Bilgisayarın seslerini aç',
-    openComputerHearing: 'Bilgisayarın duymasını aç',
-    computerNoVoiceHere: 'Bilgisayar çevrimiçi, ama üzerinde henüz ses yok; bu yüzden Hoparlörün sesi yanıtlar. Ses, bilgisayarın sesleri arasına kurulur.',
 
     readingCatalog: 'Katalog okunuyor…',
+    guardVoice: 'Şu anda “Yapay zekânız” modundasınız, bu mod hoparlörün bulutu olmadan çalışır. Hoparlörün sesini seçerseniz “Hoparlör + yapay zekânız” modu açılır ve hoparlördeki yanıtları hoparlörün bulutu seslendirir. Kabul etmek için tekrar basın.',
 
-    guardVoice: '“Kendi Yapay Zekânız” modundasınız, Hoparlörün bulutu olmadan. Hoparlörün sesi onu geri getirir ve Hoparlörün bulutu yanıtlarınızı seslendirir. Kabul etmek için tekrar basın.',
     guardRecognition: '“Kendi Yapay Zekânız” modundasınız. Hoparlörün bulutuyla duyma, Hoparlörü bütünüyle kendi yardımcısına, “Hoparlör” moduna götürür. Kabul etmek için tekrar basın.',
 
     loadingVoiceModel: 'Ses modeli yükleniyor. Bir dakikaya kadar sürebilir…',
@@ -98,10 +80,13 @@ const tr: PartialTranslation<typeof ru> = {
     choose: 'Seç',
     delete: 'Sil',
     speakingNow: 'şimdi konuşuyor',
+    voiceDidNotStart: 'başlamadı',
 
     hearingTitle: 'Şimdi dinliyor',
     hearingWindow: 'Duyma modelleri',
     hearingWindowAbout: 'Bu bilgisayarın konuşmayı neyle tanıdığı',
+    hearingWindowAbout__mac: 'Bu Mac’in konuşmayı neyle tanıdığı',
+    hearingWindowOf: (name: string) => `${name} konuşmayı neyle tanıyor`,
     hearingRelay: '“Hoparlör” modunda konuşmayı Hoparlörün bulutu tanır',
     hearingWorking: (model: string) => `${model} çalışıyor`,
     serverSilent: 'sunucu sessiz',
@@ -125,6 +110,7 @@ const tr: PartialTranslation<typeof ru> = {
     languageVoicesAbout: 'hemen indirilir ve açılır',
     voicesWindow: 'Yanıt sesi',
     voicesWindowAbout: 'DuoWave’in yanıtladığı ses',
+    voicesWindowOf: (name: string) => `${name} hangi seslerle yanıt veriyor`,
     ownVoiceServerLabel: 'Kendi ses sunucusu',
     characterVoicesTitle: 'Karakter sesleri',
     ownOnTop: (own: string, character: string) => `Şimdi “${character}” yerine sizin sesiniz “${own}” sesleniyor.`,
@@ -151,7 +137,7 @@ const tr: PartialTranslation<typeof ru> = {
     searchLabel: 'Ses ara',
     scrollMore: (n: number) => `${n} tane daha, aşağı kaydırın`,
     nothingFound: 'Hiçbir şey bulunamadı. Filtreleri ya da aramayı sıfırlayın.',
-    adminOnly: 'Modelleri yalnızca yönetici indirebilir ve değiştirebilir.',
+    adminOnly: 'Modelleri yalnızca evin sahibi indirebilir ve değiştirebilir.',
     noOwnServerSpeaker: 'Kendi ses sunucusu ayarlanmamış (TTS_OWN_URL); bu yüzden yalnızca Hoparlörün sesi seçilebilir.',
     noOwnServerComputer: 'Kendi ses sunucusu ayarlanmamış (TTS_OWN_URL); bu yüzden konuşacak ses yok.',
 };

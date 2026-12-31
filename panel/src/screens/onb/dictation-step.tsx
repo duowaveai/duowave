@@ -6,6 +6,7 @@
 import { useState } from 'preact/hooks';
 
 import type { MachineView } from '../../api';
+import { thisIsMac } from '../../device-word';
 import { tr } from '../../i18n';
 import { KApps, KMic, KTasks } from '../../kit/icons';
 import { Button, Kbd } from '../../kit/parts';
@@ -100,7 +101,7 @@ function Dictate({ machine, onPerms }: { machine: MachineView | null; onPerms?: 
                 <SignInWindows
                     brain={brain}
                     own={own}
-                    mac={machine?.kind === 'computer' ? machine.os === 'mac' : true}
+                    mac={thisIsMac()}
                     win={win}
                     onAct={acted}
                     onWindow={setWin}

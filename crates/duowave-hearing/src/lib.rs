@@ -19,6 +19,7 @@
 //! - [`says`]: what hearing tells a person, as data the program words in its own language;
 //! - [`recognizer`]: the [`recognizer::Recognizer`] a program hands its parts (this computer's worker, or a cloud of
 //!   the program's own).
+//! - [`line`]: a recognizer's open line, which hears a phrase while it is said.
 //!
 //! The core holds no language of its own. Every text a person may see comes out as a [`says::Say`], and the program
 //! words it ([`says::Wording`]; English when it gives none).
@@ -33,6 +34,7 @@ pub mod endpoint;
 pub mod heard;
 pub mod language;
 pub mod level;
+pub mod line;
 pub mod local;
 pub mod packs;
 pub mod recognizer;

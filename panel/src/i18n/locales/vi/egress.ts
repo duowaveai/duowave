@@ -51,7 +51,7 @@ const words: PartialTranslation<typeof ru> = {
     appOffTitle: 'VPN đang tắt',
     appOffAbout: 'Gói đăng ký và cài đặt của bạn vẫn còn đây. Bật VPN thì mọi thứ chạy như trước.',
     appOffTurnOn: 'Bật VPN',
-    appOffAdmin: 'Quản trị viên của Ngôi nhà mới có thể bật VPN.',
+    appOffAdmin: 'Chỉ chủ nhà mới có thể bật VPN.',
 
     placesSearch: 'Tìm quốc gia hoặc thành phố',
     sortLabel: 'Thứ tự máy chủ',
@@ -106,6 +106,7 @@ const words: PartialTranslation<typeof ru> = {
     customRemoveOf: (host: string) => `Xóa ${host}`,
     customEmpty: 'Chưa có địa chỉ nào của bạn.',
     always: 'Ngôi nhà, máy tính này và các Loa luôn mở trực tiếp.',
+    always__mac: 'Ngôi nhà, máy Mac này và các Loa luôn mở trực tiếp.',
 
     subscriptions: 'Gói đăng ký',
     aboutTitle: 'Những gì bạn có thể kết nối',

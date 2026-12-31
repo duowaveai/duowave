@@ -16,6 +16,7 @@ const words: PartialTranslation<typeof ru> = {
     hearing: 'reconnaissance vocale microphone micro entend modèle whisper',
     key: 'raccourci clavier touche bouton option',
     sounds: 'volume sonnerie signal son',
+    liveTalk: 'appel modèle openai gemini voix cloud direct',
     whoDoes: 'musique réveils alarmes lumière minuteurs itinéraires',
     agentMay: 'sites fichiers commandes droits autorisations',
     people: 'utilisateurs invités famille rôles',
@@ -30,8 +31,9 @@ const words: PartialTranslation<typeof ru> = {
     background: 'couleur fond d’écran papier peint',
     language: 'français anglais russe traduction',
     login: 'démarrage automatique lancement ouverture de session',
-    updates: 'version nouvelle mettre à jour mise à jour',
+    updates: 'version nouvelle mettre à jour mise à jour vérifier',
     themes: 'thème verre couleurs',
+    lightDark: 'clair sombre mode sombre nuit apparence thème',
 };
 
 export default words;

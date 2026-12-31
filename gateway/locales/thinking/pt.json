@@ -1,6 +1,6 @@
 {
   "language": "pt",
-  "version": 3,
+  "version": 4,
   "format": 1,
   "status": "draft",
   "not_that": [
@@ -18,7 +18,19 @@
     "done": "Pronto.",
     "refused": "Tudo bem, não vou fazer.",
     "no_answer": "O aparelho não respondeu.",
-    "no_device": "Não tem esse aparelho aqui."
+    "no_device": "Não tem esse aparelho aqui.",
+    "stopped": "Desligado {place}.",
+    "paused": "Pausado {place}.",
+    "resumed": "Tocando de novo {place}.",
+    "next": "Tocando o próximo {place}.",
+    "previous": "Tocando o anterior {place}.",
+    "volume": "Volume {level} {place}.",
+    "muted": "Sem som {place}.",
+    "unmuted": "Som ligado {place}.",
+    "done_there": "Feito {place}.",
+    "on_named": "na caixa de som «{name}»",
+    "on_speaker": "na caixa de som",
+    "on_computer": "no computador"
   },
   "told": {
     "remembered": "Lembrado.",

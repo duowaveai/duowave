@@ -16,19 +16,25 @@ const tr: PartialTranslation<typeof ru> = {
     uninstallReboot: 'Hoparlör yeniden başlıyor',
     problemNoSsh: 'Hoparlör yanıt veriyor, ama üzerinde SSH çalışmıyor (2222 portu kapalı). Önce hackalice wiki’si ile root ve SSH’ı açın; bu wiki’nin 2. adımıdır.',
     problemStationOff: 'Hoparlör bu adresten yanıt vermiyor: açık mı? Bilgisayar ve Hoparlör aynı Wi-Fi ağında mı, misafir ağında değil mi?',
+    problemStationOff__mac: 'Hoparlör bu adresten yanıt vermiyor: açık mı? Mac ve Hoparlör aynı Wi-Fi ağında mı, misafir ağında değil mi?',
     problemNoRoute:
         'Bu bilgisayardan Hoparlöre yol yok. Ya kapalı ya da başka bir ağda, ya da bilgisayar DuoWave’i ev ağından dışarıda tutuyor: VPN, güvenlik duvarı ya da antivirüs engelliyor. Mac’te “Gizlilik ve Güvenlik” → “Yerel Ağ” → DuoWave bölümüne bakın.',
+    problemNoRoute__mac:
+        'Bu Mac’ten Hoparlöre yol yok. Ya kapalı ya da başka bir ağda, ya da Mac DuoWave’i ev ağından dışarıda tutuyor: VPN, güvenlik duvarı ya da antivirüs engelliyor. Mac’te “Gizlilik ve Güvenlik” → “Yerel Ağ” → DuoWave bölümüne bakın.',
     problemSshSlow:
         'Hoparlör yanıt veriyor ve SSH portu açık, ama SSH 5 saniye içinde cevap vermedi: Hoparlör meşgul. Bir dakika bekleyip yeniden kontrol edin. Yardım etmezse Hoparlörü yeniden başlatın.',
     problemSshClosed:
         'Hoparlör yanıt veriyor ve SSH portu açık, ama bağlantı hemen kapandı. Birkaç dakika bekleyip yeniden kontrol edin. Yardım etmezse Hoparlörü yeniden başlatın.',
     problemNoConnect:
         'Bu bilgisayar Hoparlörle bağlantı kuramadı. Belki güvenlik duvarı ya da antivirüs DuoWave’i içeri almıyor. Sistemin söylediği DuoWave günlüğüne (gateway.log) yazıldı.',
+    problemNoConnect__mac:
+        'Bu Mac Hoparlörle bağlantı kuramadı. Belki güvenlik duvarı ya da antivirüs DuoWave’i içeri almıyor. Sistemin söylediği DuoWave günlüğüne (gateway.log) yazıldı.',
     problemNoConfig: 'Hoparlörde DuoWave’in beklediği yerde quasar.cfg yok: bu modeli henüz tanımıyor.',
     problemHostKeyChanged: 'Hoparlörün SSH anahtarı öncekinden farklı: ya aynı adreste başka bir Hoparlör var ya da aygıt yazılımı yeniden yüklendi. DuoWave hiçbir şey değiştirmeden durdu.',
     problemAuthFailed: 'Hoparlör SSH’ı reddetti: DuoWave wiki’nin anlattığı gibi root olarak parolasız giriş yapar. Hoparlördeki root’un kendi parolası varsa onu girin.',
     rootPasswordLabel: 'Hoparlörün root parolası',
     rootPasswordAbout: 'DuoWave onu bu bilgisayarda şifreli tutar ve bundan böyle onunla giriş yapar. Uymayan parola saklanmaz.',
+    rootPasswordAbout__mac: 'DuoWave onu bu Mac’te şifreli tutar ve bundan böyle onunla giriş yapar. Uymayan parola saklanmaz.',
     rootPasswordCheck: 'Parolayla kontrol et',
     rootPasswordWrong: 'Parola yanlış.',
     problemUnreachable: 'Hoparlör bu adresten yanıt vermiyor: aynı ağda mı? Misafir ağı değil mi? Yönlendiricide istemci izolasyonu yok mu?',
@@ -48,7 +54,7 @@ const tr: PartialTranslation<typeof ru> = {
     commandLabel: 'Hoparlör için komut',
     copied: 'Kopyalandı',
     copy: 'Kopyala',
-    adminConnects: 'Hoparlörü bir yönetici bağlar.',
+    adminConnects: 'Hoparlörü evin sahibi bağlar.',
     phoneTitle: 'Telefonunuzda Panel',
     phoneText: 'Bu adresi telefonunuzda aynı Wi-Fi ağında açın ve Panel parolasıyla giriş yapın.',
     phonePrivate: (network: string) => `${network} üzerinden: ${network} açık olan telefonda bu adresi açın ve Panel parolasıyla giriş yapın.`,
@@ -57,6 +63,7 @@ const tr: PartialTranslation<typeof ru> = {
     findTitle: 'Merhaba! Hoparlörünüzü bulalım',
     stepOf: (step: number, all: number) => `Adım ${step} / ${all}`,
     findHint: 'Bilgisayar ve Hoparlör aynı ev Wi-Fi ağında olmalı',
+    findHint__mac: 'Mac ve Hoparlör aynı ev Wi-Fi ağında olmalı',
     next: 'İleri',
     cancel: 'Vazgeç',
     searching: 'Ağda hoparlörler aranıyor…',
@@ -101,8 +108,7 @@ const tr: PartialTranslation<typeof ru> = {
     planReboot: 'Yaklaşık bir dakika sürer, sonra Hub’a ulaşır. 3 dakika içinde ulaşmazsa Hub eski durumu geri önerir.',
     otherGatewayBefore: 'Hoparlör zaten başka bir Hub’la çalışıyor:',
     otherGatewayAfter: '. Geçişten sonra o Hub onu kaybeder, “Geri yükle” onu oraya döndürür.',
-    voiceGoes: (where: string) =>
-        `Ses şu an ${where} gidiyor. Bağlandıktan sonra Hoparlör eskisi gibi, “Hoparlör” kipinde çalışır. Kendi özelliklerinizi tek tek açın: “Ayarlar” → “Aygıtlar” → hoparlör → “Kim yanıtlıyor”.`,
+    voiceGoes: (where: string) => `Ses şu an ${where} gidiyor. Bağlandıktan sonra hoparlör eskisi gibi, “Hoparlör” modunda çalışır. Kendi özelliklerinizi tek tek açın: “Ayarlar”, listedeki hoparlör, “Kim cevap veriyor”.`,
     updatesBefore: 'Aygıt yazılımı güncellemeleri kapatılmamış. Bir güncelleme Hoparlörü fabrika ayarlarına döndürür ve root’u kapatabilir.',
     updatesLink: 'Wiki’nin anlattığı gibi kapatın',
     firmwareChanged: 'Hoparlör güncellendi: aygıt yazılımı quasar.cfg dosyasını değiştirdi ve kopyamız açılışta bağlanmadı. Şu an fabrika ayarlarında. “Bağla” kopyayı yeniden kurar.',

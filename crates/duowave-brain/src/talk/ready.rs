@@ -26,6 +26,7 @@ use super::layer::TalkLayer;
 use super::origin::{Origin, COMPUTER};
 use super::pack::{self, fill, Pack};
 use super::retold::Outside;
+use super::system::HowFar;
 use super::work_tools::MAKE_PROJECT;
 use super::work_tools::{in_sentence, Refusal};
 use super::works::{End, Face, Outcome, Question, Work, WorkResult, WorkState};
@@ -71,6 +72,12 @@ pub enum Answer {
     HandTo {
         to: String,
     },
+    /// To a question of the account at DuoWave: the person's own key pays for the tasks until the budget is full
+    /// again (docs/plans/cloud-subscription.md, stage 3).
+    OwnKey,
+    /// To the same question, in words only: buy tokens or change the plan. The home says where, since a page of the
+    /// cabinet opens on a screen.
+    Buy,
     /// A yes to a dangerous question that named the act («да, оплати»), and who read it so. Made only by talk/allow.rs:
     /// it comes in from nowhere, neither as a tap's word nor in a record.
     #[serde(skip)]
@@ -91,14 +98,16 @@ impl Answer {
             Answer::Details => Some("details"),
             Answer::Switch => Some("switch"),
             Answer::HandTo { .. } => Some("hand"),
+            Answer::OwnKey => Some("own"),
+            Answer::Wait => Some("wait"),
             Answer::Redo { .. }
             | Answer::Drop
             | Answer::New
             | Answer::Edit
             | Answer::Choice(_)
-            | Answer::Wait
             | Answer::Stop
             | Answer::Raise
+            | Answer::Buy
             | Answer::Allow { .. } => None,
         }
     }
@@ -113,6 +122,8 @@ impl Answer {
             "details" => Answer::Details,
             "switch" => Answer::Switch,
             "hand" => Answer::HandTo { to: to.unwrap_or_default().to_string() },
+            "own" => Answer::OwnKey,
+            "wait" => Answer::Wait,
             _ => return None,
         })
     }
@@ -355,8 +366,14 @@ impl TalkLayer {
         let mut fills = None;
         let (line, kind, end) = match work.state {
             WorkState::Failed => {
-                let why = executor.facts(&work).await.failure.as_deref().and_then(|error| failure_why(error, say));
+                // DuoWave's budget has words of its own: which one, and when it is full again.
+                let error = executor.facts(&work).await.failure;
+                let why = error.as_deref().and_then(|error| failure_why(error, say));
+                let held = error.as_deref().and_then(|error| self.account_why(error));
                 let line = match (why, work.result.as_ref().map(|result| result.line.trim())) {
+                    _ if held.is_some() => {
+                        fill(say.failed_why_line, &[("title", &title), ("why", held.as_deref().unwrap_or_default())])
+                    }
                     (Some(why), _) => fill(say.failed_why_line, &[("title", &title), ("why", why)]),
                     // The run's own words of why it ended, when it said them.
                     (None, Some(said)) if !said.is_empty() => {
@@ -538,8 +555,13 @@ impl TalkLayer {
         let question = kind.map(|kind| Question { fill: fills, ..Question::new(line.clone(), until, kind) });
         let Some(work) = self.works.update(&work.id, |work| {
             work.title = title.clone();
-            work.result =
-                Some(WorkResult { line: line.clone(), end, summary: told.summary.clone(), data: told.data.clone() });
+            work.result = Some(WorkResult {
+                line: line.clone(),
+                end,
+                summary: told.summary.clone(),
+                data: told.data.clone(),
+                ..WorkResult::default()
+            });
             work.question = question;
             work.said_at = None;
             work.state = state;
@@ -695,6 +717,15 @@ impl TalkLayer {
                 })
             })
             .flatten();
+        // How far it came is its doer's to say (docs/plans/home-questions.md): a part done and nothing done are the
+        // work's state, as the end of its run is not. A run that waits for the person has not ended yet.
+        let how_far = told.how_far.filter(|_| asked.is_none());
+        let state = match (work.state, how_far) {
+            (WorkState::Ready, Some(HowFar::Part)) => WorkState::Unfinished,
+            (WorkState::Ready, Some(HowFar::Not)) => WorkState::Failed,
+            (state, _) => state,
+        };
+        let by_its_word = state != work.state;
         let (line, kind) = match (work.state, said.summary.as_deref()) {
             // What it asks, in its own words: no «Готово», no pointer; the ask after them when they do not hold it.
             (_, summary) if asked.is_some() => {
@@ -748,7 +779,15 @@ impl TalkLayer {
                     (false, false) => Pointer::Panel,
                 };
                 let named = (!super::folder::titled_by_words(&work)).then_some(title.as_str());
-                let line = done_line(words, named, summary, pointer);
+                // An agent that did not say how far it came speaks for itself: «Готово» over «Не смогла открыть…» was
+                // the home's own guess (29.12). A tool's run that ended well is done.
+                let head = match how_far {
+                    Some(HowFar::Part) => Head::Part,
+                    Some(HowFar::Not) => Head::Not,
+                    None if work.kind == super::works::SYSTEM => Head::Unsaid,
+                    Some(HowFar::Done) | None => Head::Done,
+                };
+                let line = done_line(words, head, named, summary, pointer);
                 (line, (pointer == Pointer::More).then_some(Kind::More))
             }
         };
@@ -757,7 +796,7 @@ impl TalkLayer {
             None => (line, kind),
         };
         // A skill the agent wrote for the person's task waits off for their «да» (stage 3): what it can do, «Включить?».
-        let skill = made_skill(&work).filter(|_| offer.is_none() && work.state != WorkState::Failed);
+        let skill = made_skill(&work).filter(|_| offer.is_none() && state != WorkState::Failed);
         let (line, kind) = match skill {
             Some(skill) => {
                 let say = &pack::of(self.lang_of_work(&work)).work.say;
@@ -777,19 +816,22 @@ impl TalkLayer {
                 question
             }),
         };
-        let failed = work.state == WorkState::Failed;
+        let failed = state == WorkState::Failed;
         // An unfinished work stays unfinished, one offered to another system until the answer; one asking «Включить?»
         // ready, and one that waits for the person's answer ready too.
-        let keep_state = offer.is_some() || skill.is_some() || waits || work.state == WorkState::Unfinished;
+        let keep_state = offer.is_some() || skill.is_some() || waits || state == WorkState::Unfinished;
         let Some(work) = self.works.update(&work.id, |work| {
             work.result = Some(WorkResult {
                 line: line.clone(),
-                end: None,
                 summary: told.summary.clone(),
                 data: told.data.clone(),
+                ..WorkResult::default()
             });
             work.question = question;
             work.said_at = None;
+            if by_its_word {
+                work.state = state;
+            }
             if !failed && !keep_state {
                 work.state = WorkState::Done;
             }
@@ -1226,7 +1268,7 @@ impl TalkLayer {
         }
         // The device's question is the one answered when it is about this work — by voice it always is (rules.rs
         // answers the question open); a button on the page «Работы» answers its own work and leaves another be.
-        let pending = self.asked.take_of(&device, id).and_then(|question| question.pending);
+        let pending = self.asked.take_from(&origin, id).and_then(|question| question.pending);
         // «Нет» is the person's «not now»: what was named for it, nothing more; any other answer goes where it was meant.
         // The course keeps the person's yes or no as they gave it (`Question::reply`); other answers are the work's own.
         let reply = match answer {
@@ -1393,6 +1435,19 @@ impl TalkLayer {
                 }
                 return pack.work.folder.waiting.to_string();
             }
+            // The account at DuoWave holds the work (talk/account.rs): the person's own key, waiting, or a stop.
+            (Kind::Account, Answer::OwnKey) => {
+                return self.account_answer(&origin, id, crate::core::account::Choice::Own);
+            }
+            (Kind::Account, Answer::Wait) => {
+                return self.account_answer(&origin, id, crate::core::account::Choice::Wait);
+            }
+            (Kind::Account, Answer::Buy | Answer::Raise) => return self.account_buy(id),
+            (Kind::Account, Answer::No | Answer::Drop | Answer::Stop) => {
+                let label = format!("{}{id}", pack.work.label);
+                return self.act(&origin, "stop", Some(&label)).await.unwrap_or_else(refused);
+            }
+            (Kind::Account, _) => return say.what.to_string(),
             // A work's budget is used up: «добавить» — as much again, and it goes on; «остановить».
             (Kind::Budget, Answer::No | Answer::Drop | Answer::Stop) => {
                 let label = format!("{}{id}", pack.work.label);
@@ -1406,8 +1461,9 @@ impl TalkLayer {
                 let Some(wish) = pending else { return say.what.to_string() };
                 // «Добавить туда или начать новую?» of a work system: the new work begins in that system and folder.
                 if let Some(begin) = &wish.in_system {
+                    let task = super::folder::NamedTask { words: &wish.text, title: wish.title.as_deref() };
                     return self
-                        .start_in_system(origin, &begin.system, &begin.folder, &begin.folder_name, &wish.text, true)
+                        .start_in_system(origin, &begin.system, &begin.folder, &begin.folder_name, task, true)
                         .unwrap_or_else(refused);
                 }
                 return self.start(origin, &wish.text, wish.face, wish.title.as_deref(), true).unwrap_or_else(refused);
@@ -1538,6 +1594,8 @@ impl TalkLayer {
                 | Answer::Raise
                 | Answer::Switch
                 | Answer::HandTo { .. }
+                | Answer::OwnKey
+                | Answer::Buy
                 | Answer::Allow { .. },
             ) => say.what.to_string(),
         }
@@ -1557,6 +1615,7 @@ impl TalkLayer {
             }
             (Kind::Wait | Kind::Budget | Kind::Hand, Answer::HandTo { .. }) => self.hand_refused(origin, &work),
             (Kind::Hand | Kind::Cloud, answer) if hands(answer) => self.hand_refused(origin, &work),
+            (Kind::Account, answer) => self.account_refused(origin, answer),
             _ => None,
         }
     }
@@ -1927,14 +1986,14 @@ impl TalkLayer {
     /// What an ended work says beside its name and its state, which a row and a card have already: why it did not come
     /// out, or what it came to (docs/plans/task-threads.md, section 1). Its record keeps the line as it was said aloud,
     /// with both of them in it («{title}: готово.»), so the reason is taken out of it, and a line of the state alone says
-    /// nothing here, whatever the task is called by now.
+    /// nothing here, whatever the task is called by now. A run stopped while it waited for an answer says nothing either.
     pub fn came_to(&self, work: &Work) -> Option<String> {
         beside_its_state(pack::of(self.lang_of_work(work)), work)
     }
 }
 
 fn beside_its_state(pack: &Pack, work: &Work) -> Option<String> {
-    let result = work.result.as_ref()?;
+    let result = work.result.as_ref().filter(|_| !work.let_go())?;
     let words = &pack.work;
     let line = result.line.trim();
     let whys = [words.say.failed_why_line, words.background.failed, words.folder.failed, words.folder.unfinished];
@@ -1968,6 +2027,16 @@ pub(super) enum Pointer {
     None,
 }
 
+/// The first word of a spoken end: how far the work came, by whoever did it (`HowFar`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Head {
+    Done,
+    Part,
+    Not,
+    /// Its doer did not say: its own words come first, with no word of the home's before them.
+    Unsaid,
+}
+
 /// A background work's spoken «done», put together of parts (the hand check of 11.12, R2: «Пусть агент составит три
 /// варианта ужина и спросит меня, како…: готово. Вот три варианта ужина … Подробности в чате. Рассказать
 /// подробнее?»): what tells which work it was, the retelling, one pointer at most.
@@ -1976,18 +2045,28 @@ pub(super) enum Pointer {
 /// - A retelling (the agent's own words, written to be said) names the work itself: «Готово. {retelling}».
 /// - No retelling: the work's name, when it has one (`named`: given by a model or a card, not only the task's words,
 ///   `folder::titled_by_words`) — «{name}: готово.»; the person's own words are no name to say back to them: «Готово.».
+/// - «Готово» is only for what its doer said is done (`head`): a part done or nothing done has its own first word, and a
+///   doer that did not say is quoted alone.
 /// - The pointer is the one `pointer` says.
 pub(super) fn done_line(
     words: &pack::BackgroundWords,
+    head: Head,
     named: Option<&str>,
     summary: Option<&str>,
     pointer: Pointer,
 ) -> String {
     let summary = summary.map(str::trim).filter(|summary| !summary.is_empty());
     let named = named.map(str::trim).filter(|name| !name.is_empty());
-    let head = match (summary, named) {
-        (None, Some(name)) => fill(words.done, &[("title", name)]),
-        _ => words.done_plain.to_string(),
+    let own;
+    let (head, summary) = match (head, summary, named) {
+        (Head::Part, summary, _) => (words.part_plain.to_string(), summary),
+        (Head::Not, summary, _) => (words.not_plain.to_string(), summary),
+        (Head::Unsaid, Some(summary), _) => {
+            own = capitalized(summary);
+            (String::new(), Some(own.as_str()))
+        }
+        (_, None, Some(name)) => (fill(words.done, &[("title", name)]), None),
+        (_, summary, _) => (words.done_plain.to_string(), summary),
     };
     let tail = match pointer {
         Pointer::More => words.more_q,
@@ -2033,6 +2112,28 @@ mod tests {
         assert_eq!(end_asks("?"), None);
     }
 
+    /// 29.12: «Готово. Не смогла открыть сеанс…». «Готово» is for what its doer said is done, a part done and nothing
+    /// done have words of their own, and a doer that did not say is quoted alone: in every pack.
+    #[test]
+    fn the_first_word_is_what_the_doer_said_of_it() {
+        let ru = &pack::of(crate::memory::text::Lang::Ru).work.background;
+        let summary = "не смогла открыть сеанс в папке сайта.";
+        let said = |head| done_line(ru, head, Some("Сеанс"), Some(summary), Pointer::None);
+        assert_eq!(said(Head::Done), format!("Готово. {summary}"));
+        assert_eq!(said(Head::Part), format!("Сделано не всё. {summary}"));
+        assert_eq!(said(Head::Not), format!("Не получилось. {summary}"));
+        assert_eq!(said(Head::Unsaid), "Не смогла открыть сеанс в папке сайта.");
+        for file in ["de", "tr", "vi"] {
+            let path = format!("{}/../../gateway/locales/talk/{file}.json", env!("CARGO_MANIFEST_DIR"));
+            let pack = Pack::read(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let words = &pack.work.background;
+            for head in [Head::Part, Head::Not, Head::Unsaid] {
+                let line = done_line(words, head, Some("X"), Some("Y."), Pointer::None);
+                assert!(line.ends_with("Y.") && !line.contains(words.done_plain), "{file}: {line}");
+            }
+        }
+    }
+
     /// R2 of the hand check of 11.12: the spoken «done» is the retelling when there is one, else the work's name when
     /// it has one, and one pointer at most — decided by what the parts are, in every pack.
     #[test]
@@ -2040,29 +2141,32 @@ mod tests {
         let ru = &pack::of(crate::memory::text::Lang::Ru).work.background;
         // Work 408: its title was the person's own words; the agent's retelling says what it is.
         let dinner = "Вот три варианта ужина: паста с креветками, куриная грудка с овощами и веган-карри.";
-        assert_eq!(done_line(ru, None, Some(dinner), Pointer::More), format!("Готово. {dinner} Рассказать подробнее?"));
+        assert_eq!(
+            done_line(ru, Head::Done, None, Some(dinner), Pointer::More),
+            format!("Готово. {dinner} Рассказать подробнее?")
+        );
         // A work with a name and a retelling: the retelling tells which work it was, whatever its words.
         let films = "Карточка уже в чате.";
         assert_eq!(
-            done_line(ru, Some("Три страшных фильма на вечер"), Some(films), Pointer::None),
+            done_line(ru, Head::Done, Some("Три страшных фильма на вечер"), Some(films), Pointer::None),
             format!("Готово. {films}")
         );
         assert_eq!(
-            done_line(ru, Some("Медленное дело"), Some("Найдено три позиции."), Pointer::Panel),
+            done_line(ru, Head::Done, Some("Медленное дело"), Some("Найдено три позиции."), Pointer::Panel),
             "Готово. Найдено три позиции. Подробности в чате."
         );
         // No retelling: the name, when the work has one; the person's own words are never said back.
         assert_eq!(
-            done_line(ru, Some("Медленное дело"), None, Pointer::Panel),
+            done_line(ru, Head::Done, Some("Медленное дело"), None, Pointer::Panel),
             "Медленное дело: готово. Подробности в чате."
         );
-        assert_eq!(done_line(ru, None, None, Pointer::Panel), "Готово. Подробности в чате.");
-        assert_eq!(done_line(ru, None, Some("  "), Pointer::None), "Готово.");
-        assert_eq!(done_line(ru, Some(" "), None, Pointer::None), "Готово.", "a blank name is none");
+        assert_eq!(done_line(ru, Head::Done, None, None, Pointer::Panel), "Готово. Подробности в чате.");
+        assert_eq!(done_line(ru, Head::Done, None, Some("  "), Pointer::None), "Готово.");
+        assert_eq!(done_line(ru, Head::Done, Some(" "), None, Pointer::None), "Готово.", "a blank name is none");
         // The same parts in English, and in a pack read from its file.
         let en = &pack::of(crate::memory::text::Lang::En).work.background;
         assert_eq!(
-            done_line(en, Some("Three films"), Some("Here are three films."), Pointer::More),
+            done_line(en, Head::Done, Some("Three films"), Some("Here are three films."), Pointer::More),
             "Done. Here are three films. Shall I tell you more?"
         );
         for file in ["de", "tr", "vi"] {
@@ -2073,9 +2177,9 @@ mod tests {
             .unwrap();
             let pack = Pack::read(&text).unwrap();
             let words = &pack.work.background;
-            let line = done_line(words, Some("X"), Some("Y."), Pointer::Panel);
+            let line = done_line(words, Head::Done, Some("X"), Some("Y."), Pointer::Panel);
             assert_eq!(line, format!("{} Y. {}", words.done_plain, words.in_panel), "{file}");
-            let line = done_line(words, Some("X"), None, Pointer::None);
+            let line = done_line(words, Head::Done, Some("X"), None, Pointer::None);
             assert_eq!(line, fill(words.done, &[("title", "X")]), "{file}");
         }
     }
@@ -2087,12 +2191,15 @@ mod tests {
     fn a_retelling_that_begins_with_done_gets_no_done_before_it() {
         let ru = &pack::of(crate::memory::text::Lang::Ru).work.background;
         let made = "Готово: в Заметках создана заметка «Покупки» с молоком, хлебом и яйцами.";
-        assert_eq!(done_line(ru, None, Some(made), Pointer::None), made);
-        assert_eq!(done_line(ru, None, Some("Готово."), Pointer::None), "Готово.");
-        assert_eq!(done_line(ru, Some("Ответить по почте."), None, Pointer::None), "Ответить по почте: готово.");
+        assert_eq!(done_line(ru, Head::Done, None, Some(made), Pointer::None), made);
+        assert_eq!(done_line(ru, Head::Done, None, Some("Готово."), Pointer::None), "Готово.");
+        assert_eq!(
+            done_line(ru, Head::Done, Some("Ответить по почте."), None, Pointer::None),
+            "Ответить по почте: готово."
+        );
         let en = &pack::of(crate::memory::text::Lang::En).work.background;
         assert_eq!(
-            done_line(en, None, Some("Done: the note is made."), Pointer::More),
+            done_line(en, Head::Done, None, Some("Done: the note is made."), Pointer::More),
             "Done: the note is made. Shall I tell you more?"
         );
         for file in ["de", "tr", "vi", "uk"] {
@@ -2104,7 +2211,7 @@ mod tests {
             let pack = Pack::read(&text).unwrap();
             let words = &pack.work.background;
             let summary = format!("{} Y.", words.done_plain.trim_end_matches(['.', '!']));
-            assert_eq!(done_line(words, None, Some(&summary), Pointer::None), summary, "{file}");
+            assert_eq!(done_line(words, Head::Done, None, Some(&summary), Pointer::None), summary, "{file}");
         }
     }
 
@@ -2151,7 +2258,7 @@ mod tests {
             read += 1;
             // A later run's line is told by the title it had then, whatever the task is called.
             let line = |frame: &str, why: &str| fill(frame, &[("title", "Отели"), ("why", why), ("summary", "")]);
-            let done = done_line(&words.background, Some("Отели"), None, Pointer::More);
+            let done = done_line(&words.background, Head::Done, Some("Отели"), None, Pointer::More);
             for said in [
                 line(words.say.ready_line, ""),
                 line(words.say.failed_line, ""),
@@ -2167,7 +2274,7 @@ mod tests {
                 let said = line(frame, "нет связи с сайтом");
                 assert_eq!(came_to(&pack, said.trim(), None).as_deref(), Some("Нет связи с сайтом"), "{said}");
             }
-            let told = done_line(&words.background, None, Some("Нашла три отеля."), Pointer::More);
+            let told = done_line(&words.background, Head::Done, None, Some("Нашла три отеля."), Pointer::More);
             assert_eq!(came_to(&pack, &told, Some("Нашла три отеля.")).as_deref(), Some("Нашла три отеля."));
         }
         assert!(read > 10, "{read}");

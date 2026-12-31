@@ -19,6 +19,7 @@ export default {
     byButton: 'кнопкой',
     byTimer: 'по расписанию',
     here: 'на этом компьютере',
+    here__mac: 'на этом Маке',
     atStation: (name: string) => `у колонки ${name}`,
     chat: 'Чат',
     project: 'Проект',

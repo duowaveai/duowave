@@ -476,6 +476,7 @@ fn contribution(tool: LlmTool, run: ToolRun) -> ToolContribution {
         run,
         // Not offered after a text from outside the home: a page must not have the model read the home's past.
         read_only: false,
+        plays: false,
         outside: false,
         spoken: false,
         kept: None,
@@ -660,9 +661,9 @@ mod tests {
                 work.state = WorkState::Done;
                 work.result = Some(WorkResult {
                     line: "Готово: нашёл три платы.".into(),
-                    end: None,
                     summary: Some("Три платы до 3000 бат".into()),
                     data: Some("Raspberry Pi 5 — 2900 бат\nOrange Pi 5 — 2500 бат\nRock 5B — 2990 бат".into()),
+                    ..WorkResult::default()
                 })
             })
             .unwrap()

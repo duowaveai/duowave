@@ -1,5 +1,5 @@
-// «Features» (docs/plans/settings-simple.md): the page of the three features as cards, and the folds of their own pages
-// (screens/set/features.tsx, screens/dictation.tsx, meetings.tsx, touch.tsx).
+// Dictation, meetings and ScreenWave (docs/plans/settings-simple.md): their rows on a computer's page and the folds of
+// their own pages (screens/device-own.tsx, dictation.tsx, meetings.tsx, touch.tsx).
 import type { Translation } from '../../types';
 import type ru from '../ru/setFeatures';
 
@@ -8,14 +8,15 @@ const en: Translation<typeof ru> = {
     dictation: 'Speak, and the text goes where the cursor is.',
     meetings: 'Records a call and writes what was agreed.',
     touch: 'Clicks and types on the screen as you tell it.',
-    recordings: (n: number): string => (n > 0 ? `Recordings: ${n}` : 'No recordings yet'),
     needsAccess: 'Needs permission',
     unfit: 'Not for this computer',
-    apps: 'Apps with their own settings',
+    unfit__mac: 'Not for this Mac',
+    recordings: (n: number): string => (n > 0 ? `Recordings: ${n}` : 'No recordings yet'),
 
     // What a feature hears with
     auto: 'Automatic',
     thisComputer: 'On this computer',
+    thisComputer__mac: 'On this Mac',
     openPage: (page: string) => `Open “${page}”`,
 
     // Dictation
@@ -26,6 +27,7 @@ const en: Translation<typeof ru> = {
 
     // Meeting notes
     moreMeetings: 'Computer’s sound, language, microphone, kind of notes',
+    moreMeetings__mac: 'Mac’s sound, language, microphone, kind of notes',
     recent: 'Recent',
     all: (n: number) => `All ${n}`,
     fewer: 'Show fewer',

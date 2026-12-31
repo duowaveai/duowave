@@ -24,7 +24,9 @@
 # Arguments (`| sh -s -- …`): --yes says «да» to all (the install, then the voice and a reboot), for a run with no
 # terminal; --lang en|ru the words (else the locale's ru*/en*, else Russian).
 # For a check or a mirror: DUOWAVE_BASE (where <version>/duowave-station-aarch64.tar.gz lie), DUOWAVE_VERSION and
-# DUOWAVE_SHA256 (this file straight from git carries none), DUOWAVE_FILE (a build already on the station); the paths
+# DUOWAVE_SHA256 (this file straight from git carries none), DUOWAVE_FILE (a build already on the station: the way for
+# a station whose provider lets the big file through badly, named when the download fails), DUOWAVE_RELEASES (where the
+# releases lie for a computer), DUOWAVE_TRY_PAUSE (seconds between the tries of a download); the paths
 # move with DUOWAVE_CFG, DUOWAVE_DIR, DUOWAVE_TMP, DUOWAVE_MEMINFO, DUOWAVE_TTY (station-client/tests/station-install-check.sh).
 #
 # Everything is inside main(), called on the last line: a download cut short runs nothing.
@@ -35,6 +37,7 @@ main() {
     SHA256=${DUOWAVE_SHA256:-@SHA256@}
     BASE=${DUOWAVE_BASE:-http://get.duowave.app/station}
     NAME=duowave-station-aarch64.tar.gz
+    RELEASES=${DUOWAVE_RELEASES:-https://github.com/duowaveai/duowave/releases/download}
     CFG=${DUOWAVE_CFG:-/system/vendor/quasar/quasar.cfg}
     DIR=${DUOWAVE_DIR:-/data/opt/duowave}
     TMP=${DUOWAVE_TMP:-/tmp}
@@ -50,6 +53,8 @@ main() {
     # it while they are checked; the program is gone from there before DuoWave starts.
     NEED_DATA_KB=$(((PROGRAM_MB + 10) * 1024))
     NEED_TMP_KB=$(((ARCHIVE_MB + PROGRAM_MB + 4) * 1024))
+    # A build already here is read where it lies.
+    [ -z "${DUOWAVE_FILE:-}" ] || NEED_TMP_KB=$(((PROGRAM_MB + 4) * 1024))
     NEED_MEMORY_KB=$((NEED_TMP_KB + 4096))
 
     yes=
@@ -108,16 +113,26 @@ main() {
     esac
 
     installed=
+    # What the new program takes the place of, and what updates left beside it (src/updates/install.rs `leftovers`):
+    # that room comes back.
     old_kb=0
-    if [ -f "$BIN" ]; then
+    for file in "$BIN" $(leftovers); do
+        [ ! -f "$file" ] || old_kb=$((old_kb + $(wc -c <"$file") / 1024))
+    done
+    if [ -f "$BIN" ] || [ -f "$DIR/gateway.sh" ]; then
         if [ "$(cat "$DIR/managed-by" 2>/dev/null)" = yam ]; then
             die "DuoWave здесь установлен пакетом YAM. Обновляйте его так же: yam install duowave/gateway. Ничего не менял." \
                 "DuoWave was installed here by the YAM package. Update it the same way: yam install duowave/gateway. Nothing changed."
         fi
+    fi
+    if [ -f "$BIN" ]; then
         installed=$("$BIN" version </dev/null 2>/dev/null | head -n 1 || true)
-        old_kb=$(($(wc -c <"$BIN") / 1024))
         say "DuoWave уже стоит (${installed:-версия неизвестна}). Установлю поверх, данные останутся." \
             "DuoWave is here already (${installed:-version unknown}). It goes over it, the data stays."
+    elif [ -f "$DIR/gateway.sh" ]; then
+        # An update cut before the new program was whole on the disk (29.12.2026).
+        say "DuoWave здесь установлен, но его программы нет: похоже, обновление оборвалось. Верну программу, данные останутся." \
+            "DuoWave is installed here, but its program is gone: an update was probably cut short. The program comes back, the data stays."
     fi
 
     data_kb=$(free_kb "$(dirname "$DIR")")
@@ -173,15 +188,13 @@ main() {
         enough_memory
     fi
     work=$(mktemp -d "$TMP/duowave-station.XXXXXX")
-    archive=$work/$NAME
     if [ -n "${DUOWAVE_FILE:-}" ]; then
-        step "Беру сборку $DUOWAVE_FILE" "Taking the build $DUOWAVE_FILE"
-        cp "$DUOWAVE_FILE" "$archive" || fail "Не прочитать $DUOWAVE_FILE" "Cannot read $DUOWAVE_FILE"
+        archive=$DUOWAVE_FILE
+        step "Беру сборку $archive" "Taking the build $archive"
+        [ -r "$archive" ] || fail "Не прочитать $archive" "Cannot read $archive"
     else
-        step "Скачиваю DuoWave $VERSION" "Downloading DuoWave $VERSION"
-        wget -q -O "$archive" "$BASE/$VERSION/$NAME" </dev/null ||
-            fail "Не скачалось: $BASE/$VERSION/$NAME. Колонка видит интернет? Проверка: wget -qO- http://get.duowave.app/station.sh | head -n 1" \
-                "Download failed: $BASE/$VERSION/$NAME. Does the station reach the internet? Check: wget -qO- http://get.duowave.app/station.sh | head -n 1"
+        archive=$work/$NAME
+        download
     fi
     done_
     step "Проверяю контрольную сумму и версию" "Checking the checksum and the version"
@@ -194,7 +207,8 @@ main() {
         *) fail "В сборке не та версия или не та платформа: $release" "The build names another version or platform: $release" ;;
     esac
     gunzip -c "$archive" | tar -xf - -C "$work" duowave || fail "Сборка не распаковалась." "The build did not unpack."
-    rm -f "$archive"
+    # Only the one downloaded here: a build brought by hand is not this script's to remove.
+    rm -f "$work/$NAME"
     chmod 755 "$work/duowave"
     "$work/duowave" version </dev/null >/dev/null 2>&1 || fail "Программа из сборки не запускается на этой колонке." \
         "The build's program does not run on this station."
@@ -212,7 +226,8 @@ main() {
     [ ! -f "$DIR/gateway.sh" ] || service stop
     mkdir -p "$DIR/bin"
     stopped=
-    rm -f "$BIN"
+    # shellcheck disable=SC2046 # its names, one a word
+    rm -f "$BIN" $(leftovers)
     if ! cp "$work/duowave" "$BIN"; then
         rm -f "$BIN"
         # An earlier install's voice may go to the gateway just stopped: its way back, when it is there.
@@ -302,6 +317,47 @@ agree() {
         д* | Д* | y* | Y*) return 0 ;;
         *) return 1 ;;
     esac
+}
+
+# The build into $archive, up to four times: a home's internet drops one connection and lets the next through. Said in
+# full when none got through: on 29.12.2026 a person's provider did not let their station reach the server at all, while
+# their computer did.
+download() {
+    for try in 1 2 3 4; do
+        if [ "$try" = 1 ]; then
+            step "Скачиваю DuoWave $VERSION" "Downloading DuoWave $VERSION"
+        else
+            say "не вышло" "failed"
+            sleep "${DUOWAVE_TRY_PAUSE:-5}"
+            step "Скачиваю ещё раз, попытка $try из 4" "Downloading once more, try $try of 4"
+        fi
+        if wget -q -T 30 -O "$archive" "$BASE/$VERSION/$NAME" </dev/null; then return 0; fi
+        rm -f "$archive"
+    done
+    say "не вышло" "failed"
+    say "Не скачалось: $BASE/$VERSION/$NAME
+Бывает, что провайдер не пускает колонку к этому серверу, а компьютер пускает. Тогда так:
+1. На компьютере скачайте сборку:
+   curl -LO $RELEASES/v$VERSION/$NAME
+2. Там же отправьте её на колонку (вместо АДРЕС адрес колонки):
+   ssh root@АДРЕС 'cat > /tmp/duowave.tar.gz' < $NAME
+3. На колонке:
+   wget -qO- http://get.duowave.app/station.sh | DUOWAVE_FILE=/tmp/duowave.tar.gz sh; rm -f /tmp/duowave.tar.gz" \
+        "Download failed: $BASE/$VERSION/$NAME
+Some providers do not let the station reach this server and let the computer. Then:
+1. On the computer, download the build:
+   curl -LO $RELEASES/v$VERSION/$NAME
+2. From there send it to the station (its address for ADDRESS):
+   ssh root@ADDRESS 'cat > /tmp/duowave.tar.gz' < $NAME
+3. On the station:
+   wget -qO- http://get.duowave.app/station.sh | DUOWAVE_FILE=/tmp/duowave.tar.gz sh; rm -f /tmp/duowave.tar.gz" >&2
+    exit 1
+}
+
+# What updates left beside the program and nothing uses once a program is there, a path a word: a version the safety net
+# put aside, a new one written in part, the packed copy of a move to the disk (src/updates/install.rs `leftovers`).
+leftovers() {
+    echo "$BIN.failed $BIN.new $BIN.incoming $BIN.kept.gz $DIR/bin/.duowave.new $DIR/bin/.duowave.kept.new"
 }
 
 # The gateway's service, in a session of its own: it must not end with this one.

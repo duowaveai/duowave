@@ -230,6 +230,10 @@ pub struct Origin {
     /// Not kept in the records.
     #[serde(skip)]
     pub place: Place,
+    /// Typed or pressed on a phone: its line in the chat is signed «Телефон». What is typed on any screen of the home is
+    /// one device's (`lane`), so `device` stays the computer's. Not kept in the records.
+    #[serde(skip)]
+    pub phone: bool,
     /// The question a tap answers, by the id its button carries (`with.q`): a button of an old card never answers the
     /// question that stands there now. Empty: a tap that named none. None: a phrase, whose question is noted as it
     /// comes in (talk/allow.rs). Not kept in the records.
@@ -244,6 +248,10 @@ pub struct Origin {
     /// голоса» is off. Not kept in the records.
     #[serde(skip)]
     pub voice: Option<Voice>,
+    /// The agent's call it came in (`talk::asked::Asked::begin_call`): a question the home has about it goes back to
+    /// that call, not to a device where nobody said anything. None — no agent called. Not kept in the records.
+    #[serde(skip)]
+    pub call: Option<String>,
 }
 
 impl Origin {
@@ -269,9 +277,11 @@ impl Origin {
             household: false,
             home: false,
             place: if via == Via::Voice { Place::COMPUTER_VOICE } else { Place::Nobody },
+            phone: false,
             q: None,
             turn: None,
             voice: None,
+            call: None,
         }
     }
 
@@ -298,9 +308,11 @@ impl Origin {
             // A station hears its own room.
             home: true,
             place: Place::SpeakerVoice,
+            phone: false,
             q: None,
             turn: None,
             voice: None,
+            call: None,
         }
     }
 
@@ -329,9 +341,11 @@ impl Origin {
             // A station hears its own room.
             home: true,
             place: Place::SpeakerVoice,
+            phone: false,
             q: None,
             turn: None,
             voice: None,
+            call: None,
         }
     }
 
@@ -384,6 +398,12 @@ impl Origin {
     /// Where a yes in it comes from.
     pub fn from_place(mut self, place: Place) -> Origin {
         self.place = place;
+        self
+    }
+
+    /// Typed or pressed on a phone, or not.
+    pub fn on_phone(mut self, phone: bool) -> Origin {
+        self.phone = phone;
         self
     }
 

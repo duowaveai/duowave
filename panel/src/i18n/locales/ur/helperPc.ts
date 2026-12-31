@@ -11,13 +11,16 @@ const words: PartialTranslation<typeof ru> = {
     reportSelect: 'کاپی نہیں ہو سکی: نیچے کا متن منتخب کریں اور کاپی کریں۔',
     modelsLabel: 'اس کمپیوٹر پر ماڈلز',
     hearingTitle: 'اس کمپیوٹر پر سننا',
+    hearingTitle__mac: 'اس Mac پر سننا',
     hearingAbout: 'شناخت کے ماڈلز جو اسپیکر کمپیوٹر سے لیتا ہے',
+    hearingAbout__mac: 'شناخت کے ماڈلز جو اسپیکر Mac سے لیتا ہے',
     voicesTitle: 'اس کمپیوٹر پر آوازیں',
+    voicesTitle__mac: 'اس Mac پر آوازیں',
     voicesAbout: 'تیار اور آپ کی اپنی، جن سے اسپیکر کمپیوٹر کے ذریعے بولتا ہے',
     sharesTitle: 'یہ کمپیوٹر گھر کو کیا دیتا ہے',
     sharesNothing: 'ابھی کچھ کنیکٹڈ نہیں',
     sharesSensitive: 'بنیادی طور پر بند: گھر کو کیمرہ، مائیکروفون اور کی بورڈ جیسے آلات صرف تب ملتے ہیں جب آپ یہاں آن کریں۔',
-    sharesAdminOnly: 'صرف ایڈمن ہی بدل سکتا ہے۔',
+    sharesAdminOnly: 'صرف مالک ہی بدل سکتا ہے۔',
 };
 
 export default words;

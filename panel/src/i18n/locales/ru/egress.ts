@@ -51,7 +51,7 @@ export default {
     appOffTitle: 'VPN выключен',
     appOffAbout: 'Подписки и настройки на месте. Включите VPN, и он заработает как раньше.',
     appOffTurnOn: 'Включить VPN',
-    appOffAdmin: 'Включить VPN может администратор дома.',
+    appOffAdmin: 'Включить VPN может владелец дома.',
 
     // Локации
     placesSearch: 'Найти страну или город',
@@ -108,6 +108,7 @@ export default {
     customRemoveOf: (host: string) => `Убрать ${host}`,
     customEmpty: 'Своих адресов нет.',
     always: 'Дом, этот компьютер и колонки всегда открываются напрямую.',
+    always__mac: 'Дом, этот Мак и колонки всегда открываются напрямую.',
 
     // Подписки
     subscriptions: 'Подписки',

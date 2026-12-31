@@ -29,33 +29,15 @@ const tl: PartialTranslation<typeof ru> = {
     canceled: (title: string) => `Kinansela: hindi na hinihintay ang “${title}”.`,
     canceledStopped: (title: string) => `Kinansela: huminto ang download ng Model para sa “${title}”.`,
 
-    tabVoice: 'Boses',
-    tabHearing: 'Pakikinig',
-    tabsLabel: 'Boses at pagkilala',
 
-    computerVoiceShort: 'Boses ng computer',
-    whoseVoice: 'Kaninong boses ang sumasagot',
     computerDown: 'Offline ang computer. Hanggang bumalik ito, boses ng Speaker ang sumasagot.',
-    allByComputer: (voice?: string) => (voice ? `Lahat ng sagot ay tumutunog sa boses ng computer na “${voice}”.` : 'Lahat ng sagot ay tumutunog sa boses ng computer.'),
-    ourByComputer: (voice?: string) =>
-        voice ? `Ang aming mga sagot ay tumutunog sa boses ng computer na “${voice}”, at ang mga sagot ng cloud ng Speaker ay sa boses ng Speaker.` : 'Ang aming mga sagot ay tumutunog sa boses ng computer, at ang mga sagot ng cloud ng Speaker ay sa boses ng Speaker.',
-    aliceAnswers: 'Boses ng Speaker ang sumasagot.',
-    alice: 'Speaker',
-    cloudVoice: 'Boses ng cloud',
-    allByCloud: 'Lahat ng sagot ay boses ng cloud.',
-    ourByCloud: 'Ang aming mga sagot ay boses ng cloud, at ang sariling mga sagot ng Speaker ay boses ng Speaker. Sa “Your AI”, lahat ng sagot ay boses ng cloud.',
 
-    ownVoicesHere: 'Nasa computer ang sariling mga boses',
-    ownRecognitionHere: 'Nasa computer ang sariling pagkilala',
     absentVoiceNote: 'Ang sariling mga boses ay ini-install sa Turbo computer at tumutunog sa Speaker. Kapag wala ito, boses ng cloud o boses ng Speaker ang sumasagot.',
     absentAsrNote: 'Ang sariling pagkilala ay ini-install sa Turbo computer. Kapag wala ito, ang cloud o ang cloud ng Speaker ang nakikinig.',
-    openComputerVoices: 'Buksan ang mga boses ng computer',
-    openComputerHearing: 'Buksan ang pakikinig ng computer',
-    computerNoVoiceHere: 'Online ang computer, pero wala pa itong boses, kaya boses ng Speaker ang sumasagot. Ini-install ang boses sa mga boses ng computer.',
 
     readingCatalog: 'Binabasa ang catalog…',
+    guardVoice: 'Nasa “Ang AI mo” ka, na gumagana nang walang cloud ng Speaker. Kapag boses ng Speaker ang pinili, lilipat ang mode sa “Speaker + ang AI mo”, at ang cloud na iyon ang bibigkas ng mga sagot sa Speaker. Pindutin muli para sumang-ayon.',
 
-    guardVoice: 'Nasa “Your AI” ka, walang cloud ng Speaker. Ibabalik ito ng boses ng Speaker, at ibabasa ng cloud ng Speaker ang mga sagot mo. Pindutin muli para sumang-ayon.',
     guardRecognition: 'Nasa “Your AI” ka. Ipinapasa ng pakikinig ng cloud ng Speaker ang buong Speaker sa sarili nitong Katulong, sa mode na “Speaker”. Pindutin muli para sumang-ayon.',
 
     loadingVoiceModel: 'Nilo-load ang Model ng Boses. Aabutin hanggang isang minuto…',
@@ -98,10 +80,13 @@ const tl: PartialTranslation<typeof ru> = {
     choose: 'Piliin',
     delete: 'Burahin',
     speakingNow: 'nagsasalita ngayon',
+    voiceDidNotStart: 'hindi nag-start',
 
     hearingTitle: 'Nakikinig ngayon',
     hearingWindow: 'Mga Model ng pakikinig',
     hearingWindowAbout: 'Kung ano ang ginagamit ng computer na ito sa pagkilala ng pananalita',
+    hearingWindowAbout__mac: 'Kung ano ang ginagamit ng Mac na ito sa pagkilala ng pananalita',
+    hearingWindowOf: (name: string) => `Ano ang ginagamit ng ${name} sa pagkilala sa pagsasalita`,
     hearingRelay: 'sa mode na “Speaker”, ang cloud ng Speaker ang kumikilala sa pananalita',
     hearingWorking: (model: string) => `gumagana ang ${model}`,
     serverSilent: 'walang sagot ang server',
@@ -125,6 +110,7 @@ const tl: PartialTranslation<typeof ru> = {
     languageVoicesAbout: 'i-do-download at oo-on agad',
     voicesWindow: 'Boses ng sagot',
     voicesWindowAbout: 'Ang boses na ginagamit ng DuoWave sa pagsagot',
+    voicesWindowOf: (name: string) => `Anong mga boses ang ginagamit ng ${name} sa pagsagot`,
     ownVoiceServerLabel: 'Sariling voice server',
     characterVoicesTitle: 'Mga boses ng mga character',
     ownOnTop: (own: string, character: string) => `Ang boses mo na “${own}” ang tumutunog ngayon sa halip na kay “${character}”.`,
@@ -151,7 +137,7 @@ const tl: PartialTranslation<typeof ru> = {
     searchLabel: 'Maghanap ng boses',
     scrollMore: (n: number) => `${n} pa, mag-scroll pababa`,
     nothingFound: 'Walang nahanap. I-reset ang mga filter o ang paghahanap.',
-    adminOnly: 'Admin lang ang pwedeng mag-download at magpalit ng mga Model.',
+    adminOnly: 'Ang may-ari lang ang pwedeng mag-download at magpalit ng mga Model.',
     noOwnServerSpeaker: 'Hindi naka-set up ang sariling voice server (TTS_OWN_URL), kaya boses ng Speaker lang ang mapipili.',
     noOwnServerComputer: 'Hindi naka-set up ang sariling voice server (TTS_OWN_URL), kaya walang pwedeng magsalita.',
 };

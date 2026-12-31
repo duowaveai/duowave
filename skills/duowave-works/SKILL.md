@@ -5,15 +5,22 @@ description: DuoWave works, projects and chats for agents
 
 # Works, projects and talk
 
-A work is a task an agent of the home does, shown in «Работы» with its steps, question and result.
+A work is a task an agent of the home does, shown on the page “Tasks” («Задачи») with its
+steps, question and result.
 
 - `works_list {"going"?}`: the latest works first, each with its id, state, system and result.
-- `work_status {"work"}`: one work in full: its brief, last steps, result and question.
-- `work_start {"task", "folder"?, "system"?}`: start a work. In a work folder (a code project: Claude Code, Codex or
-  bb takes it), or with none. The folder's or the home's agent takes it unless you name one. Never give a work to
-  yourself: do it.
+- `work_status {"work", "wait"?}`: one work in full: its brief, last steps, result and question. With `wait` (seconds,
+  300 at most) the answer comes the moment the work ends or asks something.
+- `work_start {"task", "title"?, "folder"?, "system"?}`: start a work. In a work folder (a code project: Claude Code,
+  Codex or bb takes it), or with none. The folder's or the home's agent takes it unless you name one. Never give a work
+  to yourself: do it. `title` is the name the person sees on its card, a few words in their language: what is made, not
+  an order («Страница контактов»). Without it the card shows the first words of the task.
 - `work_tell {"work", "text"}`: add to a work going on; its agent takes it in between its steps.
 - `work_stop {"work"}`: stop it.
+
+A work you started goes on by itself, and DuoWave tells the person when it ends: say what you started and finish your
+turn. Wait only when your own task needs what the work makes: `work_status {"work": "49", "wait": 240}`, and again while
+it still goes. Never `sleep` for it: the end comes to that call at once, and a sleep only learns of it late.
 
 ## The plan of your task
 

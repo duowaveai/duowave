@@ -35,6 +35,7 @@ const words: PartialTranslation<typeof ru> = {
     cancel: 'বাতিল',
     retry: 'আবার চেষ্টা করুন',
     stepChecking: 'কম্পিউটার পরীক্ষা হচ্ছে',
+    stepChecking__mac: 'Mac পরীক্ষা হচ্ছে',
     stepServer: "Dexter সার্ভারের পরিবেশ তৈরি হচ্ছে",
     stepClient: "Dexter ক্লায়েন্টের পরিবেশ তৈরি হচ্ছে",
     stepModel: (got: string, total: string) => `মডেল ডাউনলোড হচ্ছে: ${total}-এর ${got}`,
@@ -49,6 +50,7 @@ const words: PartialTranslation<typeof ru> = {
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB গ্রাফিক্স মেমোরি, ${memory} GB মেমোরি`,
     machineNoCard: (chip: string, memory: number) => `${chip}, NVIDIA কার্ড নেই, ${memory} GB মেমোরি`,
     machineOther: 'এই কম্পিউটার',
+    machineOther__mac: 'এই Mac',
     checkAgain: 'আবার পরীক্ষা করুন',
     // What this computer lacks (docs/plans/touch-windows-linux.md, «What the others are told»)
     lack: {
@@ -72,13 +74,9 @@ const words: PartialTranslation<typeof ru> = {
 
     // Permissions
     permissionsSection: 'macOS-এর অনুমতি',
-    accessibility: 'অ্যাক্সেসিবিলিটি',
     accessibilitySub: 'অন্য প্রোগ্রামে ক্লিক ও টাইপ করা।',
-    screen: 'স্ক্রিন রেকর্ডিং',
     screenSub: 'কোথায় ক্লিক করতে হবে বুঝতে স্ক্রিন দেখা।',
-    allowed: 'অনুমোদিত',
-    allow: 'অনুমতি দিন',
-    permissionHint: 'সিস্টেম না জিজ্ঞেস করলে, খোলা সিস্টেম সেটিংসে DuoWave চালু করুন। স্ক্রিন রেকর্ডিং DuoWave আবার চালু হওয়ার পরে কাজ করতে পারে।',
+    permissionHint: 'স্ক্রিন রেকর্ডিং DuoWave আবার চালু হওয়ার পরে কাজ করতে পারে।',
 
     // Shared with DuoWave
     thinkingTitle: 'স্ক্রিনের জন্য চিন্তা',
@@ -120,10 +118,13 @@ const words: PartialTranslation<typeof ru> = {
     whoValue: 'শুধু আপনি',
     whoStations: 'আপনি আর বাড়ির স্পিকার',
     whoSub: 'এই কম্পিউটার থেকে: নিজের কী, বোতাম আর «কম্পিউটারে …» বা «ScreenWave …» কথা। স্পিকার থেকে নয়।',
+    whoSub__mac: 'এই Mac থেকে: নিজের কী, বোতাম আর «কম্পিউটারে …» বা «ScreenWave …» কথা। স্পিকার থেকে নয়।',
     whoStationsSub: 'এই কম্পিউটার আর বাড়ির স্পিকার থেকে: «Alice, কম্পিউটারে …»।',
+    whoStationsSub__mac: 'এই Mac আর বাড়ির স্পিকার থেকে: «Alice, কম্পিউটারে …»।',
     whoStationsWarn: 'ভয়েস এখনো আলাদা করা যায় না: স্পিকারের কাছে যে কেউ স্ক্রিনকে কমান্ড দিতে পারবে।',
     phonesTitle: 'ফোন',
     phonesSub: 'বাড়ির ফোন থেকে ভয়েসে স্ক্রিনে কমান্ড, বাড়িতে আর বাইরে। পাঠানো, কেনা বা মোছা শুধু এই কম্পিউটারে।',
+    phonesSub__mac: 'বাড়ির ফোন থেকে ভয়েসে স্ক্রিনে কমান্ড, বাড়িতে আর বাইরে। পাঠানো, কেনা বা মোছা শুধু এই Mac-এ।',
 
     // A work acts
     actingTitle: 'DuoWave স্ক্রিন নিয়ন্ত্রণ করছে',
@@ -141,6 +142,7 @@ const words: PartialTranslation<typeof ru> = {
     rightDangerousSub: 'শুধু অনুমতি নিয়ে। কে অনুমতি দিতে পারে, তা “সেটিংস” → “মানুষ ও অ্যাক্সেস”-এ বেছে নেওয়া হয়।',
     rightOnline: 'ইন্টারনেটে মডেলকে স্ক্রিন দেখানো',
     rightOnlineSub: 'চিন্তা এই কম্পিউটারের বাইরে চললে স্ক্রিনশট সেখানে যায়।',
+    rightOnlineSub__mac: 'চিন্তা এই Mac-এর বাইরে চললে স্ক্রিনশট সেখানে যায়।',
     passwords: 'পাসওয়ার্ড আর কার্ডের তথ্য',
     passwordsSub: 'শুধু আপনিই লিখবেন।',
     never: 'কখনো না',
@@ -183,6 +185,7 @@ const words: PartialTranslation<typeof ru> = {
     setupStepOf: (step: number, of: number) => `${of}-এর ধাপ ${step}`,
     setupModelTitle: (model: string) => `${model} মডেল ডাউনলোড করুন`,
     setupModelSub: 'এটি স্ক্রিন দেখে কোথায় চাপতে হবে খুঁজে পায়। এই কম্পিউটারে চলে।',
+    setupModelSub__mac: 'এটি স্ক্রিন দেখে কোথায় চাপতে হবে খুঁজে পায়। এই Mac-এ চলে।',
     setupModelGoOn: 'মডেল ডাউনলোড হওয়া পর্যন্ত আপনি এগিয়ে যেতে পারেন।',
     setupShareNote: 'প্রথম কমান্ডে Linux জানতে চাইবে স্ক্রিন শেয়ার করা হবে কি না আর নিয়ন্ত্রণের অনুমতি দেওয়া হবে কি না। স্ক্রিন বেছে নিয়ে দুটোরই অনুমতি দিন।',
     setupScreenTitle: 'স্ক্রিন রেকর্ডিং-এর অনুমতি দিন',

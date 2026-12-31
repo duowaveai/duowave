@@ -23,6 +23,7 @@ import { HowExample } from './how-example';
 import { languageName } from './local-asr';
 import { DeafBanner, FeatureRow, HearingWindow, MicrophoneWindow, Picked, hearingName, hearsLine, micNow } from './set/feature';
 import { SetPage, pageTitle } from './set/page';
+import { MicDenied } from './talk-parts';
 import '../kit/areas/set-voice.css';
 import '../kit/areas/set-meetings.css';
 
@@ -187,6 +188,7 @@ function MeetingsMain() {
 
     return (
         <SetPage id="meetings">
+            {on && <MicDenied />}
             {deaf && <DeafBanner state={view[side]} where={side} onCloud={side === 'cloud' ? () => setOpen('cloud') : undefined} />}
             {on && !view.writer && <WriterNone />}
 

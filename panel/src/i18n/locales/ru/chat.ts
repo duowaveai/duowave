@@ -99,6 +99,7 @@ export default {
     stateFailed: 'не получилось',
     stateStopped: 'остановлено',
     statePaused: 'на паузе',
+    stateUnchanged: 'без изменений',
     stateUnfinished: 'не доделано',
     progressLabel: (title: string) => `Ход работы «${title}»`,
     foldedWorking: 'передано',
@@ -130,6 +131,7 @@ export default {
     keyPlaceholder: 'Вставьте ключ',
     keySave: 'Сохранить',
     keyNote: 'Ключ сохранится на этом компьютере. В разговор и в модель он не попадает.',
+    keyNote__mac: 'Ключ сохранится на этом Маке. В разговор и в модель он не попадает.',
     keySaved: (title: string) => `Ключ ${title} сохранён`,
     // Фраза, которой ответ взял назад то, чего не сделал (docs/plans/agent-first-decisions.md, этап 6).
     correction: 'Поправка: этого не было сделано',

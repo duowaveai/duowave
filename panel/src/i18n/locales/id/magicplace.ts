@@ -99,7 +99,7 @@ const id: PartialTranslation<typeof ru> = {
     worksWith: (titles: string) => `bekerja dengan ${titles}`,
     setOpen: 'Buka di pengaturan',
     languagesTitle: 'Bahasa ucapan',
-    languagesNote: 'DuoWave mendengar dan menjawab dalam bahasa ini. Bahasa ucapan rumah dipilih di "Tampilan".',
+    languagesNote: 'DuoWave mendengar dan menjawab dalam bahasa ini. Bahasa ucapan rumah dipilih di “Tampilan dan bahasa”.',
     languagesChoose: 'Pilih bahasa ucapan',
     languagesDraftNote: 'Bahasa dalam bingkai belum diperiksa penutur aslinya.',
     languagesNone: 'Hub ini tidak mengirim daftar bahasa.',

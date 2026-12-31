@@ -1591,7 +1591,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
 name = "duowave"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1606,9 +1606,11 @@ dependencies = [
  "duowave-files",
  "duowave-home",
  "duowave-pc",
+ "duowave-request-logs",
  "duowave-rights",
  "duowave-search",
  "duowave-voice",
+ "duowave-yandex-station",
  "flate2",
  "futures",
  "hex",
@@ -1643,7 +1645,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-apps"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1657,10 +1659,11 @@ dependencies = [
  "duowave-base",
  "duowave-brain",
  "duowave-dictation",
- "duowave-ears",
  "duowave-files",
+ "duowave-request-logs",
  "duowave-rights",
  "duowave-voice",
+ "duowave-yandex-station",
  "encoding_rs",
  "flate2",
  "futures",
@@ -1704,7 +1707,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-base"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1713,6 +1716,7 @@ dependencies = [
  "chrono",
  "dotenvy",
  "duowave-hearing",
+ "duowave-speech",
  "futures",
  "hex",
  "hmac 0.13.0",
@@ -1750,7 +1754,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-brain"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1791,7 +1795,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-capture"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "cpal",
  "libc",
@@ -1807,7 +1811,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-dictation"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -1834,7 +1838,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-door"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "futures",
  "serde",
@@ -1844,57 +1848,29 @@ dependencies = [
 
 [[package]]
 name = "duowave-ears"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "axum",
  "base64 0.23.1",
- "bytes",
- "chrono",
  "duowave-base",
- "duowave-brain",
  "duowave-dictation",
  "duowave-door",
- "duowave-rights",
- "duowave-search",
  "duowave-sense",
  "duowave-voice",
- "flate2",
  "futures",
  "hex",
- "http-body-util",
- "image",
- "objc2",
- "objc2-foundation",
- "prost",
- "prost-build",
- "prost-reflect",
- "prost-types",
- "protox",
- "rand 0.10.3",
- "regex",
- "reqwest 0.13.5",
- "rusqlite",
  "serde",
  "serde_json",
- "sha2 0.11.1",
- "subtle",
- "tempfile",
- "thiserror 2.0.21",
  "tokio",
  "tokio-stream",
- "tokio-tungstenite",
  "tokio-util",
- "tower",
- "tower-http 0.7.1",
  "tracing",
- "url",
- "uuid",
 ]
 
 [[package]]
 name = "duowave-files"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "duowave-base",
  "hex",
@@ -1909,7 +1885,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-hearing"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1937,7 +1913,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-home"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1948,20 +1924,23 @@ dependencies = [
  "duowave-apps",
  "duowave-base",
  "duowave-brain",
- "duowave-ears",
+ "duowave-request-logs",
  "duowave-rights",
  "duowave-voice",
+ "duowave-yandex-station",
  "flate2",
  "futures",
  "hex",
  "hmac 0.13.0",
  "http-body-util",
+ "if-addrs",
  "libc",
  "minisign",
  "minisign-verify",
  "rand 0.10.3",
  "regex",
  "reqwest 0.13.5",
+ "ring",
  "rusqlite",
  "rustls",
  "semver",
@@ -1994,7 +1973,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-meetings"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2015,7 +1994,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-pc"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2035,8 +2014,10 @@ dependencies = [
  "duowave-home",
  "duowave-line",
  "duowave-meetings",
+ "duowave-request-logs",
  "duowave-rights",
  "duowave-voice",
+ "duowave-yandex-station",
  "flate2",
  "futures",
  "hex",
@@ -2084,8 +2065,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "duowave-request-logs"
+version = "0.47.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "duowave-base",
+ "duowave-brain",
+ "duowave-search",
+ "duowave-voice",
+ "futures",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "duowave-rights"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2114,7 +2114,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-screen"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "tempfile",
  "tracing",
@@ -2125,7 +2125,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-search"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "charabia",
  "duowave-base",
@@ -2137,7 +2137,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-sense"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "async-trait",
  "duowave-base",
@@ -2149,8 +2149,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "duowave-speech"
+version = "0.47.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "bytes",
+ "chrono",
+ "duowave-hearing",
+ "futures",
+ "hex",
+ "rand 0.10.3",
+ "regex",
+ "reqwest 0.13.5",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "tokio-util",
+ "tracing",
+ "unsafe-libopus",
+ "url",
+]
+
+[[package]]
 name = "duowave-voice"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2158,21 +2186,63 @@ dependencies = [
  "duowave-base",
  "duowave-door",
  "duowave-hearing",
+ "duowave-speech",
  "futures",
- "hex",
  "rand 0.10.3",
  "regex",
  "reqwest 0.13.5",
  "rusqlite",
  "serde",
  "serde_json",
- "sha2 0.11.1",
- "tempfile",
  "tokio",
  "tokio-util",
  "tracing",
- "unsafe-libopus",
  "url",
+]
+
+[[package]]
+name = "duowave-yandex-station"
+version = "0.47.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "bytes",
+ "chrono",
+ "duowave-base",
+ "duowave-brain",
+ "duowave-door",
+ "duowave-rights",
+ "duowave-voice",
+ "flate2",
+ "futures",
+ "hex",
+ "image",
+ "objc2",
+ "objc2-foundation",
+ "prost",
+ "prost-build",
+ "prost-reflect",
+ "prost-types",
+ "protox",
+ "regex",
+ "reqwest 0.13.5",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-stream",
+ "tokio-tungstenite",
+ "tokio-util",
+ "tower",
+ "tower-http 0.7.1",
+ "tracing",
+ "url",
+ "uuid",
 ]
 
 [[package]]
@@ -2456,9 +2526,9 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -6761,9 +6831,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -7857,9 +7927,9 @@ dependencies = [
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",

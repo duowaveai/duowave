@@ -216,6 +216,12 @@ in files only the person reads. The person installs it by a button or by the com
 program's settings. Each hook names its version in a header, so an old plugin in an old session is known. A new version is
 needed for each change of the hooks (`PLUGIN_VERSION`, `CODEX_VERSION`). Without DuoWave the hooks fail quietly.
 
+**Claude Code knows one DuoWave at a time.** With two on a computer its sessions tell the one whose plugin was put in last.
+Whose it is, DuoWave reads from Claude Code's own records (`plugin::claude_plugged`) and changes nothing there. A session
+that is not heard is refused with its true reason, one word for the person and for the agent (`why_not_heard`): another
+DuoWave has the plugin, the session began before the plugin, or there is none. «Подключить сюда» takes the other one's plugin
+out and puts this one's in, by Claude Code's own commands. The other DuoWave hears no session after that.
+
 Codex takes only commands as hooks, is installed inside itself (`/plugins`), and each new or changed hook is trusted there
 (`/hooks`). It is written from its documentation and was never run against the real program.
 
@@ -245,7 +251,7 @@ Kinds that were there: `work.question`, `work.answer`, `work.state`, `work.end`,
 ## 9. The addresses
 
 - `POST /api/v1/work-systems/{id}/hooks`: a session's event, by the system's key. `POST …/wait`: the hook that waits.
-- `GET /api/v1/work-systems/{id}/plugin`, `POST …/plugin/{install,remove,update}`.
+- `GET /api/v1/work-systems/{id}/plugin`, `POST …/plugin/{install,remove,update,move}`.
 - `GET|POST /api/v1/harnesses/{id}/signin`: whether it is signed in; open the sign-in.
 
 ## 10. How to check it

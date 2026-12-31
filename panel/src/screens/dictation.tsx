@@ -17,10 +17,11 @@ import {
     problemOf,
 } from '../api';
 import { formatNumber, tr } from '../i18n';
-import { KCheck, KCopy, KMic, KPlay, KShield, type KIcon, type KIconProps } from '../kit/icons';
+import { KCheck, KCopy, KMic, KPlay, type KIcon, type KIconProps } from '../kit/icons';
 import { More } from '../kit/more';
-import { Banner, Button, Chip, Chips, Note, Row, RowGroup, Section, Segments, Select, SkeletonRows, Tile, Toggle } from '../kit/parts';
+import { Button, Chip, Chips, Note, Row, RowGroup, Section, Segments, Select, SkeletonRows, Tile, Toggle } from '../kit/parts';
 import { timeAgo } from '../time';
+import { PermissionAsk } from '../ui/permissions';
 import { Sheet, WinSection } from '../ui/sheet';
 import {
     dictationKeyLabel,
@@ -51,6 +52,7 @@ import { languageName } from './local-asr';
 import { HowExample } from './how-example';
 import { DeafBanner, FeatureRow, HearingWindow, MicrophoneWindow, Picked, hearingName, hearsLine, micNow, own } from './set/feature';
 import { SetPage, pageTitle } from './set/page';
+import { MicDenied } from './talk-parts';
 import { KKeyboard } from './voice-icons';
 import { RadioRows } from './voice-input';
 import '../kit/areas/set-voice.css';
@@ -114,7 +116,6 @@ export function DictationSetPage() {
     const [household, setHousehold] = useState<string | null>(null);
     const [last, setLast] = useState<DictationLast | null | undefined>(undefined);
     const [copied, setCopied] = useState(false);
-    const [asked, setAsked] = useState(false);
     const [moved, setMoved] = useState<string | null>(null);
     const talk = useTalkKeyChoice();
     /** The volume while its slider moves; saved when it is let go. */
@@ -202,15 +203,6 @@ export function DictationSetPage() {
         setMoved(null);
         void run('on', async () => setMoved(await switchDictation(next, view, talk)));
     };
-    const trust = async (settingsWindow: boolean): Promise<void> => {
-        setProblem(null);
-        try {
-            setDictationView(await api.trustDictation(settingsWindow));
-            if (!settingsWindow) setAsked(true);
-        } catch (error) {
-            setProblem(problemOf(error));
-        }
-    };
     const copy = async (): Promise<void> => {
         setProblem(null);
         try {
@@ -236,24 +228,11 @@ export function DictationSetPage() {
 
     return (
         <SetPage id="dictation">
+            {on && <MicDenied />}
             {untrusted && (
-                <div>
-                    <Banner
-                        tone="warn"
-                        icon={<KShield size={16} />}
-                        title={t.trustTitle}
-                        text={t.trustText}
-                        actions={
-                            <>
-                                <Button kind="dark" onClick={() => void trust(false)}>
-                                    {t.trustAsk}
-                                </Button>
-                                <Button onClick={() => void trust(true)}>{t.trustOpen}</Button>
-                            </>
-                        }
-                    />
-                    {asked && <p class="k-set-voice-note">{t.trustHint}</p>}
-                </div>
+                <Section title={t.trustTitle}>
+                    <PermissionAsk items={['accessibility']} why={{ accessibility: t.trustText }} onGranted={() => void readDictation()} />
+                </Section>
             )}
             {deaf && <DeafBanner state={view[deaf]} where={deaf} onCloud={deaf === 'cloud' && chosen === 'cloud' ? () => setOpen('cloud') : undefined} />}
             {view.keyProblem && <Note tone="danger">{t.keyProblem(view.keyProblem)}</Note>}
@@ -629,7 +608,7 @@ function DictationKeyWindow({ view, onClose }: { view: DictationView; onClose: (
 
     return (
         <Sheet title={t.keyTitle} icon={<KKeyboard size={20} />} onClose={onClose}>
-            {mac && !view.trusted && <Note tone="warn">{t.keyWarnAccess}</Note>}
+            {mac && !view.trusted && <PermissionAsk items={['accessibility']} why={{ accessibility: t.keyWarnAccess }} onGranted={() => void readDictation()} />}
             {mac && <Note>{t.keyWarnFn}</Note>}
             <WinSection>
                 <RadioRows

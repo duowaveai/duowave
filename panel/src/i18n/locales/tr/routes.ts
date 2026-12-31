@@ -14,6 +14,14 @@ const tr: PartialTranslation<typeof ru> = {
     noteOwnYandex: 'önce bizimki, bilmediğini Hoparlör devralır',
     noteYandex: 'tamamen Hoparlör\'e devredilir',
     noteOff: 'kimse: istek “Henüz desteklenmiyor”a düşer',
+    musicOwn: 'yalnızca Müzik klasörünüz ve müzik uygulamaları',
+    musicOwnYandex: 'önce Müzik klasörünüz, orada olmayanı Hoparlör çalar',
+    musicFolder: 'Müzik klasörü',
+    musicEmpty: 'Şimdilik boş. Şarkılarınızı buraya koyun',
+    musicAlso: {
+        mac: (name: string) => `“${name}” adlı Mac’teki Müzik klasörü de çalınır`,
+        computer: (name: string) => `“${name}” adlı bilgisayardaki Müzik klasörü de çalınır`,
+    },
     waitingGateway: 'Hub bekleniyor…',
     search: 'Arama',
     searchLabel: 'Yeteneklerde ara',
@@ -25,7 +33,7 @@ const tr: PartialTranslation<typeof ru> = {
     relayNote: 'Şu an mod “Hoparlör”: bu, “Hoparlör + kendi yapay zekânız” ve “Kendi yapay zekânız” modlarında geçerli olur. ',
     ownNote: 'Şu an “Kendi yapay zekânız”: “Hoparlör” adımları atlanır, “Hoparlör + kendi yapay zekânız” modunda ise oldukları gibi çalışır. ',
     mayEditNote: 'Kimin yanıt vereceğini seçmek için bir satıra dokunun. Seçim hemen, yeniden başlatma olmadan geçerli olur. ',
-    adminOnlyNote: 'Kimin yanıt vereceğini yalnızca yönetici seçebilir. ',
+    adminOnlyNote: 'Kimin yanıt vereceğini yalnızca evin sahibi seçebilir. ',
     envDefault: '.env içindeki ROUTES, yeni veritabanı için varsayılan olarak kalır.',
     envChanged: ' Şu an Panel\'den yapılan değişiklikler geçerli. ',
     envIsDefault: ' Şu an varsayılan ayar geçerli. ',
@@ -37,7 +45,7 @@ const tr: PartialTranslation<typeof ru> = {
     applying: 'Uygulanıyor…',
     apply: 'Uygula',
     cancel: 'İptal',
-    adminOnly: 'Kimin yanıt vereceğini yalnızca yönetici seçebilir.',
+    adminOnly: 'Kimin yanıt vereceğini yalnızca evin sahibi seçebilir.',
 };
 
 export default tr;

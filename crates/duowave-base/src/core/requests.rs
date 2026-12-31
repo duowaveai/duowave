@@ -91,6 +91,18 @@ pub struct RequestStep {
     /// «Поставить на стол?»: the panel offers that app's card). In the steps' JSON, so the journal keeps it as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
+    /// The device of the home that did it, by its id among the home's devices (`turbo:<entry>`), or `hub`: the scheme of
+    /// the home shows the way of a phrase by it (docs/plans/home-scheme.md). None: a cloud, Yandex, or nobody told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+}
+
+/// Who gives a step's work now, as the home's list knows it: a device of the home, or a cloud.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Doer {
+    pub by: Place,
+    /// `turbo:<entry>`, or `hub`; none for a cloud.
+    pub device: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -266,6 +278,10 @@ pub trait RequestHooks: Send + Sync {
     fn changed(&self, handle: &RequestHandle);
     /// The request ended: once.
     fn ended(&self, handle: &RequestHandle);
+    /// Who gives the work of a step that is done at home, `what` its model. None: not known.
+    fn doer(&self, _phase: RequestPhase, _what: Option<&str>) -> Option<Doer> {
+        None
+    }
 }
 
 /// Whoever answers a request claims it by a token of its own (`new_owner`).
@@ -350,13 +366,24 @@ impl RequestHandle {
         self.step_of(phase, by, what, Some(app));
     }
 
+    /// Who does a step at home. The sessions call `own` whatever is not Yandex's: which device of the home hears or speaks
+    /// now, or that a cloud does it, the hub knows (`RequestHooks::doer`).
+    fn done_by(&self, phase: RequestPhase, by: Option<Place>, what: Option<&str>) -> (Option<Place>, Option<String>) {
+        match self.hooks.doer(phase, what).filter(|_| by == Some(Place::Own)) {
+            Some(doer) => (Some(doer.by), doer.device),
+            None => (by, None),
+        }
+    }
+
     fn step_of(&self, phase: RequestPhase, by: Option<Place>, what: Option<&str>, app: Option<&str>) {
+        let (by, device) = self.done_by(phase, by, what);
         self.change(|state, elapsed| {
             let open = state.view.steps.last_mut().filter(|step| step.ms.is_none());
             match open {
                 Some(open) if open.phase == phase => {
                     if by.is_some() {
                         open.by = by;
+                        open.device = device;
                     }
                     if let Some(what) = what.filter(|w| !w.is_empty()) {
                         open.what = Some(what.to_string());
@@ -374,6 +401,7 @@ impl RequestHandle {
                         by,
                         what: what.filter(|w| !w.is_empty()).map(str::to_string),
                         app: app.map(str::to_string),
+                        device,
                     });
                 }
             }
@@ -394,6 +422,7 @@ impl RequestHandle {
     /// The phrase was recognized before the request began (the panel's microphone, src/talk): the ear's step, done,
     /// with the time it took there.
     pub fn heard_before(&self, by: Place, what: Option<&str>, ms: u64) {
+        let (by, device) = self.done_by(RequestPhase::Recognize, Some(by), what);
         self.change(|state, _| {
             // An ear that writes its own steps (the computer's voice channel) heard it in this request already.
             if state.view.steps.iter().any(|step| step.phase == RequestPhase::Recognize) {
@@ -403,9 +432,10 @@ impl RequestHandle {
                 phase: RequestPhase::Recognize,
                 at: 0,
                 ms: Some(ms),
-                by: Some(by),
+                by,
                 what: what.filter(|what| !what.is_empty()).map(|what| what.chars().take(200).collect()),
                 app: None,
+                device,
             };
             state.view.steps.insert(0, step);
             true
@@ -616,8 +646,8 @@ impl RequestHandle {
 
 /// A finished step at `elapsed`, before the step still open.
 pub fn note_step(view: &mut RequestView, phase: RequestPhase, by: Option<Place>, what: &str, elapsed: u64) {
-    let step =
-        RequestStep { phase, at: elapsed, ms: Some(0), by, what: Some(what.chars().take(200).collect()), app: None };
+    let what = Some(what.chars().take(200).collect());
+    let step = RequestStep { phase, at: elapsed, ms: Some(0), by, what, app: None, device: None };
     let open = view.steps.last().is_some_and(|step| step.ms.is_none());
     let at = if open { view.steps.len() - 1 } else { view.steps.len() };
     view.steps.insert(at, step);
@@ -638,9 +668,13 @@ mod tests {
     struct Hooks {
         changes: Mutex<Vec<RequestView>>,
         ended: AtomicUsize,
+        doers: Mutex<Vec<(RequestPhase, Doer)>>,
     }
 
     impl RequestHooks for Hooks {
+        fn doer(&self, phase: RequestPhase, _what: Option<&str>) -> Option<Doer> {
+            self.doers.lock().unwrap().iter().find(|(known, _)| *known == phase).map(|(_, doer)| doer.clone())
+        }
         fn changed(&self, handle: &RequestHandle) {
             self.changes.lock().unwrap().push(handle.snapshot());
         }
@@ -696,7 +730,7 @@ mod tests {
     }
 
     fn step(phase: RequestPhase, at: u64, ms: Option<u64>, by: Option<Place>, what: Option<&str>) -> RequestStep {
-        RequestStep { phase, at, ms, by, what: what.map(str::to_string), app: None }
+        RequestStep { phase, at, ms, by, what: what.map(str::to_string), app: None, device: None }
     }
 
     #[test]
@@ -735,6 +769,40 @@ mod tests {
             ]
         );
         assert_eq!(t.hooks.ended.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_step_at_home_says_which_device_of_the_home_did_it() {
+        let t = trip(None);
+        let mac = Doer { by: Place::Own, device: Some("turbo:mac".into()) };
+        let cloud = Doer { by: Place::Cloud, device: None };
+        *t.hooks.doers.lock().unwrap() =
+            vec![(RequestPhase::Listen, mac.clone()), (RequestPhase::Think, mac), (RequestPhase::Speak, cloud)];
+        t.handle.step(RequestPhase::Listen, Some(Place::Own), Some("gigaam-v3"));
+        t.handle.step(RequestPhase::Think, Some(Place::Yandex), Some("Алиса"));
+        t.handle.step(RequestPhase::Tool, Some(Place::Own), Some("weather"));
+        t.handle.step(RequestPhase::Think, Some(Place::Own), Some("qwen3:14b"));
+        // What the sessions call «own» is a cloud's here: whatever is not Yandex's was «own» to them.
+        t.handle.step(RequestPhase::Speak, Some(Place::Own), Some("nova"));
+        let said: Vec<_> =
+            t.handle.snapshot().steps.into_iter().map(|step| (step.phase, step.by.unwrap(), step.device)).collect();
+        let mac = || Some("turbo:mac".to_string());
+        assert_eq!(
+            said,
+            [
+                (RequestPhase::Listen, Place::Own, mac()),
+                (RequestPhase::Think, Place::Yandex, None),
+                (RequestPhase::Tool, Place::Own, None),
+                (RequestPhase::Think, Place::Own, mac()),
+                (RequestPhase::Speak, Place::Cloud, None),
+            ]
+        );
+        // Nobody to ask: no device is named, as in an older journal.
+        let t = trip(None);
+        t.handle.step(RequestPhase::Speak, Some(Place::Own), Some("baya"));
+        let own = serde_json::to_value(&t.handle.snapshot().steps[0]).unwrap();
+        assert!(own.get("device").is_none(), "{own}");
+        assert_eq!(serde_json::from_value::<RequestStep>(own).unwrap().device, None);
     }
 
     #[test]
@@ -812,7 +880,13 @@ mod tests {
     #[test]
     fn the_answers_deal_gives_the_seat_and_the_dollars() {
         let t = trip(None);
-        let usage = crate::core::llm::LlmUsage { input: 20, output: 40, cache_read: Some(160), cache_write: None };
+        let usage = crate::core::llm::LlmUsage {
+            input: 20,
+            output: 40,
+            cache_read: Some(160),
+            cache_write: None,
+            charged: None,
+        };
         t.handle.spent("claude-haiku-5-5", &usage);
         t.handle.spent("claude-haiku-5-5", &usage);
         t.handle.dealt("fast", "claude-haiku-5-5", "key", Some(700));
@@ -853,7 +927,8 @@ mod tests {
     #[test]
     fn the_newest_rounds_model_names_the_request() {
         let t = trip(None);
-        let usage = crate::core::llm::LlmUsage { input: 10, output: 2, cache_read: None, cache_write: None };
+        let usage =
+            crate::core::llm::LlmUsage { input: 10, output: 2, cache_read: None, cache_write: None, charged: None };
         t.handle.spent("fast-model", &usage);
         t.handle.spent("smart-model", &usage);
         let tokens = t.handle.snapshot().tokens.unwrap();

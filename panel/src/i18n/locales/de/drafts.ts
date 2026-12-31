@@ -64,7 +64,7 @@ const de: PartialTranslation<typeof ru> = {
     // widget-agent
     askedSpeakerHint: 'oder „Sagen“ im Dock oder zum Lautsprecher: „Mach ein Widget…“',
     askedVoiceHint: 'oder „Sagen“ im Dock: „Mach ein Widget…“',
-    adminOnly: 'Ein neues Widget zeichnet der Werkstatt-Agent – das kann eine Administratorin oder ein Administrator anfordern.',
+    adminOnly: 'Ein neues Widget zeichnet der Werkstatt-Agent. Der Besitzer kann es anfordern.',
     askTitle: 'Sagen oder schreiben Sie, was angezeigt werden soll',
     askPlaceholder: 'Meine Aufgaben für heute aus Todoist – mit der Möglichkeit, sie abzuhaken',
     askLabel: 'Was auf dem Widget angezeigt werden soll',

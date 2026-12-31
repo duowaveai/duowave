@@ -5,7 +5,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
 
 const vi: PartialTranslation<typeof ru> = {
-    rightsAdminOnly: 'liên kết của ứng dụng do quản trị viên cho phép',
+    rightsAdminOnly: 'liên kết của ứng dụng do chủ nhà cho phép',
     cannotAsk: 'Bảng điều khiển không thể hỏi',
     badSender: 'from: person hoặc app/<id>',
     cannotShare: 'Bảng điều khiển không thể hiện “Chia sẻ”',
@@ -18,7 +18,7 @@ const vi: PartialTranslation<typeof ru> = {
     draftNoShare: 'bản nháp không gửi được',
     draftNoFolder: 'bản nháp chưa có thư mục riêng',
     draftSettings: 'cài đặt của bản nháp được đổi trong xưởng',
-    settingsAdminOnly: 'cài đặt của ứng dụng do quản trị viên đổi',
+    settingsAdminOnly: 'cài đặt của ứng dụng do chủ nhà đổi',
     title: 'Chia sẻ',
     textOnly: 'văn bản',
     fileNotReady: (why: string) => `Tệp chưa sẵn sàng: ${why}`,

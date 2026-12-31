@@ -24,6 +24,7 @@ const words: PartialTranslation<typeof ru> = {
         sand: 'ریتلا',
         copper: 'تانبائی',
         white: 'سفید',
+        grey: 'سرمئی',
     },
     colorLabel: {
         azure: 'نیلا',
@@ -39,6 +40,7 @@ const words: PartialTranslation<typeof ru> = {
         sand: 'ریتلا',
         copper: 'تانبائی',
         white: 'سفید',
+        grey: 'سرمئی',
     },
     modelTitle: {
         lite2: 'اسٹیشن لائٹ 2',

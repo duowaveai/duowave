@@ -31,10 +31,10 @@ const bn: PartialTranslation<typeof ru> = {
     speechLabel: 'বাড়ির কথার ভাষা',
     speechAbout:
         'কোনো কথার ভাষা স্পষ্ট না হলে DuoWave এই ভাষায় উত্তর দেয়। অ্যাপ, শিডিউল ও নোটিফিকেশনও এই ভাষায় বলে। তালিকার অন্য ভাষার কথা বুঝে সেই ভাষাতেই উত্তর দেওয়া হয়।',
-    speechOnlyAdmin: (name: string) => `বাড়ির কথার ভাষা: ${name}. অ্যাডমিনই এটি বদলাতে পারেন।`,
+    speechOnlyAdmin: (name: string) => `বাড়ির কথার ভাষা: ${name}। মালিকই এটি বদলাতে পারেন।`,
     speechUnset: 'বাছাই করা হয়নি',
+    roleAdmin: 'মালিক',
 
-    roleAdmin: 'অ্যাডমিন',
     roleMember: 'পরিবারের সদস্য',
     roleGuest: 'অতিথি',
     people: 'মানুষ',
@@ -164,12 +164,14 @@ const bn: PartialTranslation<typeof ru> = {
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'বাড়ির নেটওয়ার্ক',
     homeNetworksAbout:
-        'এই নেটওয়ার্কগুলোর ডিভাইস হাব বাড়ির হিসেবে গণ্য করে: তারা প্যানেল খুলতে ও বাড়িতে যোগ হতে পারে। প্রাইভেট নেটওয়ার্ক ফোন ও Mac-কে এমন ঠিকানা দেয় যাতে বাড়ির বাইরেও হাব দেখা যায়। যেকোনো একটি চলবে: Tailscale, NetBird, ZeroTier, WireGuard বা রাউটারে VPN।',
+        'এই নেটওয়ার্কগুলোর ডিভাইস হাব বাড়ির হিসেবে গণ্য করে: তারা প্যানেল খুলতে ও বাড়িতে যোগ হতে পারে। প্রাইভেট নেটওয়ার্ক ফোন ও কম্পিউটারকে এমন ঠিকানা দেয় যাতে বাড়ির বাইরেও হাব দেখা যায়। যেকোনো একটি চলবে: Tailscale, NetBird, ZeroTier, WireGuard বা রাউটারে VPN।',
     homeNetworksBase: 'সার্ভারের সেটিংস থেকে',
     homeNetworksPrivate: 'বাড়ির নেটওয়ার্ক ও এই কম্পিউটার',
+    homeNetworksPrivate__mac: 'বাড়ির নেটওয়ার্ক ও এই Mac',
     homeNetworksRemove: 'সরান',
     homeNetworksAdd: 'যোগ করুন',
     homeNetworksOffer: (name: string) => `এই কম্পিউটারে ${name}`,
+    homeNetworksOffer__mac: (name: string) => `এই Mac-এ ${name}`,
     homeNetworksOfferWarn: 'যোগ করা নেটওয়ার্কের সব ডিভাইস প্যানেল খুলতে পারবে। শুধু নিজের প্রাইভেট নেটওয়ার্ক যোগ করুন।',
     homeNetworksTyped: 'অন্য নেটওয়ার্ক',
     homeNetworksTypedNote: 'যেমন 100.64.0.0/10 বা 10.8.0.0/24।',

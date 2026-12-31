@@ -43,6 +43,7 @@ const id: PartialTranslation<typeof ru> = {
     byAddressOpen: 'Hub di server atau di jaringan lain',
     byAddressLabel: 'Alamat hub',
     byAddressNote: 'Misalnya 100.101.102.103 atau nama di jaringan pribadi. Port tidak perlu ditulis kecuali sudah diubah. Komputer ini dan hub harus berada di satu jaringan: jaringan rumah atau jaringan pribadi.',
+    byAddressNote__mac: 'Misalnya 100.101.102.103 atau nama di jaringan pribadi. Port tidak perlu ditulis kecuali sudah diubah. Mac ini dan hub harus berada di satu jaringan: jaringan rumah atau jaringan pribadi.',
     byAddressWrong: 'Itu bukan alamat. Contoh: 100.101.102.103:7780',
     byAddressGo: 'Sambungkan',
     whereComputer: 'hub: komputer ini',
@@ -91,6 +92,7 @@ const id: PartialTranslation<typeof ru> = {
 
     helperTitle: (name: string) => `Rumahnya sudah ada: hub-nya adalah speaker “${name}”`,
     helperAbout: 'Komputer ini menjadi Turbo: komputer membantu hub selama menyala. Komputer ini tidak punya rumah sendiri. Karakter, ingatan, dan orangnya tetap di hub.',
+    helperAbout__mac: 'Mac ini menjadi Turbo: Mac membantu hub selama menyala. Mac ini tidak punya rumah sendiri. Karakter, ingatan, dan orangnya tetap di hub.',
     helperVoice: 'Mengucapkan jawaban',
     helperVoiceSub: 'jawaban terdengar dengan suara karakter',
     helperEar: 'Mengenali ucapan',
@@ -98,6 +100,7 @@ const id: PartialTranslation<typeof ru> = {
     helperHeavy: 'Mengambil tugas berat',
     helperHeavySub: 'model di komputer, widget dan permainan sesuai permintaan',
     helperStays: 'Ingatan, karakter, aplikasi, dan pengaturan tetap di hub, dipakai bersama seluruh rumah. Jika komputer ini tidur, hub tetap bekerja.',
+    helperStays__mac: 'Ingatan, karakter, aplikasi, dan pengaturan tetap di hub, dipakai bersama seluruh rumah. Jika Mac ini tidur, hub tetap bekerja.',
     helperPassword: (name: string) => `Kata sandi panel hub “${name}”`,
     helperPasswordHint: 'yang Anda atur di hub',
     helperLinkNote: 'Komputer dan hub berkomunikasi hanya di dalam jaringan Anda. Untuk memutuskan, buka “Pengaturan” → “Perangkat”.',
@@ -131,8 +134,11 @@ const id: PartialTranslation<typeof ru> = {
     helperByCode: 'Dengan kode',
     // “What this computer gives” (onb/turbo.tsx)
     turboTitle: (name: string) => `Yang diberikan komputer ini ke rumah “${name}”`,
+    turboTitle__mac: (name: string) => `Yang diberikan Mac ini ke rumah “${name}”`,
     turboAbout:
         'Selama komputer menyala, komputer mengenali ucapan untuk speaker, berbicara dengan suara karakter, dan menjalankan model. Matikan yang tidak Anda butuhkan. Speaker akan memakai awan atau suaranya sendiri.',
+    turboAbout__mac:
+        'Selama Mac menyala, Mac mengenali ucapan untuk speaker, berbicara dengan suara karakter, dan menjalankan model. Matikan yang tidak Anda butuhkan. Speaker akan memakai awan atau suaranya sendiri.',
     turboLink: (name: string) => `Hubungkan dengan speaker “${name}”`,
     turboLinkUp: 'Speaker bisa melihat komputer, bantuan berfungsi.',
     turboLinkDown: 'Speaker tidak bisa melihat komputer. Izinkan DuoWave di firewall dan pastikan keduanya berada di jaringan yang sama.',
@@ -195,7 +201,6 @@ const id: PartialTranslation<typeof ru> = {
     moveAlready: 'Sudah selesai: DuoWave berjalan sesuai pilihan Anda.',
     moveNoStation: 'Sambungkan speaker dulu: kembali satu langkah.',
     moveRoom: 'Jika speaker kekurangan ruang, DuoWave tetap di komputer dan speaker tersambung ke komputer. Itu juga berfungsi.',
-    moveLater: 'Anda bisa melakukannya nanti di “Pengaturan” → “Rumah” → “Hub”.',
 
     characterTitle: 'Siapa yang akan berbicara dengan Anda?',
     characterAbout: 'Karakter adalah gaya dan suara. Modelnya tetap sama. Ubah kapan saja: “Karakter” di dock.',

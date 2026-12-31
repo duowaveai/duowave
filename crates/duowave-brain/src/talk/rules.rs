@@ -393,12 +393,13 @@ impl TalkRules {
         }
         let answer = super::ready::answer_of(pack, &words)?;
         // «Подожди» answers only a work's «подождать или остановить?», «добавь» only its «бюджет кончился: добавить ещё
-        // или остановить?», «стоп» — either: to another question they are not its.
+        // или остановить?» and the account's «докупить токены…?», «стоп» — any of them: to another question they are not
+        // its.
         use super::{asked::Kind, ready::Answer};
         let its = match answer {
-            Answer::Wait => matches!(question.kind, Kind::Wait | Kind::Signin),
-            Answer::Stop => matches!(question.kind, Kind::Wait | Kind::Budget | Kind::Signin),
-            Answer::Raise => question.kind == Kind::Budget,
+            Answer::Wait => matches!(question.kind, Kind::Wait | Kind::Signin | Kind::Account),
+            Answer::Stop => matches!(question.kind, Kind::Wait | Kind::Budget | Kind::Signin | Kind::Account),
+            Answer::Raise => matches!(question.kind, Kind::Budget | Kind::Account),
             _ => true,
         };
         if !its {

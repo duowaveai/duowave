@@ -44,7 +44,7 @@ const fr: PartialTranslation<typeof ru> = {
     localSearching: 'Recherche d’Ollama et LM Studio…',
     localNone: 'Ni Ollama ni LM Studio trouvés',
     checking: (title: string) => `Vérification de ${title}…`,
-    adminOnly: 'C’est l’administrateur du tableau de bord qui connecte l’IA.',
+    adminOnly: 'C’est le propriétaire qui connecte l’IA.',
 
     switchTitle: 'Laissez votre IA répondre',
     cmpHow: '« Comment ça va ? »',

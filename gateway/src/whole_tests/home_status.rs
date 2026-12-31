@@ -19,6 +19,8 @@ fn good() -> Facts {
         turbos: vec![TurboFact { name: "Ноутбук".into(), up: true, ..TurboFact::default() }],
         own_voice: true,
         voice_failed: None,
+        voice_closed: None,
+        tasks_held: None,
         mode: PanelMode::Gateway,
         wifi: None,
         computer_only: false,

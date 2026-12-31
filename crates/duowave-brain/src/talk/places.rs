@@ -113,6 +113,7 @@ fn contribution(tool: LlmTool, run: ToolRun) -> ToolContribution {
         permission: use_of(CapabilityName::Chat),
         run,
         read_only: false,
+        plays: false,
         outside: false,
         spoken: false,
         kept: None,

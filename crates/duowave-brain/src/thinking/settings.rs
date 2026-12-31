@@ -140,7 +140,7 @@ pub enum HistoryView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Fast {
-    /// The fast route's steps, in order: `answer`, `quick`, `door`, `works`, `assistant`, `reader`.
+    /// The fast route's steps, in order: `answer`, `quick`, `door`, `works`, `player`, `assistant`, `reader`.
     pub steps: Vec<String>,
     /// The kinds of device a step runs for; a step not named runs for every kind (D6: `quick` for stations).
     pub devices: BTreeMap<String, Vec<String>>,
@@ -149,8 +149,11 @@ pub struct Fast {
 impl Default for Fast {
     fn default() -> Fast {
         Fast {
-            steps: ["answer", "quick", "works", "assistant", "reader"].map(String::from).to_vec(),
-            devices: BTreeMap::from([("quick".to_string(), vec!["station".to_string()])]),
+            steps: ["answer", "quick", "works", "player", "assistant", "reader"].map(String::from).to_vec(),
+            devices: BTreeMap::from([
+                ("quick".to_string(), vec!["station".to_string()]),
+                ("player".to_string(), vec!["computer".to_string(), "phone".to_string()]),
+            ]),
         }
     }
 }

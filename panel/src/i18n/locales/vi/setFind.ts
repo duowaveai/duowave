@@ -16,6 +16,7 @@ const words: PartialTranslation<typeof ru> = {
     hearing: 'nhận dạng micrô nghe mô hình whisper',
     key: 'phím tắt nút bàn phím option',
     sounds: 'âm lượng chuông tín hiệu',
+    liveTalk: 'cuộc gọi mô hình openai gemini giọng nói đám mây trực tiếp',
     whoDoes: 'nhạc báo thức đèn hẹn giờ tuyến',
     agentMay: 'trang web tệp lệnh quyền',
     people: 'người dùng khách gia đình vai trò',
@@ -30,8 +31,9 @@ const words: PartialTranslation<typeof ru> = {
     background: 'màu hình nền',
     language: 'tiếng việt tiếng anh dịch',
     login: 'tự khởi động khởi động cùng máy',
-    updates: 'phiên bản mới cập nhật',
+    updates: 'phiên bản mới cập nhật nâng cấp kiểm tra',
     themes: 'chủ đề giao diện kính màu tối sáng',
+    lightDark: 'sáng tối ban đêm giao diện chế độ tối',
 };
 
 export default words;

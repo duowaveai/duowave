@@ -9,6 +9,7 @@ const words: PartialTranslation<typeof ru> = {
     more: 'Weitere Charaktere im Katalog: mit einem Tipp installieren, genauso entfernen.',
     noteStation: 'Der gewählte Charakter antwortet auf das, was Sie dem Lautsprecher sagen. Musik und Wecker bleiben beim Lautsprecher.',
     noteComputer: 'Der Charakter spricht über den Computer: über dessen Lautsprecher oder Ihre Kopfhörer.',
+    noteComputer__mac: 'Der Charakter spricht über den Mac: über dessen Lautsprecher oder Ihre Kopfhörer.',
     listen: 'Anhören',
     playing: 'Läuft…',
     listenTo: (name: string) => `Anhören: ${name}`,
@@ -26,6 +27,7 @@ const words: PartialTranslation<typeof ru> = {
     stationMissed: (problem: string) => `Die Stimme ist gewählt, aber der Lautsprecher hat seinen Charakter behalten: ${problem}`,
 
     stationNotCentre: 'Der Lautsprecher ist verbunden, aber DuoWave ist noch nicht umgezogen — vorerst ist dieser Computer der Hub. Was Sie hier wählen, zieht mit um.',
+    stationNotCentre__mac: 'Der Lautsprecher ist verbunden, aber DuoWave ist noch nicht umgezogen — vorerst ist dieser Mac der Hub. Was Sie hier wählen, zieht mit um.',
     moveNow: 'Jetzt umziehen',
     moveNoStation: 'Der Lautsprecher ist nicht online — verbinden Sie ihn im Schritt „Lautsprecher“. Bis dahin ist dieser Computer der Hub; was Sie wählen, zieht mit um.',
     moveLost: 'Der Umzug wurde abgebrochen und nicht fortgesetzt — drücken Sie „Jetzt umziehen“ im Schritt „Charakter“.',

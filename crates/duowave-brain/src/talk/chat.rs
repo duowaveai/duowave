@@ -360,6 +360,7 @@ pub fn view_card(view: &crate::dialog::dialog_service::ToolView) -> Value {
 /// The channel of a phrase: where it was said.
 pub fn channel_of(origin: &Origin) -> &'static str {
     match origin.device.as_str() {
+        COMPUTER if origin.phone => PHONE,
         COMPUTER => "computer",
         "telegram" => "telegram",
         // A phone's talk (docs/plans/phone-ear.md, stage 2): signed «Телефон», as a phrase typed on a phone.
@@ -1857,8 +1858,10 @@ impl Chat {
         let Some(thread) = self.thread_of(&work.origin) else { return };
         let place = Where::of(&work, &thread);
         let of_marks = || self.talk.marks_line(&work).filter(|_| work.state == WorkState::Done);
+        // Its question stands right above, in a line of its own: the line of its end does not ask it again.
+        let asked = || change != "asks" && work.ended_asking() && self.unanswered_line(id, &thread.id).is_some();
         let text = match self.words_kept() {
-            true => of_marks().unwrap_or_else(|| line_of(&work, change)),
+            true => of_marks().unwrap_or_else(|| line_of(&work, change, asked())),
             false => String::new(),
         };
         // A question with a sheet before the action (docs/plans/landing-chat-tasks.md §6): the work's row says «Ждёт
@@ -2516,8 +2519,9 @@ fn cut_off(view: &RequestView) -> bool {
 
 /// The words of a work's change: its question, or its end. A finished work says its summary: the line of its end is
 /// made to be said aloud («…: готово. {summary} Подробности в чате. Рассказать подробнее?»), and in the chat its card
-/// is right under it (hand check 46).
-fn line_of(work: &Work, change: &str) -> String {
+/// is right under it (hand check 46). `asked`: its question stands in a line of its own right above, and is not said
+/// again.
+fn line_of(work: &Work, change: &str, asked: bool) -> String {
     if change == "asks" {
         if let Some(question) = &work.question {
             return cut(&question.text);
@@ -2529,21 +2533,26 @@ fn line_of(work: &Work, change: &str) -> String {
     // summary is made to be said aloud — the first sentences — and the rest was only behind «Открыть работу» (the
     // re-check of 11.12, N41: the person read «Карточка уже не показывается…» and not the answer under it). A card
     // stands under the line with the content, so the line stays its summary. A connection's window is not one: it shows
-    // what its server drew, not what the agent answered (docs/plans/chat-flow.md, section 3).
+    // what its server drew, not what the agent answered (docs/plans/chat-flow.md, section 3). The same of a run that
+    // ended asking: with the person's answer it goes on and ends once more, and these words stay in the line it said
+    // them in.
     let told = work.card.as_ref().is_some_and(|card| card.view.is_none());
     let whole = work.result.as_ref().and_then(|result| result.data.as_deref()).map(str::trim);
-    if let Some(whole) = whole.filter(|whole| {
-        change != "asks" && work.state == WorkState::Done && work.system.is_some() && !told && !whole.is_empty()
-    }) {
+    let over = work.state == WorkState::Done || work.ended_asking();
+    if let Some(whole) =
+        whole.filter(|whole| change != "asks" && over && work.system.is_some() && !told && !whole.is_empty())
+    {
         return cut(whole);
     }
     let summary = work.result.as_ref().and_then(|result| result.summary.as_deref()).map(str::trim);
+    let summary = summary.filter(|summary| !summary.is_empty());
     match &work.result {
-        _ if work.state == WorkState::Done && summary.is_some_and(|summary| !summary.is_empty()) => {
-            cut(summary.unwrap_or_default())
-        }
-        _ if work.state == WorkState::Done => titled(crate::tr!(works::done_title, title = "{title}")),
-        Some(result) if !result.line.trim().is_empty() => cut(&result.line),
+        _ if asked => cut(summary.unwrap_or(&crate::tr!(works::waiting_for_you))),
+        _ if work.state == WorkState::Done => match summary {
+            Some(summary) => cut(summary),
+            None => titled(crate::tr!(works::done_title, title = "{title}")),
+        },
+        Some(result) if !result.line.trim().is_empty() && !work.let_go() => cut(&result.line),
         _ => match work.state {
             WorkState::Failed | WorkState::Interrupted => titled(crate::tr!(works::did_not_work, title = "{title}")),
             WorkState::Stopped => titled(crate::tr!(works::stopped_title, title = "{title}")),
@@ -2704,6 +2713,7 @@ mod tests {
 
     fn thinking_step(by: Place, what: &str, app: Option<&str>) -> crate::core::requests::RequestStep {
         crate::core::requests::RequestStep {
+            device: None,
             phase: RequestPhase::Think,
             at: 10,
             ms: Some(900),
@@ -3480,9 +3490,7 @@ mod tests {
             work.state = WorkState::Ready;
             work.result = Some(crate::talk::works::WorkResult {
                 line: "Нашлось три квартиры.".into(),
-                end: None,
-                summary: None,
-                data: None,
+                ..Default::default()
             });
         });
         chat.on_work(&work.id, "note");
@@ -3523,9 +3531,9 @@ mod tests {
                 work.card = card.clone();
                 work.result = Some(crate::talk::works::WorkResult {
                     line: "Расскажи больше о втором: готово. Карточка уже не показывается, расскажу текстом.".into(),
-                    end: None,
                     summary: Some("Карточка уже не показывается, расскажу текстом.".into()),
                     data: Some(whole.into()),
+                    ..Default::default()
                 });
             });
             chat.on_work(&work.id, "done");
@@ -3538,6 +3546,129 @@ mod tests {
         let lines = chat.lines(std::slice::from_ref(&project.id), None, 50).unwrap();
         let texts: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
         assert_eq!(texts, [whole, "Карточка уже не показывается, расскажу текстом.", whole]);
+    }
+
+    /// The phones' check of 30.12: an agent left its turn while the home's question waited, and the line of its end asked
+    /// that question once more under it; nothing hid it there after the answer. The line has the agent's own words. What
+    /// the agent asks itself, in its last words, is asked nowhere else: they are said whole.
+    #[test]
+    fn a_run_that_ended_asking_asks_once() {
+        use crate::talk::works::{Question, WorkResult};
+        let chat = chat();
+        let anna = person("u-1");
+        let project = chat.create_project(&anna, "Рецепты").unwrap();
+        let begun = || {
+            let work = chat.talk.works().create(NewWork {
+                kind: crate::talk::works::SYSTEM,
+                face: None,
+                executor: "system".into(),
+                target: None,
+                title: "Рецепт борща".into(),
+                brief: "добавь рецепт борща".into(),
+                origin: Origin::computer(Activator::Text).of(&anna).in_thread(Some(project.id.clone())),
+                again: true,
+            });
+            let given = |work: &mut Work| (work.system, work.state) = (Some("agent-1".into()), WorkState::Working);
+            chat.talk.works().update(&work.id, given).unwrap()
+        };
+        let asks = |work: &Work, ask: &str| {
+            let question = Question::new(ask.into(), u64::MAX, crate::talk::asked::Kind::Question);
+            chat.talk.works().update(&work.id, |work| work.question = Some(question)).unwrap();
+        };
+        let ends = |work: &Work, state: WorkState, line: &str, whole: Option<&str>| {
+            let result = WorkResult { line: line.into(), data: whole.map(str::to_string), ..WorkResult::default() };
+            chat.talk.works().update(&work.id, |work| (work.state, work.result) = (state, Some(result))).unwrap();
+            chat.on_work(&work.id, "ready");
+        };
+        let said = |work: &Work| -> Vec<String> {
+            threads::work_lines(&chat.db, &work.id).unwrap().into_iter().map(|line| line.text).collect()
+        };
+
+        // The home asks on the agent's call, and the agent leaves its turn.
+        let ask = "Папку «recipes» я нашла сама. Работать в ней?";
+        let work = begun();
+        asks(&work, ask);
+        chat.on_work(&work.id, "asks");
+        ends(&work, WorkState::Ready, &format!("Жду вашего ответа. {ask}"), Some("Жду вашего ответа."));
+        assert_eq!(said(&work), [ask, "Жду вашего ответа."]);
+        // Answered, the run goes on and ends once more. The line before keeps what it said.
+        chat.db.course().write(
+            crate::course::Event::new(
+                crate::course::NONE,
+                crate::course::kinds::WORK_ANSWER,
+                crate::course::HOUSEHOLD,
+                crate::course::How::Said,
+            )
+            .work(work.id.clone()),
+        );
+        chat.talk.works().update(&work.id, |work| work.question = None).unwrap();
+        ends(&work, WorkState::Done, "Рецепт борща: готово.", Some("Рецепт лежит в папке."));
+        assert_eq!(said(&work), [ask, "Жду вашего ответа.", "Рецепт лежит в папке."]);
+
+        // An agent that left without a word: the line says how its task stands.
+        let silent = begun();
+        asks(&silent, ask);
+        chat.on_work(&silent.id, "asks");
+        ends(&silent, WorkState::Ready, ask, None);
+        assert_eq!(said(&silent), [ask, "Ждёт вас"]);
+
+        // Its own question, in its last words.
+        let own = begun();
+        asks(&own, "В какую папку положить?");
+        let whole = "Нашла две папки: «Кухня» и «Рецепты».\n\nВ какую папку положить?";
+        ends(&own, WorkState::Ready, "Нашла две папки. В какую папку положить?", Some(whole));
+        assert_eq!(said(&own), [whole]);
+    }
+
+    /// The phones' check of 30.12: a task stopped while its question waited said the agent's words once more, now as the
+    /// reason of the stop. They were said at its end; the stop says what is stopped. A stop that has a reason of its own
+    /// (the agent's computer is another one) says it, and a held work forgets what its doer said as it was held.
+    #[test]
+    fn a_stop_does_not_say_what_was_said_before_it() {
+        use crate::talk::works::{Question, WorkResult};
+        let chat = chat();
+        let anna = person("u-1");
+        let project = chat.create_project(&anna, "Рецепты").unwrap();
+        let begun = |state: WorkState, result: WorkResult| {
+            let work = chat.talk.works().create(NewWork {
+                kind: crate::talk::works::SYSTEM,
+                face: None,
+                executor: "system".into(),
+                target: None,
+                title: "Рецепт борща".into(),
+                brief: "добавь рецепт борща".into(),
+                origin: Origin::computer(Activator::Text).of(&anna).in_thread(Some(project.id.clone())),
+                again: true,
+            });
+            let stands = |work: &mut Work| {
+                (work.system, work.state, work.result) = (Some("agent-1".into()), state, Some(result));
+            };
+            chat.talk.works().update(&work.id, stands).unwrap()
+        };
+        let line = |line: &str| WorkResult { line: line.into(), ..WorkResult::default() };
+        let stopped = |work: &Work| {
+            chat.on_work(&work.id, "stopped");
+            let now = chat.talk.works().get(&work.id).unwrap();
+            assert_eq!(now.state, WorkState::Stopped);
+            (threads::work_lines(&chat.db, &work.id).unwrap().pop().unwrap().text, chat.talk.came_to(&now))
+        };
+        let said = "Остановлено: Рецепт борща.".to_string();
+
+        let waits = begun(WorkState::Ready, line("Жду вашего ответа. Работать в ней?"));
+        let question = Question::new("Работать в ней?".into(), u64::MAX, crate::talk::asked::Kind::Question);
+        let waits = chat.talk.works().update(&waits.id, |work| work.question = Some(question)).unwrap();
+        chat.talk.let_question_go(&waits, "person-u-1");
+        assert_eq!(stopped(&waits), (said.clone(), None));
+        let kept = chat.talk.works().get(&waits.id).unwrap();
+        assert_eq!(kept.result.map(|result| result.line).as_deref(), Some("Жду вашего ответа. Работать в ней?"));
+
+        let held = begun(WorkState::Paused, line("Мышь у вас, жду."));
+        chat.talk.end_held(&held, "person-u-1");
+        assert_eq!(stopped(&held), (said, None));
+
+        let why = "Машину агента сменили во время задачи.";
+        let cut = begun(WorkState::Stopped, line(why));
+        assert_eq!(stopped(&cut), (why.to_string(), Some(why.to_string())));
     }
 
     /// Hand check 05.12: an agent's own timer's work showed its card in the chat though the agent was to speak only
@@ -3607,6 +3738,7 @@ mod tests {
         let chat = chat();
         assert!(chat.words_kept());
         assert_eq!(channel_of(&Origin::computer(Activator::Text)), "computer");
+        assert_eq!(channel_of(&Origin::computer(Activator::Text).on_phone(true)), "phone", "typed on a phone");
         assert_eq!(channel_of(&Origin::station("kitchen", true)), "speaker");
         assert_eq!(channel_of(&Origin::station("phone:dial-1a2b", true)), "phone", "a phone's talk");
         chat.note_phone("r-9");

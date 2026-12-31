@@ -51,10 +51,14 @@ function SideChip({ side }: { side: PartNow['side'] }) {
     return <span class={`vr-side vr-side-${side}`}>{t.side[side]}</span>;
 }
 
+/** How far a part on its way is, in percent. The full share is its installation's: its server still starts after it, and nobody knows for how long. */
+export const shareOf = ({ state, progress }: PartNow): number | undefined => (state === 'preparing' && progress != null && progress < 100 ? progress : undefined);
+
 /** Состояние части словами: работает (ничего), готовится с процентами, не работает. */
-function stateWords(part: PartNow): string | null {
+export function stateWords(part: PartNow): string | null {
     const t = tr.variants;
-    if (part.state === 'preparing') return part.progress != null ? t.preparingPercent(part.progress) : t.preparing;
+    const share = shareOf(part);
+    if (part.state === 'preparing') return share === undefined ? t.preparing : t.preparingPercent(share);
     if (part.state === 'failed') return t.failed;
     return null;
 }
@@ -66,6 +70,7 @@ export type FixHandler = (fix: NonNullable<PartNow['fix']>, part: PartKey) => vo
 function PartRow({ name, part, onFix }: { name: PartKey; part: PartNow; onFix: FixHandler }) {
     const t = tr.variants;
     const words = stateWords(part);
+    const share = shareOf(part);
     const dot = part.state === 'ready' ? 'dot-ok' : part.state === 'preparing' ? 'dot-busy' : 'dot-warn';
     return (
         <li class="vr-part">
@@ -77,9 +82,9 @@ function PartRow({ name, part, onFix }: { name: PartKey; part: PartNow; onFix: F
                     {words && <span class="small vr-part-state">{words}</span>}
                 </span>
                 {part.problem && <span class="small vr-part-problem">{part.problem}</span>}
-                {part.state === 'preparing' && part.progress != null && (
-                    <span class="bar" role="progressbar" aria-label={t.parts[name]} aria-valuemin={0} aria-valuemax={100} aria-valuenow={part.progress}>
-                        <i style={{ width: `${part.progress}%` }} />
+                {share !== undefined && (
+                    <span class="bar" role="progressbar" aria-label={t.parts[name]} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share}>
+                        <i style={{ width: `${share}%` }} />
                     </span>
                 )}
             </span>
@@ -338,7 +343,7 @@ export function VariantChoice({
     };
     const fix: FixHandler = (what, part) => {
         if (what === 'brain') return onThinking();
-        if (what === 'key') return setOwn(true);
+        if (what === 'key' || what === 'service') return setOwn(true);
         if (what === 'windows') return void api.openWindowsSecurity().catch(() => undefined);
         if (what === 'cloud') return void change({ voice: 'cloud' }).catch(() => setOwn(true));
         if (what === 'retry') {

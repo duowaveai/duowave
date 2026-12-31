@@ -13,6 +13,8 @@
 //! - They come where the app's program runs: a face on a station has none.
 //! - To people they are a part of the app: neither the store nor the list of what is installed shows them, and they go
 //!   with the last app that names them. A person may hold them as they are (`PACKAGES_CONTENT_HELD`).
+//!
+//! Another program of ours brings the texts of an app by the same rules: a change here is made there too.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};

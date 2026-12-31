@@ -32,10 +32,10 @@ const hi: PartialTranslation<typeof ru> = {
     speechLabel: 'घर की बोली की भाषा',
     speechAbout:
         'जब वाक्य की भाषा साफ़ न हो, तो DuoWave इसी में जवाब देता है। ऐप, शेड्यूल और नोटिफ़िकेशन भी इसी में बोलते हैं। सूची की किसी दूसरी भाषा का वाक्य समझ लिया जाता है और जवाब उसी भाषा में मिलता है।',
-    speechOnlyAdmin: (name: string) => `घर की बोली की भाषा: ${name}। इसे एडमिन बदलते हैं।`,
+    speechOnlyAdmin: (name: string) => `घर की बोली की भाषा: ${name}। इसे मालिक बदलता है।`,
     speechUnset: 'नहीं चुनी गई',
+    roleAdmin: 'मालिक',
 
-    roleAdmin: 'एडमिन',
     roleMember: 'घर का सदस्य',
     roleGuest: 'मेहमान',
     people: 'लोग',
@@ -165,12 +165,14 @@ const hi: PartialTranslation<typeof ru> = {
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'घर के नेटवर्क',
     homeNetworksAbout:
-        'इन नेटवर्क के डिवाइस को हब घर का मानता है: वे पैनल खोल सकते हैं और घर से जुड़ सकते हैं। प्राइवेट नेटवर्क फ़ोन और Mac को ऐसा पता देता है जिससे हब घर से बाहर भी दिखता है। कोई भी चलेगा: Tailscale, NetBird, ZeroTier, WireGuard या राउटर पर VPN।',
+        'इन नेटवर्क के डिवाइस को हब घर का मानता है: वे पैनल खोल सकते हैं और घर से जुड़ सकते हैं। प्राइवेट नेटवर्क फ़ोन और कंप्यूटर को ऐसा पता देता है जिससे हब घर से बाहर भी दिखता है। कोई भी चलेगा: Tailscale, NetBird, ZeroTier, WireGuard या राउटर पर VPN।',
     homeNetworksBase: 'सर्वर की सेटिंग्स से',
     homeNetworksPrivate: 'घर के नेटवर्क और यह कंप्यूटर',
+    homeNetworksPrivate__mac: 'घर के नेटवर्क और यह Mac',
     homeNetworksRemove: 'हटाएँ',
     homeNetworksAdd: 'जोड़ें',
     homeNetworksOffer: (name: string) => `इस कंप्यूटर पर ${name}`,
+    homeNetworksOffer__mac: (name: string) => `इस Mac पर ${name}`,
     homeNetworksOfferWarn: 'जोड़े गए नेटवर्क का हर डिवाइस पैनल खोल सकता है। सिर्फ़ अपना प्राइवेट नेटवर्क जोड़ें।',
     homeNetworksTyped: 'कोई दूसरा नेटवर्क',
     homeNetworksTypedNote: 'जैसे 100.64.0.0/10 या 10.8.0.0/24।',

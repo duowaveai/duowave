@@ -16,6 +16,7 @@ const tr: PartialTranslation<typeof ru> = {
     waitPillAnyModel: (name: string) => `${name}: ses modeli kuruluyor`,
     waitPillBackup: (name: string) => `${name}: yedek ses kuruluyor`,
     backupCant: (name: string) => `${name} sesi bu bilgisayarda çalışmaz.`,
+    backupCant__mac: (name: string) => `${name} sesi bu Mac’te çalışmaz.`,
     backupInstall: (name: string, voice: string) => `Yedek ses ${voice} kuruluyor. Burada ${name} bununla konuşacak.`,
     backupChip: (name: string) => `${name} · yedek ses`,
     waitPillFile: (name: string) => `${name}: ses indiriliyor`,
@@ -25,7 +26,7 @@ const tr: PartialTranslation<typeof ru> = {
     waitOn: (computer: string) => `“${computer}” üzerinde`,
     waitMeanwhile: 'Siz yanıt verene kadar önceki ses konuşur.',
     waitLater: 'Sonra karar ver',
-    waitAdminOnly: 'Yalnızca bir yönetici yanıtlayabilir.',
+    waitAdminOnly: 'Yalnızca evin sahibi yanıtlayabilir.',
 
     modelTitle: (name: string) => `“${name}” ses modeli`,
     modelSub: (computer: string) => `“${computer}” üzerinde seslenir`,

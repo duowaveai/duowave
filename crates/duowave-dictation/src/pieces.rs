@@ -144,10 +144,19 @@ impl Cutter {
         None
     }
 
+    /// The piece not cut yet, from its lead-in on, once there is a voice in it. It only grows until it is cut.
+    pub fn open(&self) -> Option<&[i16]> {
+        self.voiced().then_some(self.piece.as_slice())
+    }
+
+    fn voiced(&self) -> bool {
+        self.speech >= samples(self.cutting.least_speech)
+    }
+
     fn cut(&mut self, forced: bool) -> Option<Piece> {
         let pcm = std::mem::take(&mut self.piece);
         let start = self.piece_start;
-        let enough = self.speech >= samples(self.cutting.least_speech);
+        let enough = self.voiced();
         self.piece_start = self.taken;
         self.speech = 0;
         self.quiet = 0;

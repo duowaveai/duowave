@@ -43,6 +43,7 @@ const tr: PartialTranslation<typeof ru> = {
     byAddressOpen: 'Sunucuda veya başka bir ağda olan Hub',
     byAddressLabel: 'Hub’ın adresi',
     byAddressNote: 'Örneğin 100.101.102.103 veya özel ağdaki bir ad. Değiştirilmediyse port yazmanız gerekmez. Bu bilgisayar ve Hub aynı ağda olmalıdır: ev ağında ya da özel bir ağda.',
+    byAddressNote__mac: 'Örneğin 100.101.102.103 veya özel ağdaki bir ad. Değiştirilmediyse port yazmanız gerekmez. Bu Mac ve Hub aynı ağda olmalıdır: ev ağında ya da özel bir ağda.',
     byAddressWrong: 'Bu bir adres değil. Örnek: 100.101.102.103:7780',
     byAddressGo: 'Bağlan',
     whereComputer: 'hub: bu bilgisayar',
@@ -91,6 +92,7 @@ const tr: PartialTranslation<typeof ru> = {
 
     helperTitle: (name: string) => `Ev zaten burada: Hub’ı “${name}” hoparlörü`,
     helperAbout: 'Bu bilgisayar Turbo olur: açık olduğu sürece Hub’a yardım eder. Kendi başına bir evi olmaz. Karakterler, hafıza ve kişiler Hub’da kalır.',
+    helperAbout__mac: 'Bu Mac Turbo olur: açık olduğu sürece Hub’a yardım eder. Kendi başına bir evi olmaz. Karakterler, hafıza ve kişiler Hub’da kalır.',
     helperVoice: 'Cevapları seslendirir',
     helperVoiceSub: 'cevaplar karakterin sesiyle duyulur',
     helperEar: 'Konuşmayı tanır',
@@ -98,9 +100,10 @@ const tr: PartialTranslation<typeof ru> = {
     helperHeavy: 'Ağır işleri üstlenir',
     helperHeavySub: 'bilgisayarda bir model, istek üzerine widget’lar ve oyunlar',
     helperStays: 'Hafıza, karakterler, uygulamalar ve ayarlar tüm evin ortak olarak kullandığı Hub’da kalır. Bu bilgisayar uyku moduna geçerse Hub çalışmaya devam eder.',
+    helperStays__mac: 'Hafıza, karakterler, uygulamalar ve ayarlar tüm evin ortak olarak kullandığı Hub’da kalır. Bu Mac uyku moduna geçerse Hub çalışmaya devam eder.',
     helperPassword: (name: string) => `“${name}” Hub’ının Panel parolası`,
     helperPasswordHint: 'Hub’da belirlediğiniz parola',
-    helperLinkNote: 'Bilgisayar ve Hub yalnızca ağınızın içinde konuşur. Bağlantıyı kesmek için “Ayarlar” → “Aygıtlar”a gidin.',
+    helperLinkNote: 'Bilgisayar ve Hub yalnızca ağınızın içinde konuşur. Bağlantıyı kesmek için “Ayarlar” → “Cihazlar”a gidin.',
     helperYes: 'Eve katıl',
     helperNo: 'Hayır, bu yeni bir ev',
     // A code instead of the panel password (stages 2–3 of the home-setup-flow plan)
@@ -131,8 +134,11 @@ const tr: PartialTranslation<typeof ru> = {
     helperByCode: 'Kodla',
     // “What this computer gives” (onb/turbo.tsx)
     turboTitle: (name: string) => `Bu bilgisayar “${name}” evine ne katıyor`,
+    turboTitle__mac: (name: string) => `Bu Mac “${name}” evine ne katıyor`,
     turboAbout:
         'Bilgisayar açık olduğu sürede hoparlör için konuşmayı tanır, karakterin sesiyle konuşur ve modeli çalıştırır. İstemediklerinizi kapatın. Hoparlör onun yerine bulutu ya da kendi sesini kullanır.',
+    turboAbout__mac:
+        'Mac açık olduğu sürede hoparlör için konuşmayı tanır, karakterin sesiyle konuşur ve modeli çalıştırır. İstemediklerinizi kapatın. Hoparlör onun yerine bulutu ya da kendi sesini kullanır.',
     turboLink: (name: string) => `“${name}” hoparlörüyle bağlantı`,
     turboLinkUp: 'Hoparlör bilgisayarı görüyor, yardım çalışıyor.',
     turboLinkDown: 'Hoparlör bilgisayarı göremiyor. Güvenlik duvarında DuoWave’e izin verin ve ikisinin de aynı ağda olduğunu kontrol edin.',
@@ -195,7 +201,6 @@ const tr: PartialTranslation<typeof ru> = {
     moveAlready: 'Zaten tamam: DuoWave seçtiğiniz şekilde çalışıyor.',
     moveNoStation: 'Önce hoparlörü bağlayın: bir adım geri gidin.',
     moveRoom: 'Hoparlörde yer yetmezse DuoWave bilgisayarda kalır, hoparlör ona bağlanır. Bu da çalışır.',
-    moveLater: 'Bunu daha sonra yapabilirsiniz: “Ayarlar” → “Ev” → “Hub”.',
 
     characterTitle: 'Sizinle kim konuşacak?',
     characterAbout: 'Karakter bir üslup ve bir sestir. Model aynı kalır. İstediğiniz zaman değiştirin: dock’taki “Karakter”.',

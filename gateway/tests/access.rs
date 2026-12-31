@@ -256,7 +256,7 @@ async fn keeps_an_admin_the_last_one_can_be_neither_demoted_nor_removed() {
         send(gateway.patch(&format!("/api/v1/users/{id}")).signed(&admin).json(&json!({"role": "member"}))).await;
     assert_eq!(
         (code, body["message"].as_str()),
-        (StatusCode::BAD_REQUEST, Some("Это последний администратор: сначала назначьте другого."))
+        (StatusCode::BAD_REQUEST, Some("Это последний владелец: сначала назначьте другого."))
     );
     assert_eq!(status(gateway.delete(&format!("/api/v1/users/{id}")).signed(&admin)).await, StatusCode::BAD_REQUEST);
 }

@@ -454,6 +454,14 @@ export interface FrameNavEntry {
     icon: ComponentType<{ size?: number }>;
     /** A caption above this entry starts a new group: «Агент», «Дом», «Система». */
     group?: string;
+    /** The caption's picture; `groupAccent` draws it in the theme's colour. */
+    groupIcon?: ComponentType<{ size?: number }>;
+    groupAccent?: boolean;
+    /** A second line under the name: what a device is. `mark` is the word of it in the theme's colour. */
+    sub?: string;
+    mark?: string;
+    /** Quieter than the rest: a row that adds one or leads out of the list. */
+    quiet?: boolean;
     /** Starts a set of its own with no caption: a framed set on a phone; on a computer a gap when `gap` says so. */
     apart?: 'phone' | 'gap';
     end?: ComponentChildren;
@@ -465,6 +473,29 @@ export interface FrameNavEntry {
     accent?: boolean;
     /** Drawn instead of the icon: an app's own picture. */
     picture?: ComponentChildren;
+}
+
+/** A group's caption: its words, with a picture before them where the group has one. */
+function GroupCaption({ group, groupIcon: Icon, groupAccent }: FrameNavEntry) {
+    return (
+        <span class={`k-nav-group${groupAccent ? ' is-accent' : ''}`}>
+            {Icon && <Icon size={14} />}
+            {group}
+        </span>
+    );
+}
+
+/** A line with one of its words in the theme's colour: «Этот Мак, хаб». Whatever the case it stands in. */
+function marked(line: string, word?: string): ComponentChildren {
+    const at = word ? line.toLocaleLowerCase().indexOf(word.toLocaleLowerCase()) : -1;
+    if (!word || at < 0) return line;
+    return (
+        <>
+            {line.slice(0, at)}
+            <span class="k-nav-mark">{line.slice(at, at + word.length)}</span>
+            {line.slice(at + word.length)}
+        </>
+    );
 }
 
 /**
@@ -498,7 +529,7 @@ export function FrameNav({
             {top}
             {sets.map((set) => (
                 <div key={set[0].id} class="k-nav-block">
-                    {set[0].group && <span class="k-nav-group">{set[0].group}</span>}
+                    {set[0].group && <GroupCaption {...set[0]} />}
                     {!set[0].group && set[0].apart === 'gap' && <span class="k-nav-gap" aria-hidden="true" />}
                     <div class="k-nav-set">
                         {set.map((entry) => {
@@ -507,16 +538,23 @@ export function FrameNav({
                                 <button
                                     key={entry.id}
                                     type="button"
-                                    class={`k-nav-item${entry.accent ? ' is-accent' : ''}`}
+                                    class={`k-nav-item${entry.accent ? ' is-accent' : ''}${entry.sub ? ' has-sub' : ''}${entry.quiet ? ' is-quiet' : ''}`}
                                     // Its name is its page's title, said whole (the hand check of 11.12: read_page saw
                                     // the settings' list as bare buttons).
-                                    aria-label={entry.said ? `${entry.title}, ${entry.said}` : entry.title}
+                                    aria-label={[entry.title, entry.sub, entry.said].filter(Boolean).join(', ')}
                                     aria-current={entry.id === current ? 'page' : undefined}
                                     title={entry.hint}
                                     onClick={() => onPick(entry.id)}
                                 >
                                     {entry.picture ?? <Icon size={18} />}
-                                    <span class="k-nav-title">{entry.title}</span>
+                                    {entry.sub ? (
+                                        <span class="k-nav-words">
+                                            <span class="k-nav-title">{entry.title}</span>
+                                            <span class="k-nav-sub">{marked(entry.sub, entry.mark)}</span>
+                                        </span>
+                                    ) : (
+                                        <span class="k-nav-title">{entry.title}</span>
+                                    )}
                                     {entry.end && <span class="k-nav-end">{entry.end}</span>}
                                     <KChevron size={16} class="k-nav-chev" />
                                 </button>

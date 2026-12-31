@@ -31,6 +31,7 @@ const en: Translation<typeof ru> = {
         always: 'Always allowed',
         alwaysNote: 'Such a step will not ask again.',
         savedHere: 'Saved on this computer',
+        savedHere__mac: 'Saved on this Mac',
         allowed: 'Allowed',
         declined: 'Declined',
         failed: 'Did not work',

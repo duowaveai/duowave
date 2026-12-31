@@ -1,39 +1,53 @@
-// A speaker's window (docs/plans/one-interface-devices.md, stage D5; docs/plans/settings-simple.md). In sight: what is
-// wrong now with its button (away, its voice past DuoWave, its key refused, the hub out of its reach), who answers, the
-// character, hearing and the word. In «Дополнительно»: its name and look, the voice, what it does while the hub is away,
-// what it can do, memory and update, what happened, giving it back by voice, «Опасное» last. What a press in the fold
-// answered stands right under it. A speaker that hears for a hub and a speaker that is the hub have the same rows; the
-// routes differ: the room's mode and `?station=` of the placement routes for the first, the gateway's own mode and
-// resources for the second. A speaker that waits for a yes has «Разрешить» and «Не пускать» and no fold. Rows about
-// Yandex stand only at a Yandex Station. Not shown, the code has nothing behind them (the note for later, section 3):
-// «Громкость ответа», «Не беспокоить ночью», «Перезапустить DuoWave на колонке».
+// A speaker's page (docs/plans/hub-and-devices.md; boards `ASpk`, `BSpk`, `PhSpk`). First what is wrong now with its button
+// (away, its voice past DuoWave, its key refused, the hub out of its reach). Then what it does for all devices when it is
+// the hub, its own settings (who answers, the character, the word; the name, the memory, the version) and who helps it,
+// rows that lead to «Разговор» and «ДиВи». In «Дополнительно»: what it can do, what happened, giving it back by voice, the
+// way back to Yandex and out of the home. What a press in the fold answered stands right under it.
+//
+// A speaker that hears for a hub and a speaker that is the hub have the same rows; the routes differ: the room's mode and
+// `?station=` of the placement routes for the first, the gateway's own mode and resources for the second. A speaker that
+// waits for a yes has «Разрешить» and «Не пускать» and nothing else. Not shown, the code has nothing behind them (the note
+// for later, section 3): «Громкость ответа», «Не беспокоить ночью», «Перезапустить DuoWave на колонке».
 
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { ApiError, api, can, problemOf } from '../api';
-import type { HomeDevice, HomeDevices, MoveJob, PlacementView, Station, StationGatewayView } from '../api';
-import { readHomeDevices } from '../home-devices';
+import type { HomeDevice, MoveJob, PlacementHealth, PlacementView, Station, StationGatewayView } from '../api';
+import { pairOf } from '../device-word';
+import { deviceTitle, deviceWord, readHomeDevices, useHome } from '../home-devices';
 import { tr } from '../i18n';
 import { Done } from '../kit/areas/set-home';
+import { KAllDevices, KChat, KCloud, KEdit, KInfo, KMemory, KModel, type KIcon } from '../kit/icons';
 import { More } from '../kit/more';
-import { Button, DangerRow, Note, Row, Section, Segments, SkeletonRows, State, Toggle } from '../kit/parts';
+import { Button, DangerRow, Note, Row, Section, SkeletonRows, Tile, Toggle } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { useHomeStationName } from '../station-name';
-import { stationUpdateStep } from '../station-update';
+import { stationOfferOf, stationUpdateStep } from '../station-update';
+import { giverOf } from '../home-updates';
+import { offerOf, useHomeUpdates } from '../updates';
 import { drawingOf } from '../stations';
-import { timeAgo } from '../time';
 import { ask } from '../ui/confirm';
-import { DevDanger, DevSection, DevState, DevStateButton, DevSub, DevWindow, deviceName, roleChip, troubleTitle, useSub } from './device-parts';
+import { VIA_SPEAKER } from '../via';
+import { VersionRow } from './device-own';
+import { DevDanger, DevPage, DevSection, DevState, DevStateButton, DevSub, DeviceMarks, troubleTitle, useSub } from './device-parts';
+import { HelpedBy } from './device-work';
 import { StationMemoryCard } from './memory';
-import { HomeVoiceChoice } from './models';
-import { RoomCharacterRow, RoomModeRow, RoomNote, useRoom } from './room-card';
+import { OtherHubWindow } from './other-hub';
 import { MoveProgress, RelinkSheet } from './placement';
+import { RoomCharacterRow, RoomModeRow, RoomNote, useRoom } from './room-card';
 import { RoutesScreen } from './routes';
-import { Updates } from './house';
+import { Where } from './set/where';
 import { BackToYandex, LookWindow, SetupSheet, StationModeRow, displayName, lookName, stationOf } from './stations';
-import { WordRow, WordWindow } from './voice-home';
+import { WordWindow, useSpeakerWord } from './voice-home';
 
-type Sub = 'word' | 'voice' | 'away' | 'can' | 'mem' | 'happened' | 'name' | 'look' | 'wordList' | 'relink';
+const tile = (Icon: KIcon) => (
+    <Tile>
+        <Icon size={16} />
+    </Tile>
+);
+
+type Sub = 'where' | 'word' | 'away' | 'can' | 'mem' | 'happened' | 'name' | 'look' | 'relink';
 
 /** A speaker's placement at this hub (`GET /api/v1/placement?station=`): its version, memory, safety; null — none here. */
 function useSpeakerPlacement(key: string | undefined, centre: boolean): { station: StationGatewayView | null; own: PlacementView | null; read: () => void } {
@@ -61,11 +75,40 @@ function useSpeakerPlacement(key: string | undefined, centre: boolean): { statio
     return { station: station?.record ? station : null, own: null, read };
 }
 
-/** «свободно 31 МБ из 87»: free and total of a speaker's storage or RAM, in kilobytes. */
-function freeOf(freeKb?: number, totalKb?: number): string | undefined {
-    if (freeKb === undefined) return undefined;
-    const mb = (kb: number) => `${Math.round(kb / 1024)} МБ`;
-    return totalKb ? tr.device.freeOf(mb(freeKb), mb(totalKb)) : tr.device.memFree(mb(freeKb));
+/** «Память» or «ОЗУ» of a speaker: how much is taken as a bar, how much is free in words. */
+function FreeRow({ icon, title, freeKb, totalKb, onClick }: { icon: ComponentChildren; title: string; freeKb?: number; totalKb?: number; onClick?: () => void }) {
+    if (freeKb === undefined) return null;
+    const mb = (kb: number) => tr.ui.sizeMb(Math.round(kb / 1024));
+    const taken = totalKb ? Math.min(100, Math.max(0, 100 - (freeKb / totalKb) * 100)) : undefined;
+    return (
+        <Row
+            icon={<Tile>{icon}</Tile>}
+            title={title}
+            onClick={onClick}
+            end={
+                <span class="k-free">
+                    {taken !== undefined && (
+                        <span class="k-free-bar" aria-hidden="true">
+                            <span style={{ width: `${taken}%` }} />
+                        </span>
+                    )}
+                    <span class="k-row-value">{totalKb ? tr.device.freeOf(mb(freeKb), mb(totalKb)) : tr.device.memFree(mb(freeKb))}</span>
+                </span>
+            }
+        />
+    );
+}
+
+/** What the version's row says: what is new for the speaker, or that it goes after the computer that updates it. */
+function useVersionWords(id: string, station: StationGatewayView | null, word: 'mac' | 'computer'): { offered?: string; sub?: string } {
+    const p = tr.device.page;
+    const updates = useHomeUpdates();
+    const row = updates?.devices.find((entry) => entry.id === id);
+    const giver = row && updates && giverOf(row, updates);
+    if (row) return offerOf(row) && offerOf(giver ?? undefined) ? { sub: pairOf(p.speakerFollows, word) } : { offered: offerOf(row) ?? undefined };
+    const step = stationUpdateStep(station);
+    if (step?.kind === 'computerFirst' || step?.kind === 'follows') return { sub: pairOf(p.speakerFollows, word) };
+    return { offered: stationOfferOf(step) ?? undefined };
 }
 
 /**
@@ -85,9 +128,12 @@ function VoicePhrases() {
     );
 }
 
-export function SpeakerWindow({ device, devices, centre, sub, onClose }: { device: HomeDevice; devices: HomeDevices; centre: boolean; sub?: string; onClose: () => void }) {
+export function SpeakerPage({ device, sub }: { device: HomeDevice; sub?: string }) {
     const panel = usePanel();
     const t = tr.device;
+    const p = t.page;
+    const { view: devices, several } = useHome();
+    const centre = device.roles.includes('centre');
     const homeName = useHomeStationName();
     const room = useRoom(device.device);
     const [open, setOpen] = useSub<Sub>((sub as Sub) ?? null);
@@ -95,15 +141,18 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
     const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
     const station = stationOf(device, panel.stations, panel.current, centre);
     const drawing = drawingOf(station?.look, station?.deviceModel);
-    const name = (centre ? homeName : undefined) ?? (station ? displayName(station, drawing) : deviceName(device, false));
+    const name = (centre ? homeName : undefined) ?? (station ? displayName(station, drawing) : deviceTitle(device));
     const placed = useSpeakerPlacement(device.device, centre);
     const live = placed.station?.live;
-    const health = live?.health?.placement ?? placed.own?.health;
-    const several = devices.devices.length > 1;
+    const health: PlacementHealth | undefined = live?.health?.placement ?? placed.own?.health;
+    const word = useSpeakerWord();
     const view = can('station.view');
     const manage = can('stations.manage');
-    const yandex = device.kind === 'station';
-    const hub = devices.devices.find((entry) => entry.id === devices.centre);
+    // Who updates this speaker, for the words of its version: the computer that has it in its list.
+    const computer = devices?.devices.find((entry) => entry.kind === 'computer');
+    const computerWord = computer && deviceWord(computer, false) === 'mac' ? 'mac' : 'computer';
+    const versionWords = useVersionWords(device.id, centre ? null : placed.station, computerWord);
+    const gone = (): void => panel.go('home', 'devices');
     const act = async (what: string, job: () => Promise<unknown>, done?: string): Promise<void> => {
         setBusy(what);
         setSaid(null);
@@ -124,7 +173,7 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
     };
     // «Убрать из дома»: whatever the speaker is here — an ear whose voice comes to this hub, a speaker with a gateway of
     // its own — the hub takes DuoWave off it over SSH (the move `away`: uninstall.sh, the voice back with Yandex, a
-    // reboot), then forgets it; the window follows the steps and closes once it is gone. Without SSH (no address
+    // reboot), then forgets it; the page follows the steps and leads to «Дом» once it is gone. Without SSH (no address
     // known, or the move fails) it can only be kept out: its sockets cut, a new one refused, the speaker silent.
     const address = placed.station?.record?.address ?? station?.lastAddress ?? undefined;
     const [job, setJob] = useState<MoveJob | null>(null);
@@ -136,7 +185,7 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
                     setJob(next);
                     if (next.status !== 'done') return;
                     await readHomeDevices();
-                    onClose();
+                    gone();
                 })
                 .catch(() => undefined);
         }, 1500);
@@ -164,7 +213,7 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
         }
         if (!station) return;
         await act('forget', () => api.forgetStation(station.device));
-        onClose();
+        gone();
     };
     const removing = job?.status === 'running';
     // A speaker waiting for a yes has «Не пускать»; one kept out can still be taken off, when there is where to go.
@@ -224,8 +273,6 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
             {unreached && <DevState title={t.hubUnreached} text={unreached} />}
         </>
     );
-    const word = <WordValue />;
-    const memValue = freeOf(health?.data?.freeKb);
     const modeShown = centre ? undefined : (room.room?.mode ?? panel.health?.panelMode);
     const danger = (
         <DevDanger>
@@ -234,7 +281,7 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
                     {t.keepOut}
                 </DangerRow>
             )}
-            {!centre && manage && yandex && placed.station && !voiceAway && (
+            {!centre && manage && placed.station && !voiceAway && (
                 <Row
                     title={t.giveVoice}
                     sub={t.giveVoiceSub}
@@ -275,65 +322,85 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
             )}
         </DevDanger>
     );
+    const version = centre ? panel.health?.build?.version : placed.station?.version;
+    const joined = !waits && station?.status !== 'blocked';
     return (
-        <>
-            <DevWindow
-                device={device}
-                name={name}
-                mine={false}
-                chip={several ? roleChip(device) : null}
-                menu={manage && station ? [{ label: t.rename, act: () => setOpen('name') }] : undefined}
-                state={
-                    <>
-                        {state}
-                        {troubles}
-                    </>
-                }
-                onClose={onClose}
-            >
-                {view && !waits && (
-                    <>
-                        <Section title={t.inRoom} group>
-                            {centre ? <StationModeRow /> : <RoomModeRow room={room} home={panel.health?.panelMode} />}
-                            {device.device && <RoomCharacterRow room={room} />}
-                            <Row title={t.hearWord} value={word} onClick={() => setOpen('word')} />
-                        </Section>
-                        {modeShown !== 'own' && <p class="k-sub">{t.whoAnswersNote}</p>}
-                        <RoomNote room={room} />
-                    </>
-                )}
-                {waits ? (
-                    danger
-                ) : (
-                    <More id="speaker" inside={t.foldSpeaker} open={!!sub}>
-                        {view && (
-                            <DevSection title={t.ownSpeaker}>
-                                {station && <Row title={t.nameLook} value={station.look ? lookName(station.look, drawing) : name} onClick={() => setOpen(station.look ? 'look' : 'name')} />}
-                                {can('models.manage') && <Row title={t.voice} onClick={() => setOpen('voice')} />}
-                                {!centre && <Row title={t.whenHubAway} value={device.copy ? t.hubAwayCopy : t.hubAwayAlice} onClick={() => setOpen('away')} />}
-                                {yandex && <Row title={t.canDo} onClick={() => setOpen('can')} />}
-                                {(placed.station || centre) && <Row title={t.memUpdate} value={memValue} onClick={() => setOpen('mem')} />}
-                                {!centre && manage && placed.station && <Row title={t.whatHappened} value={t.whatHappenedValue} onClick={() => setOpen('happened')} />}
-                                {station?.firmware && <Row title={tr.setHome.firmwareRow} value={station.firmware} />}
-                            </DevSection>
-                        )}
-                        {yandex && <VoicePhrases />}
-                        {danger}
-                    </More>
-                )}
-                {/* Under the fold: beside the row pressed while it is open, in sight when it is closed. */}
-                {job && <MoveProgress job={job} />}
-                {said && (said.ok ? <Done>{said.text}</Done> : <Note tone="danger">{said.text}</Note>)}
-            </DevWindow>
+        <DevPage
+            title={deviceTitle(device)}
+            marks={joined && <DeviceMarks device={device} mine={false} several={several} />}
+            lead={joined ? (centre && several ? p.speakerLeadHub : p.speakerLead) : undefined}
+            menu={manage && station ? [{ label: t.rename, act: () => setOpen('name') }] : undefined}
+            state={
+                <>
+                    {state}
+                    {troubles}
+                </>
+            }
+        >
+            {/* A hub that came from a computer can go back to it: said in a home of this speaker alone too. */}
+            {view && centre && (several || VIA_SPEAKER || placed.own?.managedBy === 'pc') && (
+                <Section title={p.speakerDoes} where={<Where at="all" />} group>
+                    <Row
+                        icon={
+                            <Tile>
+                                <KAllDevices size={16} />
+                            </Tile>
+                        }
+                        title={p.keeps}
+                        sub={p.speakerKeeps}
+                        to={manage ? p.otherHub : undefined}
+                        onClick={manage ? () => setOpen('where') : undefined}
+                    />
+                </Section>
+            )}
+            {view && !waits && (
+                <Section title={p.speakerOwn} where={<Where at={device} />} big>
+                    <Section inner title={t.inRoom} group>
+                        {centre ? <StationModeRow /> : <RoomModeRow room={room} home={panel.health?.panelMode} />}
+                        {device.device && <RoomCharacterRow room={room} />}
+                        <Row
+                            icon={tile(KChat)}
+                            title={p.word}
+                            sub={p.wordSub}
+                            value={tr.models.quoted(word)}
+                            onClick={manage ? () => setOpen('word') : undefined}
+                        />
+                        {!centre && <Row icon={tile(KCloud)} title={t.whenHubAway} value={device.copy ? t.hubAwayCopy : t.hubAwayAlice} onClick={() => setOpen('away')} />}
+                    </Section>
+                    {modeShown !== 'own' && <p class="k-sub">{t.whoAnswersNote}</p>}
+                    <RoomNote room={room} />
+                    <Section inner title={p.speakerSelf} group>
+                        {station && <Row icon={tile(KEdit)} title={t.nameLook} value={station.look ? lookName(station.look, drawing) : name} onClick={manage ? () => setOpen(station.look ? 'look' : 'name') : undefined} />}
+                        <FreeRow icon={<KMemory size={16} />} title={t.memory} freeKb={health?.data?.freeKb} totalKb={health?.data?.totalKb} />
+                        {/* What the apps of a hub take of the ОЗУ is behind its row. */}
+                        <FreeRow icon={<KModel size={16} />} title={t.ram} freeKb={health?.memory?.availableKb} totalKb={health?.memory?.totalKb} onClick={centre ? () => setOpen('mem') : undefined} />
+                        {version && <VersionRow version={version} {...versionWords} />}
+                        {station?.firmware && <Row icon={tile(KInfo)} title={tr.setHome.firmwareRow} value={station.firmware} />}
+                    </Section>
+                </Section>
+            )}
+            {view && joined && <HelpedBy />}
+            {waits ? (
+                danger
+            ) : (
+                <More id="speaker" inside={centre ? p.foldSpeakerHub : p.foldSpeaker} open={!!sub}>
+                    {view && (
+                        <DevSection title={t.ownSpeaker}>
+                            <Row title={t.canDo} onClick={() => setOpen('can')} />
+                            {!centre && manage && placed.station && <Row title={t.whatHappened} value={t.whatHappenedValue} onClick={() => setOpen('happened')} />}
+                        </DevSection>
+                    )}
+                    <VoicePhrases />
+                    {danger}
+                </More>
+            )}
+            {/* Under the fold: beside the row pressed while it is open, in sight when it is closed. */}
+            {job && <MoveProgress job={job} />}
+            {said && (said.ok ? <Done>{said.text}</Done> : <Note tone="danger">{said.text}</Note>)}
+            {open === 'where' && <OtherHubWindow onClose={() => setOpen(null)} />}
             {open === 'name' && station && <SetupSheet station={station} start="name" onClose={() => setOpen(null)} onChanged={() => undefined} onLater={() => setOpen(null)} />}
             {open === 'look' && station && <LookWindow station={station} onClose={() => setOpen(null)} />}
-            {open === 'word' && <HearWordWindow centre={centre} hubName={hub ? deviceName(hub, false) : ''} onClose={() => setOpen(null)} onWords={() => setOpen('wordList')} />}
-            {open === 'wordList' && <WordWindow onClose={() => setOpen('word')} />}
-            {open === 'voice' && (
-                <DevSub title={t.voiceSection} about={t.voiceLead} onClose={() => setOpen(null)}>
-                    <HomeVoiceChoice titled={false} />
-                </DevSub>
-            )}
+            {open === 'word' && <WordWindow onClose={() => setOpen(null)} />}
             {open === 'away' && (
                 <DevSub title={t.whenHubAway} about={t.hubAwayLead} onClose={() => setOpen(null)}>
                     <Note>{device.copy ? t.hubAwayCopyText : t.hubAwayNoCopyText}</Note>
@@ -358,21 +425,12 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
             )}
             {open === 'can' && (
                 <DevSub title={t.canDo} onClose={() => setOpen(null)} wide>
-                    <RoutesScreen health={panel.health} catalog={panel.catalog} title={t.canDo} bare />
+                    <RoutesScreen health={panel.health} catalog={panel.catalog} title={t.canDo} bare onLeave={() => setOpen(null)} />
                 </DevSub>
             )}
-            {open === 'mem' && (
-                <DevSub title={t.memUpdate} onClose={() => setOpen(null)}>
-                    {centre ? (
-                        <>
-                            <StationMemoryCard />
-                            <Updates />
-                        </>
-                    ) : placed.station ? (
-                        <SpeakerMemUpdate station={placed.station} busy={busy} act={act} />
-                    ) : (
-                        <SkeletonRows rows={3} label={t.reading} />
-                    )}
+            {open === 'mem' && centre && (
+                <DevSub title={t.ram} onClose={() => setOpen(null)}>
+                    <StationMemoryCard />
                 </DevSub>
             )}
             {open === 'relink' && placed.station?.record && (
@@ -387,133 +445,7 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
                 />
             )}
             {open === 'happened' && placed.station && <HappenedWindow device={device} live={placed.station.live} onClose={() => setOpen(null)} />}
-        </>
-    );
-}
-
-/** «слово «Алиса»»: the word the speaker answers to now. */
-function WordValue() {
-    return <span class="k-dev-word">{tr.device.wordValue(tr.wizard.alice)}</span>;
-}
-
-/**
- * «Слух и слово» (board `DevSub`, the second column): the word, who recognises speech, where the voice goes. «Кто
- * распознаёт речь» is one switch for the whole home and works only in «Алиса + ваш ИИ» (the note for later, section 3,
- * item 7): the window shows the home's value and says so.
- */
-function HearWordWindow({ centre, hubName, onClose, onWords }: { centre: boolean; hubName: string; onClose: () => void; onWords: () => void }) {
-    const panel = usePanel();
-    const t = tr.device;
-    const health = panel.health;
-    const [ear, setEar] = useState<boolean | undefined>(health?.yandexEar);
-    const [busy, setBusy] = useState(false);
-    const [problem, setProblem] = useState<string | null>(null);
-    const may = can('station.mode');
-    const gatewayMode = health?.panelMode === 'gateway';
-    const pick = async (on: boolean): Promise<void> => {
-        if (!may || busy || on === ear) return;
-        setBusy(true);
-        setProblem(null);
-        setEar(on);
-        try {
-            setEar((await api.setYandexEar(on)).yandexEar);
-        } catch (e) {
-            setEar(!on);
-            setProblem(problemOf(e));
-        } finally {
-            setBusy(false);
-        }
-    };
-    return (
-        <DevSub title={t.hearWord} onClose={onClose}>
-            <Section title={t.wordSection} group>
-                <WordRow onOpen={onWords} />
-            </Section>
-            {ear !== undefined && (
-                <Section title={t.recognises}>
-                    <Segments<'home' | 'yandex'>
-                        fill
-                        label={t.recognises}
-                        value={ear ? 'yandex' : 'home'}
-                        onChange={(value) => void pick(value === 'yandex')}
-                        items={[
-                            { id: 'home', label: t.recogniseHome, disabled: !may || busy || !gatewayMode },
-                            { id: 'yandex', label: t.recogniseYandex, disabled: !may || busy || !gatewayMode },
-                        ]}
-                    />
-                    <p class="k-sub">{[t.recogniseNote, t.recogniseWholeHome, gatewayMode ? '' : t.recogniseOnlyGateway].filter(Boolean).join(' ')}</p>
-                    {problem && <Note tone="danger">{problem}</Note>}
-                </Section>
-            )}
-            {!centre && hubName && (
-                <Section title={t.voiceGoes} group>
-                    <Row title={t.voiceGoesHub} value={hubName} />
-                </Section>
-            )}
-        </DevSub>
-    );
-}
-
-/**
- * «Память и обновление» of a speaker that hears for the hub (board `DevSub`, the third column): its storage and RAM,
- * Wi-Fi, its version with «Проверить», «Обновлять автоматически», «Страховка».
- */
-function SpeakerMemUpdate({ station, busy, act }: { station: StationGatewayView; busy: string | null; act: (what: string, job: () => Promise<unknown>, done?: string) => Promise<void> }) {
-    const t = tr.device;
-    const p = tr.placement;
-    const live = station.live;
-    const health = live.health?.placement;
-    const record = station.record;
-    const memory = health?.memory;
-    const step = stationUpdateStep(station);
-    const fresh = !step || step.kind === 'follows' || step.kind === 'stationAhead';
-    const pressable = step?.kind === 'send' || step?.kind === 'computerFirst';
-    const key = station.key;
-    return (
-        <>
-            <Section title={t.stateSection} group>
-                <Row title={t.speakerHub} value={live.reachable ? <State tone="ok">{p.online}</State> : <State tone="warn">{live.seenAt ? p.lastSeen(timeAgo(live.seenAt)) : p.offline}</State>} />
-                {health?.data && <Row title={t.memory} value={freeOf(health.data.freeKb, health.data.totalKb)} />}
-                {memory?.availableKb !== undefined && <Row title={t.ram} value={freeOf(memory.availableKb, memory.totalKb)} />}
-            </Section>
-            <Section title={t.updateSection} group>
-                <Row
-                    title={t.versionDuoWave}
-                    sub={step?.kind === 'blocked' ? step.why : step && !fresh ? tr.device.versionNew(step.version) : undefined}
-                    value={station.version ? `${station.version}${fresh ? ` · ${t.versionFresh}` : ''}` : undefined}
-                    end={
-                        can('system.update') && pressable ? (
-                            <Button size="sm" busy={live.updating || busy === 'update'} onClick={() => void act('update', () => api.updateStationGateway(key))}>
-                                {step?.kind === 'send' ? p.updateStation : p.updateBoth}
-                            </Button>
-                        ) : undefined
-                    }
-                />
-                {can('system.update') && record?.managed && (
-                    <Row
-                        title={t.autoUpdate}
-                        end={<Toggle checked={record.autoUpdate} label={t.autoUpdate} busy={busy === 'auto'} onChange={(on) => void act('auto', () => api.setStationAutoUpdate(on, key))} />}
-                    />
-                )}
-                {can('stations.manage') && health && (
-                    <Row
-                        title={t.safety}
-                        sub={t.safetySub}
-                        end={
-                            <Toggle
-                                checked={health.safety !== false}
-                                label={t.safety}
-                                disabled={!live.reachable}
-                                busy={busy === 'safety'}
-                                onChange={(on) => void act('safety', () => api.setSafety(on, key))}
-                            />
-                        }
-                    />
-                )}
-            </Section>
-            {live.updateNote && <Note>{live.updateNote}</Note>}
-            {live.updateError && <Note tone="danger">{p.updateFailed(live.updateError)}</Note>}
-        </>
+        </DevPage>
     );
 }
 
@@ -575,7 +507,7 @@ function HappenedWindow({ device, live, onClose }: { device: HomeDevice; live: S
                     {inspected.programMissing && <Note tone="warn">{p.programMissing}</Note>}
                     {inspected.installed && (
                         <p class="k-text">
-                            {inspected.running ? p.running : inspected.disabled ? p.disabledBySafety : p.notRunning} {inspected.local ? p.voiceGoesIn : p.voiceNotIn}
+                            {inspected.running ? p.running : inspected.disabled && inspected.fired ? p.disabledBySafety : p.notRunning} {inspected.local ? p.voiceGoesIn : p.voiceNotIn}
                         </p>
                     )}
                     {inspected.fired && <Note tone="warn">{p.fired(inspected.fired)}</Note>}

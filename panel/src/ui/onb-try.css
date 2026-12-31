@@ -153,5 +153,4 @@
 /* Кто слушает */
 .onb .ot .ot-who { position: absolute; left: 24px; bottom: 20px; display: flex; align-items: center; gap: 10px; }
 .onb .ot .ot-divi { width: 64px; height: 64px; }
-.onb .ot .ot-speaker { width: 48px; height: 64px; border-radius: 24px; padding-top: 9px; }
-.onb .ot .ot-speaker i { width: 26px; height: 5px; }
+.onb .ot .ot-speaker { width: 78px; height: 65px; }

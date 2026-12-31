@@ -69,7 +69,7 @@ const pt: PartialTranslation<typeof ru> = {
         minimal: 'Minimal',
         light: 'Claro',
         dark: 'Escuro',
-        themeNote: 'Estes interruptores mudam o tema do painel inteiro, como em “Aparência”.',
+        themeNote: 'Estes interruptores mudam o tema do painel inteiro, como em “Aparência e idioma”.',
         tableTitle: 'A tabela de lugares',
         part: 'Parte',
         places: {

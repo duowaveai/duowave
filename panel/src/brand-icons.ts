@@ -2,7 +2,7 @@
 //
 // Источники, версии закреплены:
 //   Simple Icons 16.36.0 — npm simple-icons@16.36.0, CC0-1.0, https://simpleicons.org: контуры и цвета брендов.
-//   LobeHub Icons — npm @lobehub/icons-static-svg@1.102.0, MIT, https://github.com/lobehub/lobe-icons: OpenAI, Groq, Tavily, Exa, Microsoft, Junie, Codex, opencode.
+//   LobeHub Icons — npm @lobehub/icons-static-svg@1.102.0, MIT, https://github.com/lobehub/lobe-icons: OpenAI, Groq, ElevenLabs, Tavily, Exa, Microsoft, Junie, Codex, opencode.
 // Лицензии и уведомления — panel/THIRD_PARTY.md. Логотипы — знаки их владельцев; пульт показывает их только чтобы
 // узнать сервис. Цвет знака не означает исполнителя (DESIGN.md, The Brand-Mark Rule).
 //
@@ -23,6 +23,7 @@ export type BrandId =
     | 'deepseek'
     | 'mistral'
     | 'groq'
+    | 'elevenlabs'
     | 'homeassistant'
     | 'notion'
     | 'todoist'
@@ -126,6 +127,14 @@ export const BRANDS: Record<BrandId, Brand> = {
         light: null,
         fillRule: 'evenodd',
         path: 'M12.036 2c-3.853-.035-7 3-7.036 6.781-.035 3.782 3.055 6.872 6.908 6.907h2.42v-2.566h-2.292c-2.407.028-4.38-1.866-4.408-4.23-.029-2.362 1.901-4.298 4.308-4.326h.1c2.407 0 4.358 1.915 4.365 4.278v6.305c0 2.342-1.944 4.25-4.323 4.279a4.375 4.375 0 01-3.033-1.252l-1.851 1.818A7 7 0 0012.029 22h.092c3.803-.056 6.858-3.083 6.879-6.816v-6.5C18.907 4.963 15.817 2 12.036 2z',
+    },
+    // цвета бренда в источнике нет — цвет текста в обеих темах
+    elevenlabs: {
+        title: 'ElevenLabs',
+        dark: null,
+        light: null,
+        fillRule: 'evenodd',
+        path: 'M5 0h5v24H5V0zM14 0h5v24h-5V0z',
     },
     // бренд #18BCF2: «ночь» 5.90:1, «туман» 2.18:1 → цвет текста
     homeassistant: {

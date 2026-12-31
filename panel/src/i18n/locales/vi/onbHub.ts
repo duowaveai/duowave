@@ -15,7 +15,9 @@ const vi: PartialTranslation<typeof ru> = {
     mind: {
         why: {
             parakeet: 'hiểu 25 ngôn ngữ châu Âu và chạy nhanh trên máy tính này',
+            parakeet__mac: 'hiểu 25 ngôn ngữ châu Âu và chạy nhanh trên máy Mac này',
             whisperTurbo: 'hiểu gần như mọi ngôn ngữ và chạy tốt trên máy tính này',
+            whisperTurbo__mac: 'hiểu gần như mọi ngôn ngữ và chạy tốt trên máy Mac này',
             gigaam: 'hiểu tiếng Nga tốt nhất và tiết kiệm RAM',
             whisperSmall: 'nhẹ: không làm máy yếu quá tải',
             piper: 'nghe tự nhiên và chạy trên bộ vi xử lý',

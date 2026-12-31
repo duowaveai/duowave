@@ -262,6 +262,10 @@ impl OwnVoices for LabVoices {
     fn voice_engine(&self, id: &str) -> Option<String> {
         self.0.store.voice(id).map(|voice| voice.engine.as_str().to_string())
     }
+
+    fn voice_name(&self, id: &str) -> Option<String> {
+        self.0.store.voice(id).map(|voice| voice.name)
+    }
 }
 
 /// The voice lab's `OwnSpeech` over the voice: the pair our engine is asked for now.

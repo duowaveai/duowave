@@ -5,7 +5,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
 
 const de: PartialTranslation<typeof ru> = {
-    rightsAdminOnly: 'die Verknüpfungen einer App erlaubt der Admin',
+    rightsAdminOnly: 'die Verknüpfungen einer App erlaubt der Besitzer',
     cannotAsk: 'die Steuerzentrale kann nicht fragen',
     badSender: 'from: person oder app/<id>',
     cannotShare: 'die Steuerzentrale kann „Teilen“ nicht zeigen',
@@ -18,7 +18,7 @@ const de: PartialTranslation<typeof ru> = {
     draftNoShare: 'ein Entwurf sendet nicht',
     draftNoFolder: 'ein Entwurf hat keinen eigenen Ordner',
     draftSettings: 'die Einstellungen eines Entwurfs ändert man in der Werkstatt',
-    settingsAdminOnly: 'die Einstellungen einer App ändert der Admin',
+    settingsAdminOnly: 'die Einstellungen einer App ändert der Besitzer',
     title: 'Teilen',
     textOnly: 'Text',
     fileNotReady: (why: string) => `Die Datei ist nicht bereit: ${why}`,

@@ -154,7 +154,7 @@ pub fn command_with(args: &[String], setup: Option<fn(&[String]) -> i32>) -> i32
                     (false, _) => "gateway: not installed (duowave station install)".into(),
                     (true, true) => format!("gateway: running, port {}", status.port.unwrap_or_default()),
                     (true, false) if status.disabled => {
-                        "gateway: off — the safety net gave the station back (duowave station retry)".into()
+                        "gateway: off — by the safety net, or since the hub moved back to a computer (duowave station retry)".into()
                     }
                     (true, false) => "gateway: installed, not running".into(),
                 });

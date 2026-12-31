@@ -9,6 +9,7 @@ const en: Translation<typeof ru> = {
     backendRocm: 'the AMD GPU',
     backendCpu: 'the CPU',
     backendThis: 'this computer',
+    backendThis__mac: 'this Mac',
 
     downloading: (done: number, total: number) => `downloading the model · ${done} of ${total} MB`,
     loadingWhile: (serving: string) => `loading a new model while ${serving} keeps working`,
@@ -22,6 +23,7 @@ const en: Translation<typeof ru> = {
     titleFailed: 'Hearing did not start',
     titleSetup: 'Getting ready to listen',
     downloadingNote: 'Downloading the speech recognition model once. After that it runs on this computer, offline.',
+    downloadingNote__mac: 'Downloading the speech recognition model once. After that it runs on this Mac, offline.',
     progressLabel: 'Recognition model',
     notStarted: 'Recognition did not start.',
     listening: (serving: string) => `${serving} is listening for now.`,

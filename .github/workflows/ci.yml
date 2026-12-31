@@ -163,8 +163,9 @@ jobs:
       # The echo canceller (docs/plans/echo-canceller.md) is the desktop app's only, so its feature is named here.
       - name: Lints
         run: cargo clippy --workspace --all-targets --features duowave-hearing/echo -- -D warnings
-      # The hearing core and the apps' cores (docs/plans/hearing-core-and-apps.md): no DuoWave floor in their trees.
-      - name: The cores stand without DuoWave
+      # The hearing core and the apps' cores (docs/plans/hearing-core-and-apps.md), the speech core
+      # (docs/plans/voice-engine.md): no DuoWave floor in their trees. The voice channel (the same plan): no Thinking.
+      - name: The cores stand without DuoWave, the voice channel without Thinking
         run: sh scripts/check-core-deps.sh
       - name: Lints, the station's build
         run: cargo clippy --workspace --no-default-features --features station -- -D warnings
@@ -206,6 +207,9 @@ jobs:
           path: target/aarch64-unknown-linux-musl/station/duowave
           if-no-files-found: error
           retention-days: 1
+      # Only this build has a hub on a speaker: `cargo test --workspace` of the job above passes this file by.
+      - name: A phone on a speaker's hub
+        run: cargo test -p duowave --no-default-features --features station --test phones_station
       # The computer's build carries the station's (crates/duowave-home/build.rs): built in, the program found inside.
       # The signature is a placeholder — the release signs; this checks the carrying.
       - name: The station's build inside the computer's

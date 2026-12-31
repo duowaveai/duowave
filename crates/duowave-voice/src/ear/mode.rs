@@ -11,9 +11,10 @@ use serde_json::Value;
 use crate::config::UniproxyMode;
 use crate::core::build::ModeGate;
 use crate::core::events::{Actor, EventBus, GatewayEvent};
+use crate::core::helpers::BY_YANDEX;
 use crate::platform::http::ApiError;
 use crate::settings::definitions::{
-    AutoSwitch, GatewayState, ModeBy, ModeSetting, PanelMode, GATEWAY_STATE, MODE, ROOMS, YANDEX_EAR,
+    AutoSwitch, GatewayState, ModeBy, ModeSetting, PanelMode, GATEWAY_STATE, HELPERS_CHOSEN, MODE, ROOMS, YANDEX_EAR,
 };
 use crate::settings::SettingsService;
 use crate::speech::voice_service::Whose;
@@ -131,6 +132,14 @@ impl ModeService {
     /// «Слух Яндекса»: on unless the owner turned it off.
     pub fn yandex_ear(&self) -> bool {
         self.settings.get(&YANDEX_EAR, None).unwrap_or(true)
+    }
+
+    /// Yandex was chosen to recognise what is said to a speaker («Кто распознаёт речь»: docs/plans/hub-and-devices.md,
+    /// stage 5): its words are asked for even while something here could hear. Our router answers them, so without
+    /// «Слух Яндекса» the choice means nothing. What is said to a computer or a phone goes on by the others.
+    pub fn yandex_hears(&self) -> bool {
+        let chosen = self.settings.get(&HELPERS_CHOSEN, None).unwrap_or_default();
+        chosen.get("hearing").map(String::as_str) == Some(BY_YANDEX) && self.yandex_ear()
     }
 
     /// The panel's switch of «Слух Яндекса»: from the next request on, no reconnect.
@@ -476,6 +485,17 @@ mod tests {
         assert_eq!(serde_json::to_value(&off).unwrap()["yandexEar"], false);
         assert_eq!(ModeSource::yandex_ear(&modes), Some(false));
         assert!(modes.set_yandex_ear(true, None).unwrap().yandex_ear);
+    }
+
+    #[test]
+    fn yandex_chosen_for_the_hearing_hears_only_with_her_ear_on() {
+        let (modes, _, _) = build("yandex", false);
+        assert!(modes.yandex_ear() && !modes.yandex_hears(), "her ear is on, and nobody chose her");
+        let chosen = std::collections::BTreeMap::from([("hearing".to_string(), BY_YANDEX.to_string())]);
+        modes.settings.set(&HELPERS_CHOSEN, &chosen, None).unwrap();
+        assert!(modes.yandex_hears());
+        modes.set_yandex_ear(false, None).unwrap();
+        assert!(!modes.yandex_hears(), "our router would not hear her words");
     }
 
     #[test]

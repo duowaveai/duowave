@@ -69,7 +69,7 @@ const words: PartialTranslation<typeof ru> = {
         minimal: 'Minimal',
         light: 'Hell',
         dark: 'Dunkel',
-        themeNote: 'Diese Schalter ändern das Design der ganzen Steuerzentrale, wie unter „Darstellung“.',
+        themeNote: 'Diese Schalter ändern das Design der ganzen Steuerzentrale, wie unter „Aussehen und Sprache“.',
         tableTitle: 'Die Tabelle der Plätze',
         part: 'Teil',
         places: {

@@ -24,7 +24,7 @@ const ur: PartialTranslation<typeof ru> = {
     screenRecording: 'اسکرین ریکارڈنگ',
     screenRecordingWhy: 'آواز سے اسکرین چلانے کے لیے: DuoWave دیکھتا ہے کہاں کلک کرنا ہے۔',
     firewall: 'فائروال',
-    firewallWhy: 'Windows فائروال اسپیکر کو اس کمپیوٹر تک پہنچنے نہیں دے رہی۔',
+    firewallWhy: 'Windows فائروال دوسرے آلات کو اس کمپیوٹر تک پہنچنے نہیں دے رہی: اسپیکر، فون، دوسرا کمپیوٹر۔',
     firewallWhyLinux: 'فائروال (ufw یا firewalld) اسپیکر، فون اور ہب کو اس کمپیوٹر تک پہنچنے اور تلاشے جانے نہیں دیتا۔',
     networkProfile: 'عام نیٹ ورک',
     networkProfileWhy: (names: string) =>
@@ -42,6 +42,7 @@ const ur: PartialTranslation<typeof ru> = {
     stepsFirewall: 'Windows منتظم (ایڈمنسٹریٹر) کی اجازت مانگے گا۔',
     stepsFirewallLinux: 'سسٹم آپ سے پاس ورڈ مانگے گا۔ DuoWave اپنا پورٹ اور ڈیوائسیں تلاش کرنا صرف گھر کے نیٹ ورک کے لیے کھولتا ہے۔',
     notHere: 'یہ بٹن صرف اسی کمپیوٹر پر DuoWave ایپ میں کام کرتے ہیں۔',
+    notHere__mac: 'یہ بٹن صرف اسی Mac پر DuoWave ایپ میں کام کرتے ہیں۔',
     failed: 'یہ کام نہیں کیا۔ دوبارہ کوشش کریں۔',
 
     pictureCaption: 'macOS کی ونڈو ایسی دکھتی ہے۔ اس میں ”اجازت دیں“ دبائیں۔',
@@ -64,6 +65,7 @@ const ur: PartialTranslation<typeof ru> = {
     guideClose: 'اشارہ بند کریں',
 
     sectionTitle: 'اس کمپیوٹر کی اجازتیں',
+    sectionTitle__mac: 'اس Mac کی اجازتیں',
     sectionAbout: 'سسٹم کو DuoWave کے لیے کیا اجازت دینا ہے۔ ٹکیں خود بخود اپڈیٹ ہوتی ہیں۔',
     sectionEmpty: 'اس کمپیوٹر پر کسی چیز کی اجازت دینے کی ضرورت نہیں۔',
 

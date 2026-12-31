@@ -2,6 +2,7 @@
 //! One part keeps state, where docs/plans/home-and-helpers.md puts it: who this gateway is (identity/home.rs,
 //! `Identity`) — its home and itself, kept in the settings and the secrets.
 
+pub mod account;
 pub mod availability;
 pub mod build;
 pub mod capabilities;

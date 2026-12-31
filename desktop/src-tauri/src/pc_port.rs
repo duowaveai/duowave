@@ -9,15 +9,17 @@
 //!   (К10), so a switch between them is no gap: the stream stays open, only the receiver changes.
 //! - The microphone closes a second after the last capture stopped (the system's microphone mark goes out).
 //! - Each sound plays on a thread of its own that holds its output stream: pausing plays silence in its place, a stop
-//!   ends every sound playing.
+//!   ends every sound playing. A voice that comes in pieces (`play_on`) has one thread and one stream for all of them.
 //! - Windows refuses the microphone when its privacy settings forbid it: `access` says so after such a refusal.
 //!   Whether another program holds the microphone cannot be told here.
 //!
 //! On a Mac it stands instead of `audio_port::MacPort` when DUOWAVE_PC_PORT is set: the way to try it by hand.
 
+use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -38,6 +40,8 @@ const OPEN_TIMEOUT: Duration = Duration::from_secs(2);
 const TICK: Duration = Duration::from_millis(20);
 /// Kept open a little past the sound: what the device still holds in its buffer plays out.
 const TAIL: Duration = Duration::from_millis(150);
+/// The stream of a voice that comes in pieces waits this long for the next one.
+const STAYS: Duration = Duration::from_secs(2);
 
 /// A line of the port's own in the gateway's log (the app's `[app …]` lines).
 fn note(app: &AppHandle, line: &str) {
@@ -74,6 +78,8 @@ pub struct PcPort {
     /// Bumped by `stop_playing`: every sound playing ends, cut.
     stops: Arc<AtomicU64>,
     paused: Arc<AtomicBool>,
+    /// The voice that comes in pieces, while its stream is open.
+    voice: Arc<Mutex<Option<Voice>>>,
     /// The app's echo canceller, and whether it is switched on. None: its thread did not start.
     own: Option<Arc<OwnEcho>>,
     own_on: Arc<AtomicBool>,
@@ -123,6 +129,7 @@ impl PcPort {
             denied: AtomicBool::new(false),
             stops: Arc::new(AtomicU64::new(0)),
             paused: Arc::new(AtomicBool::new(false)),
+            voice: Arc::default(),
             own: own.ok().map(Arc::new),
             own_on: Arc::new(AtomicBool::new(false)),
             playing: Arc::new(AtomicUsize::new(0)),
@@ -133,6 +140,35 @@ impl PcPort {
     /// The canceller, while it is switched on.
     fn canceller_on(&self) -> Option<&Arc<OwnEcho>> {
         self.own.as_ref().filter(|_| self.own_on.load(Ordering::SeqCst))
+    }
+
+    /// A thread that plays these pieces one after another on a stream of its own. `voice`: more of them come later,
+    /// through what is kept there.
+    fn begin(&self, pieces: Receiver<Piece>, voice: Option<Arc<Mutex<Option<Voice>>>>) {
+        let told = self.canceller_on().map(|own| Told {
+            number: self.sounds.fetch_add(1, Ordering::SeqCst),
+            sounding: Sounding::new(own.clone(), self.playing.clone()),
+        });
+        let sounds = Sounds {
+            pieces,
+            voice,
+            output: lock(&self.output).clone(),
+            stops: self.stops.clone(),
+            stop: self.stops.load(Ordering::SeqCst),
+            paused: self.paused.clone(),
+            told,
+        };
+        let app = self.app.clone();
+        let spawned = std::thread::Builder::new()
+            .name("computer-voice".into())
+            .spawn(move || {
+                if let Err(problem) = sounds.play() {
+                    note(&app, &format!("the computer's voice did not play: {problem}"));
+                }
+            });
+        if let Err(problem) = spawned {
+            note(&self.app, &format!("the computer's voice did not play: {problem}"));
+        }
     }
 
     /// The microphone for the chosen name: its id when the system lists it, else the system's.
@@ -256,33 +292,30 @@ impl AudioPort for PcPort {
         if samples.is_empty() || rate == 0 {
             return Box::pin(async { true });
         }
-        let (done_by, done) = oneshot::channel::<bool>();
-        let told = self.canceller_on().map(|own| Told {
-            number: self.sounds.fetch_add(1, Ordering::SeqCst),
-            sounding: Sounding::new(own.clone(), self.playing.clone()),
-        });
-        let sound = Sound {
-            samples,
-            rate,
-            output: lock(&self.output).clone(),
-            stops: self.stops.clone(),
-            stop: self.stops.load(Ordering::SeqCst),
-            paused: self.paused.clone(),
-            told,
+        let (piece, done) = Piece::new(samples, rate);
+        let (pieces, taken) = std::sync::mpsc::channel();
+        let _ = pieces.send(piece);
+        self.begin(taken, None);
+        Box::pin(async move { done.await.unwrap_or(false) })
+    }
+
+    fn play_on(&self, samples: Vec<i16>, rate: u32) -> Pin<Box<dyn Future<Output = bool> + Send + 'static>> {
+        if samples.is_empty() || rate == 0 {
+            return Box::pin(async { true });
+        }
+        let (piece, done) = Piece::new(samples, rate);
+        let mut voice = lock(&self.voice);
+        let stop = self.stops.load(Ordering::SeqCst);
+        let left = match voice.as_ref().filter(|voice| voice.stop == stop) {
+            // A thread that could not play is gone, and gives the piece back.
+            Some(voice) => voice.pieces.send(piece).err().map(|refused| refused.0),
+            None => Some(piece),
         };
-        let app = self.app.clone();
-        let spawned = std::thread::Builder::new()
-            .name("computer-voice".into())
-            .spawn(move || {
-                let played = sound.play().unwrap_or_else(|problem| {
-                    note(&app, &format!("the computer's voice did not play: {problem}"));
-                    false
-                });
-                let _ = done_by.send(played);
-            });
-        if let Err(problem) = spawned {
-            note(&self.app, &format!("the computer's voice did not play: {problem}"));
-            return Box::pin(async { false });
+        if let Some(piece) = left {
+            let (pieces, taken) = std::sync::mpsc::channel();
+            let _ = pieces.send(piece);
+            *voice = Some(Voice { pieces, stop });
+            self.begin(taken, Some(self.voice.clone()));
         }
         Box::pin(async move { done.await.unwrap_or(false) })
     }
@@ -346,10 +379,33 @@ impl AudioPort for PcPort {
     }
 }
 
-/// One sound to play on the system's output.
-struct Sound {
+/// A sound to play, and who waits for its end.
+struct Piece {
     samples: Vec<i16>,
     rate: u32,
+    /// Dropped with nothing said: the sound was cut, or never played.
+    done_by: oneshot::Sender<bool>,
+}
+
+impl Piece {
+    fn new(samples: Vec<i16>, rate: u32) -> (Piece, oneshot::Receiver<bool>) {
+        let (done_by, done) = oneshot::channel();
+        (Piece { samples, rate, done_by }, done)
+    }
+}
+
+/// A voice that comes in pieces, as the port finds it for the next one.
+struct Voice {
+    pieces: Sender<Piece>,
+    /// `stops` when it began: a stop ends it, and the piece after that opens another.
+    stop: u64,
+}
+
+/// What one thread plays on the system's output: its pieces, each right after the one before.
+struct Sounds {
+    pieces: Receiver<Piece>,
+    /// Where the port finds this voice while more of it may come. None: the pieces are all here.
+    voice: Option<Arc<Mutex<Option<Voice>>>>,
     /// The output chosen by name; None, or one that is gone — the system's.
     output: Option<String>,
     stops: Arc<AtomicU64>,
@@ -366,13 +422,34 @@ struct Told {
     sounding: Sounding,
 }
 
-impl Sound {
+/// A piece the output has: where it ends among all the samples given, and since when it has left for the speakers.
+struct Given {
+    ends: usize,
+    left: Option<Instant>,
+    done_by: oneshot::Sender<bool>,
+}
+
+impl Sounds {
     fn cut(&self) -> bool {
         self.stops.load(Ordering::SeqCst) != self.stop
     }
 
-    /// Opens the default output, plays the sound through and closes it; true — played to the end.
-    fn play(self) -> Result<bool, String> {
+    /// Nothing has come for a while. The last look is under the lock the port gives a piece under: none is lost
+    /// between the two. None: this voice is over.
+    fn last(&self) -> Option<Piece> {
+        let mut voice = self.voice.as_ref().map(|voice| lock(voice))?;
+        if let Ok(piece) = self.pieces.try_recv() {
+            return Some(piece);
+        }
+        if voice.as_ref().is_some_and(|voice| voice.stop == self.stop) {
+            *voice = None;
+        }
+        None
+    }
+
+    /// Opens the output, plays the pieces as they come and closes it when there will be no more. A piece that did not
+    /// play to its end is dropped: whoever waits for it hears that.
+    fn play(self) -> Result<(), String> {
         let host = cpal::default_host();
         let wanted = self.output.as_deref().and_then(|name| {
             duowave_dictation::sounds::outputs()
@@ -389,20 +466,22 @@ impl Sound {
             .or_else(|| host.default_output_device())
             .ok_or("no speakers or headphones")?;
         let config = device.default_output_config().map_err(|error| error.to_string())?;
-        let channels = usize::from(config.channels());
-        let spread = Arc::new(spread(&self.samples, self.rate, config.sample_rate(), channels));
-        let at = Arc::new(AtomicUsize::new(0));
+        let (rate, channels) = (config.sample_rate(), usize::from(config.channels()));
+        let gone = Arc::new(AtomicUsize::new(0));
         let reference = self.told.as_ref().and_then(|told| {
             Some(Reference {
                 own: told.sounding.own.clone(),
                 number: told.number,
-                resampler: Resampler::new(config.sample_rate())?,
+                resampler: Resampler::new(rate)?,
                 mono: Vec::new(),
             })
         });
+        let (to_device, pieces) = std::sync::mpsc::channel();
         let feed = Feed {
-            spread: spread.clone(),
-            at: at.clone(),
+            pieces,
+            piece: Vec::new(),
+            place: 0,
+            gone: gone.clone(),
             paused: self.paused.clone(),
             channels: channels.max(1),
             reference,
@@ -421,27 +500,72 @@ impl Sound {
         }
         .map_err(|error| error.to_string())?;
         stream.play().map_err(|error| error.to_string())?;
-        loop {
-            if self.cut() {
-                return Ok(false);
+        let (mut all, mut given) = (0, VecDeque::<Given>::new());
+        let mut quiet_since = Instant::now();
+        while !self.cut() {
+            let gone = gone.load(Ordering::SeqCst);
+            for piece in given.iter_mut().filter(|piece| piece.ends <= gone) {
+                piece.left.get_or_insert_with(Instant::now);
             }
-            if at.load(Ordering::SeqCst) >= spread.len() {
-                break;
+            while given
+                .front()
+                .is_some_and(|piece| piece.left.is_some_and(|left| left.elapsed() >= TAIL))
+            {
+                if let Some(piece) = given.pop_front() {
+                    let _ = piece.done_by.send(true);
+                }
+                quiet_since = Instant::now();
             }
-            std::thread::sleep(TICK);
+            let piece = match self.pieces.recv_timeout(TICK) {
+                Ok(piece) => piece,
+                Err(RecvTimeoutError::Disconnected) if given.is_empty() => break,
+                Err(RecvTimeoutError::Disconnected) => {
+                    std::thread::sleep(TICK);
+                    continue;
+                }
+                Err(RecvTimeoutError::Timeout) if given.is_empty() && quiet_since.elapsed() >= STAYS => {
+                    match self.last() {
+                        Some(piece) => piece,
+                        None => break,
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => continue,
+            };
+            let spread = spread(&piece.samples, piece.rate, rate, channels);
+            all += spread.len();
+            given.push_back(Given {
+                ends: all,
+                left: None,
+                done_by: piece.done_by,
+            });
+            let _ = to_device.send(spread);
         }
-        std::thread::sleep(TAIL);
-        Ok(!self.cut())
+        Ok(())
     }
 }
 
-/// What the output's callback reads: the sound at the device's rate and channels, and where it is.
+/// What the output's callback reads: the pieces at the device's rate and channels, and how far it is.
 struct Feed {
-    spread: Arc<Vec<f32>>,
-    at: Arc<AtomicUsize>,
+    pieces: Receiver<Vec<f32>>,
+    piece: Vec<f32>,
+    place: usize,
+    /// How many samples of the pieces have left for the device.
+    gone: Arc<AtomicUsize>,
     paused: Arc<AtomicBool>,
     channels: usize,
     reference: Option<Reference>,
+}
+
+impl Feed {
+    /// The next sample, of the next piece once this one is over. None: nothing more has come.
+    fn next(&mut self) -> Option<f32> {
+        while self.place >= self.piece.len() {
+            self.piece = self.pieces.try_recv().ok()?;
+            self.place = 0;
+        }
+        self.place += 1;
+        Some(self.piece[self.place - 1])
+    }
 }
 
 /// What the callback tells the canceller: the sound as it left, pauses too, at 16 kHz.
@@ -486,23 +610,20 @@ where
     device.build_output_stream(
         config,
         move |data: &mut [T], info: &OutputCallbackInfo| {
-            let paused = feed.paused.load(Ordering::Relaxed);
-            let mut at = feed.at.load(Ordering::Relaxed);
+            // Paused, or nothing more has come: silence to the end of the block.
+            let mut silent = feed.paused.load(Ordering::Relaxed);
+            let mut gone = 0;
             for (n, slot) in data.iter_mut().enumerate() {
-                let sample = if paused {
-                    0.0
-                } else {
-                    feed.spread.get(at).copied().unwrap_or(0.0)
-                };
-                if !paused {
-                    at += 1;
-                }
+                let next = if silent { None } else { feed.next() };
+                silent = next.is_none();
+                gone += usize::from(next.is_some());
+                let sample = next.unwrap_or(0.0);
                 if let Some(reference) = feed.reference.as_mut().filter(|_| n % feed.channels == 0) {
                     reference.mono.push(sample);
                 }
                 *slot = T::from_sample(sample);
             }
-            feed.at.store(at, Ordering::Relaxed);
+            feed.gone.fetch_add(gone, Ordering::SeqCst);
             if let Some(reference) = feed.reference.as_mut() {
                 reference.tell(ahead(info));
             }
@@ -546,6 +667,28 @@ mod tests {
             "half way between the first two, in both channels"
         );
         assert_eq!(spread[4], 0.5);
+    }
+
+    #[test]
+    fn the_pieces_of_a_voice_follow_each_other_with_no_gap_between_them() {
+        let (to_device, pieces) = std::sync::mpsc::channel();
+        let mut feed = Feed {
+            pieces,
+            piece: Vec::new(),
+            place: 0,
+            gone: Arc::default(),
+            paused: Arc::default(),
+            channels: 1,
+            reference: None,
+        };
+        assert_eq!(feed.next(), None, "nothing has come yet");
+        for piece in [vec![0.1, 0.2], Vec::new(), vec![0.3]] {
+            to_device.send(piece).unwrap();
+        }
+        let samples: Vec<f32> = std::iter::from_fn(|| feed.next()).collect();
+        assert_eq!(samples, [0.1, 0.2, 0.3]);
+        to_device.send(vec![0.4]).unwrap();
+        assert_eq!(feed.next(), Some(0.4), "a late piece is played all the same");
     }
 
     #[test]

@@ -107,6 +107,7 @@ const words: PartialTranslation<typeof ru> = {
     addFolder: 'Arbeitsordner',
     addNoFolder: 'Kein Ordner',
     addFolderNote: 'Ein Ordner mit Code auf diesem Computer. Der Agent arbeitet in seiner eigenen Kopie, Ihre Dateien bleiben unverändert.',
+    addFolderNote__mac: 'Ein Ordner mit Code auf diesem Mac. Der Agent arbeitet in seiner eigenen Kopie, Ihre Dateien bleiben unverändert.',
     addFolders: 'Ordner einrichten',
     addNoFiles: 'Eine Aufgabe in einem Arbeitsordner geht ohne Dateien.',
     addAtOnceNote: 'Der Agent legt sofort los',

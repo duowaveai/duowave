@@ -33,6 +33,7 @@ const hi: PartialTranslation<typeof ru> = {
         rows: 'पंक्तियाँ',
         rowTitle: 'सुनना',
         rowSub: 'इस कंप्यूटर पर बोली पहचानता है',
+        rowSub__mac: 'इस Mac पर बोली पहचानता है',
         works: 'काम कर रहा है',
         toggleTitle: 'कंप्यूटर को जगाए रखें',
         toggleSub: 'आपके न होने पर एजेंट अपने काम पूरे करता है। स्क्रीन बंद हो सकती है।',

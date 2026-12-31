@@ -17,16 +17,18 @@ use axum::Router;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+use super::choices;
 use super::models_service::{ModelsService, ModelsView};
 use crate::core::events::Actor;
 use crate::core::identity::permissions::{MODELS_MANAGE, STATION_VIEW};
 use crate::dialog::brain::local::{probe, LocalBrain};
 use crate::dialog::brain::{BrainService, BrainView, ProviderInput};
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
+use crate::settings::definitions::COMPUTER_SPEECH;
 use crate::settings::SettingsService;
 use crate::speech::asr::local::catalog as local_catalog;
 use crate::speech::asr::local::supervisor::Phase;
-use crate::speech::cloud_speech::{CloudSpeech, CloudSpeechView, ComputerSpeech, Service, Side};
+use crate::speech::cloud_speech::{CloudSpeech, CloudSpeechView, ComputerSpeech, Part, Service, Side};
 
 crate::route_needs!(Arc<ModelsService>, Arc<BrainService>, Arc<CloudSpeech>, Arc<SettingsService>);
 
@@ -83,7 +85,7 @@ const ENGLISH_CHIPS_ELSEWHERE: &[Chip] = &[
 ];
 
 /// The chips of a language: its own list, with the voices this computer can have.
-fn chips_of(language: &str, pokka: bool) -> &'static [Chip] {
+pub(super) fn chips_of(language: &str, pokka: bool) -> &'static [Chip] {
     match (language, pokka) {
         ("ru", false) => return RUSSIAN_CHIPS_ELSEWHERE,
         ("en", false) => return ENGLISH_CHIPS_ELSEWHERE,
@@ -107,10 +109,11 @@ pub struct PartNow {
     /// Why it does not work, in plain words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
-    /// What fixes it: `retry`, `brain`, `key`, `voice`, `windows`, `cloud`.
+    /// What fixes it: `retry`, `brain`, `key`, `voice`, `windows`, `cloud`, `service` (the chosen service's window),
+    /// `duowave` (the account's card).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix: Option<&'static str>,
-    /// The cloud's service while it runs there: `openai`, `groq`, `custom`.
+    /// The cloud's service while it runs there: `duowave`, `openai`, `groq`, `custom`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub service: Option<Service>,
 }
@@ -188,6 +191,18 @@ pub struct VariantsView {
     /// Ollama or LM Studio answering on this computer, with their models.
     pub local_brains: Vec<LocalBrain>,
     pub language: Option<String>,
+    /// DuoWave by subscription is what «В облаке» of a part would turn on; absent while it would be none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duowave: Option<DuowaveOffer>,
+}
+
+/// DuoWave by subscription for this computer (docs/plans/cloud-subscription.md, the owner's decision 4): «В облаке»
+/// of the part is DuoWave's and serves, so one tap turns it on with no key, no address and no download. The page
+/// says where the sound goes before that tap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct DuowaveOffer {
+    pub hearing: bool,
+    pub voice: bool,
 }
 
 /// What the three choices are, as stored: the sides of hearing and voice and where thinking runs.
@@ -222,12 +237,15 @@ fn variant_of(sides: Sides, stored: Option<&str>) -> &'static str {
 }
 
 /// A service's name as people know it.
-fn service_title(service: Service) -> String {
-    crate::locale::text::translate(service.title(), &[]).to_string()
+fn service_title(service: &Service) -> String {
+    match *service == Service::CUSTOM {
+        true => crate::tr!(services::own_address_title),
+        false => service.title().to_string(),
+    }
 }
 
 /// What leaves this computer: the sound, the question's text, the answer's text — in plain sentences.
-fn privacy(hearing: Option<Service>, thinking_cloud: bool, voice: Option<Service>) -> String {
+fn privacy(hearing: Option<&Service>, thinking_cloud: bool, voice: Option<&Service>) -> String {
     if hearing.is_none() && !thinking_cloud && voice.is_none() {
         return crate::tr!(services::everything_runs_on);
     }
@@ -270,12 +288,40 @@ fn thinking_now(brain: &BrainView) -> PartNow {
 /// The cloud's part as a part that works now (or does not, without its key).
 fn cloud_part(part: &crate::speech::cloud_speech::PartView, missing: String) -> PartNow {
     if part.ready {
-        let mut now = PartNow::new("cloud", service_title(part.service), "ready");
-        now.service = Some(part.service);
+        let mut now = PartNow::new("cloud", service_title(&part.service), "ready");
+        if let Some((why, fix)) = silent(part) {
+            now = now.problem(why.to_string(), fix);
+        }
+        now.service = Some(part.service.clone());
+        now
+    } else if part.service == Service::DUOWAVE {
+        // DuoWave's part closed by its budget or its plan: the reason in its own words, the way to the account.
+        let mut now = PartNow::new("cloud", service_title(&part.service), "failed")
+            .problem(part.problem.clone().unwrap_or(missing), "duowave");
+        now.service = Some(part.service.clone());
         now
     } else {
         PartNow::new("cloud", crate::tr!(services::through_internet), "failed").problem(missing, "key")
     }
+}
+
+/// Why the cloud's part does not serve now, and what helps: DuoWave's is closed by its budget or its plan, another
+/// service did not take the last phrase. None: it serves.
+fn silent(part: &crate::speech::cloud_speech::PartView) -> Option<(&str, &'static str)> {
+    let why = part.problem.as_deref()?;
+    match part.service == Service::DUOWAVE {
+        true => (!part.ready).then_some((why, "duowave")),
+        false => Some((why, "service")),
+    }
+}
+
+/// The cloud's part is silent while this computer has its own that works or is on its way: the computer's own serves
+/// meanwhile, and says why with the way to what helps (docs/plans/cloud-subscription.md, stage 2). None: nothing of this
+/// computer's takes over, and the cloud's part says what is wrong.
+fn meanwhile(silent: Option<(&str, &'static str)>, here: Option<PartNow>, serves: String) -> Option<PartNow> {
+    let (why, fix) = silent?;
+    let here = here.filter(|here| here.side == "here" && here.problem.is_none())?;
+    matches!(here.state, "ready" | "preparing").then(|| here.problem(format!("{why} {serves}"), fix))
 }
 
 fn hearing_missing() -> String {
@@ -289,8 +335,29 @@ fn voice_missing() -> String {
 /// The hearing as it works now: the cloud as chosen, or the model here with its download.
 fn hearing_now(shop: &ModelsView, sides: &ComputerSpeech, cloud: &CloudSpeechView) -> PartNow {
     if sides.hearing == Side::Cloud {
-        return cloud_part(&cloud.hearing, hearing_missing());
+        // The model of this computer, kept in while DuoWave's hearing is closed, hears meanwhile.
+        let here = shop.local_asr.as_ref().filter(|local| !local.resting).map(|_| hearing_here(shop));
+        return meanwhile(silent(&cloud.hearing), here, crate::tr!(services::this_computer_hears_meanwhile))
+            .unwrap_or_else(|| cloud_part(&cloud.hearing, hearing_missing()));
     }
+    let mut now = hearing_here(shop);
+    // The bridge: the cloud hears while the model is not ready yet.
+    if shop.local_asr.is_some() && sides.bridge && now.state != "ready" && cloud.hearing.ready {
+        let service = service_title(&cloud.hearing.service);
+        let mut bridged = PartNow::new(
+            "cloud",
+            crate::tr!(services::service_while_model, service = service, model = now.title.clone()),
+            "ready",
+        );
+        bridged.service = Some(cloud.hearing.service.clone());
+        bridged.progress = now.progress;
+        now = bridged;
+    }
+    now
+}
+
+/// The hearing of this computer itself: its model with its download, or its recognition server.
+fn hearing_here(shop: &ModelsView) -> PartNow {
     let Some(local) = &shop.local_asr else {
         return PartNow::new("here", crate::tr!(services::recognition_server), "ready");
     };
@@ -301,7 +368,7 @@ fn hearing_now(shop: &ModelsView, sides: &ComputerSpeech, cloud: &CloudSpeechVie
         .map(|card| card.record.title.clone())
         .or(model.clone())
         .unwrap_or_else(|| crate::tr!(services::hearing_on_this));
-    let mut now = match local.phase {
+    match local.phase {
         Phase::Ready => PartNow::new("here", title.clone(), "ready"),
         Phase::Downloading => {
             let mut now = PartNow::new("here", title.clone(), "preparing");
@@ -314,19 +381,7 @@ fn hearing_now(shop: &ModelsView, sides: &ComputerSpeech, cloud: &CloudSpeechVie
         Phase::Idle if local.model.is_none() => PartNow::new("here", title.clone(), "missing")
             .problem(crate::tr!(services::hearing_model_downloads), "language"),
         Phase::Idle => PartNow::new("here", title.clone(), "preparing"),
-    };
-    // The bridge: the cloud hears while the model is not ready yet.
-    if sides.bridge && now.state != "ready" && cloud.hearing.ready {
-        let mut bridged = PartNow::new(
-            "cloud",
-            crate::tr!(services::service_while_model, service = service_title(cloud.hearing.service), model = title),
-            "ready",
-        );
-        bridged.service = Some(cloud.hearing.service);
-        bridged.progress = now.progress;
-        now = bridged;
     }
-    now
 }
 
 /// A reason in words means Windows' Smart App Control blocked the voice of an unsigned build.
@@ -346,8 +401,18 @@ fn voice_failure(title: String, reason: String) -> PartNow {
 /// The voice as it works now: the cloud as chosen, or ours with its install.
 fn voice_now(shop: &ModelsView, sides: &ComputerSpeech, cloud: &CloudSpeechView) -> PartNow {
     if sides.voice == Side::Cloud {
-        return cloud_part(&cloud.voice, voice_missing());
+        // The voice of this computer answers while DuoWave's is closed, when it has one. Nobody speaks for another
+        // service that did not say a phrase: it is asked for the next one too.
+        let serves = crate::tr!(services::this_computer_speaks_meanwhile);
+        let closed = silent(&cloud.voice).filter(|(_, fix)| *fix == "duowave");
+        return meanwhile(closed, Some(voice_here(shop)), serves)
+            .unwrap_or_else(|| cloud_part(&cloud.voice, voice_missing()));
     }
+    voice_here(shop)
+}
+
+/// The voice of this computer itself, with its install.
+fn voice_here(shop: &ModelsView) -> PartNow {
     if let Some(pending) = &shop.tts_pending {
         let title = shop
             .tts
@@ -516,12 +581,15 @@ pub async fn read(
     variants.push(VariantView { id: CLOUD, available: lacks.is_empty(), lacks });
     variants.push(VariantView { id: OWN, available: true, lacks: Vec::new() });
     let privacy = privacy(
-        (hearing.side == "cloud").then(|| hearing.service.unwrap_or(Service::Custom)),
+        (hearing.side == "cloud").then(|| hearing.service.as_ref().unwrap_or(&Service::CUSTOM)),
         thinking.side == "cloud",
-        (voice.side == "cloud").then(|| voice.service.unwrap_or(Service::Custom)),
+        (voice.side == "cloud").then(|| voice.service.as_ref().unwrap_or(&Service::CUSTOM)),
     );
     let local_not_ready = shop.local_asr.as_ref().is_some_and(|local| local.phase != Phase::Ready);
+    let by_duowave = |part: &crate::speech::cloud_speech::PartView| part.ready && part.service == Service::DUOWAVE;
+    let duowave = DuowaveOffer { hearing: by_duowave(&speech.hearing), voice: by_duowave(&speech.voice) };
     Ok(VariantsView {
+        duowave: (duowave.hearing || duowave.voice).then_some(duowave),
         variant: variant_of(sides, stored.variant.as_deref()),
         variants,
         privacy,
@@ -619,6 +687,11 @@ pub async fn apply(
     let mut next = ComputerSpeech::read(settings);
     let shop = models.view().await?;
     let local_voice = shop.tts_managed.is_some() && !local_voice_impossible();
+    let whole = change.variant.as_deref().is_some_and(|variant| variant != OWN);
+    if whole || change.voice.is_some() {
+        // The later choice wins: a voice still on its way takes nothing from the cloud any more.
+        next.voice_comes = false;
+    }
     match change.variant.as_deref() {
         Some(ADVISED) => {
             next.hearing = Side::Here;
@@ -684,12 +757,113 @@ pub async fn apply(
         let _ = brain.choose(&fast_of(&before), actor);
         return Err(error);
     }
+    // A person said where this computer hears and speaks: what the hub kept for it from before gives way.
+    if actor.is_some() {
+        for (part, chosen) in [(choices::HEARING, change.hearing.is_some()), (choices::VOICE, change.voice.is_some())] {
+            if whole || chosen {
+                choices::note(settings, part, chrono::Utc::now());
+            }
+        }
+    }
     // A voice of this computer chosen and none installed yet: the language's default comes by itself.
     if next.voice == Side::Here {
         let models = models.clone();
         tokio::spawn(async move { models.default_voice().await });
     }
     Ok(())
+}
+
+/// DuoWave's hearing and voice came with the subscription (docs/plans/cloud-subscription.md, the owner's decision 4):
+/// this computer takes them only where it has none of its own that work. The cloud hears while the model here is not
+/// ready (the bridge, which ends by itself once it is), and speaks when this computer has no voice of its own and
+/// none on the way. Never over a person's choice: only while nobody set where the computer hears and speaks, or the
+/// person took «как советуем». true — something changed.
+pub async fn subscription(
+    models: &Arc<ModelsService>,
+    cloud: &CloudSpeech,
+    settings: &SettingsService,
+) -> Result<bool, ApiError> {
+    let chosen = settings.get(&COMPUTER_SPEECH, None).is_some();
+    let before = ComputerSpeech::read(settings);
+    if chosen && before.variant.as_deref() != Some(ADVISED) {
+        return Ok(false);
+    }
+    let shop = models.view().await?;
+    let speech = cloud.view();
+    let duowave = |part: &crate::speech::cloud_speech::PartView| part.ready && part.service == Service::DUOWAVE;
+    let stands = Stands {
+        cloud_hears: duowave(&speech.hearing),
+        cloud_speaks: duowave(&speech.voice),
+        model_ready: shop.local_asr.as_ref().is_none_or(|local| local.phase == Phase::Ready),
+        voice_here: voice_now(&shop, &ComputerSpeech { voice: Side::Here, ..before.clone() }, &speech).state,
+    };
+    let next = with_subscription(stands, before.clone());
+    if next == before {
+        return Ok(false);
+    }
+    next.write(settings, None)?;
+    tracing::info!(
+        target: "speech",
+        "DuoWave came with the plan: the cloud hears while the model here is not ready: {}, the cloud speaks: {}",
+        next.bridge && !before.bridge,
+        next.voice != before.voice,
+    );
+    Ok(true)
+}
+
+/// The subscription was turned off in this home: a part of this computer that DuoWave's hearing or voice served is this
+/// computer's own again. Called while the parts still stand as DuoWave's (`CloudSpeech::by_duowave`); a cloud of the
+/// person's own is not touched. true — something changed.
+pub fn subscription_over(cloud: &CloudSpeech, settings: &SettingsService) -> Result<bool, ApiError> {
+    let before = ComputerSpeech::read(settings);
+    let next = without_subscription(cloud.by_duowave(Part::Hearing), cloud.by_duowave(Part::Voice), before.clone());
+    if next == before {
+        return Ok(false);
+    }
+    // Nothing else was chosen: the setting goes, and the subscription may take the parts again another time.
+    match next == ComputerSpeech::default() {
+        true => settings.forget(&COMPUTER_SPEECH)?,
+        false => next.write(settings, None)?,
+    }
+    Ok(true)
+}
+
+/// Where the computer hears and speaks once DuoWave serves the parts it heard and spoke by no more.
+fn without_subscription(heard: bool, spoke: bool, mut sides: ComputerSpeech) -> ComputerSpeech {
+    if heard {
+        sides.hearing = Side::Here;
+        sides.bridge = false;
+    }
+    if spoke {
+        sides.voice = Side::Here;
+    }
+    if (heard || spoke) && sides.variant.as_deref() == Some(CLOUD) {
+        sides.variant = None;
+    }
+    sides
+}
+
+/// What DuoWave offers this computer and what the computer has of its own, as `subscription` weighs them.
+struct Stands {
+    /// DuoWave's hearing (voice) is the cloud's part and serves now.
+    cloud_hears: bool,
+    cloud_speaks: bool,
+    /// The recognition model of this computer hears now; true too where a server recognises (nothing to wait for).
+    model_ready: bool,
+    /// The voice of this computer as `voice_now` says it: `ready`, `preparing`, `failed`, `missing`.
+    voice_here: &'static str,
+}
+
+/// Where the computer hears and speaks once DuoWave serves the cloud's parts.
+fn with_subscription(stands: Stands, mut sides: ComputerSpeech) -> ComputerSpeech {
+    if sides.hearing == Side::Here && !stands.model_ready && stands.cloud_hears {
+        sides.bridge = true;
+    }
+    // A voice of this computer that speaks or is being installed stays the voice: the cloud's is one tap away.
+    if sides.voice == Side::Here && matches!(stands.voice_here, "missing" | "failed") && stands.cloud_speaks {
+        sides.voice = Side::Cloud;
+    }
+    sides
 }
 
 pub async fn view(
@@ -744,9 +918,103 @@ mod tests {
             privacy(None, true, None),
             "Звук вашего голоса остаётся на этом компьютере. Текст вопроса уходит модели в интернете."
         );
-        let all = privacy(Some(Service::Openai), true, Some(Service::Openai));
+        let openai: Service = serde_json::from_value(json!("openai")).unwrap();
+        let all = privacy(Some(&openai), true, Some(&openai));
         assert!(all.starts_with("Звук вашего голоса уходит в OpenAI"), "{all}");
         assert!(all.ends_with("Текст ответа уходит в OpenAI, чтобы его озвучить."), "{all}");
+    }
+
+    /// A refusal by budget or by plan moves on to what the computer has of its own, and the page says both: what
+    /// serves meanwhile and why DuoWave does not.
+    #[test]
+    fn a_closed_duowave_part_gives_way_to_the_computers_own_and_says_why() {
+        let why = Some(("Бюджет DuoWave закончился. Он обновится 20 января.", "duowave"));
+        let serves = || "Пока слышит этот компьютер.".to_string();
+        let here = |state| PartNow::new("here", "GigaAM", state);
+        let now = meanwhile(why, Some(here("ready")), serves()).expect("the model hears meanwhile");
+        assert_eq!((now.side, now.state, now.fix), ("here", "ready", Some("duowave")));
+        assert_eq!(
+            now.problem.as_deref(),
+            Some("Бюджет DuoWave закончился. Он обновится 20 января. Пока слышит этот компьютер.")
+        );
+        // A model that is still loading is on its way: it is named too.
+        assert_eq!(meanwhile(why, Some(here("preparing")), serves()).map(|now| now.state), Some("preparing"));
+        // Nothing of this computer's works: DuoWave's part says what is wrong, as before.
+        let failed = here("failed").problem("Не запустилось.".into(), "retry");
+        assert_eq!(meanwhile(why, Some(failed), serves()), None);
+        assert_eq!(meanwhile(why, Some(PartNow::new("none", "Голоса нет", "missing")), serves()), None);
+        assert_eq!(meanwhile(why, None, serves()), None, "the model rests, or there is none");
+        // DuoWave serves, or the cloud is another service's: nothing to say.
+        assert_eq!(meanwhile(None, Some(here("ready")), serves()), None);
+    }
+
+    /// A service that did not take the last phrase is asked for the next one all the same: its part works, and the page
+    /// says what went wrong and opens its window.
+    #[test]
+    fn a_service_that_did_not_take_the_last_phrase_works_on_and_says_why() {
+        let part = |service: &str, ready, problem: Option<&str>| crate::speech::cloud_speech::PartView {
+            service: serde_json::from_value(json!(service)).unwrap(),
+            model: None,
+            voice: None,
+            voice_title: None,
+            stops: None,
+            url: None,
+            ready,
+            key_set: true,
+            key_shared: true,
+            from_env: false,
+            problem: problem.map(str::to_string),
+        };
+        let why = "У вас на счёте в сервисе нет денег.";
+        let now = cloud_part(&part("openai", true, Some(why)), voice_missing());
+        assert_eq!(
+            (now.side, now.state, now.problem.as_deref(), now.fix),
+            ("cloud", "ready", Some(why), Some("service"))
+        );
+        let now = cloud_part(&part("openai", true, None), voice_missing());
+        assert_eq!((now.state, now.problem, now.fix), ("ready", None, None));
+        // DuoWave's part tells of its budget only while it is closed.
+        assert_eq!(silent(&part("duowave", false, Some(why))), Some((why, "duowave")));
+        assert_eq!(silent(&part("duowave", true, Some(why))), None);
+    }
+
+    /// The owner's decision 4 (docs/plans/cloud-subscription.md): DuoWave's hearing and voice come by themselves
+    /// only where the computer has none of its own that work.
+    #[test]
+    fn duowave_comes_to_a_computer_only_where_it_has_no_hearing_or_voice_of_its_own() {
+        let stands =
+            |model_ready, voice_here| Stands { cloud_hears: true, cloud_speaks: true, model_ready, voice_here };
+        // A Mac that hears and speaks by itself goes on doing so.
+        let own = with_subscription(stands(true, "ready"), ComputerSpeech::default());
+        assert_eq!(own, ComputerSpeech::default());
+        // Before the model is downloaded the cloud hears, as the bridge that ends by itself. The hearing stays here.
+        let fresh = with_subscription(stands(false, "missing"), ComputerSpeech::default());
+        assert_eq!((fresh.hearing, fresh.bridge, fresh.voice), (Side::Here, true, Side::Cloud));
+        // A voice that is being installed stays the voice.
+        let installing = with_subscription(stands(true, "preparing"), ComputerSpeech::default());
+        assert_eq!((installing.voice, installing.bridge), (Side::Here, false));
+        // A plan without the voice, or a voice whose budget is spent, brings none.
+        let silent = Stands { cloud_speaks: false, ..stands(false, "missing") };
+        assert_eq!(with_subscription(silent, ComputerSpeech::default()).voice, Side::Here);
+    }
+
+    /// The subscription turned off: only the parts DuoWave served come back to this computer. The hearing and voice of
+    /// the person's own cloud, and what they chose besides, stay.
+    #[test]
+    fn the_parts_duowave_served_are_the_computers_own_again_without_the_subscription() {
+        let taken = ComputerSpeech { bridge: true, voice: Side::Cloud, ..ComputerSpeech::default() };
+        assert_eq!(without_subscription(true, true, taken.clone()), ComputerSpeech::default());
+        assert_eq!(without_subscription(false, false, taken.clone()), taken, "another service's cloud serves");
+        let all = ComputerSpeech {
+            hearing: Side::Cloud,
+            voice: Side::Cloud,
+            variant: Some(CLOUD.into()),
+            ..ComputerSpeech::default()
+        };
+        let voice_stays = without_subscription(true, false, all);
+        assert_eq!((voice_stays.hearing, voice_stays.voice, voice_stays.variant), (Side::Here, Side::Cloud, None));
+        let advised = ComputerSpeech { variant: Some(ADVISED.into()), ..taken };
+        assert_eq!(without_subscription(true, true, advised).variant.as_deref(), Some(ADVISED), "their choice stays");
     }
 
     #[test]

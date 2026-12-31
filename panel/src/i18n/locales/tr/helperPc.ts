@@ -11,13 +11,16 @@ const tr: PartialTranslation<typeof ru> = {
     reportSelect: 'Kopyalanamadı: aşağıdaki metni seçip kopyalayın.',
     modelsLabel: 'Bu bilgisayardaki modeller',
     hearingTitle: 'Bu bilgisayardaki duyma',
+    hearingTitle__mac: 'Bu Mac’teki duyma',
     hearingAbout: 'Hoparlörün bilgisayardan ödünç aldığı tanıma modelleri',
+    hearingAbout__mac: 'Hoparlörün Mac’ten ödünç aldığı tanıma modelleri',
     voicesTitle: 'Bu bilgisayardaki sesler',
+    voicesTitle__mac: 'Bu Mac’teki sesler',
     voicesAbout: 'hazır ve kendi sesleriniz; Hoparlör bunlarla bilgisayar üzerinden konuşur',
     sharesTitle: 'Bu bilgisayar Eve ne veriyor',
     sharesNothing: 'şu anda hiçbir şey bağlı değil',
     sharesSensitive: 'Varsayılan olarak kapalı: Ev; kamera, mikrofon ve «klavye» türü aygıtları yalnızca burada açarsanız alır.',
-    sharesAdminOnly: 'Bunu yalnızca bir yönetici değiştirebilir.',
+    sharesAdminOnly: 'Bunu yalnızca evin sahibi değiştirebilir.',
 };
 
 export default tr;

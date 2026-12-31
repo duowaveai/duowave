@@ -280,6 +280,9 @@ impl Station {
             enabled: true,
             without: Vec::new(),
             helper_id: None,
+            os: None,
+            form: None,
+            program: None,
             also: Vec::new(),
             dial: None,
         };
@@ -578,6 +581,30 @@ async fn a_phone_leaves_the_home_by_its_own_bye_a_computer_does_not() {
     assert!(!station.helpers.leave(&phone), "gone already");
 }
 
+/// A phone's app names itself in its own requests: its system is kept in its entry and stays while the phone is away.
+/// A computer's is its status's word, never a header's.
+#[tokio::test]
+async fn a_phone_is_known_as_its_app_names_itself() {
+    let station = station(&[]);
+    let pin = |byte: &str| HelperPin { sha256: Some(byte.repeat(32)), public: None, since: String::new() };
+    let mark = |device: &str| DialMark { own_home: false, device: device.into(), since: String::new(), person: None };
+    let key = |digit: &str, letter: &str| format!("dwl1_{}_{}", digit.repeat(12), letter.repeat(64));
+    let phone = HelperIdentity { id: "ph-0a1b2c".into(), name: "Телефон".into() };
+    let laptop = HelperIdentity { id: "pc-0a1b2c".into(), name: "Ноутбук".into() };
+    let phone = station.helpers.add_dialing(&phone, "Телефон", &key("1", "a"), pin("ab"), mark("phone"), None).unwrap();
+    let laptop = station.helpers.add_dialing(&laptop, "Ноутбук", &key("2", "b"), pin("cd"), mark("mac"), None).unwrap();
+    let says = |id: &str, name: &str| {
+        station.helpers.note_client(id, name);
+        station.helpers.entry(id).unwrap().os
+    };
+    assert_eq!(says(&phone, "watch/1.0"), None, "a name this version does not know");
+    assert_eq!(says(&phone, "ios/1.4; parts=big,cap").as_deref(), Some("ios"));
+    assert_eq!(says(&phone, "").as_deref(), Some("ios"), "kept");
+    assert_eq!(says(&laptop, "ios/1.4"), None);
+    let view = station.helpers.views().into_iter().find(|view| view.id == phone).unwrap();
+    assert_eq!((view.os.as_deref(), view.outside), (Some("ios"), None), "not on the line: nowhere");
+}
+
 #[tokio::test]
 async fn an_outside_helper_the_regulator_keeps_out_is_not_looked_at() {
     let (own, home) = (stand(contract("o", ALL)).await, stand(contract("h", ALL)).await);
@@ -641,6 +668,9 @@ async fn a_station_started_in_svoi_with_every_helper_kept_out_leaves_it_at_the_f
             enabled: true,
             without: Vec::new(),
             helper_id: None,
+            os: None,
+            form: None,
+            program: None,
             also: Vec::new(),
             dial: None,
         };
@@ -688,6 +718,9 @@ async fn http_and_home_are_only_for_home_addresses() {
         enabled: true,
         without: Vec::new(),
         helper_id: None,
+        os: None,
+        form: None,
+        program: None,
         also: Vec::new(),
         dial: None,
     };

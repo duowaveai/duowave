@@ -22,7 +22,8 @@ const fr: PartialTranslation<typeof ru> = {
     presetsSection: 'Prêts à l’emploi',
     ownSection: 'Les vôtres',
     ownProgram: 'Programme personnel',
-    ownProgramText: 'Une commande sur ce Mac : npx, uvx ou votre propre fichier.',
+    ownProgramText: 'Une commande sur cet ordinateur : npx, uvx ou votre propre fichier.',
+    ownProgramText__mac: 'Une commande sur ce Mac : npx, uvx ou votre propre fichier.',
     ownAddress: 'Adresse personnelle',
     ownAddressText: 'Un serveur à une adresse : Streamable HTTP ou ancien SSE.',
     pasteJson: 'Coller du JSON',
@@ -89,14 +90,17 @@ const fr: PartialTranslation<typeof ru> = {
         music: 'Musique',
         other: 'Autre',
     },
+    programAbout: 'Un serveur MCP que DuoWave lancera sur cet ordinateur',
+    programAbout__mac: 'Un serveur MCP que DuoWave lancera sur ce Mac',
 
-    programAbout: 'Un serveur MCP que DuoWave lancera sur ce Mac',
     fieldName: 'Nom',
     programNamePlaceholder: 'Par exemple, Fichiers',
     fieldCommand: 'Commande',
     fieldArgs: 'Arguments séparés par des espaces',
     fieldEnv: 'Variables, une par ligne : NOM=valeur',
     programWarning:
+        'DuoWave lance cette commande sur l’ordinateur telle quelle, sans shell, dans son propre dossier et avec uniquement ces variables. Ne connectez que des programmes auxquels vous faites confiance.',
+    programWarning__mac:
         'DuoWave lance cette commande sur le Mac telle quelle, sans shell, dans son propre dossier et avec uniquement ces variables. Ne connectez que des programmes auxquels vous faites confiance.',
 
     addressAbout: 'Un serveur MCP sur le réseau',
@@ -126,6 +130,8 @@ const fr: PartialTranslation<typeof ru> = {
     loginAgain: 'Se reconnecter',
     loginByYou: 'Vous vous connectez vous-même sur la page du service.',
     loginPhoneNote:
+        'Sur cet ordinateur, la connexion se termine toute seule. Sur un téléphone, après la connexion, le navigateur affiche une erreur d’adresse localhost. Copiez l’adresse de cette page et collez-la ici.',
+    loginPhoneNote__mac:
         'Sur ce Mac, la connexion se termine toute seule. Sur un téléphone, après la connexion, le navigateur affiche une erreur d’adresse localhost. Copiez l’adresse de cette page et collez-la ici.',
     returnedLabel: 'Adresse de la page après la connexion',
     finishLogin: 'Terminer la connexion',
@@ -179,7 +185,7 @@ const fr: PartialTranslation<typeof ru> = {
     voiceAllowed: 'Autorisé à la voix',
     voiceAllowedSpeaker: 'N’importe qui à côté est entendu par l’enceinte. Désactivez pour le personnel.',
     voiceAllowedMic: 'N’importe qui à côté est entendu par le microphone. Désactivez pour le personnel.',
-    adminOnly: 'Administrateur uniquement',
+    adminOnly: 'Propriétaire uniquement',
     adminOnlySub: 'Les membres du foyer ne le verront pas dans la discussion de test.',
     outsideAnswers: 'Réponses d’internet',
     outsideAnswersSub: 'Après elles, le modèle ne change rien dans cette réponse.',

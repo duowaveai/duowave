@@ -31,6 +31,7 @@ const uk: PartialTranslation<typeof ru> = {
         always: 'Завжди можна',
         alwaysNote: 'Такий крок більше не питатиме.',
         savedHere: 'Збережено на цьому комп’ютері',
+        savedHere__mac: 'Збережено на цьому Mac',
         allowed: 'Дозволено',
         declined: 'Відхилено',
         failed: 'Не вийшло',

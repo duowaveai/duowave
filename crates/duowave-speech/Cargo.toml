@@ -1,0 +1,48 @@
+[package]
+name = "duowave-speech"
+description = "DuoWave's speech core: a text said and speech heard by a service or a server outside the program (OpenAI, Gemini, ElevenLabs, Soniox and any server of OpenAI's form), the live talk with a model, the audio and its codecs. No DuoWave floor inside: DuoWave builds on it, and so may another program (docs/plans/voice-engine.md, step 3)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The hub on a speaker, a small memory and a weak processor: ready phrases are kept as Ogg alone (tts/phrase_cache.rs),
+# and a sound goes to a cloud as it is, not packed (asr/openai_transcriber.rs).
+station = []
+# A recognition server that answers by a script, for the tests of the crates above (asr/openai_transcriber.rs).
+testing = []
+
+[dependencies]
+# What a recognizer heard, its open line and the languages' tags: the hearing core.
+duowave-hearing = { path = "../duowave-hearing" }
+anyhow.workspace = true
+base64.workspace = true
+bytes.workspace = true
+# The day a model stops (services/cards.rs), and the time a talk lasts.
+chrono.workspace = true
+futures.workspace = true
+hex.workspace = true
+rand.workspace = true
+regex.workspace = true
+# The requests go out by the program's own client (program.rs).
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+# The live services and OpenAI's voice speak over a WebSocket (services/line.rs).
+tokio-tungstenite.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+# Opus: libopus 1.3.1 in Rust (c2rust), nothing to compile in C — the station's build needs no cmake, no C toolchain.
+unsafe-libopus = "0.2.0"
+url.workspace = true
+
+[dev-dependencies]
+# Pretend services for the tests.
+axum.workspace = true
+# The tests' HTTP client: rustls with ring, as a program installs it.
+rustls.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

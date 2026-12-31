@@ -15,6 +15,7 @@ const uk: PartialTranslation<typeof ru> = {
     unpin: 'Відкріпити',
     waitsShort: 'чекає',
     footHere: 'цей комп’ютер',
+    footHere__mac: 'цей Mac',
     footSpeaker: 'колонка',
     footHome: (where: string) => `Дім · ${where}`,
     footNear: (n: number) => (n % 10 === 1 && n % 100 !== 11 ? `Онлайн, ${n} пристрій` : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? `Онлайн, ${n} пристрої` : `Онлайн, ${n} пристроїв`),
@@ -66,15 +67,16 @@ const uk: PartialTranslation<typeof ru> = {
     cardTurnOffTitle: (title: string) => `Вимкнути «${title}»?`,
     cardTurnOffText: 'Агенти й додатки перестануть брати його інструменти. Увімкнути можна тут само.',
     // «Дом» (stage 4).
-    thisMac: 'Цей Mac',
     hubName: 'Хаб',
     hubHere: 'Працює на цьому комп’ютері',
     hubOnSpeaker: 'Працює на колонці',
     hubOn: (name: string) => `Працює на «${name}»`,
-    hubTitleHere: 'Хаб на цьому комп’ютері',
-    hubTitleSpeaker: 'Хаб на колонці',
-    hubTitleOn: (name: string) => `Хаб на «${name}»`,
-    hubOnline: 'Онлайн',
+    hubLine: (name: string, state: string) => `Хаб: ${name}, ${state}`,
+    whoDoesAll: 'Хто що робить для всіх пристроїв',
+    whoDoes: 'Хто що робить',
+    thinks: 'Думає',
+    cloud: 'Хмара',
+    agentOn: 'Агент увімкнений',
     allInTasks: 'Усе в «Завданнях»',
     needsAnswer: 'Потрібна відповідь',
     workCopy: (what: string) => `Копіювати: ${what}`,
@@ -82,6 +84,7 @@ const uk: PartialTranslation<typeof ru> = {
     agents: 'Агенти',
     agentsAdd: 'Підключіть свого агента',
     agentsAddSub: 'Hermes, OpenClaw або інший, який у вас уже є',
+    agentsSettings: 'Налаштування агента',
     agentsPage: 'Як працює агент, його навички й моделі',
     devices: 'Пристрої',
     // Settings (stage 5).
@@ -95,7 +98,8 @@ const uk: PartialTranslation<typeof ru> = {
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     settingWords: {
         features: 'можливості диктування зустрічі екран',
-        app: 'додаток вигляд тема темна світла колір тло фон головний екран перші кроки мова мови переклад мовлення оновлення версії',
+        look: 'додаток вигляд тема темна світла колір тло фон головний екран перші кроки мова мови переклад мовлення оновлення версії',
+        updates: 'оновити оновлення перевірити версії нова версія',
         persona: 'персонаж характер манера голос озвучення говорить час годинник часовий пояс тихі години ніч ранок розклад нагадування стеження',
         thinking: 'модель мислення думає ші ключ openrouter chatgpt витрати гроші ollama lm studio хмара ролі швидка розумна запасна глибина',
         memory: 'пам’ять пам’ятає спогади забути',
@@ -115,6 +119,7 @@ const uk: PartialTranslation<typeof ru> = {
     } as Partial<Record<string, string>>,
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     weakComputer: 'Цей комп’ютер слабкуватий для моделей на ньому самому: відповіді будуть повільними. Краще хмарна модель.',
+    weakComputer__mac: 'Цей Mac слабкуватий для моделей на ньому самому: відповіді будуть повільними. Краще хмарна модель.',
 };
 
 export default uk;

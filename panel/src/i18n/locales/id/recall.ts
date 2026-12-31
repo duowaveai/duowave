@@ -179,7 +179,7 @@ const id: PartialTranslation<typeof ru> = {
     keepWho: 'Siapa yang tahu',
     keepWhoAbout: 'Untuk sementara seluruh rumah. Setiap entri mengingat siapa yang mengatakannya, nanti ingatan dibagi per orang.',
     voiceLock:
-        'Ingatan tidak bisa dimatikan atau dihapus lewat suara. Hanya di sini, dan hanya dengan hak "Ubah ingatan". Administrator memberi hak di halaman "Orang dan akses".',
+        'Ingatan tidak bisa dimatikan atau dihapus lewat suara. Hanya di sini, dan hanya dengan hak “Ubah ingatan”. Pemilik memberi hak di halaman “Orang dan akses”.',
 
     widgetOff: 'Mati',
     widgetPausedUntil: (time: string) => `Dijeda sampai ${time}`,

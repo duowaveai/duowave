@@ -391,9 +391,15 @@ impl Egress {
         if let Some((preset, base_url)) = env {
             sources.providers.push(("env".into(), crate::tr!(services::model_from_env), preset.into(), base_url));
         }
-        // ElevenLabs by the owner's key (capabilities/voices.rs, `eleven::KEY`; the module is the computer's only).
-        if self.secrets.get("voice:elevenlabs:key").is_some() {
-            sources.voices.push(("voice:elevenlabs".into(), "ElevenLabs".into(), "https://api.elevenlabs.io".into()));
+        // The services whose voices the apps may ask for by a key in the safe (capabilities/voices.rs). One that
+        // Thinking has with the same key is in the table already.
+        for card in crate::speech::services::cards::CARDS {
+            let Some(voice) = card.voice.as_ref().filter(|_| self.secrets.get(card.key.at).is_some()) else { continue };
+            if sources.providers.iter().any(|(_, _, preset, _)| preset == card.id) {
+                continue;
+            }
+            let row = |url| (format!("voice:{}", card.id), card.title.to_string(), url);
+            sources.voices.extend(card.addresses(voice.url).into_iter().map(row));
         }
         if self.config.speech.asr.enabled {
             sources.voices.push((

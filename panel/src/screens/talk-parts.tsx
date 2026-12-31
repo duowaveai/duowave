@@ -1,19 +1,24 @@
-// «Разговор» (docs/plans/settings-simple.md): how to talk to DiVi. In sight: who listens, the microphone, the key, answers
-// aloud, the sounds. In the fold: how a talk goes (cutting in, listening on, news of the steps, questions of programs, the
-// marks), the island, the hearing's own switches, where the answer sounds. A Turbo's own panel shows the same parts. With the
-// hub on a speaker there is no microphone, key or island here: who does what, and the words that give the speaker back.
+// «Разговор» (docs/plans/hub-and-devices.md; board `ATalk`): who recognizes the speech of all devices, and how to call ДиВи
+// on each of them, a row that leads to the device's page. In the fold, how a talk goes on the computer the person sits at:
+// cutting in, listening on, news of the steps, questions of programs, the marks, the island, the hearing's own switches.
 
 import { useState } from 'preact/hooks';
 
-import { TalkVoiceChange, api, can, problemOf } from '../api';
+import { type HomeDevice, type HomeDevices, type TalkVoiceChange, api, can, problemOf } from '../api';
+import { pairOf } from '../device-word';
+import { useHelpers } from '../helpers';
+import { ON_A_COMPUTER, centreOf, deviceTitle, deviceWord, useHome } from '../home-devices';
+import { listedDevices } from '../home-model';
 import { tr } from '../i18n';
-import { KList, KMic, KSpeaker, KWave } from '../kit/icons';
+import { KChat, KList } from '../kit/icons';
 import { More } from '../kit/more';
-import { Button, Note, Row, Section, Tile, Toggle } from '../kit/parts';
+import { Button, Note, Row, Section, Tile } from '../kit/parts';
+import { inPhoneApp } from '../phone-app';
 import { recordingSupport } from '../recorder';
 import { usePanel } from '../shell/context';
-import { PermissionRows, usePermissions } from '../ui/permissions';
+import { PermissionRows, useGranted, usePermissions } from '../ui/permissions';
 import { Sheet } from '../ui/sheet';
+import { useOnComputer } from '../voice-input';
 import { useAppVoice, readAppVoice } from '../voice/app-voice';
 import { setStripSpeaker, useStripSpeaker } from '../voice/strip-speaker';
 import { keyLabel, useTalkKeyChoice } from '../voice/talk-key';
@@ -21,18 +26,25 @@ import { callMarks, callMarksVolume, micSounds, micSoundsVolume, playTone, setCa
 import { VIA } from '../via';
 import { HowExample } from './how-example';
 import { RoutesScreen } from './routes';
-import { Done, SpeechRow } from './speech-window';
+import { LiveTalkRow, type LiveTalk, useLiveTalk } from './live-talk';
+import { Done } from './speech-parts';
+import { SpeechRow } from './speech-window';
 import { KMoon } from './char-icons';
+import { DeviceIcon, openDevice } from './device-parts';
+import { TalkWindow } from './helpers';
+import { turboOf } from './turbo-model';
+import { VoiceRows } from './device-own';
 import { ROW } from './set/rows';
-import { KKeyboard, KSound } from './voice-icons';
-import { KeyWindow, MicWindow, OutputWindow, OwnVoiceRow, ToggleRow, VoicesApartRow, VolumeRow, keyLine, useMicChoice, useOutputChoice } from './voice-input';
+import { Where } from './set/where';
+import { useSpeakerWord } from './voice-home';
+import { OwnVoiceRow, ToggleRow, VoicesApartRow, VolumeRow, useTalkChoiceHere } from './voice-input';
 import '../kit/areas/set-voice.css';
 
 /**
  * The talk's settings and how they are changed. With the app's own ear they are the gateway's (the app works with its window
  * closed); without it the sounds and the marks are this window's, kept in the browser, and the rest is not there.
  */
-function useTalkSettings() {
+export function useTalkSettings() {
     const voice = useAppVoice();
     const [problem, setProblem] = useState<string | null>(null);
     const [own, setOwn] = useState({ sounds: micSounds(), volume: micSoundsVolume(), marks: callMarks(), marksVolume: callMarksVolume() });
@@ -84,11 +96,12 @@ function useTalkSettings() {
 
 type Talk = ReturnType<typeof useTalkSettings>;
 
-/** Whether this window can listen at all: not through a speaker's window, not in a browser without a microphone. */
-const listensHere = (): boolean => !VIA && recordingSupport().ok;
+/** Whether this window can listen at all: not through a speaker's window, not in a browser without a microphone, not in the
+ * phone's app, which has an ear of its own. */
+export const listensHere = (): boolean => !VIA && !inPhoneApp() && recordingSupport().ok;
 
 /** How many settings of the fold are not as they came (`TalkVoice::default` of the gateway). */
-function changedOf(talk: Talk, speakerOnStrip: boolean): number {
+function changedOf(talk: Talk, speakerOnStrip: boolean, ownLive: LiveTalk): number {
     const { app } = talk;
     return [
         app && !app.bargeIn,
@@ -99,162 +112,178 @@ function changedOf(talk: Talk, speakerOnStrip: boolean): number {
         app && !app.strip,
         speakerOnStrip,
         app?.voices === false,
-        app?.output,
+        app && ownLive.on,
     ].filter(Boolean).length;
 }
 
-/** The page's body: the example, the rows in sight and the fold. `example` — a Turbo's own panel goes without the picture. */
+/**
+ * The page's body: who recognizes the speech of all devices and who takes a call, a row for each device that hears with the
+ * way to call ДиВи on it, and how a talk goes on this computer. The microphone, the key and the sounds are a computer's own
+ * and stand on its page; a browser that is on no device of the home keeps them here.
+ */
 export function TalkParts() {
-    const t = tr.voiceInput;
     const s = tr.setPages.talk;
     const talk = useTalkSettings();
-    const mic = useMicChoice();
-    const key = useTalkKeyChoice();
     const speakerOnStrip = useStripSpeaker();
-    const [open, setOpen] = useState<'mic' | 'key' | 'output' | null>(null);
-    const here = listensHere();
+    const { view, mine } = useHome();
     const { app } = talk;
-    const speaker = usePanel().health?.placement?.role === 'station';
-    if (speaker && !VIA) return <SpeakerTalk />;
+    const here = listensHere();
+    const live = useLiveTalk();
+    const centre = centreOf(view);
+    // A second computer's calls go by its own gateway, with a live talk of its own.
+    const ownLive = useLiveTalk(true, !!app && !!mine && !!centre && mine.id !== centre.id);
+    const hubSpeaks = usePanel().health?.placement?.role === 'station';
+    // A browser away from every computer of the home: what it hears with is its own.
+    const browser = here && !ON_A_COMPUTER;
+    const own = mine ? <Where at={mine} /> : browser ? <Where at="browser" /> : undefined;
     return (
         <>
-            {app?.access === 'denied' && <MicDenied />}
-            {here && <HowExample kind="talk" />}
-            <Section label={tr.one.pages.talk.title} group>
+            {ON_A_COMPUTER && <MicDenied />}
+            {(here || app || hubSpeaks) && <HowExample kind="talk" speaker={!app && (hubSpeaks || !here)} />}
+            <Section title={s.hearingTitle} where={<Where at="all" />} group>
                 <SpeechRow part="hearing" />
-                {here && (
-                    <Row
-                        icon={
-                            <Tile>
-                                <KMic size={16} />
-                            </Tile>
-                        }
-                        title={t.inputTitle}
-                        value={<span class="k-set-main-clip">{mic.current || t.micAuto}</span>}
-                        onClick={() => setOpen('mic')}
-                    />
-                )}
-                {here && (
-                    <div class="k-row k-set-voice-wrap">
-                        <Tile>
-                            <KKeyboard size={16} />
-                        </Tile>
-                        <span class="k-row-main">
-                            <span class="k-row-t">{s.key}</span>
-                            <span class="k-row-s">{keyLine(app, (all) => (all ? s.keySub : s.keySubWindow))}</span>
-                        </span>
-                        <span class="k-row-end">
-                            <kbd class="k-set-voice-key">{keyLabel(key)}</kbd>
-                            <Button aria-label={t.keyTitle} onClick={() => setOpen('key')}>
-                                {t.keyChange}
-                            </Button>
-                        </span>
-                    </div>
-                )}
-                {app && (
-                    <Row
-                        icon={
-                            <Tile>
-                                <KWave size={16} />
-                            </Tile>
-                        }
-                        title={t.aloudTitle}
-                        sub={s.aloudSub}
-                        end={<Toggle checked={app.aloud ?? true} label={t.aloudTitle} disabled={!talk.may} onChange={(aloud) => void talk.change({ aloud })} />}
-                    />
-                )}
-                {here && (
-                    <Row
-                        icon={
-                            <Tile>
-                                <KSound size={16} />
-                            </Tile>
-                        }
-                        title={s.sounds}
-                        sub={s.soundsSub}
-                        end={<Toggle checked={talk.sounds} label={s.sounds} disabled={!talk.may} onChange={talk.setSounds} />}
-                    />
-                )}
-                {here && talk.sounds && <VolumeRow label={t.soundsVolume} volume={talk.volume} disabled={!talk.may} onChange={talk.setVolume} />}
+                <LiveTalkRow live={live} />
+                <TalkThroughRow view={view} />
+                {hubSpeaks && <SpeakerDoes />}
             </Section>
-            {talk.problem && <Note tone="danger">{talk.problem}</Note>}
+            <CallRows view={view} mine={mine} />
+            {browser && (
+                <Section title={s.browserTitle} where={own} big>
+                    <VoiceRows />
+                </Section>
+            )}
             {(here || app) && (
-                <More id="talk" inside={app ? s.more : s.moreWindow} changed={changedOf(talk, speakerOnStrip)}>
-                    <TalkFold talk={talk} here={here} speakerOnStrip={speakerOnStrip} onOutput={() => setOpen('output')} />
+                <More id="talk" inside={app ? s.more : s.moreWindow} changed={changedOf(talk, speakerOnStrip, ownLive)}>
+                    <Section title={s.foldTitle} where={own} big>
+                        <TalkFold talk={talk} live={ownLive} here={here} speakerOnStrip={speakerOnStrip} />
+                    </Section>
                 </More>
             )}
-            {open === 'mic' && <MicWindow onClose={() => setOpen(null)} />}
-            {open === 'key' && <KeyWindow onClose={() => setOpen(null)} />}
-            {open === 'output' && <OutputWindow onClose={() => setOpen(null)} />}
+            {talk.problem && <Note tone="danger">{talk.problem}</Note>}
         </>
     );
 }
 
-/** The system does not let DuoWave hear: the first card of the page, with the button that asks for it. */
-function MicDenied() {
-    const perms = usePermissions();
+/** «Как говорить с DuoWave»: through the speaker or by the hub's computer. Asked where the hub is a computer and the home has a speaker. */
+function TalkThroughRow({ view }: { view?: HomeDevices }) {
+    const t = tr.setHome;
+    const offered = useTalkChoiceHere();
+    const computer = useOnComputer();
+    const [open, setOpen] = useState(false);
+    if (!offered || !can('station.view') || !view?.devices.some((device) => device.kind === 'station')) return null;
     return (
-        <Note tone="warn">
-            <div class="k-talk-denied">
-                <p class="k-h3">{tr.setPages.talk.micDenied}</p>
-                {perms.view?.items.some((row) => row.item === 'microphone') ? <PermissionRows perms={perms} items={['microphone']} /> : <p class="k-text">{tr.voiceInput.appNoAccess}</p>}
-            </div>
-        </Note>
+        <>
+            <Row
+                icon={
+                    <Tile>
+                        <KChat size={16} />
+                    </Tile>
+                }
+                title={t.talkTitle}
+                value={computer ? t.talkComputer : t.talkStation}
+                onClick={() => setOpen(true)}
+            />
+            {open && <TalkWindow onClose={() => setOpen(false)} />}
+        </>
     );
 }
 
-/** The page with the hub on a speaker. */
-function SpeakerTalk() {
+/** «Как вызывать ДиВи»: a row for each computer and speaker of the home. It leads to the device's page: the key and the word are its own. */
+function CallRows({ view, mine }: { view?: HomeDevices; mine?: HomeDevice }) {
     const s = tr.setPages.talk;
     const panel = usePanel();
+    const key = useTalkKeyChoice();
+    const word = useSpeakerWord();
+    const devices = listedDevices(view, mine?.id).filter((device) => device.kind === 'station' || device.kind === 'computer');
+    if (devices.length === 0) return null;
+    return (
+        <Section title={s.callTitle} where={<Where at="each" />} lead={s.callLead} group>
+            {devices.map((device) => {
+                const here = device.id === mine?.id;
+                const speaker = device.kind === 'station';
+                return (
+                    <Row
+                        key={device.id}
+                        icon={
+                            <Tile>
+                                <DeviceIcon device={device} mine={here} size={16} />
+                            </Tile>
+                        }
+                        title={deviceTitle(device)}
+                        sub={speaker ? s.callWord(word) : here ? s.callKey(keyLabel(key)) : pairOf(s.callFar, deviceWord(device, false))}
+                        to={speaker ? tr.device.page.word : tr.device.micKey}
+                        onClick={() => openDevice(panel, device.id)}
+                    />
+                );
+            })}
+        </Section>
+    );
+}
+
+/** The system does not let DuoWave hear: the first card of a page that needs the ear, with the way to allow it. */
+export function MicDenied() {
+    const voice = useAppVoice();
+    return voice?.port && voice.here && voice.access === 'denied' ? <MicDeniedCard /> : null;
+}
+
+function MicDeniedCard() {
+    const perms = usePermissions();
+    useGranted(perms, ['microphone'], () => void readAppVoice());
+    if (!perms.view && !perms.failed) return null;
+    return (
+        <Section title={tr.setPages.talk.micDenied}>
+            {perms.view?.items.some((row) => row.item === 'microphone') ? (
+                <PermissionRows perms={perms} items={['microphone']} look="onb" pictures />
+            ) : (
+                <Note tone="warn">{tr.voiceInput.appNoAccess}</Note>
+            )}
+        </Section>
+    );
+}
+
+/** With the hub on a speaker: who does what it is asked, and who hears when the computer that helps it sleeps, where one does. */
+function SpeakerDoes() {
+    const s = tr.setPages.talk;
+    const panel = usePanel();
+    const turbo = turboOf(useHelpers().view);
     const [routes, setRoutes] = useState(false);
     return (
         <>
-            <HowExample kind="talk" speaker />
-            <Section label={tr.one.pages.talk.title} group>
-                <SpeechRow part="hearing" />
+            <Row
+                icon={
+                    <Tile>
+                        <KList size={16} />
+                    </Tile>
+                }
+                title={s.whoDoes}
+                sub={s.whoDoesSub}
+                onClick={() => setRoutes(true)}
+            />
+            {turbo && !turbo.builtin && can('connectors.view') && (
                 <Row
                     icon={
                         <Tile>
-                            <KList size={16} />
+                            <KMoon size={16} />
                         </Tile>
                     }
-                    title={s.whoDoes}
-                    sub={s.whoDoesSub}
-                    onClick={() => setRoutes(true)}
+                    title={tr.helpers.fallTitle}
+                    sub={s.fallSub}
+                    onClick={() => panel.openItem('settings', 'privacy', null, { [ROW]: 'fall' })}
                 />
-                {can('connectors.view') && (
-                    <Row
-                        icon={
-                            <Tile>
-                                <KMoon size={16} />
-                            </Tile>
-                        }
-                        title={tr.helpers.fallTitle}
-                        sub={s.fallSub}
-                        onClick={() => panel.openItem('settings', 'privacy', null, { [ROW]: 'fall' })}
-                    />
-                )}
-            </Section>
-            {can('station.mode') && panel.health?.panelMode !== 'relay' && (
-                <Section label={s.backByVoice} group>
-                    <Row title={s.backByVoice} sub={s.backByVoiceSub(tr.device.phraseYandexMode)} />
-                </Section>
             )}
             {routes && (
                 <Sheet title={s.whoDoes} icon={<KList size={20} />} onClose={() => setRoutes(false)} footer={<Done onClose={() => setRoutes(false)} />}>
-                    <RoutesScreen health={panel.health} catalog={panel.catalog} title={s.whoDoes} bare />
+                    <RoutesScreen health={panel.health} catalog={panel.catalog} title={s.whoDoes} bare onLeave={() => setRoutes(false)} />
                 </Sheet>
             )}
         </>
     );
 }
 
-function TalkFold({ talk, here, speakerOnStrip, onOutput }: { talk: Talk; here: boolean; speakerOnStrip: boolean; onOutput: () => void }) {
+function TalkFold({ talk, live, here, speakerOnStrip }: { talk: Talk; live: LiveTalk; here: boolean; speakerOnStrip: boolean }) {
     const t = tr.voiceInput;
     const s = tr.setPages.talk;
     const { app, may, change } = talk;
-    const output = useOutputChoice();
     const [checking, setChecking] = useState(false);
     const [checked, setChecked] = useState<string | null>(null);
     // A voice cuts the answer from the start, where the system takes the computer's own sound out of the microphone, until
@@ -277,7 +306,7 @@ function TalkFold({ talk, here, speakerOnStrip, onOutput }: { talk: Talk; here: 
     return (
         <>
             {(app || (here && talk.marks !== undefined)) && (
-                <Section title={s.howItGoes} group>
+                <Section inner title={s.howItGoes} group>
                     {app && (
                         <>
                             <ToggleRow
@@ -298,6 +327,7 @@ function TalkFold({ talk, here, speakerOnStrip, onOutput }: { talk: Talk; here: 
                                     onChange={(programQuestions) => void change({ programQuestions })}
                                 />
                             )}
+                            <LiveTalkRow live={live} />
                         </>
                     )}
                     {talk.marks !== undefined && <ToggleRow title={t.marksTitle} text={t.marksText} on={talk.marks} disabled={!may} onChange={talk.setMarks} />}
@@ -305,13 +335,13 @@ function TalkFold({ talk, here, speakerOnStrip, onOutput }: { talk: Talk; here: 
                 </Section>
             )}
             {app && (
-                <Section title={t.stripTitle} group>
+                <Section inner title={t.stripTitle} group>
                     <ToggleRow title={s.showIsland} text={t.stripText} on={app.strip} disabled={!may} onChange={(strip) => void change({ strip })} />
                     {app.strip && <ToggleRow title={t.stripSpeakerTitle} text={t.stripSpeakerText} on={speakerOnStrip} onChange={setStripSpeaker} />}
                 </Section>
             )}
             {app && (
-                <Section title={tr.setVoice.hearing} group>
+                <Section inner title={tr.setVoice.hearing} group>
                     <VoicesApartRow />
                     <OwnVoiceRow />
                     <Row
@@ -322,20 +352,6 @@ function TalkFold({ talk, here, speakerOnStrip, onOutput }: { talk: Talk; here: 
                                 {checking ? t.echoChecking : t.echoButton}
                             </Button>
                         }
-                    />
-                </Section>
-            )}
-            {here && (
-                <Section title={t.outputTitle} group>
-                    <Row
-                        icon={
-                            <Tile>
-                                <KSpeaker size={16} />
-                            </Tile>
-                        }
-                        title={s.output}
-                        value={<span class="k-set-main-clip">{output.bySystem ? t.micAuto : output.name}</span>}
-                        onClick={onOutput}
                     />
                 </Section>
             )}

@@ -5,7 +5,8 @@
 // The page of 24.12 (the owner's word: friendlier, and a way back to the project one came from): the list is rows by
 // groups, a folder's page is its files first, and who sees it and what may be done with it stand in the window «Доступ».
 // Photos, video and sound open in the panel's viewer (gateway/media, media/viewer.tsx), any other file goes to the
-// device's own program (cards/file-part.tsx `openHomeFile`).
+// device's own program (cards/file-part.tsx `openHomeFile`). The projects an agent works in are not here but on «Рабочие
+// папки» (screens/work-folders.tsx): a line under the head says so and leads there.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -115,7 +116,10 @@ export function FoldersSection() {
 
 function FoldersList({ view, onOpen }: { view: FoldersView; onOpen: (address: string) => void }) {
     const t = tr.folders;
+    const panel = usePanel();
     const admin = can('plugins.manage');
+    // «Рабочие папки» are the admin's, and a hub on a speaker has none.
+    const projects = can('settings.edit') && panel.health?.placement?.role !== 'station';
     useEffect(forgetWayBack, []);
     return (
         <div class="k-page k-folders">
@@ -132,6 +136,14 @@ function FoldersList({ view, onOpen }: { view: FoldersView; onOpen: (address: st
                     )
                 }
             />
+            {projects && (
+                <p class="k-sub">
+                    {t.agentProjects}{' '}
+                    <button type="button" class="k-link k-link-button" onClick={() => panel.go('tasks', 'folders', undefined, { from: 'files' })}>
+                        {tr.router.foldersTitle}
+                    </button>
+                </p>
+            )}
             <FolderOffers offers={view.offers} />
             {admin && view.notes?.map((note) => <Note key={note}>{note}</Note>)}
             {groups().map((group) => {

@@ -34,6 +34,7 @@ use super::talk_key::{ShortMemory, TalkKey, TalkOf};
 use super::voice_part::{Aloud, VoiceGate};
 use crate::characters::catchphrases::{Catchphrases, PhraseAt, Picker};
 use crate::config::{DialogConfig, DialogProvider, ModelProfile};
+use crate::core::account::Use;
 use crate::core::private::Private;
 use crate::dialog::connectors::Asks;
 use crate::router::policy::Ask;
@@ -1389,16 +1390,21 @@ impl DialogService {
         }
     }
 
-    /// The model of one answer: the context's own choice while its provider is there, else its profile's.
+    /// The model of one answer: the context's own choice while its provider is there, else its profile's. A provider
+    /// that holds one use of its plan is judged by the use of the context's seat (`Seat::usage`): a work's budget
+    /// that ended does not take the conversation's model away, nor the other way round.
     fn slot_for(&self, context: &DialogContext) -> Option<ModelSlot> {
-        context.model.as_ref().and_then(|pick| self.brain.slot_of(&pick.provider, &pick.model)).or_else(|| {
-            let profile = context.profile.unwrap_or(ModelProfile::Fast);
-            if context.spoken {
-                self.brain.spoken_slot(profile)
-            } else {
-                self.brain.slot(profile)
-            }
-        })
+        let usage = context.seat.map_or(Use::Talk, Seat::usage);
+        context.model.as_ref().and_then(|pick| self.brain.slot_of_as(&pick.provider, &pick.model, usage)).or_else(
+            || {
+                let profile = context.profile.unwrap_or(ModelProfile::Fast);
+                if context.spoken {
+                    self.brain.spoken_slot(profile)
+                } else {
+                    self.brain.slot_as(profile, usage)
+                }
+            },
+        )
     }
 
     /// Whether the model a context would get now sees pictures: the chat's chip says so before the message goes.
@@ -1567,7 +1573,7 @@ impl DialogService {
     /// The model of «Управление экраном»'s planner (docs/plans/touch.md): the seat «Управление экраном», where «Умная»
     /// stands until the router's table names another. None: no model is chosen.
     pub fn touch_model(&self) -> Option<ModelSlot> {
-        let slot = self.brain.slot(ModelProfile::Smart)?;
+        let slot = self.brain.slot_as(ModelProfile::Smart, Seat::Touch.usage())?;
         Some(self.door(Self::touch_ask(), slot).0)
     }
 
@@ -1586,8 +1592,9 @@ impl DialogService {
         tools: Vec<LlmTool>,
         cancel: CancellationToken,
     ) -> anyhow::Result<AssistantTurn> {
-        let slot = self.brain.slot(ModelProfile::Smart).ok_or_else(|| anyhow!("модель не выбрана"))?;
-        let (slot, asked) = self.door(Self::touch_ask(), slot);
+        let slot =
+            self.brain.slot_as(ModelProfile::Smart, Seat::Touch.usage()).ok_or_else(|| anyhow!("модель не выбрана"))?;
+        let (slot, asked) = self.door(Ask { work: self.work_of(key), ..Self::touch_ask() }, slot);
         if !slot.client.tools() {
             return Err(anyhow!("{} does not call tools", slot.title));
         }
@@ -1734,6 +1741,7 @@ impl DialogService {
                     output: decided.tokens_out,
                     cache_read: decided.cached,
                     cache_write: None,
+                    charged: None,
                 };
                 tally.round(tally.asked(), Some(&usage));
                 tally.end(Outcome::Ok);
@@ -1834,7 +1842,7 @@ impl DialogService {
         cancel: CancellationToken,
     ) -> anyhow::Result<String> {
         let slot = self.slot_for(context).ok_or_else(|| anyhow!("модель не выбрана"))?;
-        let (slot, asked) = self.opened(context, slot, profile_seat(context), false);
+        let (slot, asked) = self.opened(&key.id(), context, slot, profile_seat(context), false);
         let tally = self.tally(&key.id(), asked);
         let messages = self.asking(key, note);
         let request = self.request(&slot, key, &messages, context, None);
@@ -1871,9 +1879,12 @@ impl DialogService {
     /// answers is known before the turn is asked (`AgentTurn::answering`). None — no model is chosen.
     pub fn agent_turn(self: &Arc<Self>, key: &str, context: &DialogContext, request: &LlmRequest) -> Option<AgentTurn> {
         let slot = self.slot_for(context)?;
-        let (mut slot, mut asked) = self.opened(context, slot, Seat::Agent, !request.tools.is_empty());
-        if !slot.pictures && about_pictures(&request.messages) {
-            match self.seeing_for(&slot) {
+        let (mut slot, mut asked) = self.opened(key, context, slot, Seat::Agent, !request.tools.is_empty());
+        let usage = asked.seat.usage();
+        // A budget the person is asked about holds the call: its question comes first, never another model's bill.
+        let held = self.brain.asks_first(&slot.provider, usage);
+        if !slot.pictures && !held && about_pictures(&request.messages) {
+            match self.seeing_for(&slot, usage) {
                 Some(seeing) => {
                     tracing::info!(
                         target: "dialog",
@@ -1898,12 +1909,17 @@ impl DialogService {
 
     /// The model that sees in place of a blind one, among those the person has chosen already: «Запасная», else the
     /// smart one, else the fast one. What a model at home was asked stays at home: a picture never leaves the house
-    /// because the home's model is blind.
-    fn seeing_for(&self, blind: &ModelSlot) -> Option<ModelSlot> {
+    /// because the home's model is blind. Nor one whose budget for this use the person is asked about: the turn goes
+    /// on without the picture, and does not stop for it.
+    fn seeing_for(&self, blind: &ModelSlot, usage: Use) -> Option<ModelSlot> {
         let backup = blind.backup.as_deref().map(|backup| backup.slot.clone());
-        let chosen =
-            [ModelProfile::Smart, ModelProfile::Fast].into_iter().filter_map(|profile| self.brain.slot(profile));
-        backup.into_iter().chain(chosen).find(|slot| slot.pictures && (blind.cloud || !slot.cloud))
+        let chosen = [ModelProfile::Smart, ModelProfile::Fast]
+            .into_iter()
+            .filter_map(|profile| self.brain.slot_as(profile, usage));
+        backup
+            .into_iter()
+            .chain(chosen)
+            .find(|slot| slot.pictures && (blind.cloud || !slot.cloud) && !self.brain.asks_first(&slot.provider, usage))
     }
 
     pub fn description(&self) -> String {
@@ -1990,7 +2006,7 @@ impl DialogService {
         let (key, system, text) = (key.into(), system.to_string(), text.to_string());
         generate(move |y| async move {
             let Some(slot) = service.brain.slot(ModelProfile::Smart) else { return };
-            let (slot, asked) = service.opened(&DialogContext::default(), slot, Seat::Smart, false);
+            let (slot, asked) = service.opened(&key.id(), &DialogContext::default(), slot, Seat::Smart, false);
             let tally = service.tally(&key.id(), asked);
             if fresh {
                 service.forget(&key);
@@ -2102,10 +2118,17 @@ impl DialogService {
         let _ = self.router.set(router);
     }
 
+    /// The work a conversation belongs to, as the router's deals name it (`Router::attach_works`): the calls of one
+    /// work say so to a service that counts by it.
+    fn work_of(&self, key: &str) -> Option<String> {
+        self.router.get().and_then(|router| router.work_of(key))
+    }
+
     /// A seat's model through the router's door: the slot taken and who answers, for the deal.
     fn door(&self, ask: Ask, slot: ModelSlot) -> (ModelSlot, Answerer) {
+        let usage = ask.seat.usage();
         match self.router.get() {
-            Some(router) => router.slot(&ask, slot, &|provider, model| self.brain.slot_of(provider, model)),
+            Some(router) => router.slot(&ask, slot, &|provider, model| self.brain.slot_of_as(provider, model, usage)),
             None => {
                 let asked = Answerer::of(&slot, ask.seat, ask.reason);
                 (slot, asked)
@@ -2114,10 +2137,18 @@ impl DialogService {
     }
 
     /// One answer's model through the door: on the context's seat (else `seat`), by the context's reason (else what
-    /// stands on the seat).
-    fn opened(&self, context: &DialogContext, slot: ModelSlot, seat: Seat, tools: bool) -> (ModelSlot, Answerer) {
+    /// stands on the seat), for the work the conversation `key` belongs to.
+    fn opened(
+        &self,
+        key: &str,
+        context: &DialogContext,
+        slot: ModelSlot,
+        seat: Seat,
+        tools: bool,
+    ) -> (ModelSlot, Answerer) {
         let reason = context.reason.clone().unwrap_or(Reason::Seat);
-        let ask = Ask { tools, step: context.step, ..Ask::of(context.seat.unwrap_or(seat), reason) };
+        let work = self.work_of(key);
+        let ask = Ask { tools, step: context.step, work, ..Ask::of(context.seat.unwrap_or(seat), reason) };
         self.door(ask, slot)
     }
 
@@ -2186,7 +2217,7 @@ impl DialogService {
         let (key, question) = (key.into(), question.to_string());
         generate(move |y| async move {
             let Some(slot) = service.slot_for(&context) else { return };
-            let (slot, asked) = service.opened(&context, slot, profile_seat(&context), toolbox.is_some());
+            let (slot, asked) = service.opened(&key.id(), &context, slot, profile_seat(&context), toolbox.is_some());
             let tally = service.tally(&key.id(), asked);
             let mut messages = service.turns(&key);
             // The pictures go only to a model that sees them; a blind one gets their names and places instead.
@@ -2801,7 +2832,7 @@ impl DialogService {
             return Ok(ModelChoice { text: String::new(), calls: Vec::new(), resume: None });
         };
         // One deal for the choice and the words after it (`continue_with`, `proceed`): the last of them closes it.
-        let (slot, asked) = self.opened(&context, slot, profile_seat(&context), !tools.is_empty());
+        let (slot, asked) = self.opened(&key.id(), &context, slot, profile_seat(&context), !tools.is_empty());
         let tally = self.tally(&key.id(), asked);
         let messages = self.asking(&key, question);
         let offered = if slot.client.tools() { tools } else { Vec::new() };
@@ -3028,6 +3059,8 @@ impl DialogService {
             cache_history: false,
             deferred: offer.map(|offer| offer.deferred.clone()).unwrap_or_default(),
             tool_search: offer.is_some_and(|offer| offer.tool_search),
+            // Put on at the router's door (`Marked`), where the seat is known.
+            mark: None,
         }
     }
 
@@ -3127,6 +3160,12 @@ impl DialogService {
                 }
             }
             let Attempt::Early(error) = first else { return };
+            // A work whose budget at DuoWave ended asks the person before their own key takes it over
+            // (docs/plans/cloud-subscription.md, stage 3): the backup stays where it is, the refusal goes out in words.
+            if crate::dialog::llm::limits::asks_first(&error) {
+                y.send(Err(error)).await;
+                return;
+            }
             let Some(backup) = backup.as_deref() else {
                 // Handed back for the longer limit's sake only: without a backup it goes out as any failure.
                 y.send(Err(error)).await;
@@ -3713,6 +3752,7 @@ pub mod tests {
         let failure = anyhow::Error::new(SpokenFailure {
             phrase: "Лимит исчерпан.".into(),
             detail: "ChatGPT: limit".into(),
+            held: None,
         });
         let phrases: PhraseStream = futures::stream::iter(vec![Err(failure)]).boxed();
         let errors = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -4359,6 +4399,8 @@ pub mod tests {
     struct Failing {
         calls: AtomicUsize,
         after_word: bool,
+        /// The provider's limit behind the failure, as its cell would say it (limits.rs).
+        refused: Option<crate::dialog::llm::llm_client::Refused>,
     }
 
     impl LlmClient for Failing {
@@ -4375,7 +4417,11 @@ pub mod tests {
             let events = if self.after_word {
                 vec![Ok(LlmEvent::Text("Сейчас".into())), Err(anyhow!("the answer broke off"))]
             } else {
-                vec![Err(anyhow::Error::new(SpokenFailure { phrase: "Лимит.".into(), detail: "limit".into() }))]
+                vec![Err(anyhow::Error::new(SpokenFailure {
+                    phrase: "Лимит.".into(),
+                    detail: "limit".into(),
+                    held: self.refused.clone(),
+                }))]
             };
             futures::stream::iter(events).boxed()
         }
@@ -4423,9 +4469,13 @@ pub mod tests {
     }
 
     async fn backed_up(after_word: bool) -> (Chat, Arc<Failing>, Arc<DialogService>) {
+        backed_up_by(Failing { calls: AtomicUsize::new(0), after_word, refused: None }).await
+    }
+
+    async fn backed_up_by(primary: Failing) -> (Chat, Arc<Failing>, Arc<DialogService>) {
         let llm = chat().await;
         let settings = crate::dialog::llm::openai_chat::tests::settings(&llm.url);
-        let primary = Arc::new(Failing { calls: AtomicUsize::new(0), after_word });
+        let primary = Arc::new(primary);
         let brain = Arc::new(WithBackup { primary: primary.clone(), backup: Arc::new(OpenAiChatLlm::new(settings)) });
         let service = Arc::new(DialogService {
             config: config(None),
@@ -4466,6 +4516,43 @@ pub mod tests {
         assert_eq!(primary.calls.load(Ordering::SeqCst), 1, "the second round went straight to the backup");
         let models: Vec<Value> = llm.requests.lock().unwrap().iter().map(|request| request["model"].clone()).collect();
         assert_eq!(models, vec![json!("backup-model"), json!("backup-model")]);
+    }
+
+    /// A work whose budget at DuoWave ended is not moved to the backup — the person's own key — by itself
+    /// (docs/plans/cloud-subscription.md, stage 3): the refusal goes out in words, and the backup is not asked. Once
+    /// the person said yes (the refusal no longer asks), the backup answers as it does for the conversation.
+    #[tokio::test]
+    async fn a_works_budget_refusal_is_not_handed_to_the_backup_until_the_person_says_so() {
+        use crate::dialog::llm::limits::{Limit, LimitReason};
+        use crate::dialog::llm::llm_client::Refused;
+        let budget = |asks: bool| Refused {
+            usage: Use::Agent,
+            limit: Limit { reason: LimitReason::Budget, until: None, wait_seconds: None, pocket: Some("agent".into()) },
+            asks,
+        };
+        let context = DialogContext { seat: Some(Seat::Agent), ..DialogContext::default() };
+        let request =
+            || LlmRequest { messages: vec![LlmMessage::User("Сделай.".into())], ..LlmRequest::default() };
+
+        let asking = Failing { calls: AtomicUsize::new(0), after_word: false, refused: Some(budget(true)) };
+        let (llm, primary, service) = backed_up_by(asking).await;
+        let turn = service.agent_turn("agent:k1", &context, &request()).expect("a model");
+        let events: Vec<anyhow::Result<LlmEvent>> = turn.ask(request(), CancellationToken::new()).collect().await;
+        let error = events.into_iter().find_map(Result::err).expect("the refusal goes out");
+        assert!(crate::dialog::llm::limits::asks_first(&error));
+        assert_eq!(error.downcast_ref::<SpokenFailure>().map(|words| words.phrase.as_str()), Some("Лимит."));
+        assert_eq!(primary.calls.load(Ordering::SeqCst), 1);
+        assert!(llm.requests.lock().unwrap().is_empty(), "the person's own key was not asked");
+        assert_eq!(turn.answering().model, "plan-model", "the backup did not take the work over");
+
+        let agreed = Failing { calls: AtomicUsize::new(0), after_word: false, refused: Some(budget(false)) };
+        let (llm, _, service) = backed_up_by(agreed).await;
+        llm.reply("Готово.");
+        let turn = service.agent_turn("agent:k1", &context, &request()).expect("a model");
+        let events: Vec<anyhow::Result<LlmEvent>> = turn.ask(request(), CancellationToken::new()).collect().await;
+        assert!(events.iter().all(Result::is_ok), "the backup answered");
+        assert_eq!(llm.requests.lock().unwrap().len(), 1);
+        assert_eq!(turn.answering().model, "backup-model");
     }
 
     /// «Мозг» while no model may be asked (docs/plans/home-and-helpers.md, stage 4): its slot is the words.
@@ -4596,7 +4683,7 @@ pub mod tests {
     #[tokio::test]
     async fn the_log_says_the_honest_words_answered_and_names_no_backup_when_only_they_stand_behind_the_model() {
         let (logs, _guard) = capture_logs();
-        let primary = Arc::new(Failing { calls: AtomicUsize::new(0), after_word: false });
+        let primary = Arc::new(Failing { calls: AtomicUsize::new(0), after_word: false, refused: None });
         let service = Arc::new(DialogService {
             config: config(None),
             personas: personas(),
@@ -6221,7 +6308,13 @@ pub mod tests {
     async fn an_agents_turn_goes_as_the_agent_wrote_it_and_is_one_deal_on_the_agents_seat() {
         let call =
             ToolCall { id: "toolu_1".into(), name: "search".into(), input: Map::new(), error: None, written: None };
-        let usage = crate::dialog::llm::LlmUsage { input: 120, output: 30, cache_read: Some(100), cache_write: None };
+        let usage = crate::dialog::llm::LlmUsage {
+            input: 120,
+            output: 30,
+            cache_read: Some(100),
+            cache_write: None,
+            charged: None,
+        };
         let turn = AssistantTurn {
             content: "Ищу.".into(),
             tool_calls: vec![call.clone()],
@@ -6326,10 +6419,38 @@ pub mod tests {
 
     /// Who answers an agent's turn on the smart model, and why it was that one.
     async fn agent_seen_by(fast: ModelSlot, smart: ModelSlot, messages: Vec<LlmMessage>) -> (String, Reason) {
+        agent_seen(Arc::new(Chosen { fast, smart }), messages).await
+    }
+
+    /// The models of `Chosen`, one of them of a provider whose budget for the tasks the person is asked about.
+    struct Spent {
+        chosen: Chosen,
+        provider: &'static str,
+    }
+
+    impl BrainSource for Spent {
+        fn slot(&self, profile: ModelProfile) -> Option<ModelSlot> {
+            self.chosen.slot(profile)
+        }
+
+        fn asks_first(&self, provider: &str, usage: Use) -> bool {
+            usage == Use::Agent && provider == self.provider
+        }
+
+        fn description(&self) -> String {
+            self.chosen.description()
+        }
+
+        fn status(&self) -> BrainStatus {
+            self.chosen.status()
+        }
+    }
+
+    async fn agent_seen(brain: Arc<dyn BrainSource>, messages: Vec<LlmMessage>) -> (String, Reason) {
         let service = Arc::new(DialogService {
             config: config(None),
             personas: personas(),
-            brain: Arc::new(Chosen { fast, smart }),
+            brain,
             history: Mutex::new(DialogHistory::new(2, 60_000)),
             prompt_problem: Mutex::new(None),
             memory: std::sync::OnceLock::new(),
@@ -6411,11 +6532,30 @@ pub mod tests {
         assert_eq!(last_of(&near), a_picture());
     }
 
+    /// A task whose budget at DuoWave ended asks the person before their own key pays (docs/plans/cloud-subscription.md,
+    /// stage 3): a picture in the task is no way round the question. Nor does a turn that can go on without its picture
+    /// go to a model whose budget would stop it.
+    #[tokio::test]
+    async fn a_picture_takes_no_task_past_the_question_of_its_budget() {
+        let ((spare, backup), (quick, fast), (_, smart)) =
+            (eyes("spare", true, true), eyes("quick", true, true), eyes("deep", false, true));
+        let with = behind(smart.clone(), backup);
+        let spent = |fast: &ModelSlot, smart: &ModelSlot, provider| {
+            Arc::new(Spent { chosen: Chosen { fast: fast.clone(), smart: smart.clone() }, provider })
+        };
+        assert_eq!(agent_seen(spent(&fast, &with, "deep"), vec![a_picture()]).await, ("deep".into(), Reason::Seat));
+        assert!(spare.requests.lock().unwrap().is_empty() && quick.requests.lock().unwrap().is_empty());
+
+        // The model that sees is the one that would stop: the next that sees, else the seat's own.
+        assert_eq!(agent_seen(spent(&fast, &with, "spare"), vec![a_picture()]).await, ("quick".into(), Reason::Sight));
+        assert_eq!(agent_seen(spent(&fast, &smart, "quick"), vec![a_picture()]).await, ("deep".into(), Reason::Seat));
+    }
+
     /// An agent's turn that fails ends its stream with the error and is a failed deal. The honest words, when no model
     /// may be asked, are the stream's error and leave no deal; with no model at all there is no turn.
     #[tokio::test]
     async fn an_agents_turn_that_fails_ends_in_its_error_and_the_words_leave_no_deal() {
-        let failing = with_client(Arc::new(Failing { calls: AtomicUsize::new(0), after_word: true }));
+        let failing = with_client(Arc::new(Failing { calls: AtomicUsize::new(0), after_word: true, refused: None }));
         let (_, deals) = listen(&failing);
         let agent = failing.agent_turn("agent:k2", &DialogContext::default(), &LlmRequest::default()).unwrap();
         let events: Vec<_> = agent.ask(LlmRequest::default(), CancellationToken::new()).collect().await;

@@ -15,7 +15,7 @@ required-features = ["agent-machine"]
 # The floor itself: without it the crate is empty (lib.rs), so a station's build of the whole workspace leaves it out.
 # The gateway's feature `pc` turns it on. It stands on the computer's own ear: «Управление экраном» opens its session
 # (touch/routes.rs, docs/plans/touch-voice.md).
-pc = ["duowave-ears/computer-ear"]
+pc = []
 # A browser on the call page (/calls) over WebRTC: webrtc-rs, pure Rust (calls/webrtc_endpoint.rs).
 webrtc = ["pc", "dep:webrtc", "dep:rtc"]
 # Calls through a LiveKit room: LiveKit's Rust SDK, which downloads a prebuilt libwebrtc at build time.
@@ -26,9 +26,9 @@ livekit = ["pc", "dep:livekit", "duowave-apps/livekit"]
 local-asr = ["pc", "duowave-base/local-asr", "duowave-hearing/local"]
 # The built-in agent's Linux machine through libkrun (own_agent/worker.rs): Linux, and a Mac for a developer's try.
 agent-machine = ["pc", "dep:libkrun", "dep:landlock"]
-yandex-station = ["duowave-ears/yandex-station", "duowave-apps/yandex-station", "duowave-home/yandex-station"]
+yandex-station = ["duowave-yandex-station/yandex-station", "duowave-apps/yandex-station", "duowave-home/yandex-station"]
 # What the tests of the program take from this one.
-testing = ["duowave-base/testing", "duowave-rights/testing", "duowave-voice/testing", "duowave-brain/testing", "duowave-ears/testing", "duowave-apps/testing", "duowave-home/testing"]
+testing = ["duowave-base/testing", "duowave-rights/testing", "duowave-voice/testing", "duowave-brain/testing", "duowave-yandex-station/testing", "duowave-apps/testing", "duowave-home/testing"]
 
 [dependencies]
 # The floor stands on all the others (their computer's parts come with the feature `pc`).
@@ -38,6 +38,8 @@ duowave-rights = { path = "../duowave-rights" }
 duowave-voice = { path = "../duowave-voice" }
 duowave-brain = { path = "../duowave-brain" }
 duowave-ears = { path = "../duowave-ears" }
+duowave-request-logs = { path = "../duowave-request-logs" }
+duowave-yandex-station = { path = "../duowave-yandex-station" }
 duowave-apps = { path = "../duowave-apps" }
 duowave-home = { path = "../duowave-home" }
 # The hearing core: recognition on this computer (speech/asr/local), the free space on a disk.
@@ -58,7 +60,7 @@ flate2.workspace = true
 futures.workspace = true
 hex.workspace = true
 # The computer's own addresses on the home network, for finding stations (stations/connect).
-if-addrs = "0.15.0"
+if-addrs.workspace = true
 livekit = { version = "0.10.1", default-features = false, features = ["native", "rustls-tls-webpki-roots"], optional = true }
 rand.workspace = true
 reqwest.workspace = true
@@ -105,7 +107,7 @@ duowave-base = { path = "../duowave-base", features = ["testing"] }
 duowave-rights = { path = "../duowave-rights", features = ["testing"] }
 duowave-voice = { path = "../duowave-voice", features = ["testing"] }
 duowave-brain = { path = "../duowave-brain", features = ["testing"] }
-duowave-ears = { path = "../duowave-ears", features = ["testing"] }
+duowave-yandex-station = { path = "../duowave-yandex-station", features = ["testing"] }
 duowave-apps = { path = "../duowave-apps", features = ["testing"] }
 duowave-home = { path = "../duowave-home", features = ["testing"] }
 hmac.workspace = true

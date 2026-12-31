@@ -281,6 +281,7 @@ impl Connector for VpnConnector {
                 permission: use_of(CapabilityName::Plugins),
                 run: run(&self.egress, &self.app, action),
                 read_only,
+                plays: false,
                 outside: false,
                 spoken: false,
                 kept: None,

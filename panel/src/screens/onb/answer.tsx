@@ -31,6 +31,7 @@ import {
 } from '../../api';
 import { tr } from '../../i18n';
 import { inviteCode } from '../../invite-code';
+import { keyService } from '../../key-service';
 import { usePanel } from '../../shell/context';
 import { NoArrival, linkActive, restoreLink, useSpeakerLink } from './speaker';
 import { useOnboarding, useStepNav } from './nav';
@@ -106,22 +107,6 @@ type ModelPath = 'duowave' | 'openrouter' | 'key' | 'local';
 /** Пути, где вход — на странице сервиса. */
 type SignInPath = 'duowave' | 'openrouter';
 const DUOWAVE = 'duowave';
-
-/**
- * Сервис по виду ключа (как у шага «Кто думает»): sk-ant- — Anthropic, sk-or- — OpenRouter, sk- и 32 шестнадцатеричных
- * знака — DeepSeek, прочие sk- — OpenAI, AIza — Gemini, gsk_ — Groq, AQVN — Yandex Cloud. Не узнали — null.
- */
-function keyService(raw: string): string | null {
-    const key = raw.trim();
-    if (/^sk-ant-/.test(key)) return 'claude';
-    if (/^sk-or-/.test(key)) return 'openrouter';
-    if (/^sk-[0-9a-f]{32}$/.test(key)) return 'deepseek';
-    if (/^sk-/.test(key)) return 'openai';
-    if (/^AIza/.test(key)) return 'gemini';
-    if (/^gsk_/.test(key)) return 'groq';
-    if (/^AQVN/.test(key)) return 'yandexgpt';
-    return null;
-}
 
 /** Какой путь у провайдера: вход DuoWave или OpenRouter, модель на компьютере или свой ключ. */
 function pathOf(provider: ProviderView | undefined): ModelPath | null {

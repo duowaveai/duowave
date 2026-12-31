@@ -10,6 +10,7 @@ const de: PartialTranslation<typeof ru> = {
         jokes: 'Mit Witzen',
         stricter: 'Strenger',
     },
+    mannersNote: 'Ein Klick setzt die drei Einstellungen darunter auf einmal. Jede davon lässt sich auch einzeln ändern.',
     path: 'Pfad',
     allTitle: 'Alle Charaktere',
     allLead: 'Wer antworten kann. Der Gewählte antwortet ab der nächsten Frage.',

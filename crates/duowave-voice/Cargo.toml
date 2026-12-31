@@ -9,14 +9,14 @@ publish.workspace = true
 [features]
 # The gateway's own switches, passed down (gateway/Cargo.toml). The voice lab, the model shop and recognition on this
 # computer are the computer's floor's (crates/duowave-pc).
-station = ["duowave-base/station"]
+station = ["duowave-base/station", "duowave-speech/station"]
 # Silero VAD on ONNX Runtime (a prebuilt library, downloaded at build time; the hearing core's vad/): PC builds only.
 # Without it VAD_ENGINE=silero falls back to the energy VAD.
 silero = ["duowave-hearing/silero"]
 # Whose voice a phrase was said in (the hearing core's voices/): every build for a computer.
 voices = ["duowave-hearing/voices"]
 # What the tests of the crates above take from this one (the voice lab's and the recognition's stand-ins).
-testing = ["duowave-base/testing"]
+testing = ["duowave-base/testing", "duowave-speech/testing"]
 
 [dependencies]
 # The door's spec of a hand: an ear declares its hands with it (ear/hands.rs).
@@ -24,26 +24,24 @@ duowave-door = { path = "../duowave-door" }
 duowave-base = { path = "../duowave-base" }
 # The hearing core: the VAD, the end of speech, the sound's levels and what a recognizer heard (speech/).
 duowave-hearing = { path = "../duowave-hearing" }
+# The speech core: a text said and speech heard by a service or a server, the audio and its codecs (speech/).
+duowave-speech = { path = "../duowave-speech" }
 anyhow.workspace = true
 axum.workspace = true
 bytes.workspace = true
 futures.workspace = true
-hex.workspace = true
 rand.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
-# Opus: libopus 1.3.1 in Rust (c2rust), nothing to compile in C — the station's build needs no cmake, no C toolchain.
-unsafe-libopus = "0.2.0"
 url.workspace = true
 
 [dev-dependencies]
 duowave-base = { path = "../duowave-base", features = ["testing"] }
-tempfile.workspace = true
+duowave-speech = { path = "../duowave-speech", features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }

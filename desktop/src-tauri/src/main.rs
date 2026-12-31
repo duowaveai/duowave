@@ -116,6 +116,8 @@ fn main() {
         std::env::set_var("DATA_DIR", data);
     }
     std::env::set_var(engine::MANAGED_ENV, "desktop");
+    // The gateway runs in this process, so its own `main` never does: here it learns that it speaks of a Mac.
+    duowave::locale::text::speak_of_a_mac(cfg!(target_os = "macos"));
     // The system's language: a new home takes it for its first language before any window opens (the gateway's
     // `locale::seed_first`), so nothing it says before the panel's first sign-in comes in another language.
     if let Some(language) = lang::system_language() {
@@ -547,14 +549,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         None::<&str>,
     )?;
     let awake = app.state::<Arc<Gateway>>().keep_awake();
-    let keep_awake = CheckMenuItem::with_id(
-        app,
-        "keep-awake",
-        t("Не давать компьютеру засыпать", "Keep the computer awake"),
-        true,
-        awake,
-        None::<&str>,
-    )?;
+    let keep_awake = CheckMenuItem::with_id(app, "keep-awake", keep_awake_words(), true, awake, None::<&str>)?;
     let home = item("home", "Папка DuoWave", "DuoWave folder")?;
     let data = item("data", "Папка с данными", "Data folder")?;
     let log = item("log", "Журнал", "Log")?;
@@ -694,6 +689,13 @@ fn status_changed(app: &AppHandle, status: Status) {
     });
 }
 
+fn keep_awake_words() -> &'static str {
+    lang::on_a_mac(
+        ["Не давать компьютеру засыпать", "Keep the computer awake"],
+        ["Не давать Маку засыпать", "Keep the Mac awake"],
+    )
+}
+
 /// The language changed: every word of the tray is said anew.
 fn relabel(app: &AppHandle) {
     let Some(tray) = app.try_state::<Tray>() else { return };
@@ -701,9 +703,7 @@ fn relabel(app: &AppHandle) {
         let _ = item.set_text(t(ru, en));
     }
     let _ = tray.autostart.set_text(t("Запускать при входе", "Start at login"));
-    let _ = tray
-        .keep_awake
-        .set_text(t("Не давать компьютеру засыпать", "Keep the computer awake"));
+    let _ = tray.keep_awake.set_text(keep_awake_words());
     let title = app.state::<Arc<Gateway>>().status().title();
     let _ = tray.status.set_text(&title);
     let _ = tray.icon.set_tooltip(Some(format!("DuoWave — {title}")));
@@ -879,9 +879,15 @@ fn gateway_status(gateway: tauri::State<'_, Arc<Gateway>>) -> StatusView {
             phase: Phase::Stopping,
             title: t("Ставится обновление…", "Installing the update…").into(),
             advice: Some(
-                t(
-                    "Не выключайте компьютер и не закрывайте DuoWave. Приложение перезапустится само через несколько секунд.",
-                    "Keep the computer on and DuoWave open. The app restarts by itself in a few seconds.",
+                lang::on_a_mac(
+                    [
+                        "Не выключайте компьютер и не закрывайте DuoWave. Приложение перезапустится само через несколько секунд.",
+                        "Keep the computer on and DuoWave open. The app restarts by itself in a few seconds.",
+                    ],
+                    [
+                        "Не выключайте Мак и не закрывайте DuoWave. Приложение перезапустится само через несколько секунд.",
+                        "Keep the Mac on and DuoWave open. The app restarts by itself in a few seconds.",
+                    ],
                 )
                 .into(),
             ),

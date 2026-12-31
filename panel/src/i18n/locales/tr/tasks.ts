@@ -107,6 +107,7 @@ const words: PartialTranslation<typeof ru> = {
     addFolder: 'İş klasörü',
     addNoFolder: 'Klasör yok',
     addFolderNote: 'Bu bilgisayarda kod bulunan bir klasör. Ajan kendi kopyasında çalışır, dosyalarınız değişmez.',
+    addFolderNote__mac: 'Bu Mac’te kod bulunan bir klasör. Ajan kendi kopyasında çalışır, dosyalarınız değişmez.',
     addFolders: 'Klasörleri ayarla',
     addNoFiles: 'İş klasöründeki görev dosyasız gider.',
     addAtOnceNote: 'Ajan hemen başlar',

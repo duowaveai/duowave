@@ -9,6 +9,7 @@ const id: PartialTranslation<typeof ru> = {
     midiUnavailable: (why: string) => `Keyboard MIDI: ${why}`,
     midiNone: 'build DuoWave ini tidak memilikinya',
     zoneLocal: 'komputer ini',
+    zoneLocal__mac: 'Mac ini',
     zoneHome: 'rumah',
     zoneAway: 'di luar rumah',
     midiListening: (devices: string, zones: string) => `Sedang mendengarkan keyboard: ${devices} · ${zones}`,
@@ -78,7 +79,7 @@ const id: PartialTranslation<typeof ru> = {
     toolsAbout: 'AI memanggilnya sendiri saat perlu',
     sourcesTitle: 'Sumber',
     eventsTitle: 'Peristiwa',
-    adminOnly: 'Hanya administrator yang bisa menyalakan, mengatur, dan mengubah aplikasi.',
+    adminOnly: 'Hanya pemilik yang bisa menyalakan, mengatur, dan mengubah aplikasi.',
 };
 
 export default id;

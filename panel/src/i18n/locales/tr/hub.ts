@@ -15,6 +15,7 @@ const tr: PartialTranslation<typeof ru> = {
     unpin: 'Sabitlemeyi kaldır',
     waitsShort: 'bekliyor',
     footHere: 'bu bilgisayar',
+    footHere__mac: 'bu Mac',
     footSpeaker: 'hoparlör',
     footHome: (where: string) => `Ev · ${where}`,
     footNear: (n: number) => (n === 1 ? 'Çevrimiçi, 1 cihaz' : `Çevrimiçi, ${n} cihaz`),
@@ -66,15 +67,16 @@ const tr: PartialTranslation<typeof ru> = {
     cardTurnOffTitle: (title: string) => `“${title}” kapatılsın mı?`,
     cardTurnOffText: 'Ajanlar ve uygulamalar araçlarını almayı bırakır. Buradan yeniden açabilirsiniz.',
     // «Дом» (stage 4).
-    thisMac: 'Bu Mac',
     hubName: 'Hub',
     hubHere: 'Bu bilgisayarda çalışıyor',
     hubOnSpeaker: 'Hoparlörde çalışıyor',
     hubOn: (name: string) => `“${name}” üzerinde çalışıyor`,
-    hubTitleHere: 'Bu bilgisayardaki Hub',
-    hubTitleSpeaker: 'Hoparlördeki Hub',
-    hubTitleOn: (name: string) => `“${name}” üzerindeki Hub`,
-    hubOnline: 'Çevrimiçi',
+    hubLine: (name: string, state: string) => `Hub: ${name}, ${state}`,
+    whoDoesAll: 'Tüm cihazlar için kim ne yapıyor',
+    whoDoes: 'Kim ne yapıyor',
+    thinks: 'Düşünür',
+    cloud: 'Bulut',
+    agentOn: 'Ajan açık',
     allInTasks: 'Tümü «İşler» içinde',
     needsAnswer: 'Yanıt bekliyor',
     workCopy: (what: string) => `Kopyala: ${what}`,
@@ -82,6 +84,7 @@ const tr: PartialTranslation<typeof ru> = {
     agents: 'Ajanlar',
     agentsAdd: 'Kendi ajanınızı bağlayın',
     agentsAddSub: 'Hermes, OpenClaw veya zaten sahip olduğunuz bir başkası',
+    agentsSettings: 'Ajan ayarları',
     agentsPage: 'Ajan nasıl çalışır, becerileri ve modelleri',
     devices: 'Cihazlar',
     // Settings (stage 5).
@@ -95,7 +98,8 @@ const tr: PartialTranslation<typeof ru> = {
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     settingWords: {
         features: 'özellikler dikte toplantılar ekran',
-        app: 'uygulama görünüm tema koyu açık renk arka plan ana ekran ilk adımlar dil diller çeviri konuşma güncelleme sürüm',
+        look: 'uygulama görünüm tema koyu açık renk arka plan ana ekran ilk adımlar dil diller çeviri konuşma güncelleme sürüm',
+        updates: 'güncelle güncelleme güncellemeler kontrol et denetle sürüm versiyon yeni sürüm',
         persona: 'karakter tarz üslup ses konuşur saat saat dilimi sessiz saatler gece sabah program hatırlatıcı takip',
         thinking: 'model düşünme yapay zekâ yapay zeka ai anahtar openrouter chatgpt harcama para ollama lm studio bulut roller hızlı akıllı yedek derinlik',
         memory: 'hafıza hatırlar anılar unut',
@@ -115,6 +119,7 @@ const tr: PartialTranslation<typeof ru> = {
     } as Partial<Record<string, string>>,
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     weakComputer: 'Bu bilgisayar modelleri kendi başına çalıştırmakta zayıf: yanıtlar yavaş olur. Bulut modeli daha iyi.',
+    weakComputer__mac: 'Bu Mac modelleri kendi başına çalıştırmakta zayıf: yanıtlar yavaş olur. Bulut modeli daha iyi.',
 };
 
 export default tr;

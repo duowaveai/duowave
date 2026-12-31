@@ -91,6 +91,7 @@ export default {
         'desk.change': 'Стол изменён',
         'card.updated': 'Карточка обновлена',
         'home.call': 'Агент обратился к дому',
+        'home.asked': 'Дом спросил о просьбе агента',
         'skill.change': 'Навык',
         'connection.change': 'Подключение',
         'set.change': 'Набор',

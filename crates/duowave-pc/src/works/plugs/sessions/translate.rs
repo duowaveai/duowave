@@ -6,7 +6,7 @@
 
 use serde_json::{json, Value};
 
-use super::plugin::{self, PluginTo, PluginView};
+use super::plugin::{self, Plugged, PluginTo, PluginView};
 
 /// The answer to a step while a stop is asked.
 pub struct Halt {
@@ -87,9 +87,9 @@ pub trait Tongue: Send + Sync {
         None
     }
 
-    /// Another DuoWave's plugin stands in the program under our name: where.
-    fn elsewhere(&self, _dir: &std::path::Path) -> Option<String> {
-        None
+    /// Whose plugin the program has now; `dir` is this DuoWave's folder of it.
+    fn plugged(&self, _dir: &std::path::Path) -> Plugged {
+        Plugged::Untold
     }
 }
 
@@ -114,8 +114,8 @@ impl Tongue for ClaudeTongue {
         plugin::claude_commands(action, dir)
     }
 
-    fn elsewhere(&self, dir: &std::path::Path) -> Option<String> {
-        plugin::other_marketplace(&crate::works::home()?, dir)
+    fn plugged(&self, dir: &std::path::Path) -> Plugged {
+        crate::works::home().map_or(Plugged::Untold, |home| plugin::claude_plugged(&home, dir))
     }
 }
 

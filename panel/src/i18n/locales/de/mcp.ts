@@ -22,7 +22,8 @@ const de: PartialTranslation<typeof ru> = {
     presetsSection: 'Fertige',
     ownSection: 'Eigene',
     ownProgram: 'Eigenes Programm',
-    ownProgramText: 'Ein Befehl auf diesem Mac: npx, uvx oder Ihre eigene Datei.',
+    ownProgramText: 'Ein Befehl auf diesem Computer: npx, uvx oder Ihre eigene Datei.',
+    ownProgramText__mac: 'Ein Befehl auf diesem Mac: npx, uvx oder Ihre eigene Datei.',
     ownAddress: 'Eigene Adresse',
     ownAddressText: 'Ein Server unter einer Adresse: Streamable HTTP oder altes SSE.',
     pasteJson: 'JSON einfügen',
@@ -89,14 +90,17 @@ const de: PartialTranslation<typeof ru> = {
         music: 'Musik',
         other: 'Sonstiges',
     },
+    programAbout: 'Ein MCP-Server, den DuoWave auf diesem Computer startet',
+    programAbout__mac: 'Ein MCP-Server, den DuoWave auf diesem Mac startet',
 
-    programAbout: 'Ein MCP-Server, den DuoWave auf diesem Mac startet',
     fieldName: 'Name',
     programNamePlaceholder: 'Zum Beispiel Dateien',
     fieldCommand: 'Befehl',
     fieldArgs: 'Argumente durch Leerzeichen getrennt',
     fieldEnv: 'Variablen, eine pro Zeile: NAME=wert',
     programWarning:
+        'DuoWave führt diesen Befehl auf dem Computer so aus, ohne Shell, in seinem eigenen Ordner und nur mit diesen Variablen. Verbinden Sie nur Programme, denen Sie vertrauen.',
+    programWarning__mac:
         'DuoWave führt diesen Befehl auf dem Mac so aus, ohne Shell, in seinem eigenen Ordner und nur mit diesen Variablen. Verbinden Sie nur Programme, denen Sie vertrauen.',
 
     addressAbout: 'Ein MCP-Server im Netzwerk',
@@ -126,6 +130,8 @@ const de: PartialTranslation<typeof ru> = {
     loginAgain: 'Erneut anmelden',
     loginByYou: 'Sie melden sich selbst auf der Seite des Dienstes an.',
     loginPhoneNote:
+        'Auf diesem Computer schließt die Anmeldung von selbst ab. Auf dem Telefon zeigt der Browser nach der Anmeldung einen Fehler zur localhost-Adresse. Kopieren Sie die Adresse dieser Seite und fügen Sie sie hier ein.',
+    loginPhoneNote__mac:
         'Auf diesem Mac schließt die Anmeldung von selbst ab. Auf dem Telefon zeigt der Browser nach der Anmeldung einen Fehler zur localhost-Adresse. Kopieren Sie die Adresse dieser Seite und fügen Sie sie hier ein.',
     returnedLabel: 'Seitenadresse nach der Anmeldung',
     finishLogin: 'Anmeldung abschließen',
@@ -179,7 +185,7 @@ const de: PartialTranslation<typeof ru> = {
     voiceAllowed: 'Per Stimme erlaubt',
     voiceAllowedSpeaker: 'Der Lautsprecher hört jeden in der Nähe. Schalten Sie es für Persönliches aus.',
     voiceAllowedMic: 'Das Mikrofon hört jeden in der Nähe. Schalten Sie es für Persönliches aus.',
-    adminOnly: 'Nur für Administratoren',
+    adminOnly: 'Nur für den Besitzer',
     adminOnlySub: 'Haushaltsmitglieder sehen es im Test-Chat nicht.',
     outsideAnswers: 'Antworten aus dem Internet',
     outsideAnswersSub: 'Danach ändert das Modell in dieser Antwort nichts mehr.',

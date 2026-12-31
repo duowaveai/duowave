@@ -39,9 +39,9 @@ const tr: PartialTranslation<typeof ru> = {
     emptyComputer: 'Henüz bir şey yok. “Söyle”e basıp sorun; DuoWave yanıtlarken istek burada görünür.',
     loading: 'Yükleniyor…',
     more: 'Daha fazla',
+    noRightStation: 'Hoparlöre söylenenleri, evin sahibinin günlük hakkı verdiği herkes görebilir.',
+    noRightComputer: 'DuoWave’e söylenenleri, evin sahibinin günlük hakkı verdiği herkes görebilir.',
 
-    noRightStation: 'Hoparlöre söylenenleri, yöneticinin günlük hakkı verdiği herkes görebilir.',
-    noRightComputer: 'DuoWave’e söylenenleri, yöneticinin günlük hakkı verdiği herkes görebilir.',
     unsupported: 'Henüz desteklenmiyor',
     unsupportedEmpty: 'Boş: istenen her şey bir başkası tarafından karşılandı.',
     opened: (activator: 'word' | 'button' | 'answer' | 'text', name?: string) =>

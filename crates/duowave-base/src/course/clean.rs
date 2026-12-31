@@ -36,6 +36,7 @@ pub fn redact(text: &str) -> String {
             r"|xox[abpr]-[A-Za-z0-9\-]{10,}",
             r"|AKIA[0-9A-Z]{16}",
             r"|AIza[0-9A-Za-z_\-]{35}",
+            r"|AQ\.[0-9A-Za-z_\-]{40,}",
             r"|eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}",
             r"|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)",
             r"|(?i:bearer)\s+[A-Za-z0-9._~+/\-]{16,}=*",

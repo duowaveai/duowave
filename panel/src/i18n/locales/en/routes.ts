@@ -14,6 +14,14 @@ const en: Translation<typeof ru> = {
     noteOwnYandex: 'ours first, and the speaker picks up what it does not know',
     noteYandex: 'handed to the speaker entirely',
     noteOff: 'nobody: the request lands in “Not supported yet”',
+    musicOwn: 'only your Music folder and the apps that play music',
+    musicOwnYandex: 'your Music folder first, and the speaker plays what is not in it',
+    musicFolder: 'Music folder',
+    musicEmpty: 'Empty so far. Put your songs here',
+    musicAlso: {
+        mac: (name: string) => `The Music folder on the Mac “${name}” plays too`,
+        computer: (name: string) => `The Music folder on the computer “${name}” plays too`,
+    },
     waitingGateway: 'Waiting for the hub…',
     search: 'Search',
     searchLabel: 'Search capabilities',
@@ -25,7 +33,7 @@ const en: Translation<typeof ru> = {
     relayNote: 'The mode is “Speaker” now: this takes effect in “Speaker + your AI” and “Your AI”. ',
     ownNote: 'The mode is “Your AI” now: “Speaker” steps are skipped, and in “Speaker + your AI” they work as they are. ',
     mayEditNote: 'Tap a row to choose who answers. The choice works at once, with no restart. ',
-    adminOnlyNote: 'Only the administrator can choose who answers. ',
+    adminOnlyNote: 'Only the owner can choose who answers. ',
     envDefault: 'ROUTES in .env stays the default for a new database.',
     envChanged: ' Changes from the panel are in effect now. ',
     envIsDefault: ' The default is in effect now. ',
@@ -37,7 +45,7 @@ const en: Translation<typeof ru> = {
     applying: 'Applying…',
     apply: 'Apply',
     cancel: 'Cancel',
-    adminOnly: 'Only the administrator can choose who answers.',
+    adminOnly: 'Only the owner can choose who answers.',
 };
 
 export default en;

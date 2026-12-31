@@ -1,6 +1,6 @@
 {
   "language": "fr",
-  "version": 2,
+  "version": 3,
   "format": 1,
   "status": "draft",
   "commands": {
@@ -776,7 +776,10 @@
       "last": "C'était le dernier.",
       "first": "C'est le premier.",
       "nothing_to_play": "Il n'y a rien à lire.",
-      "nothing_to_add": "Il n'y a rien à ajouter à la file."
+      "nothing_to_add": "Il n'y a rien à ajouter à la file.",
+      "radio_silent": "La radio n'a pas démarré.",
+      "music_silent": "La musique n'a pas démarré.",
+      "silent": "« {title} » n'a pas démarré."
     },
     "smart_home": {
       "not_connected": "La maison connectée n'est pas reliée.",

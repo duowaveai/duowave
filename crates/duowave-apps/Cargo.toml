@@ -8,8 +8,8 @@ publish.workspace = true
 
 [features]
 # The gateway's own switches, passed down (gateway/Cargo.toml).
-station = ["yandex-station", "duowave-base/station", "duowave-files/station", "duowave-rights/station", "duowave-voice/station", "duowave-brain/station", "duowave-ears/station"]
-yandex-station = ["duowave-ears/yandex-station"]
+station = ["yandex-station", "duowave-base/station", "duowave-files/station", "duowave-rights/station", "duowave-voice/station", "duowave-brain/station", "duowave-request-logs/station", "duowave-yandex-station/station"]
+yandex-station = ["duowave-yandex-station/yandex-station"]
 # Plugins in WebAssembly (`"runtime": "wasm"`, plugins/wasm.rs): wasmi, an interpreter in pure Rust. In the computer's
 # build; the station's adds it with `--features station,wasm` when one is needed there.
 wasm = ["dep:wasmi"]
@@ -21,7 +21,7 @@ livekit = []
 midi = ["dep:midir", "dep:midly", "dep:coremidi", "dep:core-foundation"]
 # What the tests of the crates above take from this one: test packages written and signed (the catalog's key is a
 # throwaway one), MCP servers set up — in folders of their own.
-testing = ["duowave-base/testing", "duowave-rights/testing", "duowave-voice/testing", "duowave-brain/testing", "duowave-ears/testing", "dep:tempfile", "dep:minisign"]
+testing = ["duowave-base/testing", "duowave-rights/testing", "duowave-voice/testing", "duowave-brain/testing", "duowave-yandex-station/testing", "dep:tempfile", "dep:minisign"]
 
 [dependencies]
 duowave-base = { path = "../duowave-base" }
@@ -29,7 +29,8 @@ duowave-files = { path = "../duowave-files" }
 duowave-rights = { path = "../duowave-rights" }
 duowave-voice = { path = "../duowave-voice" }
 duowave-brain = { path = "../duowave-brain" }
-duowave-ears = { path = "../duowave-ears" }
+duowave-request-logs = { path = "../duowave-request-logs" }
+duowave-yandex-station = { path = "../duowave-yandex-station" }
 # A recording cut into pieces at its pauses (capabilities/said.rs), as dictation cuts what a person says.
 duowave-dictation = { path = "../duowave-dictation" }
 anyhow.workspace = true
@@ -86,7 +87,7 @@ duowave-base = { path = "../duowave-base", features = ["testing"] }
 duowave-rights = { path = "../duowave-rights", features = ["testing"] }
 duowave-voice = { path = "../duowave-voice", features = ["testing"] }
 duowave-brain = { path = "../duowave-brain", features = ["testing"] }
-duowave-ears = { path = "../duowave-ears", features = ["testing"] }
+duowave-yandex-station = { path = "../duowave-yandex-station", features = ["testing"] }
 bytes.workspace = true
 http-body-util.workspace = true
 image.workspace = true

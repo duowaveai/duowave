@@ -42,6 +42,7 @@ use super::home_line::{
 };
 use crate::access::AccessService;
 use crate::agent_skills::SkillInfo;
+use crate::core::account::{AccountBoard, HoldWhy, Use};
 use crate::core::events::Actor;
 use crate::core::identity::permissions::{
     AGENT_APPS, AGENT_ASK, AGENT_BUILD, AGENT_DESK, AGENT_HOME, AGENT_MEMORY, AGENT_MODEL, AGENT_NOTIFY, AGENT_SAY,
@@ -58,8 +59,8 @@ use crate::talk::card_check::{self, Came};
 use crate::talk::layer::CARD;
 use crate::talk::plans::{added_words, ADDED};
 use crate::talk::system::{
-    About, Can, Expects, Outcome, Question, Refusal, Reply, Seen, Start, Status, Steps, SystemEvent, SystemListener,
-    SystemReady, SystemState, ToolUse, When, WorkSystem,
+    About, Can, Expects, HowFar, Outcome, Question, Refusal, Reply, Seen, Start, Status, Steps, SystemEvent,
+    SystemListener, SystemReady, SystemState, ToolUse, When, WorkSystem,
 };
 use crate::talk::TalkLayer;
 use crate::utils::time::{now_iso, now_ms};
@@ -106,6 +107,9 @@ pub trait OwnRules: Send + Sync {
 /// Where the built-in agent's rules are once its service is made: shared by every connection, read by the own one.
 pub type OwnRulesCell = Arc<OnceLock<Arc<dyn OwnRules>>>;
 
+/// The home's account at DuoWave, for the tasks its budget stops: set once «Мозг» stands.
+pub type AccountCell = Arc<OnceLock<Arc<AccountBoard>>>;
+
 /// How long a check waits for the agent.
 const CHECK_TIME: Duration = Duration::from_secs(10);
 /// How long the last check of the agent's door says whether it is there (`present`): older, it is checked again in the
@@ -136,6 +140,14 @@ const TAIL: usize = 4096;
 const TEXT_MAX: usize = 1 << 20;
 /// Ended works kept for «подробнее» and a follow-up.
 const ENDED_KEPT: usize = 50;
+/// A task held by DuoWave's budget looks at the account this often too: a date that came is no change of its own.
+const LOOK_AGAIN: Duration = Duration::from_secs(20);
+/// A refusal of the account while the account has room: the task goes on at once this many times in a row, no more.
+const AT_ONCE_MAX: u32 = 2;
+/// The word to go on, after a wait for DuoWave's budget.
+const HELD_GO_ON: &str =
+    "The model was not available for a while: its budget was used up. It is available again. Go on \
+with the task from where you stopped. What you already did stays done: do not begin again.";
 /// The grants of an agent's key: the home line's tools, the model door (agent_model.rs) and the servers the person
 /// allowed it (agent_servers.rs), nothing else.
 const GRANTS: [&str; 8] =
@@ -756,7 +768,10 @@ fn note_for(work: &str, asked: &Asked, now: u64, web: Option<&[String]>, answers
          answer and says a short result aloud by itself, so answer as you would in a chat, and begin your final answer \
          with its result in one or two short sentences: those are said aloud. If you have DuoWave's tools: report \
          steps with task_step and ask the person with ask_yes_no, both with task \"{work}\"{no_desk}. {shown} When \
-         the person must choose before you go on, use DuoWave's ask_choice. After a step that sends, pays or books, tell \
+         the person must choose before you go on, use DuoWave's ask_choice. Before your final answer call task_step \
+         with how far the task came as its state: ready only when all that was asked is done, unfinished when a part of \
+         it is, failed when none is. DuoWave's first word aloud follows it: a call that was refused, or that only waits \
+         for something, did nothing yet. After a step that sends, pays or books, tell \
          what came of it with task_step's outcome. A task of two steps or more: call task_plan first with its steps, \
          and again when a step ends. {MAKE_TO_USE} {answers}",
         named = named_task(work),
@@ -1339,6 +1354,20 @@ struct Turn {
     stopped: Option<String>,
     /// What the work tells the agent beside its words: its note's own lines.
     asked: Asked,
+    /// The budget of the home's account at DuoWave refused the last model call of this turn (`refused_at_step`): the
+    /// agent could not go on, whatever it answered. The next call that goes out takes it back.
+    refused: bool,
+}
+
+/// What became of a task after a turn the account at DuoWave refused (`LinkedAgent::held`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Held {
+    /// The account does not hold it: the turn's own end stands.
+    Not,
+    /// It waited, and goes on with one more turn.
+    GoesOn,
+    /// It was stopped while it waited.
+    Stopped,
 }
 
 /// How long the hub waits in an agent's work.
@@ -1383,6 +1412,9 @@ pub struct LinkedAgent {
     /// The home line whose talk keeps the projects' rule lines (docs/plans/projects-board.md, §5): an approval in a
     /// project follows its rule. Not set: the home's rights only.
     ruled: OnceLock<Weak<HomeLine>>,
+    /// The home's account at DuoWave: a task its budget stopped waits here and goes on (docs/plans/
+    /// cloud-subscription.md, stage 3). Not set: such a task ends as any the model failed.
+    account: OnceLock<AccountCell>,
     /// The answers whose card is being asked for (`card_after`).
     carding: std::sync::atomic::AtomicUsize,
 }
@@ -1439,6 +1471,7 @@ impl LinkedAgent {
             checking: std::sync::atomic::AtomicBool::new(false),
             web: OnceLock::new(),
             ruled: OnceLock::new(),
+            account: OnceLock::new(),
             carding: std::sync::atomic::AtomicUsize::new(0),
         })
     }
@@ -1627,24 +1660,9 @@ impl LinkedAgent {
     /// True: the first call of an agent not known to think there (`AgentLink::door`, to be kept).
     pub fn at_step(&self, request: &mut LlmRequest) -> bool {
         let first = !self.steps.swap(true, std::sync::atomic::Ordering::Relaxed);
-        if request.tools.is_empty() {
-            return first;
-        }
-        let named = |work: &str| {
-            let words = named_task(work);
-            request.system.contains(&words)
-                || request.messages.iter().any(|message| message.user_text().is_some_and(|text| text.contains(&words)))
-        };
-        let work = {
-            let turns = locked(&self.turns);
-            let going: Vec<&String> =
-                turns.iter().filter(|(work, turn)| turn.going && named(work)).map(|(work, _)| work).collect();
-            match going.as_slice() {
-                [one] => (*one).clone(),
-                _ => return first,
-            }
-        };
+        let Some(work) = self.work_of_step(request) else { return first };
         if let Some(turn) = locked(&self.turns).get_mut(&work) {
+            turn.refused = false;
             put_back(&mut turn.given, &mut request.messages);
         }
         let Some(text) = self.take_now(&work) else { return first };
@@ -1654,6 +1672,88 @@ impl LinkedAgent {
             turn.given.push(Given { text, after });
         }
         first
+    }
+
+    /// The going task whose step this model call is: it offers tools, and its talk holds the task's note
+    /// (`named_task`). None: any other call, or a talk that names two tasks.
+    pub fn work_of_step(&self, request: &LlmRequest) -> Option<String> {
+        if request.tools.is_empty() {
+            return None;
+        }
+        let named = |work: &str| {
+            let words = named_task(work);
+            request.system.contains(&words)
+                || request.messages.iter().any(|message| message.user_text().is_some_and(|text| text.contains(&words)))
+        };
+        let turns = locked(&self.turns);
+        let mut going = turns.iter().filter(|(work, turn)| turn.going && named(work)).map(|(work, _)| work);
+        match (going.next(), going.next()) {
+            (Some(one), None) => Some(one.clone()),
+            _ => None,
+        }
+    }
+
+    /// The home's account at DuoWave refused a step of a task: its run cannot go on, and the task is held once the
+    /// agent's turn is over (`held`).
+    pub fn refused_at_step(&self, work: &str) {
+        if let Some(turn) = locked(&self.turns).get_mut(work) {
+            turn.refused = true;
+        }
+    }
+
+    /// A turn whose last step the account at DuoWave refused: the task does not end. It asks the person what to do
+    /// (`SystemEvent::Limit` with the account's use) and stays here until the account lets it go on: tokens came, the
+    /// person's own key takes over, or the budget is full again.
+    async fn held(&self, work: &str, stop: &CancellationToken, at_once: &mut u32) -> Held {
+        let refused = locked(&self.turns).get_mut(work).is_some_and(|turn| std::mem::take(&mut turn.refused));
+        let Some(board) = self.account.get().and_then(|cell| cell.get()).filter(|_| refused) else { return Held::Not };
+        let mut changes = board.changes();
+        let now = chrono::Utc::now();
+        if board.lets(Use::Agent, now) {
+            // The tokens came while the agent was ending its turn. A refusal the account knows nothing of is no
+            // reason to ask the same again and again.
+            *at_once += 1;
+            return if *at_once <= AT_ONCE_MAX { Held::GoesOn } else { Held::Not };
+        }
+        let Some(hold) = board.closed(Use::Agent, now).filter(|hold| hold.why != HoldWhy::Revoked) else {
+            return Held::Not;
+        };
+        let until = hold.until.and_then(|until| u64::try_from(until.timestamp_millis()).ok());
+        tracing::info!(target: "mcp", "agent {}: work {work} waits for DuoWave's budget", self.link.title);
+        self.line.emit(SystemEvent::Limit { work: work.to_string(), until, account: Some(Use::Agent) });
+        loop {
+            tokio::select! {
+                () = stop.cancelled() => return Held::Stopped,
+                changed = changes.changed() => if changed.is_err() {
+                    return Held::Not;
+                },
+                // A date that came changes nothing on the board by itself.
+                () = tokio::time::sleep(LOOK_AGAIN) => {}
+            }
+            if board.lets(Use::Agent, chrono::Utc::now()) {
+                break;
+            }
+        }
+        *at_once = 0;
+        tracing::info!(target: "mcp", "agent {}: work {work} goes on", self.link.title);
+        self.line.emit(SystemEvent::State { work: work.to_string(), state: SystemState::Working, line: None });
+        Held::GoesOn
+    }
+
+    /// Why a stopped work ended, as its turn's end.
+    fn cut_short(&self, work: &str) -> Unanswered {
+        Unanswered {
+            state: if self.leaving.load(std::sync::atomic::Ordering::Relaxed) {
+                SystemState::Interrupted
+            } else {
+                SystemState::Stopped
+            },
+            why: locked(&self.turns)
+                .get(work)
+                .and_then(|turn| turn.stopped.clone())
+                .or_else(|| self.off.is_cancelled().then(|| crate::tr!(works::agent_was_disconnected))),
+            text: String::new(),
+        }
     }
 
     /// An approval answered with nobody asked: by the rights, or by the person's yes given after its wait. An answer
@@ -1804,6 +1904,7 @@ impl LinkedAgent {
             wait_ms: Some(wait.as_millis() as u64),
             step: Some(wanted.step().to_string()),
             aloud_after_ms: None,
+            home: false,
             about: None,
         };
         self.line.emit(SystemEvent::Asks { work: work.to_string(), question });
@@ -1857,6 +1958,7 @@ impl LinkedAgent {
     /// A work's turns until its answer: words told on the way that no step of the agent took make one more.
     async fn run(self: Arc<LinkedAgent>, work: String) {
         let Some(stop) = locked(&self.turns).get(&work).map(|turn| turn.stop.clone()) else { return };
+        let mut at_once = 0;
         loop {
             // A new turn carries the words given at the steps of the last one in its talk.
             if let Some(turn) = locked(&self.turns).get_mut(&work) {
@@ -1864,23 +1966,35 @@ impl LinkedAgent {
             }
             let messages = self.messages(&work);
             let answered = tokio::select! {
-                () = stop.cancelled() => Err(Unanswered {
-                    state: if self.leaving.load(std::sync::atomic::Ordering::Relaxed) {
-                        SystemState::Interrupted
-                    } else {
-                        SystemState::Stopped
-                    },
-                    why: locked(&self.turns)
-                        .get(&work)
-                        .and_then(|turn| turn.stopped.clone())
-                        .or_else(|| self.off.is_cancelled().then(|| crate::tr!(works::agent_was_disconnected))),
-                    text: String::new(),
-                }),
+                () = stop.cancelled() => Err(self.cut_short(&work)),
                 answered = tokio::time::timeout(ALL_TIME, self.turn(&work, messages)) => answered.unwrap_or_else(|_| {
                     Err(Unanswered::failed(crate::tr!(works::agent_took_more), String::new()))
                 }),
             };
             self.asks_no_more(&work);
+            let held = match stop.is_cancelled() {
+                true => Held::Not,
+                false => self.held(&work, &stop, &mut at_once).await,
+            };
+            if held == Held::Stopped {
+                return self.end(&work, Err(self.cut_short(&work)));
+            }
+            if held == Held::GoesOn {
+                let said = match &answered {
+                    Ok(answer) => answer.text.clone(),
+                    Err(unanswered) => unanswered.text.clone(),
+                };
+                let mut turns = locked(&self.turns);
+                let Some(turn) = turns.get_mut(&work) else { return };
+                // What it said so far stays in its talk, then the word to go on, with what the person added meanwhile.
+                if !said.trim().is_empty() {
+                    turn.talk.push(("assistant", said));
+                }
+                let later = std::mem::take(&mut turn.later);
+                let more = added_for(&work, &later).map(|added| format!("\n\n{added}")).unwrap_or_default();
+                turn.talk.push(("user", format!("{HELD_GO_ON}{more}")));
+                continue;
+            }
             let answer = match answered {
                 Ok(answer) => answer,
                 Err(unanswered) => return self.end(&work, Err(unanswered)),
@@ -2187,10 +2301,11 @@ impl LinkedAgent {
     /// A work ends: kept for its result and a follow-up, told to the line, and written to the phone.
     fn end(&self, work: &str, answered: Result<Answered, Unanswered>) {
         let shown = |text: Option<String>| text.map(|text| self.shown(&text));
+        let how_far = self.line.take_how_far(work);
         let (state, outcome) = match answered {
             Ok(answer) => {
                 let (summary, more) = (shown(answer.summary), shown(Some(answer.text)));
-                (SystemState::Ready, Outcome { summary, more, ..Outcome::default() })
+                (SystemState::Ready, Outcome { how_far, summary, more, ..Outcome::default() })
             }
             Err(unanswered) => {
                 let more = shown(Some(unanswered.text).filter(|text| !text.trim().is_empty()));
@@ -2216,8 +2331,11 @@ impl LinkedAgent {
         };
         let why = outcome.summary.clone().unwrap_or_default();
         self.line.end_ours(work, state, outcome);
+        let fell_short = matches!(how_far, Some(HowFar::Part | HowFar::Not));
         let words = match state {
-            SystemState::Ready => crate::tr!(works::agent_finished_title, agent = &self.link.title, title = &title),
+            SystemState::Ready if !fell_short => {
+                crate::tr!(works::agent_finished_title, agent = &self.link.title, title = &title)
+            }
             // A stop the person asked for is no news for the phone, nor is the hub's own.
             SystemState::Stopped | SystemState::Interrupted => return,
             _ => {
@@ -2415,6 +2533,7 @@ impl WorkSystem for LinkedAgent {
             stop: self.off.child_token(),
             stopped: None,
             asked,
+            refused: false,
         };
         locked(&self.turns).insert(id.clone(), turn);
         let seen = Seen {
@@ -2538,6 +2657,7 @@ pub struct AgentLinks {
     box_hosts: Mutex<Option<BoxHosts>>,
     /// The built-in agent's rights, once its service is made (crates/duowave-pc/src/own_agent).
     own_rules: OwnRulesCell,
+    account: AccountCell,
 }
 
 impl AgentLinks {
@@ -2561,7 +2681,26 @@ impl AgentLinks {
             linked: Mutex::new(HashMap::new()),
             box_hosts: Mutex::new(None),
             own_rules: OwnRulesCell::default(),
+            account: AccountCell::default(),
         })
+    }
+
+    /// The home's account at DuoWave: the tasks its budget stops wait for it (`LinkedAgent::held`).
+    pub fn set_account(&self, board: Arc<AccountBoard>) {
+        let _ = self.account.set(board);
+    }
+
+    /// The budget of the account at DuoWave refused this model call: the task whose step it was is held.
+    pub fn refused_at_step(&self, key: &str, work: &str) {
+        if let Some(agent) = locked(&self.linked).get(key) {
+            agent.refused_at_step(work);
+        }
+    }
+
+    /// The going task of the agent of this key whose step a model call is.
+    pub fn work_of_step(&self, key: &str, request: &LlmRequest) -> Option<String> {
+        let agent = locked(&self.linked).get(key).cloned()?;
+        agent.work_of_step(request)
     }
 
     /// The built-in agent's rights: its own connection answers Hermes's approvals and writes its task's note by them.
@@ -2604,6 +2743,7 @@ impl AgentLinks {
         line.set_harness(link.harness());
         let agent =
             LinkedAgent::new(link.clone(), key, line, self.client.clone(), self.home.phone(), self.own_rules.clone());
+        let _ = agent.account.set(self.account.clone());
         if link.kind == AgentKind::Simple {
             agent.tools_of(&self.home);
         }
@@ -3666,6 +3806,77 @@ mod tests {
         Bench { layer, agent, home, sent, pretend }
     }
 
+    /// The bench with the home's account at DuoWave, its budget of tasks spent, and a task whose turn is under way.
+    async fn bench_of_an_account() -> (Bench, Arc<AccountBoard>, String) {
+        let bench = bench().await;
+        let mut spent = crate::core::account::testing::example();
+        spent["budget"][1]["used"] = json!(12_500_000);
+        spent["budget"].as_array_mut().unwrap().pop();
+        let board = crate::core::account::testing::signed_in("brain:d1:key", "https://api.duowave.dev/v1", &spent);
+        let cell = AccountCell::default();
+        let _ = cell.set(board.clone());
+        let _ = bench.agent.account.set(cell);
+        *locked(&bench.pretend.hold) = Some(Arc::new(tokio::sync::Notify::new()));
+        bench.layer.start_anywhere(admin(), "agent-a1b2c3d4e5f6", "сравни три ноутбука").unwrap();
+        until("the agent is asked", || locked(&bench.pretend.asked).len() == 1).await;
+        let task = locked(&bench.agent.turns).keys().next().unwrap().clone();
+        (bench, board, task)
+    }
+
+    /// Ends the turn that waits; the next ones end by themselves.
+    fn end_turn(bench: &Bench) {
+        let hold = locked(&bench.pretend.hold).take().unwrap();
+        hold.notify_one();
+    }
+
+    fn going(bench: &Bench) -> bool {
+        bench.layer.works.all(None, None).iter().any(|work| work.system.is_some() && work.going())
+    }
+
+    /// The budget of tasks ended in the middle of a task (docs/plans/cloud-subscription.md, stage 3): the task waits,
+    /// and goes on in the same talk once the person's own key takes it over.
+    #[tokio::test]
+    async fn a_task_the_budget_stopped_waits_and_goes_on_in_its_own_talk() {
+        let (bench, board, task) = bench_of_an_account().await;
+        bench.agent.refused_at_step(&task);
+        end_turn(&bench);
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert!(going(&bench), "it did not end");
+        assert_eq!(locked(&bench.pretend.asked).len(), 1, "and asks nothing of the model meanwhile");
+        board.choose(Use::Agent, crate::core::account::Choice::Own, chrono::Utc::now());
+        until("the agent is asked to go on", || locked(&bench.pretend.asked).len() == 2).await;
+        let messages = locked(&bench.pretend.asked)[1]["messages"].as_array().unwrap().clone();
+        let roles: Vec<&str> = messages.iter().map(|message| message["role"].as_str().unwrap()).collect();
+        assert_eq!(roles, ["system", "user", "assistant", "user"], "what it said is kept");
+        assert!(messages[3]["content"].as_str().unwrap().starts_with(HELD_GO_ON));
+        until("the task ends", || !going(&bench)).await;
+    }
+
+    /// A task that waits is stopped as any other; and a refusal the account knows nothing of asks again only a few
+    /// times, then the task ends as it would.
+    #[tokio::test]
+    async fn a_waiting_task_is_stopped_and_an_unknown_refusal_is_not_asked_for_ever() {
+        let (bench, _board, task) = bench_of_an_account().await;
+        bench.agent.refused_at_step(&task);
+        end_turn(&bench);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(going(&bench));
+        locked(&bench.agent.turns).get(&task).unwrap().stop.cancel();
+        until("the task ends", || !going(&bench)).await;
+        assert_eq!(locked(&bench.pretend.asked).len(), 1);
+
+        let (bench, board, task) = bench_of_an_account().await;
+        board.choose(Use::Agent, crate::core::account::Choice::Own, chrono::Utc::now());
+        let stop = CancellationToken::new();
+        let mut at_once = 0;
+        for expected in [Held::GoesOn, Held::GoesOn, Held::Not] {
+            bench.agent.refused_at_step(&task);
+            assert!(bench.agent.held(&task, &stop, &mut at_once).await == expected, "{at_once}");
+        }
+        // A turn nobody refused is no business of the account's.
+        assert!(bench.agent.held(&task, &stop, &mut at_once).await == Held::Not);
+    }
+
     fn admin() -> crate::talk::origin::Origin {
         let mut origin = crate::talk::origin::Origin::computer(crate::talk::origin::Activator::Text)
             .from_place(crate::core::danger::Place::Window);
@@ -3688,7 +3899,8 @@ mod tests {
         let work = ended().unwrap();
         let line = work.result.as_ref().map(|result| result.line.clone()).unwrap_or_default();
         // Its title is only the task's words: the line does not say them back (R2 of the hand check of 11.12).
-        assert!(line.starts_with("Готово. Смотрю цены. Лучший — второй"), "{work:?}");
+        // Nor «Готово»: the agent did not say how far it came (docs/plans/home-questions.md).
+        assert!(line.starts_with("Смотрю цены. Лучший — второй"), "{work:?}");
         let asked = locked(&bench.pretend.asked).clone();
         let messages = asked[0]["messages"].as_array().unwrap();
         let id = work.target.as_deref().unwrap().split_once('/').unwrap().1.to_string();
@@ -4178,7 +4390,7 @@ mod tests {
         let ended = work().unwrap();
         assert_eq!(ended.id, paused.id, "the same work");
         let line = ended.result.as_ref().map(|result| result.line.as_str()).unwrap_or_default();
-        assert!(line.starts_with("Готово. Смотрю цены."), "its answer, not «прервана»: {ended:?}");
+        assert!(line.starts_with("Смотрю цены."), "its answer, not «прервана»: {ended:?}");
         assert_ne!(ended.target, paused.target, "its thing is the new turn");
         assert_eq!(bench.layer.works.all(None, None).len(), 1, "no new record beside it");
         drop(hold);
@@ -4760,6 +4972,144 @@ mod tests {
         let command = || work()?.question?.sheet?["code"].as_str().map(str::to_string);
         until("another command asks", || command().as_deref() == Some("make clean")).await;
         assert_eq!(locked(&bench.pretend.approved).len(), 1);
+    }
+
+    /// The bench with an agent whose run waits for the word to end, and its key.
+    async fn bench_that_waits() -> (Bench, Arc<tokio::sync::Notify>, crate::core::identity::Principal) {
+        let bench = bench_in_a_hurry(APPROVAL_WAIT).await;
+        let hold = locked(&bench.pretend.hold).clone().unwrap();
+        let key = crate::core::identity::Principal {
+            kind: crate::core::identity::PrincipalKind::ApiKey,
+            id: "a1b2c3d4e5f6".into(),
+            name: "Hermes".into(),
+            role: None,
+            grants: vec!["agent.*".into()],
+            denies: Vec::new(),
+        };
+        (bench, hold, key)
+    }
+
+    fn work_of(bench: &Bench) -> Option<crate::talk::works::Work> {
+        let all = bench.layer.works.all(None, None).into_iter();
+        all.filter(|work| work.system.as_deref() == Some("agent-a1b2c3d4e5f6")).max_by_key(|work| work.started_at)
+    }
+
+    fn run_of(bench: &Bench) -> Option<String> {
+        let target = work_of(bench)?.target?;
+        target.split_once('/').map(|(_, run)| run.to_string()).filter(|run| run.starts_with(OURS))
+    }
+
+    /// How far a task came is the agent's to say, with its last `task_step`: the work's state and the first word aloud
+    /// follow it. One that says nothing is quoted without «Готово», and a step after the report takes it back.
+    #[tokio::test]
+    async fn the_end_of_a_task_is_what_the_agent_said_of_it() {
+        use crate::talk::works::WorkState;
+        let cases: [(&[Option<&str>], &str, WorkState); 5] = [
+            (&[Some("ready")], "Готово. Смотрю цены.", WorkState::Done),
+            (&[Some("unfinished")], "Сделано не всё. Смотрю цены.", WorkState::Unfinished),
+            (&[Some("failed")], "Не получилось. Смотрю цены.", WorkState::Failed),
+            (&[], "Смотрю цены.", WorkState::Done),
+            (&[Some("failed"), None], "Смотрю цены.", WorkState::Done),
+        ];
+        for (reports, first, state) in cases {
+            let (bench, hold, key) = bench_that_waits().await;
+            bench.layer.start_anywhere(admin(), "agent-a1b2c3d4e5f6", "сравни три ноутбука").unwrap();
+            until("its run", || run_of(&bench).is_some()).await;
+            let run = run_of(&bench).unwrap();
+            for report in reports {
+                let mut step = json!({ "task": run, "line": "Смотрю дальше" });
+                if let Some(report) = report {
+                    step["state"] = json!(report);
+                }
+                let step = step.as_object().unwrap().clone();
+                assert_eq!(bench.home.call(&key, "task_step", &step).await.as_deref(), Ok("noted"));
+            }
+            let ended = || work_of(&bench).is_some_and(|work| !work.going() && work.result.is_some());
+            for _ in 0..300 {
+                hold.notify_one();
+                if ended() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let work = work_of(&bench).unwrap();
+            let line = work.result.as_ref().map(|result| result.line.clone()).unwrap_or_default();
+            assert!(line.starts_with(first), "{reports:?}: {line}");
+            assert_eq!(work.state, state, "{reports:?}");
+            let fell_short = matches!(state, WorkState::Unfinished | WorkState::Failed);
+            until("the phone's line", || !locked(&bench.sent).is_empty()).await;
+            assert_eq!(locked(&bench.sent)[0].contains("не закончил"), fell_short, "{:?}", locked(&bench.sent));
+        }
+    }
+
+    /// The agent's turn ended while the person still thinks over the home's question about its call: their answer is the
+    /// home's to hear, which does what waited for it, and the agent goes on in the same task with what came of it.
+    #[tokio::test]
+    async fn the_homes_question_outlives_the_agents_turn() {
+        use crate::dialog::connectors::{LineUse, Mark, ToolContext, ToolContribution};
+        use crate::talk::asked::{Kind, Pending};
+        struct Asks(Arc<TalkLayer>);
+        impl super::super::home_line::SharedTools for Asks {
+            fn shared(&self) -> Vec<ToolContribution> {
+                let talk = self.0.clone();
+                vec![ToolContribution {
+                    tool: crate::dialog::llm::LlmTool {
+                        name: "home_thing".into(),
+                        description: "d".into(),
+                        parameters: json!({}),
+                    },
+                    app: None,
+                    permission: String::new(),
+                    run: Arc::new(move |_, context: ToolContext| {
+                        let mut origin = admin();
+                        origin.call = context.told.call().map(str::to_string);
+                        let question = Some("Работать в ней?".to_string());
+                        talk.asked.ask_from(&origin, "", Kind::Project, Pending { question, ..Pending::default() });
+                        Box::pin(async { Ok("asked".to_string()) })
+                    }),
+                    read_only: false,
+                    plays: false,
+                    outside: false,
+                    spoken: false,
+                    kept: None,
+                    line: Some(LineUse { grant: crate::core::identity::permissions::AGENT_SCREEN, mark: Mark::Change }),
+                }]
+            }
+        }
+        let (bench, hold, key) = bench_that_waits().await;
+        let tools = Arc::new(Asks(bench.layer.clone()));
+        bench.home.set_connectors(&tools);
+        bench.layer.start_anywhere(admin(), "agent-a1b2c3d4e5f6", "подготовь среду").unwrap();
+        until("its run", || run_of(&bench).is_some()).await;
+        let step = json!({ "task": run_of(&bench).unwrap() }).as_object().unwrap().clone();
+        let home = bench.home.clone();
+        let call = tokio::spawn(async move { home.call(&key, "home_thing", &step).await });
+        let asks = || {
+            let question = work_of(&bench).and_then(|work| work.question);
+            question.is_some_and(|question| question.waits() && question.text == "Работать в ней?")
+        };
+        until("the person is asked", asks).await;
+        // Its harness gave up on the call, and the agent ended its turn with the question open.
+        call.abort();
+        for _ in 0..300 {
+            hold.notify_one();
+            if work_of(&bench).is_some_and(|work| !work.going()) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let work = work_of(&bench).unwrap();
+        assert!(!work.going() && asks(), "the question stays with the task: {work:?}");
+        let line = work.result.as_ref().map(|result| result.line.clone()).unwrap_or_default();
+        assert!(!line.contains("Готово") && line.contains("Работать в ней?"), "{line}");
+        let before = locked(&bench.pretend.asked).len();
+        assert!(bench.layer.reply_work(admin(), &work.id, Reply::No).await.is_some());
+        until("the agent goes on", || locked(&bench.pretend.asked).len() > before).await;
+        let asked = locked(&bench.pretend.asked).last().unwrap()["messages"].to_string();
+        assert!(asked.contains("The home, about your earlier call of home_thing"), "{asked}");
+        assert!(asked.contains("the person, asked by the home"), "{asked}");
+        assert_eq!(work_of(&bench).unwrap().id, work.id, "the same task");
+        hold.notify_one();
     }
 
     /// An agent set to a shorter time of its own denies by itself and goes on: its work is not paused over a question

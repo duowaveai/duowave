@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use duowave_hearing::heard::Heard;
+use duowave_hearing::line::Line;
 use duowave_hearing::recognizer::Recognizer;
 use tokio_util::sync::CancellationToken;
 
@@ -37,6 +38,8 @@ pub enum Deaf {
     NotReady,
     /// No cloud is set up for hearing.
     NoCloud,
+    /// DuoWave's hearing is the cloud's and does not serve now: its budget is spent, the plan is over or lacks it.
+    CloudClosed,
 }
 
 impl Deaf {
@@ -46,6 +49,7 @@ impl Deaf {
             Deaf::NoHome => "noHome",
             Deaf::NotReady => "notReady",
             Deaf::NoCloud => "noCloud",
+            Deaf::CloudClosed => "cloudClosed",
         }
     }
 }
@@ -97,7 +101,9 @@ impl Hearings {
                 Ok(Chosen { recognizer: Arc::new(local.clone()), at_home: true, model: local.model() })
             }
             DictationHearing::Cloud => {
-                let cloud = self.cloud.as_ref().and_then(|cloud| cloud.recognizer()).ok_or(Deaf::NoCloud)?;
+                let Some(cloud) = self.cloud.as_ref().and_then(|cloud| cloud.recognizer()) else {
+                    return Err(if self.cloud_problem().is_some() { Deaf::CloudClosed } else { Deaf::NoCloud });
+                };
                 let model = cloud.model();
                 Ok(Chosen { recognizer: Arc::new(Cloud(cloud)), at_home: false, model })
             }
@@ -107,6 +113,12 @@ impl Hearings {
     /// Whether the choice can hear now, for the settings.
     pub fn state(&self, choice: DictationHearing) -> Result<String, Deaf> {
         self.choose(choice).map(|chosen| chosen.model)
+    }
+
+    /// Why DuoWave's hearing, the cloud's part, does not serve now, in a person's words («Бюджет DuoWave
+    /// закончился. Он обновится 24 января.»). None while it serves, or the cloud is another service's.
+    pub fn cloud_problem(&self) -> Option<String> {
+        self.cloud.as_ref()?.closed_why(crate::speech::cloud_speech::Part::Hearing)
     }
 }
 
@@ -135,6 +147,10 @@ impl Recognizer for Cloud {
     fn ready(&self) -> bool {
         self.0.available()
     }
+
+    fn line(&self) -> Option<Line> {
+        self.0.line()
+    }
 }
 
 #[cfg(test)]
@@ -147,5 +163,40 @@ mod resolve_tests {
         assert_eq!(resolve(DictationHearing::Talk, Side::Here), DictationHearing::Home);
         assert_eq!(resolve(DictationHearing::Home, Side::Cloud), DictationHearing::Home);
         assert_eq!(resolve(DictationHearing::Cloud, Side::Here), DictationHearing::Cloud);
+    }
+
+    /// DuoWave's hearing closed by its budget is no «the cloud is not set up»: the dictation tells them apart and
+    /// has the reason in a person's words (docs/plans/cloud-subscription.md, stage 2).
+    #[test]
+    fn a_closed_duowave_hearing_is_told_apart_from_no_cloud() {
+        use crate::config::{Config, Env};
+        use crate::core::account::testing::{example, hold, signed_in};
+        use crate::core::account::{HoldWhy, Use};
+        use crate::core::events::EventBus;
+        use crate::secrets::SecretsService;
+        use crate::settings::SettingsService;
+        use crate::speech::cloud_speech::{Part, DUOWAVE_URL};
+        use crate::storage::Db;
+
+        let deaf = |hearings: &Hearings| hearings.choose(DictationHearing::Cloud).err();
+        assert_eq!(deaf(&Hearings::default()), Some(Deaf::NoCloud));
+
+        let config = Config::for_tests(&Env::from_pairs([("ASR_ENABLED", "false")]));
+        let db = Arc::new(Db::memory());
+        let settings = Arc::new(SettingsService::new(db.clone(), EventBus::new()));
+        let secrets = Arc::new(SecretsService::new(db, None).unwrap());
+        secrets.set("llm:duowave:key", Some("dw-test")).unwrap();
+        let cloud = Arc::new(CloudSpeech::new(settings, secrets, config.speech.asr, config.gateway.tts.own, true));
+        let board = signed_in("llm:duowave:key", DUOWAVE_URL, &example());
+        cloud.set_account(board.clone(), Box::new(|hold| format!("held: {:?}", hold.why)));
+        assert!(cloud.take_duowave().contains(&Part::Hearing), "nobody set the hearing: DuoWave's by itself");
+        let hearings = Hearings { cloud: Some(cloud), ..Hearings::default() };
+        assert_eq!(deaf(&hearings), None, "DuoWave hears");
+        assert_eq!(hearings.cloud_problem(), None);
+
+        board.refused(Use::Hearing, hold(HoldWhy::Budget, Some("plan"), Some(20)));
+        assert_eq!(deaf(&hearings), Some(Deaf::CloudClosed));
+        assert_eq!(hearings.cloud_problem().as_deref(), Some("held: Budget"));
+        assert_eq!(Deaf::CloudClosed.name(), "cloudClosed");
     }
 }

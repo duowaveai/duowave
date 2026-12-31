@@ -24,6 +24,7 @@ const en: Translation<typeof ru> = {
         sand: 'sand',
         copper: 'copper',
         white: 'white',
+        grey: 'gray',
     },
     colorLabel: {
         azure: 'Blue',
@@ -39,6 +40,7 @@ const en: Translation<typeof ru> = {
         sand: 'Sand',
         copper: 'Copper',
         white: 'White',
+        grey: 'Gray',
     },
     modelTitle: {
         lite2: 'Station Lite 2',

@@ -31,6 +31,7 @@ const hi: PartialTranslation<typeof ru> = {
         always: 'हमेशा अनुमति है',
         alwaysNote: 'ऐसा स्टेप फिर नहीं पूछेगा।',
         savedHere: 'इस कंप्यूटर पर सेव हुआ',
+        savedHere__mac: 'इस Mac पर सेव हुआ',
         allowed: 'अनुमति दी गई',
         declined: 'मना किया गया',
         failed: 'काम नहीं बना',

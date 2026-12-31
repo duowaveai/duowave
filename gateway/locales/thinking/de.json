@@ -1,6 +1,6 @@
 {
   "language": "de",
-  "version": 3,
+  "version": 4,
   "format": 1,
   "status": "draft",
   "not_that": [
@@ -20,7 +20,19 @@
     "done": "Erledigt.",
     "refused": "Gut, ich lasse es.",
     "no_answer": "Das Gerät hat nicht geantwortet.",
-    "no_device": "Hier gibt es kein solches Gerät."
+    "no_device": "Hier gibt es kein solches Gerät.",
+    "stopped": "Ausgeschaltet {place}.",
+    "paused": "Pausiert {place}.",
+    "resumed": "Es spielt wieder {place}.",
+    "next": "Der nächste Titel läuft {place}.",
+    "previous": "Der vorige Titel läuft {place}.",
+    "volume": "Lautstärke {level} {place}.",
+    "muted": "Ton aus {place}.",
+    "unmuted": "Ton wieder an {place}.",
+    "done_there": "Erledigt {place}.",
+    "on_named": "auf dem Lautsprecher „{name}“",
+    "on_speaker": "auf dem Lautsprecher",
+    "on_computer": "auf dem Computer"
   },
   "told": {
     "remembered": "Gemerkt.",

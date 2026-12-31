@@ -29,6 +29,7 @@ use super::presets::{
     HELPER_NO_ADDRESS, HELPER_PRESET, PROVIDER_PRESETS,
 };
 use crate::config::{DialogConfig, DialogProvider, ModelPair, ModelProfile, LLM_EFFORTS};
+use crate::core::account::{AccountBoard, Use};
 use crate::core::availability::{State as Answering, CLOUDS_SHUT};
 use crate::core::events::{Actor, EventBus, GatewayEvent};
 use crate::dialog::llm::brain::{
@@ -53,6 +54,8 @@ use crate::platform::http::ApiError;
 use crate::secrets::{SecretMask, SecretsService};
 use crate::settings::definitions::{BackupBy, Brain, BrainPick, OnLimit, BRAIN, DUOWAVE_INVITE};
 use crate::settings::SettingsService;
+use crate::speech::cloud_speech::Stored;
+use crate::speech::services::cards;
 use crate::storage::Db;
 use crate::utils::http::client;
 use crate::utils::time::now_iso;
@@ -69,6 +72,10 @@ const LIST_FRESH: chrono::Duration = chrono::Duration::hours(24);
 static NOT_CHAT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(embed|whisper|tts|dall-e|moderation|transcri|image|audio|realtime|search|rerank)").unwrap()
 });
+
+pub mod account;
+
+use account::ACCOUNT_PREFIX;
 
 fn key_of(id: &str) -> String {
     format!("llm:{id}:key")
@@ -240,6 +247,9 @@ pub struct ProviderView {
     pub base_url: Option<String>,
     pub options: BTreeMap<String, String>,
     pub key: SecretMask,
+    /// The hearing, the voice or the live talk goes by this key: it stays when the provider is removed.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub key_stays: bool,
     pub needs_key: bool,
     pub editable_url: bool,
     pub models: Vec<String>,
@@ -271,6 +281,13 @@ pub struct ProviderView {
     /// What its service says is spent (DuoWave's `x-quota-*`, `GET /v1/quota`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quota: Option<Quota>,
+    /// The home's account at DuoWave, on the provider that reaches it (docs/plans/cloud-subscription.md, stage 1): the
+    /// plan, the budgets as shares, where each use stands, the pages of the cabinet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subscription: Option<account::SubscriptionView>,
+    /// The uses held on their own now (a spent budget of tasks while the conversation goes on), with the words.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub use_limits: Vec<crate::dialog::llm::limits::UseLimit>,
     /// The helper whose model this is: a helper's row, or a model server of this computer (stage 6).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub helper: Option<ProviderHelper>,
@@ -355,6 +372,10 @@ pub struct BrainView {
     /// An invitation's code waits for DuoWave's next sign-in (the code itself stays here).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub invite: bool,
+    /// DuoWave's subscription is turned on in this home (`DUOWAVE_SUBSCRIPTION`). Off, no provider has an account to
+    /// show and the panel offers none.
+    #[serde(rename = "subscriptionOn", skip_serializing_if = "std::ops::Not::not")]
+    pub subscription_on: bool,
 }
 
 /// «Мозг»'s line about the backup: `backupAuto` (the gateway chose it, and it may cost money), `backupNeeded` (none
@@ -444,6 +465,10 @@ pub struct BrainService {
     listed: Mutex<HashSet<(String, String)>>,
     /// When each service's list came last, by the row's id and `created_at` (`refresh_lists`); this start's only.
     list_came: Mutex<HashMap<(String, String), chrono::DateTime<chrono::Utc>>>,
+    /// The account at DuoWave, shared with the other floors (docs/plans/cloud-subscription.md, stage 1).
+    board: Arc<AccountBoard>,
+    /// What the account's client remembers between two questions to the cloud hub (account.rs).
+    account: account::Watch,
 }
 
 /// The helpers as «Мозг» read them for one decision — before its own lock (helper_models.rs).
@@ -456,6 +481,8 @@ struct Seen {
     lets: [bool; 3],
     /// The providers paused by a limit now, by id (docs/plans/provider-limits.md).
     limited: HashSet<String>,
+    /// The use of a plan the decision is made for: the conversation's, or a work's (docs/plans/cloud-subscription.md).
+    usage: Use,
     /// The device chosen for thinking («Где работает»): an entry's id, or `self`.
     chosen: Option<String>,
 }
@@ -596,9 +623,12 @@ impl BrainService {
             refusals: OnceLock::new(),
             listed: Mutex::new(HashSet::new()),
             list_came: Mutex::new(HashMap::new()),
+            board: AccountBoard::new(),
+            account: account::Watch::default(),
         };
         service.fill_no_address()?;
         service.reload()?;
+        service.read_subscription();
         Ok(service)
     }
 
@@ -622,23 +652,42 @@ impl BrainService {
         let _ = self.refusals.set(refused);
     }
 
+    /// The .env model as a key of the person's own, when «Запасная» names it (account.rs).
+    fn env_key(&self, pick: &BrainPick) -> Option<account::OwnKeyView> {
+        let slot = (pick.provider == ENV_PROVIDER).then(|| self.env.slot(ModelProfile::Smart)).flatten()?;
+        Some(account::OwnKeyView { provider: ENV_PROVIDER.into(), title: slot.title, model: slot.model })
+    }
+
     /// Whether a provider's calls are refused now: its model stands in for nobody.
     fn refused(&self, provider: &str) -> bool {
         self.refusals.get().is_some_and(|refused| refused(provider))
     }
 
-    /// The helpers now, read before `mutation` is taken.
+    /// The helpers now, read before `mutation` is taken: for the conversation.
     fn seen(&self) -> Seen {
-        let limited = self.paused_providers();
-        let Some(helpers) = self.helpers.get() else { return Seen { limited, ..Seen::default() } };
-        let lets = [Reach::Home, Reach::Mine, Reach::Foreign].map(|reach| helpers.lets(reach));
-        Seen { known: true, helpers: helpers.model_helpers(), lets, limited, chosen: helpers.chosen_device() }
+        self.seen_for(Use::Talk)
     }
 
-    /// The providers a limit pauses now: «Мозг» passes them by until their probe is due.
-    fn paused_providers(&self) -> HashSet<String> {
+    /// The same for a call counted as one use of a plan: a provider that holds only another use is not passed by.
+    fn seen_for(&self, usage: Use) -> Seen {
+        let limited = self.paused_providers(usage);
+        let Some(helpers) = self.helpers.get() else { return Seen { limited, usage, ..Seen::default() } };
+        let lets = [Reach::Home, Reach::Mine, Reach::Foreign].map(|reach| helpers.lets(reach));
+        Seen { known: true, helpers: helpers.model_helpers(), lets, limited, usage, chosen: helpers.chosen_device() }
+    }
+
+    /// The providers «Мозг» passes by for a call of this use now, until their probe is due (`ProviderCell::
+    /// passed_by`): a limit holds them, and nobody is to be asked before the backup answers.
+    fn paused_providers(&self, usage: Use) -> HashSet<String> {
+        let now = chrono::Utc::now();
         let limits = self.limits.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        limits.iter().filter(|(_, (_, cell))| cell.paused()).map(|(id, _)| id.clone()).collect()
+        limits.iter().filter(|(_, (_, cell))| cell.passed_by(usage, now)).map(|(id, _)| id.clone()).collect()
+    }
+
+    /// The account at DuoWave as the floors share it (`core::account`): the DuoWave provider's limits write the
+    /// pockets and the held uses there, the account's client the plan.
+    pub fn board(&self) -> Arc<AccountBoard> {
+        self.board.clone()
     }
 
     // The panel.
@@ -647,6 +696,7 @@ impl BrainService {
         let seen = self.seen();
         let (rows, choice) = self.snapshot();
         self.refresh_quotas(&rows);
+        self.account_looked(chrono::Utc::now());
         // A helper's model is the gateway's own row: never offered.
         let mut presets: Vec<&'static ProviderPreset> =
             PROVIDER_PRESETS.iter().filter(|preset| preset.id != HELPER_PRESET).collect();
@@ -668,6 +718,7 @@ impl BrainService {
             },
             note: self.note(&rows, &choice, &seen),
             invite: self.has_invite(),
+            subscription_on: self.board.on(),
             status: self.status_of(&rows, &choice),
             env: EnvView {
                 provider: self.config.provider,
@@ -704,8 +755,9 @@ impl BrainService {
             let _mutation = self.lock();
             let id = new_id(&self.ids()?, preset.id);
             // A key or a sign-in left under this id by an earlier provider (a removal that failed half-way) never
-            // reaches this one.
-            self.secrets.delete_all(&format!("llm:{id}:"))?;
+            // reaches this one. One that the same service hears or speaks by is its key too.
+            let shared = Some(key_of(&id)).filter(|key| cards::shares(key));
+            self.secrets.delete_all_but(&format!("llm:{id}:"), shared.as_deref())?;
             self.secrets.delete(&record_id(&id))?;
             let now = now_iso();
             self.db.with(|c| {
@@ -722,6 +774,9 @@ impl BrainService {
             let view = self.provider_view(&self.row(&id)?, &seen);
             (id, view)
         };
+        if preset.id == super::presets::DUOWAVE_PRESET {
+            self.account_key_changed(&id);
+        }
         self.events.emit(GatewayEvent::BrainChanged { change: "provider.added".into(), provider_id: Some(id), actor });
         Ok(view)
     }
@@ -752,7 +807,7 @@ impl BrainService {
                     let mut given = fields(preset, Some(value));
                     let kept = |name: &str| {
                         name == MODELS_SEEING
-                            || [ACCESS_PREFIX, DEFAULTS_PREFIX, DECISIONS_PREFIX]
+                            || [ACCESS_PREFIX, DEFAULTS_PREFIX, DECISIONS_PREFIX, ACCOUNT_PREFIX]
                                 .iter()
                                 .any(|prefix| name.starts_with(prefix))
                     };
@@ -792,12 +847,27 @@ impl BrainService {
             self.reload()?;
             self.provider_view(&self.row(id)?, &seen)
         };
+        if input.get("key").is_some_and(Value::is_string) {
+            self.account_key_changed(id);
+        }
         self.events.emit(GatewayEvent::BrainChanged {
             change: "provider.updated".into(),
             provider_id: Some(id.to_string()),
             actor,
         });
         Ok(view)
+    }
+
+    /// The provider that thinks by the key kept under this name in the safe: its id and its name.
+    pub fn thinks_by(&self, key: &str) -> Option<(String, String)> {
+        let (rows, _) = self.snapshot();
+        let row = rows.into_iter().find(|row| key_of(&row.id) == key).filter(|_| self.secrets.has(key))?;
+        Some((row.id, row.title))
+    }
+
+    /// The hearing, the voice or the live talk goes by the provider's key: it stays when the provider goes.
+    fn key_stays(&self, id: &str) -> bool {
+        Stored::read(&self.settings).goes_by(&key_of(id))
     }
 
     /// A provider gone, with its key and its sign-in. A helper's row goes with its helper; once its helper is no longer
@@ -843,7 +913,8 @@ impl BrainService {
                 }
                 self.settings.set(&BRAIN, &next, actor.clone())?;
             }
-            self.secrets.delete_all(&format!("llm:{id}:"))?;
+            let stays = self.key_stays(id).then(|| key_of(id));
+            self.secrets.delete_all_but(&format!("llm:{id}:"), stays.as_deref())?;
             let signed: Option<TokenRecord> =
                 self.secrets.get(&record_id(id)).and_then(|text| serde_json::from_str(&text).ok());
             self.secrets.delete(&record_id(id))?;
@@ -859,6 +930,7 @@ impl BrainService {
             }
             self.reload()?;
         }
+        self.account_key_changed(id);
         self.events.emit(GatewayEvent::BrainChanged {
             change: "provider.removed".into(),
             provider_id: Some(id.to_string()),
@@ -948,6 +1020,9 @@ impl BrainService {
             self.reload()?;
             (row.title, first, row.preset)
         };
+        if grant.is_some() {
+            self.account_key_changed(id);
+        }
         self.events.emit(GatewayEvent::BrainChanged {
             change: "provider.login".into(),
             provider_id: Some(id.to_string()),
@@ -974,7 +1049,11 @@ impl BrainService {
         let mut options: BTreeMap<String, String> = row
             .options
             .iter()
-            .filter(|(name, _)| !name.starts_with(ACCESS_PREFIX) && !name.starts_with(DEFAULTS_PREFIX))
+            .filter(|(name, _)| {
+                !name.starts_with(ACCESS_PREFIX)
+                    && !name.starts_with(DEFAULTS_PREFIX)
+                    && !name.starts_with(ACCOUNT_PREFIX)
+            })
             .map(|(n, v)| (n.clone(), v.clone()))
             .collect();
         if let Some(seeing) = &grant.seeing {
@@ -1649,13 +1728,16 @@ impl BrainService {
             kind: row.kind,
             title: title_of(row, seen),
             base_url: row.base_url.clone(),
+            // The cloud hub's last answer is shown as shares (`subscription`), never as it is kept; which models see is
+            // told of each model.
             options: row
                 .options
                 .iter()
-                .filter(|(name, _)| name.as_str() != MODELS_SEEING)
+                .filter(|(name, _)| name.as_str() != MODELS_SEEING && !name.starts_with(ACCOUNT_PREFIX))
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect(),
             key: self.secrets.mask(&key_of(&row.id)),
+            key_stays: self.key_stays(&row.id),
             needs_key: preset.is_some_and(|preset| preset.needs_key),
             editable_url: preset.is_none_or(|preset| preset.editable_url),
             models: row.models.clone(),
@@ -1671,6 +1753,8 @@ impl BrainService {
             access: self.service_access(row),
             limit: self.limit_cell(row).and_then(|cell| cell.view()),
             quota: self.limit_cell(row).and_then(|cell| cell.quota()),
+            subscription: self.subscription_of(&row.id, chrono::Utc::now()),
+            use_limits: self.limit_cell(row).map(|cell| cell.use_limits()).unwrap_or_default(),
             helper,
             first_word_default_s: self.first_word_default_ms(row).div_ceil(1000),
         }
@@ -1693,6 +1777,10 @@ impl BrainService {
             _ => row.title.as_str(),
         };
         let cell = ProviderCell::new(title, preset.map(|preset| preset.errors).unwrap_or_default());
+        // DuoWave's answers tell the pockets of the account, and its refusals hold a use: both go to the board.
+        if cell.words() == ErrorWords::DuoWave {
+            cell.set_board(Some(self.board.clone()));
+        }
         limits.insert(row.id.clone(), (row.created_at.clone(), cell.clone()));
         Some(cell)
     }
@@ -1724,6 +1812,18 @@ impl BrainService {
     fn service_access(&self, row: &ProviderRow) -> Option<ServiceAccess> {
         let problem =
             self.limit_cell(row).filter(|cell| cell.words() == ErrorWords::DuoWave).and_then(|cell| cell.problem());
+        // The account says the plan as it is now: a change of plan shows without signing in again.
+        if let Some(account) = self.account_of(&row.id) {
+            let open = account.plan.state.served() || account.covers(crate::core::account::Use::Talk);
+            let over = account.plan.state == crate::core::account::PlanState::Ended && !open;
+            return Some(ServiceAccess {
+                active: open,
+                tier: account.plan.tier.clone(),
+                plan: account.plan.title.clone(),
+                ends_at: account.plan.ends_at.map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+                problem: problem.or(over.then_some(AccessProblem::Ended)),
+            });
+        }
         let active = row.options.get(ACCESS_ACTIVE).map(|active| active == "true");
         if active.is_none() && problem.is_none() {
             return None;
@@ -1761,7 +1861,11 @@ impl BrainService {
                 None => (None, None),
             },
             None => (
-                row.base_url.clone().or_else(|| preset.and_then(|preset| preset.base_url).map(str::to_string)),
+                row.base_url
+                    .clone()
+                    .or_else(|| preset.and_then(|preset| preset.base_url).map(str::to_string))
+                    // A developer's cloud hub stands in DuoWave's place (core/account.rs); any other address stays.
+                    .map(|base| crate::core::account::own_address(&base)),
                 self.secrets.get(&key_of(&row.id)),
             ),
         };
@@ -2030,7 +2134,7 @@ pub fn whose_key(error: anyhow::Error, name: &str) -> anyhow::Error {
     } else {
         return error;
     };
-    anyhow::Error::new(SpokenFailure { phrase, detail })
+    anyhow::Error::new(SpokenFailure { phrase, detail, held: None })
 }
 
 fn missing() -> ApiError {
@@ -2214,8 +2318,8 @@ enum Behind<'a> {
 enum Why {
     Away(Whose),
     Shut,
-    /// Its provider's limit, with the words for it.
-    Limited(ProviderCell),
+    /// Its provider's limit, with the words for it: the limit of the use the call is counted as.
+    Limited(ProviderCell, Use),
 }
 
 impl Why {
@@ -2226,7 +2330,7 @@ impl Why {
             Why::Away(whose) if whose.silent => crate::tr!(services::name_model_is, name = whose.name),
             Why::Away(whose) => crate::tr!(placement::name_is_offline, name = whose.name),
             Why::Shut => crate::core::tx(CLOUDS_SHUT),
-            Why::Limited(cell) => cell.phrase().unwrap_or_default(),
+            Why::Limited(cell, usage) => cell.phrase_for(*usage).unwrap_or_default(),
         }
     }
 }
@@ -2745,7 +2849,7 @@ impl BrainService {
             return Some(Answer::Chosen(chosen, behind));
         }
         let why = match (&chosen.judged, &chosen.whose, self.cell_of_pick(&chosen)) {
-            (Judged::Limited, _, Some(cell)) => Why::Limited(cell),
+            (Judged::Limited, _, Some(cell)) => Why::Limited(cell, seen.usage),
             (Judged::Away, Some(whose), _) => Why::Away(whose.clone()),
             _ => Why::Shut,
         };
@@ -2765,7 +2869,7 @@ impl BrainService {
         }
         let words = match (&why, &backup) {
             // Out of its limit, and nothing stands in for it: when it renews, or what to do.
-            (Why::Limited(cell), _) => cell.phrase().unwrap_or_default(),
+            (Why::Limited(cell, usage), _) => cell.phrase_for(*usage).unwrap_or_default(),
             (Why::Shut, _) => crate::tr!(services::model_is_in),
             (Why::Away(whose), None) => away_without_backup(whose),
             (Why::Away(whose), Some(backup)) if backup.judged == Judged::Shut => away_with_backup_shut(whose),
@@ -2838,7 +2942,7 @@ impl BrainService {
                     None => slot,
                 })
             }
-            Answer::Instead(pick, Why::Limited(cell)) if spoken => {
+            Answer::Instead(pick, Why::Limited(cell, _)) if spoken => {
                 Some(speaking(self.slot_of_pick(&pick, seen), &cell, true))
             }
             Answer::Instead(pick, _) => Some(self.slot_of_pick(&pick, seen)),
@@ -2860,7 +2964,12 @@ impl BrainService {
     /// slot, without a backup — or why not now: Err(None) — no such row; Err(Some(why)) — the row is there and waits,
     /// its helper away or gone («Компьютер дома не на связи»), or kept in by the regulator.
     pub fn pick_of(&self, provider: &str, model: &str) -> Result<ModelSlot, Option<String>> {
-        let seen = self.seen();
+        self.pick_of_as(provider, model, Use::Talk)
+    }
+
+    /// The same for a call counted as one use of a plan.
+    pub fn pick_of_as(&self, provider: &str, model: &str, usage: Use) -> Result<ModelSlot, Option<String>> {
+        let seen = self.seen_for(usage);
         let _mutation = self.lock();
         let (rows, _) = self.snapshot();
         let row = rows.iter().find(|row| row.id == provider).ok_or(None)?;
@@ -2868,7 +2977,7 @@ impl BrainService {
         match (pick.judged, pick.whose) {
             (Judged::Open, _) => Ok(self.slot_of_row(row, model, &seen)),
             (Judged::Away, Some(whose)) => Err(Some(Why::Away(whose).text())),
-            (Judged::Limited, _) => Err(self.limit_cell(row).and_then(|cell| cell.phrase())),
+            (Judged::Limited, _) => Err(self.limit_cell(row).and_then(|cell| cell.phrase_for(usage))),
             _ => Err(Some(Why::Shut.text())),
         }
     }
@@ -3317,13 +3426,21 @@ impl BrainSource for BrainService {
     /// The profile's model, with the backup when one is chosen and it is another model — judged with the helpers: a
     /// chosen model whose helper is away gives way at once to the backup, the next helper with a model, or the words.
     fn slot(&self, profile: ModelProfile) -> Option<ModelSlot> {
+        self.slot_as(profile, Use::Talk)
+    }
+
+    fn slot_as(&self, profile: ModelProfile, usage: Use) -> Option<ModelSlot> {
         // The helpers first; then the row and the key its client is built with, from between the panel's changes,
         // never across one.
-        let seen = self.seen();
+        let seen = self.seen_for(usage);
         let _mutation = self.lock();
         let (rows, choice) = self.snapshot();
         let answer = self.resolve(&rows, &choice, &seen, profile)?;
         self.slot_of_answer(answer, &seen, true, false)
+    }
+
+    fn slot_of_as(&self, provider: &str, model: &str, usage: Use) -> Option<ModelSlot> {
+        self.pick_of_as(provider, model, usage).ok()
     }
 
     /// The same for an answer a person who has just asked hears: its backup says the limit once, the chosen model the
@@ -3340,6 +3457,12 @@ impl BrainSource for BrainService {
     /// answers, with its own way down.
     fn slot_of(&self, provider: &str, model: &str) -> Option<ModelSlot> {
         self.pick_of(provider, model).ok()
+    }
+
+    fn asks_first(&self, provider: &str, usage: Use) -> bool {
+        let now = chrono::Utc::now();
+        let limits = self.limits.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        limits.get(provider).is_some_and(|(_, cell)| cell.asks_now(usage, now))
     }
 
     fn decides(&self, provider: &str, model: &str) -> bool {
@@ -3994,7 +4117,7 @@ pub mod tests {
         assert_eq!(words("HTTP 429: slow down", "OpenAI"), None);
         assert_eq!(words("HTTP 400: invalid schema: unknown key «parts»", "OpenAI"), None);
         assert_eq!(words("HTTP 403: the model is not open to this project", "OpenAI"), None);
-        let limit = SpokenFailure { phrase: "Лимит.".into(), detail: "HTTP 403: limit".into() };
+        let limit = SpokenFailure { phrase: "Лимит.".into(), detail: "HTTP 403: limit".into(), held: None };
         let kept = whose_key(anyhow::Error::new(limit), "ChatGPT");
         assert_eq!(kept.downcast_ref::<SpokenFailure>().unwrap().phrase, "Лимит.");
     }
@@ -4020,6 +4143,28 @@ pub mod tests {
         assert_eq!(next.id, first.id);
         assert_eq!(next.key, SecretMask { set: false, hint: None });
         assert!(secrets.ids("llm:").is_empty());
+    }
+
+    /// One key serves a service's voice and its chat (docs/plans/audio-providers.md): the safe has it once.
+    #[test]
+    fn the_key_the_voice_goes_by_is_the_providers_too_and_stays_when_it_goes() {
+        let (brain, secrets) = brain();
+        let speaks = |service: &str| {
+            let voice = json!({ "voice": { "service": service } });
+            brain.settings.set(&crate::settings::definitions::CLOUD_SPEECH, &voice, None).unwrap();
+        };
+        secrets.set("llm:openai:key", Some("sk-voice-key-4444")).unwrap();
+        speaks("openai");
+        let openai = brain.add(&input(json!({"preset": "openai"})), None).unwrap();
+        assert_eq!((openai.key.hint.as_deref(), openai.key_stays), (Some("…4444"), true));
+        brain.remove(&openai.id, None).unwrap();
+        assert_eq!(secrets.get("llm:openai:key").as_deref(), Some("sk-voice-key-4444"));
+        // Another service speaks now: the key is the provider's alone, and goes with it.
+        speaks("gemini");
+        let openai = brain.add(&input(json!({"preset": "openai"})), None).unwrap();
+        assert!(openai.key.set && !openai.key_stays);
+        brain.remove(&openai.id, None).unwrap();
+        assert!(secrets.get("llm:openai:key").is_none());
     }
 
     #[test]

@@ -1,7 +1,9 @@
 //! Voices for apps (`system/voice` → `synth`, `voices`, `providers`): one letter, providers behind it. The computer's
-//! own voices (Piper, Silero and the rest through the voice server) and ElevenLabs by the owner's key in the gateway's
-//! safe; a new provider is one more `VoiceProvider` registered in app.rs, with no change in any app. A voice's id names
-//! its provider — `elevenlabs/<id>`; any other id is the computer's `<engine>/<voice>`.
+//! own voices (Piper, Silero and the rest through the voice server) and every service that speaks for the home by a key
+//! (speech/services/cards.rs): OpenAI, Gemini, ElevenLabs and the rest, the same voices and the same key. A new service
+//! is its card, with no change here or in any app; the computer's build has a client of its own for ElevenLabs, which
+//! gives each character's time. A voice's id names its provider, `elevenlabs/<id>`; any other id is the computer's
+//! `<engine>/<voice>`.
 //!
 //! A voice that sends the text out of the house or spends money (cloud, paid) speaks for an app only after the owner's
 //! «да» for `system/voice/cloud` (links/plugins.rs asks the bus). The provider's word times come back with the sound;
@@ -22,6 +24,9 @@ use tokio_util::sync::CancellationToken;
 use crate::core::helpers::Reach;
 use crate::operations::networks::is_local_url;
 use crate::speech::asr::HeardWord;
+use crate::speech::cloud_speech::CloudSpeech;
+use crate::speech::services::cards::{whose_key, Card, CARDS};
+use crate::speech::tts::own_speech::OwnSpeech;
 
 /// Whether the regulator «Что может уходить из дома» lets a road of this reach out now (the helpers' `lets`).
 pub type Gate = Arc<dyn Fn(Reach) -> bool + Send + Sync>;
@@ -50,6 +55,9 @@ pub struct ProviderCard {
     /// The key as the panel may show it — «задан · …a1b2», never the key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<crate::secrets::SecretMask>,
+    /// Thinking has the same key: it is changed there.
+    #[serde(rename = "keyShared")]
+    pub key_shared: bool,
     pub about: String,
     /// Why its voices did not come last time.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -357,6 +365,7 @@ impl VoiceProvider for Computer {
             paid: false,
             words: false,
             key: None,
+            key_shared: false,
             about: crate::tr!(services::piper_silero_and),
             problem: None,
         }
@@ -396,6 +405,101 @@ impl VoiceProvider for Computer {
     }
 }
 
+/// A service that speaks for the home by a key, as the apps' voice: the same voices, key and form.
+pub struct ByCard {
+    card: &'static Card,
+    cloud: Weak<CloudSpeech>,
+    secrets: Arc<crate::secrets::SecretsService>,
+}
+
+impl ByCard {
+    /// One for each service that has a voice.
+    pub fn all(cloud: &Arc<CloudSpeech>, secrets: &Arc<crate::secrets::SecretsService>) -> Vec<Arc<dyn VoiceProvider>> {
+        let one = |card| Arc::new(ByCard { card, cloud: Arc::downgrade(cloud), secrets: secrets.clone() }) as Arc<_>;
+        CARDS.iter().filter(|card| card.voice.is_some()).map(one).collect()
+    }
+
+    fn no_key(&self) -> String {
+        crate::tr!(services::service_key_in, service = self.card.title)
+    }
+}
+
+impl VoiceProvider for ByCard {
+    fn id(&self) -> &'static str {
+        self.card.id
+    }
+
+    fn card(&self) -> ProviderCard {
+        let mask = self.secrets.mask(self.card.key.at);
+        let ready = mask.set;
+        ProviderCard {
+            id: self.card.id,
+            title: self.card.title.into(),
+            ready,
+            needs: (!ready).then(|| self.no_key()),
+            cloud: true,
+            paid: true,
+            words: false,
+            key: Some(mask),
+            key_shared: self.card.key.shared,
+            about: crate::tr!(services::service_voices_by, service = self.card.title),
+            problem: None,
+        }
+    }
+
+    fn voices(&self) -> BoxFuture<'static, Result<Vec<Value>, String>> {
+        let (card, cloud, no_key) = (self.card, self.cloud.upgrade(), self.no_key());
+        Box::pin(async move {
+            let service = card.service();
+            let cloud = cloud.filter(|cloud| cloud.voice_by_key(&service, "").is_some()).ok_or(no_key)?;
+            let voices = cloud.voices_of(&service, None).await.map_err(|error| error.message)?;
+            // Whether a video with such a voice may be published is in the service's own terms: we do not promise it.
+            let license = crate::tr!(services::service_by_terms, service = card.title);
+            let seen = |voice: &crate::speech::cloud_speech::NamedVoice| {
+                json!({
+                    "id": format!("{}/{}", card.id, voice.id),
+                    "title": voice.title,
+                    "provider": card.id,
+                    "license": license,
+                    "publish": false,
+                    "cloud": true,
+                    "paid": true,
+                })
+            };
+            Ok(voices.iter().map(seen).collect())
+        })
+    }
+
+    fn synth(&self, line: Line, cancel: CancellationToken) -> BoxFuture<'static, Result<Spoken, String>> {
+        let config = self.cloud.upgrade().and_then(|cloud| cloud.voice_by_key(&self.card.service(), &line.voice));
+        let (title, no_key) = (self.card.title, self.no_key());
+        Box::pin(async move {
+            let speech = OwnSpeech::new(config.ok_or(no_key)?);
+            let wav = speech
+                .synthesize_wav(&line.text, &cancel)
+                .await
+                .map_err(|error| crate::tr!(services::voice_did_not, error = format!("{title}: {error}")))?;
+            Ok(Spoken { bytes: wav.to_vec(), ext: "wav", alignment: None, words: Vec::new() })
+        })
+    }
+
+    /// A key that Thinking has too is changed there. One of this service alone, here.
+    fn set_key(&self, key: Option<&str>) -> Result<(), String> {
+        if self.card.key.shared {
+            return Err(crate::tr!(services::key_is_shared, service = self.card.title));
+        }
+        let key = key.map(str::trim).filter(|key| !key.is_empty());
+        if let Some(other) = key.and_then(whose_key).filter(|other| *other != self.card.title) {
+            return Err(crate::tr!(services::key_of_another, other = other, service = self.card.title));
+        }
+        self.secrets.set(self.card.key.at, key).map_err(|error| error.to_string())
+    }
+
+    fn reach(&self) -> Reach {
+        Reach::Foreign
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -417,6 +521,7 @@ mod tests {
                 paid: false,
                 words: false,
                 key: None,
+                key_shared: false,
                 about: String::new(),
                 problem: None,
             }
@@ -462,6 +567,59 @@ mod tests {
             Voices::new(open()).all().await.unwrap_err().contains("сервер голоса не настроен"),
             "no provider: no voice"
         );
+    }
+
+    /// The services with cards over an empty home. `CloudSpeech` is given back too: they hold it weakly.
+    fn by_card() -> (Arc<CloudSpeech>, Arc<crate::secrets::SecretsService>, Vec<Arc<dyn VoiceProvider>>) {
+        let config = crate::config::Config::for_tests(&crate::config::Env::from_pairs([("", ""); 0]));
+        let db = Arc::new(crate::storage::Db::memory());
+        let settings =
+            Arc::new(crate::settings::SettingsService::new(db.clone(), crate::core::events::EventBus::new()));
+        let secrets = Arc::new(crate::secrets::SecretsService::new(db, None).unwrap());
+        let (hearing, voice) = (config.speech.asr, config.gateway.tts.own);
+        let cloud = Arc::new(CloudSpeech::new(settings, secrets.clone(), hearing, voice, true));
+        let all = ByCard::all(&cloud, &secrets);
+        (cloud, secrets, all)
+    }
+
+    #[tokio::test]
+    async fn every_service_with_a_voice_speaks_for_the_apps_by_the_homes_own_key() {
+        let (_cloud, secrets, all) = by_card();
+        let voiced: Vec<&str> = CARDS.iter().filter(|card| card.voice.is_some()).map(|card| card.id).collect();
+        assert_eq!(all.iter().map(|one| one.id()).collect::<Vec<_>>(), voiced);
+        assert!(!voiced.contains(&"groq") && voiced.contains(&"openai"), "one that only hears is not here: {voiced:?}");
+        let openai = all.iter().find(|one| one.id() == "openai").unwrap();
+        let card = openai.card();
+        assert!(!card.ready && card.cloud && card.paid && card.key_shared);
+        assert!(card.needs.unwrap().contains("OpenAI"));
+        assert!(openai.voices().await.is_err(), "no key, no voices");
+        let line = Line { text: "Hello.".into(), voice: "marin".into(), ..Line::default() };
+        assert!(openai.synth(line, CancellationToken::new()).await.is_err(), "and no line");
+
+        secrets.set("llm:openai:key", Some("sk-1")).unwrap();
+        assert!(openai.card().ready);
+        let voices = openai.voices().await.unwrap();
+        let marin = voices.iter().find(|voice| voice["id"] == "openai/marin").unwrap();
+        assert_eq!(
+            (&marin["provider"], &marin["publish"], &marin["cloud"]),
+            (&json!("openai"), &json!(false), &json!(true))
+        );
+        assert!(all.iter().all(|one| one.reach() == Reach::Foreign), "a line's text leaves the home");
+    }
+
+    #[test]
+    fn a_shared_key_is_changed_at_thinking_and_a_foreign_one_is_refused() {
+        let (_cloud, secrets, all) = by_card();
+        let of = |id: &str| all.iter().find(|one| one.id() == id).unwrap();
+        assert!(of("openai").set_key(Some("sk-1")).unwrap_err().contains("OpenAI"));
+        assert!(of("openai").set_key(None).is_err(), "nor taken away here");
+        assert!(secrets.ids("").is_empty());
+        let refused = of("elevenlabs").set_key(Some("gsk_1")).unwrap_err();
+        assert!(refused.contains("Groq") && refused.contains("ElevenLabs"), "{refused}");
+        of("elevenlabs").set_key(Some(" sk_1 ")).unwrap();
+        assert!(of("elevenlabs").card().ready);
+        of("elevenlabs").set_key(None).unwrap();
+        assert!(!of("elevenlabs").card().ready && secrets.ids("").is_empty());
     }
 
     #[test]

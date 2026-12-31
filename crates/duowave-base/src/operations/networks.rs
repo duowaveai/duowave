@@ -24,7 +24,7 @@ pub const LOOPBACK: &[&str] = &["127.0.0.0/8", "::1/128"];
 pub const SHARED_RANGE: &str = "100.64.0.0/10";
 
 /// The networks that count as home: the ones `.env` names (DEBUG_API_ALLOW, "private" by default), and the ones the
-/// admin added in «Доступ» → «Сети дома» (docs/plans/self-host.md, decision 6). Read on every request, changed from
+/// admin added in «Люди и доступ» → «Сети дома» (docs/plans/self-host.md, decision 6). Read on every request, changed from
 /// the panel without a restart.
 pub struct HomeNetworks {
     base: Vec<String>,

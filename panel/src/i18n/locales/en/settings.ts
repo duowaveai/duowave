@@ -33,10 +33,10 @@ const en: Translation<typeof ru> = {
     speechLabel: 'Home speech language',
     speechAbout:
         'DuoWave answers in it when a phrase’s language is unclear. Apps, schedules and notifications speak it too. A phrase in another language from the list is understood and answered in its own language.',
-    speechOnlyAdmin: (name: string) => `Home speech language: ${name}. The administrator changes it.`,
+    speechOnlyAdmin: (name: string) => `Home speech language: ${name}. The owner changes it.`,
     speechUnset: 'Not chosen',
 
-    roleAdmin: 'Administrator',
+    roleAdmin: 'Owner',
     roleMember: 'Household',
     roleGuest: 'Guest',
     people: 'People',
@@ -167,12 +167,14 @@ const en: Translation<typeof ru> = {
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Home networks',
     homeNetworksAbout:
-        'The hub counts devices in these networks as home: they can open the panel and join the home. A private network gives the phone and the Mac an address where the hub is seen away from home too. Any one works: Tailscale, NetBird, ZeroTier, WireGuard or a VPN on the router.',
+        'The hub counts devices in these networks as home: they can open the panel and join the home. A private network gives the phone and the computer an address where the hub is seen away from home too. Any one works: Tailscale, NetBird, ZeroTier, WireGuard or a VPN on the router.',
     homeNetworksBase: 'From the server settings',
     homeNetworksPrivate: 'home networks and this computer',
+    homeNetworksPrivate__mac: 'home networks and this Mac',
     homeNetworksRemove: 'Remove',
     homeNetworksAdd: 'Add',
     homeNetworksOffer: (name: string) => `${name} on this computer`,
+    homeNetworksOffer__mac: (name: string) => `${name} on this Mac`,
     homeNetworksOfferWarn: 'Every device in an added network can open the panel. Add only your own private network.',
     homeNetworksTyped: 'Another network',
     homeNetworksTypedNote: 'For example 100.64.0.0/10 or 10.8.0.0/24.',

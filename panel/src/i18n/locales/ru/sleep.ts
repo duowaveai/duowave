@@ -90,6 +90,7 @@ export default {
     modelTitle: 'Модель памяти',
     modelAbout: 'Думает за память по ночам. Её выбирают отдельно от модели ответов.',
     addHomeModel: 'Домашнюю модель добавляют на странице «Мышление»: Ollama или LM Studio на этом компьютере.',
+    addHomeModel__mac: 'Домашнюю модель добавляют на странице «Мышление»: Ollama или LM Studio на этом Маке.',
     optionHome: 'Своя, дома',
     optionHomeIs: (title: string, model: string) => `Своя, дома: ${title}, ${model}`,
     optionBrain: 'Как у модели ответов',

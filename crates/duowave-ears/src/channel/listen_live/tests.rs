@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use futures::future::BoxFuture;
 
+use super::super::tests::settle;
 use super::*;
 use crate::speech::audio::opus::{Application, Encoder};
 use crate::speech::audio::opus_frames;
@@ -59,17 +60,19 @@ fn words_in(pcm: &[i16]) -> String {
     words.join(" ")
 }
 
-/// «Слух» for the test: the words of the tones, at home or in a cloud; it may be slow, or fail.
+/// «Слух» for the test: the words of the tones, at home or in a cloud; it may be slow, or fail, or hear by a line.
+#[derive(Default)]
 struct ToneHear {
     home: bool,
     calls: AtomicUsize,
     slow: Option<Duration>,
     fails: bool,
+    line: Mutex<Option<Line>>,
 }
 
 impl ToneHear {
     fn at_home(home: bool) -> Arc<ToneHear> {
-        Arc::new(ToneHear { home, calls: AtomicUsize::new(0), slow: None, fails: false })
+        Arc::new(ToneHear { home, ..ToneHear::default() })
     }
 }
 
@@ -84,6 +87,10 @@ impl Hear for ToneHear {
 
     fn model(&self) -> Option<String> {
         Some("tones".into())
+    }
+
+    fn line(&self) -> Option<Line> {
+        self.line.lock().unwrap().take()
     }
 
     fn recognize(&self, pcm: Vec<i16>) -> BoxFuture<'static, Result<Recognized, String>> {
@@ -269,6 +276,33 @@ async fn at_home_the_open_piece_is_read_again_and_only_by_one_ear_at_a_time() {
     assert_eq!(two.last().unwrap()["text"], "купи хлеб и молоко");
 }
 
+/// A cloud «Слух» with a line: the words come as they are said, each replaced by what is settled, and no piece is read
+/// again.
+#[tokio::test]
+async fn a_cloud_that_hears_as_one_speaks_gives_the_words_at_once() {
+    let (line, mut hearing) = Line::open();
+    let hear = Arc::new(ToneHear { line: Mutex::new(Some(line)), ..ToneHear::default() });
+    let (sender, body) = streamed();
+    let mut events = Events::of(open(LiveEars::new(), hear.clone(), Format::Pcm, body, "u-1"));
+    events.next().await.unwrap();
+    let say = |sound: &[Vec<i16>]| sender.send(Ok(Bytes::from(pcm_bytes(&sound.concat())))).unwrap();
+    say(&[quiet(300.0), tone(0, 300.0)]);
+    assert!(matches!(hearing.next().await, Some(line::Order::Sound(_))));
+    hearing.say("купи".into());
+    assert_eq!(events.next().await.unwrap(), json!({ "partial": "купи" }));
+    say(&[quiet(100.0), tone(1, 300.0), quiet(600.0), tone(2, 300.0)]);
+    settle(&mut hearing, "Купи хлеб").await;
+    assert_eq!(events.next().await.unwrap(), json!({ "partial": "Купи хлеб" }));
+    hearing.say("и".into());
+    assert_eq!(events.next().await.unwrap(), json!({ "partial": "Купи хлеб и" }));
+    say(&[quiet(100.0), tone(3, 400.0), quiet(1500.0)]);
+    settle(&mut hearing, "и молоко").await;
+    let rest = events.rest().await;
+    assert_eq!(partials(&rest), ["Купи хлеб и молоко"], "{rest:?}");
+    assert_eq!(rest.last().unwrap()["text"], "Купи хлеб и молоко");
+    assert_eq!(hear.calls.load(Ordering::SeqCst), 0);
+}
+
 /// The phone's «готово» — the body's own end — reads what was said to its end, with no silence of the hub's.
 #[tokio::test]
 async fn the_bodys_end_reads_what_was_said_so_far() {
@@ -321,7 +355,7 @@ async fn cancel_keeps_nothing_and_only_the_persons_own_ear_is_cancelled() {
 #[tokio::test]
 async fn a_silent_hearing_or_broken_sound_ends_with_an_error() {
     let ears = LiveEars::new();
-    let failing = Arc::new(ToneHear { home: false, calls: AtomicUsize::new(0), slow: None, fails: true });
+    let failing = Arc::new(ToneHear { fails: true, ..ToneHear::default() });
     let (sender, body) = streamed();
     let mut events = Events::of(open(ears.clone(), failing, Format::Pcm, body, "u-1"));
     sender.send(Ok(Bytes::from(pcm_bytes(&phrase())))).unwrap();
@@ -340,12 +374,7 @@ async fn a_silent_hearing_or_broken_sound_ends_with_an_error() {
 #[tokio::test(start_paused = true)]
 async fn a_hearing_that_never_answers_ends_the_ear_in_its_time() {
     let ears = LiveEars::new();
-    let stuck = Arc::new(ToneHear {
-        home: false,
-        calls: AtomicUsize::new(0),
-        slow: Some(Duration::from_secs(3600)),
-        fails: false,
-    });
+    let stuck = Arc::new(ToneHear { slow: Some(Duration::from_secs(3600)), ..ToneHear::default() });
     let (sender, body) = streamed();
     let mut events = Events::of(open(ears.clone(), stuck, Format::Pcm, body, "u-1"));
     let started = Instant::now();
@@ -394,6 +423,7 @@ fn the_query_of_a_talk_says_its_format_its_settings_and_its_part() {
         echo: echo.map(str::to_string),
         aloud: aloud.map(str::to_string),
         part: part.map(str::to_string),
+        voice: None,
     };
     let plain = talk(None, None, None);
     assert!(plain.talk());
@@ -402,6 +432,9 @@ fn the_query_of_a_talk_says_its_format_its_settings_and_its_part() {
     assert_eq!(talk(Some("1"), Some("0"), None).own(), Own { aloud: false, echo: true });
     assert_eq!(talk(None, None, Some("touch")).talk_part().unwrap(), Some("touch"));
     assert_eq!(talk(None, None, Some("desk")).talk_part().unwrap_err().status, StatusCode::BAD_REQUEST);
+    let plays = |voice: &str| LiveQuery { voice: Some(voice.into()), ..talk(None, None, None) }.voice();
+    assert_eq!((plays("opus"), plays("pcm")), (Some(Format::Opus), Some(Format::Pcm)));
+    assert_eq!((plays("mp3"), plain.voice()), (None, None), "in no way this hub knows: whole sounds, and no refusal");
 }
 
 /// The test's own «Слух» hears the tones' words, through Opus too.

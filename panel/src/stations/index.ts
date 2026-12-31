@@ -3,27 +3,29 @@ import type { FunctionComponent } from 'preact';
 import type { StationLook } from '../api';
 import { tr } from '../i18n';
 import { DIVI_HIT, DiviArt, DiviGlyph } from './divi';
-import { MODELS } from './models';
+import { MODELS, type StationPlaces } from './models';
 import type { StationArtProps, StationGlyphProps } from './types';
 
 export type { StationArtProps, StationStage } from './types';
 export { COLORS, colorInfo } from './colors';
+export { toneOf } from './models';
 
-/** Семейство колонок для пульта: его рисунок и значок. Варианты и цвета решает шлюз (gateway/src/stations/looks.rs). */
-interface Family {
+/** Семейство колонок для пульта: его рисунок и значок. Варианты и цвета решает шлюз (core/stations/looks.rs). */
+interface Family extends StationPlaces {
     title: string;
     Art: FunctionComponent<StationArtProps>;
+    /** The body alone, for a small place: a banner, a row. */
+    Small: FunctionComponent<StationGlyphProps>;
     Glyph: FunctionComponent<StationGlyphProps>;
 }
 
 /**
- * Семейства по id шлюза — вся линейка Станций; рисунки — models.tsx (корпус на модель, свет и дисплей общие, kit.tsx).
- * Новая модель — её корпус там и её варианты в looks.rs шлюза; дашборд при этом не меняется.
+ * Семейства по id шлюза — вся линейка Станций; рисунки — models.tsx (снимок корпуса на модель, свет и дисплей общие,
+ * kit.tsx). Новая модель — её снимок и строка там и её варианты в looks.rs шлюза; дашборд при этом не меняется.
  */
 /** Название семейства — из словаря при каждом обращении (язык меняется на лету). */
 const family = (model: Omit<Family, 'title'>, key: string): Family => ({
-    Art: model.Art,
-    Glyph: model.Glyph,
+    ...model,
     get title() {
         return tr.stations.familyTitle[key as keyof typeof tr.stations.familyTitle];
     },
@@ -65,9 +67,11 @@ const CODES: Record<string, string> = {
 };
 
 /** Чем и как нарисовать колонку: рисунок, значок, цвет корпуса и есть ли часы. */
-export interface StationDrawing {
+export interface StationDrawing extends StationPlaces {
     title: string;
     Art: FunctionComponent<StationArtProps>;
+    /** The body alone, for a small place: a banner, a row. */
+    Small: FunctionComponent<StationGlyphProps>;
     Glyph: FunctionComponent<StationGlyphProps>;
     color: string;
     clock: boolean;
@@ -75,8 +79,6 @@ export interface StationDrawing {
     sticker: boolean;
     /** Есть ли у модели свой рисунок; у незнакомой — рисунок Лайт 2, пока для неё не нарисован свой. */
     drawn: boolean;
-    /** Где рисунок нажимается, в координатах его рамки 240×200; без него — корпус Лайт 2. */
-    hit?: { x: number; y: number; w: number; h: number; r: number };
 }
 
 /**
@@ -88,12 +90,14 @@ export const DIVI_DRAWING: StationDrawing = {
         return tr.stations.divi;
     },
     Art: DiviArt,
+    Small: DiviGlyph,
     Glyph: DiviGlyph,
     color: 'lime',
     clock: false,
     sticker: false,
     drawn: true,
     hit: DIVI_HIT,
+    ring: { x: 120, y: 52 },
 };
 
 /** Рисунок по виду, который решил шлюз; без вида — по коду прошивки, иначе — Лайт 2 с часами, синяя. */
@@ -101,10 +105,14 @@ export function drawingOf(look: StationLook | null | undefined, deviceModel?: st
     const raw = deviceModel?.trim() ?? '';
     const familyId = look?.family ?? CODES[raw.toLowerCase()];
     const family = familyId ? FAMILIES[familyId] : undefined;
+    const { Art, Small, Glyph, hit, ring } = family ?? MODELS.lite2;
     return {
         title: look?.title ?? family?.title ?? (raw.replace(/^Yandex\s*/i, '') || tr.stations.speaker),
-        Art: family?.Art ?? MODELS.lite2.Art,
-        Glyph: family?.Glyph ?? MODELS.lite2.Glyph,
+        Art,
+        Small,
+        Glyph,
+        hit,
+        ring,
         color: look?.color ?? 'azure',
         clock: look?.clock ?? true,
         sticker: look?.sticker ?? false,

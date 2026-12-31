@@ -39,9 +39,9 @@ const uk: PartialTranslation<typeof ru> = {
     emptyComputer: 'Поки порожньо. Натисніть «Сказати» і спитайте, і запит з’явиться тут, поки DuoWave відповідає.',
     loading: 'Завантажую…',
     more: 'Ще',
+    noRightStation: 'Що говорили колонці, бачить той, кому власник дав право на журнал.',
+    noRightComputer: 'Що говорили DuoWave, бачить той, кому власник дав право на журнал.',
 
-    noRightStation: 'Що говорили колонці, бачить той, кому адміністратор дав право на журнал.',
-    noRightComputer: 'Що говорили DuoWave, бачить той, кому адміністратор дав право на журнал.',
     unsupported: 'Поки не вміємо',
     unsupportedEmpty: 'Порожньо: усе, про що просили, хтось обслугував.',
     opened: (activator: 'word' | 'button' | 'answer' | 'text', name?: string) =>

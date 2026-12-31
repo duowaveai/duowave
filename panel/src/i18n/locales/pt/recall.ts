@@ -179,7 +179,7 @@ const pt: PartialTranslation<typeof ru> = {
     keepWho: 'Quem sabe',
     keepWhoAbout: 'Por enquanto, a casa toda. Cada registro lembra quem o disse, e mais tarde a memória é dividida por pessoa.',
     voiceLock:
-        'A memória não pode ser desligada nem apagada por voz. Só aqui, e só com a permissão «Alterar memória». Um administrador dá permissões na página «Pessoas e acesso».',
+        'A memória não pode ser desligada nem apagada por voz. Só aqui, e só com a permissão “Alterar memória”. O dono dá permissões na página “Pessoas e acesso”.',
 
     widgetOff: 'Desligada',
     widgetPausedUntil: (time: string) => `Pausada até ${time}`,

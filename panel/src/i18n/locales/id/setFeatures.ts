@@ -1,5 +1,4 @@
 // Indonesian: a draft by scripts/i18n/draft-panel.mjs from en/setFeatures.ts (a person who checked it writes «// checked» here).
-// (screens/set/features.tsx, screens/dictation.tsx, meetings.tsx, touch.tsx).
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/setFeatures';
 
@@ -8,14 +7,15 @@ const words: PartialTranslation<typeof ru> = {
     dictation: 'Bicara, dan teks muncul di posisi kursor.',
     meetings: 'Merekam panggilan dan menulis apa yang disepakati.',
     touch: 'Mengeklik dan mengetik di layar sesuai ucapan Anda.',
-    recordings: (n: number): string => (n > 0 ? `Rekaman: ${n}` : 'Belum ada rekaman'),
     needsAccess: 'Perlu izin',
     unfit: 'Bukan untuk komputer ini',
-    apps: 'Aplikasi dengan pengaturan sendiri',
+    unfit__mac: 'Bukan untuk Mac ini',
+    recordings: (n: number): string => (n > 0 ? `Rekaman: ${n}` : 'Belum ada rekaman'),
 
     // What a feature hears with
     auto: 'Otomatis',
     thisComputer: 'Di komputer ini',
+    thisComputer__mac: 'Di Mac ini',
     openPage: (page: string) => `Buka “${page}”`,
 
     // Dictation
@@ -26,6 +26,7 @@ const words: PartialTranslation<typeof ru> = {
 
     // Meeting notes
     moreMeetings: 'Suara komputer, bahasa, mikrofon, jenis catatan',
+    moreMeetings__mac: 'Suara Mac, bahasa, mikrofon, jenis catatan',
     recent: 'Terbaru',
     all: (n: number) => `Semua ${n}`,
     fewer: 'Tampilkan lebih sedikit',

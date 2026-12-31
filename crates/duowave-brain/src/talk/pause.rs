@@ -324,12 +324,7 @@ impl TalkLayer {
     /// its question is dropped, its result kept. Named later, it goes on as a follow-up (layer 1).
     fn expire_waiting(&self, now: u64) {
         for work in self.works.all(None, None) {
-            let asks = work
-                .question
-                .as_ref()
-                .is_some_and(|question| question.kind == Some(super::asked::Kind::Question) && question.waits());
-            let ended = work.state == WorkState::Ready && work.ended_at.is_some();
-            if !asks || !ended || now.saturating_sub(work.updated_at) < HELD_FOR {
+            if !work.ended_asking() || work.ended_at.is_none() || now.saturating_sub(work.updated_at) < HELD_FOR {
                 continue;
             }
             let mut ended = false;

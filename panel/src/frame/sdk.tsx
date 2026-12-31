@@ -534,9 +534,10 @@ export const sdk = {
 
 /**
  * Чего у хозяина нет: деталь SDK — `null`. Веб-хозяин сайта (web-host/) так убирает `readMidiFile` — файлы `.mid`
- * читает шлюз, а его там нет; приложение видит `null` и прячет кнопку. `openPlaces` — тоже: меню на сайте нет.
+ * читает шлюз, а его там нет; приложение видит `null` и прячет кнопку. `openPlaces` — тоже: меню на сайте нет. A program
+ * with one package in it (app-host/) has no `Model3D` either: its engine is left out of that build.
  */
-export type FrameSdkOverrides = Partial<Record<'readMidiFile' | 'openPlaces', null>>;
+export type FrameSdkOverrides = Partial<Record<'readMidiFile' | 'openPlaces' | 'Model3D', null>>;
 
 /** Отдать модулю приложения Preact и SDK окошка — до его загрузки (import map ведёт к public/sdk/*). */
 export function installFrameSdk(overrides: FrameSdkOverrides = {}): void {

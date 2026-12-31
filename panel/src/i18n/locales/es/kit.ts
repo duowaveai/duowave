@@ -33,6 +33,7 @@ const words: PartialTranslation<typeof ru> = {
         rows: 'Filas',
         rowTitle: 'Escucha',
         rowSub: 'Reconoce la voz en este equipo',
+        rowSub__mac: 'Reconoce la voz en este Mac',
         works: 'funciona',
         toggleTitle: 'Mantener el equipo despierto',
         toggleSub: 'El agente termina sus tareas mientras no estás. La pantalla puede apagarse.',

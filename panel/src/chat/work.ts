@@ -21,13 +21,14 @@ export const ENDS: WorkEnd[] = ['desk', 'fitting', 'parked', 'declined', 'remove
 /**
  * What the head says after the title when it is not the hub's step:
  * - the card's state: `asking`, `going` and `queued` (with no step), `done`, `failed`, `stopped`;
+ * - `unchanged`: done, and the folder it worked in is as it was: no tick, as only its words say whether that is the task;
  * - how a person ended it (`WorkEnd`): `handback` is «Ответить быстро», whose look is the question still answered;
  * - where its workshop thing is now: `thingGone` (deleted), `offDesk` (taken off the desk), `notOn` (put in, but the
  *   app is off: another app gives one of its tools, or it was turned off);
  * - on an earlier line, what the work was then: `handed`, `asked` (the line was its question to the person), `old` (a
  *   thing's former look), `done`, `failed`, `stopped`, and `gone` (no work any more).
  */
-export type WorkSaid = 'asking' | 'going' | 'queued' | 'paused' | 'done' | 'unfinished' | 'failed' | 'stopped' | WorkEnd | 'thingGone' | 'offDesk' | 'notOn' | 'handed' | 'asked' | 'old' | 'gone';
+export type WorkSaid = 'asking' | 'going' | 'queued' | 'paused' | 'done' | 'unchanged' | 'unfinished' | 'failed' | 'stopped' | WorkEnd | 'thingGone' | 'offDesk' | 'notOn' | 'handed' | 'asked' | 'old' | 'gone';
 
 /** The mark of a state: the kit's tones. None: a neutral state, its words alone. */
 export type WorkTone = 'ok' | 'warn' | 'danger' | 'off' | 'run';
@@ -39,6 +40,7 @@ const TONES: Record<WorkSaid, WorkTone | null> = {
     // Held by a person: it goes on by «Продолжить» (docs/plans/continuous-talk-b9-fixes.md, layer 1).
     paused: 'off',
     done: 'ok',
+    unchanged: 'off',
     // Its run ended before the task did: never «готово».
     unfinished: 'warn',
     failed: 'danger',
@@ -203,7 +205,7 @@ export function workLookOf(card: WorkCardView, line: string, drawable: (parts: C
         const never = end === 'fitting' || end === 'parked';
         return { head: headOf(never ? end : 'offDesk', title), body: { ...NOTHING, puts: never ? 'first' : 'again' }, more: { ...still, fix: draft } };
     }
-    const stateSaid: WorkSaid = end ?? state;
+    const stateSaid: WorkSaid = end ?? (state === 'done' && item.unchanged ? 'unchanged' : state);
     const step = (going || held) && typeof parts.cap === 'string' && parts.cap.trim() ? parts.cap.trim() : null;
     // A `panel` tap opens the work's page: in the chat «⋯» does that («Открыть работу», the owner's notes of 11.12).
     const verbs = (parts.buttons ?? []).filter((button) => isObject(button) && typeof button.text === 'string' && typeof button.tap === 'string' && button.tap !== 'panel');

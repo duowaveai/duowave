@@ -35,6 +35,7 @@ const pt: PartialTranslation<typeof ru> = {
     cancel: 'Cancelar',
     retry: 'Tentar de novo',
     stepChecking: 'Verificando o computador',
+    stepChecking__mac: 'Verificando o Mac',
     stepServer: 'Preparando o ambiente do servidor do Dexter',
     stepClient: 'Preparando o ambiente do cliente do Dexter',
     stepModel: (got: string, total: string) => `Baixando o modelo: ${got} de ${total}`,
@@ -49,6 +50,7 @@ const pt: PartialTranslation<typeof ru> = {
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB de memória de vídeo, ${memory} GB de memória`,
     machineNoCard: (chip: string, memory: number) => `${chip}, sem placa NVIDIA, ${memory} GB de memória`,
     machineOther: 'Este computador',
+    machineOther__mac: 'Este Mac',
     checkAgain: 'Verificar de novo',
     // What this computer lacks (docs/plans/touch-windows-linux.md, «What the others are told»)
     lack: {
@@ -72,13 +74,9 @@ const pt: PartialTranslation<typeof ru> = {
 
     // Permissions
     permissionsSection: 'Permissões do macOS',
-    accessibility: 'Acessibilidade',
     accessibilitySub: 'Clicar e digitar em outros programas.',
-    screen: 'Gravação de tela',
     screenSub: 'Ver a tela para saber onde clicar.',
-    allowed: 'Permitido',
-    allow: 'Permitir',
-    permissionHint: 'Se o sistema não perguntou, ative o DuoWave nos Ajustes do Sistema que abriram. A Gravação de tela pode só funcionar depois de reiniciar o DuoWave.',
+    permissionHint: 'A Gravação de tela pode só funcionar depois de reiniciar o DuoWave.',
 
     // Shared with DuoWave
     thinkingTitle: 'Raciocínio para a tela',
@@ -120,10 +118,13 @@ const pt: PartialTranslation<typeof ru> = {
     whoValue: 'Só você',
     whoStations: 'Você e os alto-falantes da casa',
     whoSub: 'Deste computador: com a tecla própria, o botão e as palavras «No computador …» ou «ScreenWave …». Não pelos alto-falantes.',
+    whoSub__mac: 'Deste Mac: com a tecla própria, o botão e as palavras «No computador …» ou «ScreenWave …». Não pelos alto-falantes.',
     whoStationsSub: 'Deste computador e pelos alto-falantes da casa: «Alice, no computador …».',
+    whoStationsSub__mac: 'Deste Mac e pelos alto-falantes da casa: «Alice, no computador …».',
     whoStationsWarn: 'As vozes ainda não são distinguidas: qualquer pessoa perto de um alto-falante poderia dar um comando à tela.',
     phonesTitle: 'Telefones',
     phonesSub: 'Comandos de voz para a tela pelos telefones da casa, em casa e fora dela. Enviar, comprar ou apagar só neste computador.',
+    phonesSub__mac: 'Comandos de voz para a tela pelos telefones da casa, em casa e fora dela. Enviar, comprar ou apagar só neste Mac.',
 
     // A work acts
     actingTitle: 'O DuoWave está controlando a tela',
@@ -141,6 +142,7 @@ const pt: PartialTranslation<typeof ru> = {
     rightDangerousSub: 'Só com permissão. Quem pode dar é escolhido em “Configurações” → “Pessoas e acesso”.',
     rightOnline: 'Mostrar a tela a um modelo pela internet',
     rightOnlineSub: 'Quando o raciocínio acontece fora deste computador, as capturas de tela vão para lá.',
+    rightOnlineSub__mac: 'Quando o raciocínio acontece fora deste Mac, as capturas de tela vão para lá.',
     passwords: 'Senhas e dados de cartão',
     passwordsSub: 'Só você as digita.',
     never: 'Nunca',
@@ -183,6 +185,7 @@ const pt: PartialTranslation<typeof ru> = {
     setupStepOf: (step: number, of: number) => `Passo ${step} de ${of}`,
     setupModelTitle: (model: string) => `Baixar o modelo ${model}`,
     setupModelSub: 'Ele olha para a tela e acha onde clicar. Roda neste computador.',
+    setupModelSub__mac: 'Ele olha para a tela e acha onde clicar. Roda neste Mac.',
     setupModelGoOn: 'Você pode seguir em frente enquanto o modelo baixa.',
     setupShareNote: 'No primeiro comando, o Linux pergunta se pode compartilhar a tela e permitir o controle. Escolha a tela e permita as duas coisas.',
     setupScreenTitle: 'Permitir Gravação de tela',

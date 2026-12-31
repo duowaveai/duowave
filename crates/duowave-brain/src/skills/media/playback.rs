@@ -12,15 +12,20 @@
 //!   request is). Through the gateway too silent — the plugin is told, and the request says so;
 //! - that the station is silent on a live radio by itself is kept for `WAY_FOR`, like a cache: the next time the stream
 //!   goes the gateway's way at once, with no silence before it (23.12: every «включи радио» waited 5 s again). Then the
-//!   station's own way is tried anew. Silent or failed through the gateway — forgotten at once; a restart forgets all.
+//!   station's own way is tried anew. Silent or failed through the gateway — forgotten at once; a restart forgets all;
+//! - nothing of what a person asked for began to sound, and nothing is left to try: they are told where they asked
+//!   (31.12: «Включаю», eighteen stations refused in half a second, and not a word of it).
 //!
 //! The station is never touched beyond the commands our player sends anyway; the station's own player decides.
 
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
+use futures::future::BoxFuture;
+
 use super::media_types::MediaItem;
 use super::player::{MediaPlayer, PlayState, PlayerEvent, PlayerState};
+use crate::core::origin::Origin;
 use crate::ear::Command;
 
 /// The station had this long to say it started; then it is silent (07.11: «Хит FM» started within 1–3 s).
@@ -31,6 +36,9 @@ pub const SILENT_AFTER: Duration = Duration::from_secs(5);
 pub const WAY_FOR: Duration = Duration::from_secs(24 * 3600);
 /// How many such streams are kept at most; the oldest go first.
 const MAX_WAYS: usize = 100;
+
+/// How long words given to a device's own assistant wait for the device to call back with them.
+const ASSISTANT_WAIT: Duration = Duration::from_secs(10);
 
 /// The kind of an item that is a live radio.
 const LIVE: &str = "FmRadio";
@@ -63,6 +71,11 @@ impl PlaybackNews {
         }
     }
 
+    /// It does not sound, and the gateway has no other way for it: another item may be put in its place.
+    pub fn is_over(self) -> bool {
+        matches!(self, PlaybackNews::Failed | PlaybackNews::Silent { retrying: false, .. })
+    }
+
     /// The note in the request's journal.
     pub fn note(self, title: &str, via_gateway: bool) -> String {
         let way = if via_gateway { " (через хаб)" } else { "" };
@@ -93,7 +106,11 @@ pub struct PlaybackReport {
 
 /// Who hears of the player: the request journal and the plugins (wired in app.rs).
 pub trait PlaybackSink: Send + Sync {
-    fn report(&self, report: &PlaybackReport);
+    /// True: an app was asked what to play in place of an item that does not sound (`PlaybackNews::is_over`), and the
+    /// watch is told either way — `replace`, or `nothing_instead`.
+    fn report(&self, report: &PlaybackReport) -> bool;
+    /// Nothing of what a person asked for began to sound, and nothing is tried any more: they are told where they asked.
+    fn unplayed(&self, report: &PlaybackReport, asked: &Origin);
 }
 
 /// How the station is told something nobody asked for: a push of our server action it calls back for.
@@ -103,6 +120,16 @@ pub trait Pusher: Send + Sync {
     /// Whether it can take anything now (the computer's player: the DuoWave app is there to play).
     fn ready(&self) -> bool {
         true
+    }
+    /// Whether the device's own assistant is on the line for it: what it plays is its to stop, told by words.
+    fn assistant(&self, device: &str) -> bool {
+        let _ = device;
+        false
+    }
+    /// Words given to the device's own assistant as if said to it aloud: whether the device took them.
+    fn tell_assistant(&self, device: &str, words: String) -> BoxFuture<'static, bool> {
+        let _ = (device, words);
+        Box::pin(async { false })
     }
 }
 
@@ -229,6 +256,18 @@ impl PlaybackWatch {
         self.pusher_for(device).is_some_and(|pusher| pusher.push(device, command))
     }
 
+    /// Whether the device's own assistant is on the line for it (`Pusher::assistant`).
+    pub fn assistant(&self, device: &str) -> bool {
+        self.pusher_for(device).is_some_and(|pusher| pusher.assistant(device))
+    }
+
+    /// Words given to the device's own assistant, within `ASSISTANT_WAIT`: whether the device took them.
+    pub async fn tell_assistant(&self, device: &str, words: &str) -> bool {
+        let Some(pusher) = self.pusher_for(device) else { return false };
+        let told = pusher.tell_assistant(device, words.to_string());
+        tokio::time::timeout(ASSISTANT_WAIT, told).await.unwrap_or(false)
+    }
+
     /// The gateway's own link for a stream (`/media/stream/…`), or why not; None — no relay here.
     pub fn relay_link(&self, url: &str, media_base: Option<&str>) -> Option<Result<String, String>> {
         self.relay.get().map(|relay| relay.relay(url, media_base))
@@ -303,7 +342,7 @@ impl PlaybackWatch {
             return;
         }
         let Some((item, state)) = self.player.current(device) else { return };
-        if state.play_id != play_id || state.state != PlayState::Starting {
+        if state.play_id != play_id || state.state != PlayState::Starting || state.stopped_unbegun() {
             return;
         }
         let via_gateway = state.via_gateway();
@@ -400,9 +439,19 @@ impl PlaybackWatch {
     }
 
     /// A plugin answered a silence or a failure with what to play instead: the queue in place of this play's, played
-    /// now. False when the play is over (the person went on).
+    /// now. False when the play is over (the person went on or stopped it, too many did not begin).
     pub fn replace(&self, device: &str, play_id: &str, queue: Vec<MediaItem>) -> bool {
         self.player.replace(device, play_id, queue) && self.retry(device, play_id)
+    }
+
+    /// Nothing plays in place of an item that does not sound: whoever asked for it is told, once — when nothing of what
+    /// they asked for sounded before it.
+    pub fn nothing_instead(&self, report: &PlaybackReport) {
+        let Some(asked) = self.player.take_asked(&report.device, &report.play_id) else { return };
+        tracing::info!(target: "skills", "{}: «{}» did not begin, nor anything in its place", report.device, report.item.title);
+        if let Some(sink) = self.sink.get() {
+            sink.unplayed(report, &asked);
+        }
     }
 
     /// One of the station's callbacks for our player.
@@ -433,15 +482,17 @@ impl PlaybackWatch {
         news: PlaybackNews,
         via_gateway: bool,
     ) {
-        if let Some(sink) = self.sink.get() {
-            sink.report(&PlaybackReport {
-                device: device.to_string(),
-                play_id: play_id.to_string(),
-                request,
-                item: item.clone(),
-                news,
-                via_gateway,
-            });
+        let report = PlaybackReport {
+            device: device.to_string(),
+            play_id: play_id.to_string(),
+            request,
+            item: item.clone(),
+            news,
+            via_gateway,
+        };
+        let answers = self.sink.get().is_some_and(|sink| sink.report(&report));
+        if news.is_over() && !answers {
+            self.nothing_instead(&report);
         }
     }
 }
@@ -464,15 +515,21 @@ mod tests {
         }
     }
 
+    /// What was told of the player. The second: an app is asked what to play instead.
     #[derive(Default)]
-    struct Heard(Mutex<Vec<(Option<String>, String)>>);
+    struct Heard(Mutex<Vec<(Option<String>, String)>>, std::sync::atomic::AtomicBool);
 
     impl PlaybackSink for Heard {
-        fn report(&self, report: &PlaybackReport) {
+        fn report(&self, report: &PlaybackReport) -> bool {
             self.0
                 .lock()
                 .unwrap()
                 .push((report.request.clone(), report.news.note(&report.item.title, report.via_gateway)));
+            self.1.load(std::sync::atomic::Ordering::Relaxed)
+        }
+
+        fn unplayed(&self, report: &PlaybackReport, asked: &Origin) {
+            self.0.lock().unwrap().push((None, format!("{} is told: {}", asked.device, report.item.title)));
         }
     }
 
@@ -663,6 +720,70 @@ mod tests {
         player.on_event("kitchen", PlayerEvent::Stopped, &paused, 6);
         player.play("kitchen", vec![item("hit", "https://hitfm.example/hit.mp3")], 0, 0);
         assert_eq!(notes().len(), 2);
+    }
+
+    /// 31.12: «Включаю», every station refused, and nobody was told. Whoever asked is told, once, when nothing of it
+    /// began: not when something sounded, not when they stopped it, and nobody when no words began it.
+    #[tokio::test]
+    async fn whoever_asked_is_told_once_when_nothing_of_it_began() {
+        let player = Arc::new(MediaPlayer::new());
+        let watch = PlaybackWatch::with(player.clone(), Duration::from_millis(30));
+        let (heard, pushed) = (Arc::new(Heard::default()), Arc::new(Pushed::default()));
+        watch.set_sink(heard.clone());
+        watch.set_pusher(pushed.clone());
+        let asked = Origin::computer(crate::core::origin::Activator::Text);
+        let play = |id: &str, by: Option<&Origin>| {
+            player.play_for("kitchen", vec![item(id, "https://radio.example/a")], 0, 0, by);
+            player.current("kitchen").unwrap().1.play_id
+        };
+        let silence = || tokio::time::sleep(Duration::from_millis(80));
+        let told = || -> Vec<String> {
+            let heard = heard.0.lock().unwrap();
+            heard.iter().filter(|(_, note)| note.contains("is told")).map(|(_, note)| note.clone()).collect()
+        };
+
+        let refused = play("jazz", Some(&asked));
+        watch.heard("kitchen", PlayerEvent::Failed, &refused);
+        assert_eq!(told(), ["computer is told: jazz"]);
+        watch.heard("kitchen", PlayerEvent::Failed, &refused);
+        assert_eq!(told().len(), 1, "once");
+        play("rock", Some(&asked));
+        silence().await;
+        assert_eq!(told().last().unwrap(), "computer is told: rock", "silent, with no other way for it");
+
+        // It sounded, and broke off later; a button's play; one the person stopped before it began.
+        let sounded = play("pop", Some(&asked));
+        watch.heard("kitchen", PlayerEvent::Started, &sounded);
+        watch.heard("kitchen", PlayerEvent::Failed, &sounded);
+        play("disco", None);
+        silence().await;
+        play("folk", Some(&asked));
+        player.stopping("kitchen", 1);
+        let notes = heard.0.lock().unwrap().len();
+        silence().await;
+        assert_eq!(heard.0.lock().unwrap().len(), notes, "stopped: its silence is no news");
+        assert_eq!(told().len(), 2);
+
+        // An app has another station: nobody is told until it has none, and the words are the first ones' still.
+        heard.1.store(true, std::sync::atomic::Ordering::Relaxed);
+        let first = play("jazz", Some(&asked));
+        watch.heard("kitchen", PlayerEvent::Failed, &first);
+        assert!(watch.replace("kitchen", &first, vec![item("blues", "https://radio.example/b")]));
+        watch.retried("kitchen", &first).unwrap();
+        let (blues, state) = player.current("kitchen").unwrap();
+        watch.heard("kitchen", PlayerEvent::Failed, &state.play_id);
+        assert_eq!(told().len(), 2, "the app is asked again");
+        let report = PlaybackReport {
+            device: "kitchen".into(),
+            play_id: state.play_id.clone(),
+            request: None,
+            item: blues,
+            news: PlaybackNews::Failed,
+            via_gateway: false,
+        };
+        watch.nothing_instead(&report);
+        watch.nothing_instead(&report);
+        assert_eq!(told()[2..], ["computer is told: blues"]);
     }
 
     #[tokio::test]

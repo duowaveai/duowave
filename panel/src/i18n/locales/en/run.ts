@@ -20,6 +20,7 @@ const en: Translation<typeof ru> = {
     byButton: 'with a button',
     byTimer: 'on a schedule',
     here: 'on this computer',
+    here__mac: 'on this Mac',
     atStation: (name) => `at the speaker ${name}`,
     chat: 'Chat',
     project: 'Project',

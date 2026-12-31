@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { can, sessionStore } from '../api';
+import { HUB, SPEAKER, THIS } from '../home-model';
 import { KSearch } from '../kit/icons';
 import { useDialogFocus } from '../ui/sheet';
 import { devMode } from './dev';
@@ -13,6 +14,7 @@ import { normalizePlace, type Place } from './links';
 import { onComputer } from '../voice-input';
 import { byMode } from '../words';
 import { appHearsKey } from '../voice/app-voice';
+import { featuresShown } from '../voice/features';
 import { choosingTalkKey, isLone, isTalkKey, lonePress, talkKey } from '../voice/talk-key';
 import { TOP_VIA } from '../via';
 import { tr } from '../i18n';
@@ -23,7 +25,7 @@ export interface SearchPlace {
     path: string;
     /** Как это ещё называют — по ним тоже находится. */
     words: string;
-    /** Куда вести; нет — действие (`act`). */
+    /** Куда вести. An action (`act`) has the page its button stands on: a press does the action, the place only gives the path its name. */
     place?: Omit<Place, 'query'> & { query?: Record<string, string> };
     act?: 'say' | 'add' | 'theme';
     /** Кому видно: права шлюза, слой разработчика, роль. */
@@ -53,7 +55,7 @@ export function searchPlaces(helper: boolean, onStation: boolean): SearchPlace[]
         { title: s.newWidget.title, path: s.newWidget.path, words: s.newWidget.words, act: 'add' },
         // «Сказать» в доке — микрофон пульта (docs/plans/voice-creation.md, решение 1); свой текст голосом персонажа или
         // Алисой — здесь (владелец, 20.11): на колонке, а без неё — на компьютере.
-        { title: s.sayText.title, path: s.sayText.path, words: s.sayText.words, act: 'say', when: () => can('station.say') || onComputer() },
+        { title: s.sayText.title, path: s.sayText.path, words: s.sayText.words, act: 'say', place: { section: 'settings', tab: 'persona' }, when: () => can('station.say') || onComputer() },
 
         { title: s.character.title, path: s.character.path, words: s.character.words, place: { section: 'character', tab: 'page' } },
         { title: s.allCharacters.title, path: s.allCharacters.path, words: s.allCharacters.words, place: { section: 'character', tab: 'characters' } },
@@ -83,33 +85,34 @@ export function searchPlaces(helper: boolean, onStation: boolean): SearchPlace[]
         // на экране и в поиске нет — они только голосом (docs/plans/magicplace.md).
         { title: s.catalog.title, path: s.catalog.path, words: s.catalog.words, place: { section: 'cube', tab: 'catalog' }, when: () => can('station.view') },
         { title: s.workshop.title, path: s.workshop.path, words: s.workshop.words, place: { section: 'skills', tab: 'workshop' }, when: admin },
-        { title: s.routes.title, path: s.routes.path, words: s.routes.words, place: { section: 'skills', tab: 'installed' }, when: () => !onComputer() },
+        // The table is a window of the speaker's page (docs/plans/hub-and-devices.md, «Where every row of today goes»).
+        { title: tr.device.canDo, path: s.routes.path, words: s.routes.words, place: { section: 'settings', tab: 'devices', item: SPEAKER, query: { view: 'can' } }, when: () => !onComputer() },
 
         // Страница колонки в режиме «Микрофон» — страница микрофона (docs/plans/mic-mode.md): адрес тот же.
         byMode<SearchPlace>(
-            { title: s.speaker.title, path: s.speaker.path, words: s.speaker.words, place: { section: 'settings', tab: 'station' } },
-            { title: s.mic.title, path: s.mic.path, words: s.mic.words, place: { section: 'settings', tab: 'talk' } },
+            { title: s.speaker.title, path: s.speaker.path, words: s.speaker.words, place: { section: 'settings', tab: 'devices', item: SPEAKER } },
+            { title: s.mic.title, path: s.mic.path, words: s.mic.words, place: { section: 'settings', tab: 'talk', query: { row: 'mic' } } },
         ),
         {
             title: s.howToTalk.title,
             path: byMode(s.howToTalk.path, s.howToTalk.pathMic),
             words: s.howToTalk.words,
-            place: { section: 'settings', tab: byMode('station', 'talk') },
+            place: { section: 'settings', tab: 'talk' },
             when: () => !helper && !onStation,
         },
-        // «Кто отвечает» (режим колонки) — в «Доме» (решение владельца 16.11).
-        { title: s.mode.title, path: s.mode.path, words: s.mode.words, place: { section: 'settings', tab: 'helpers' }, when: () => !onComputer() && !helper },
+        // «Кто отвечает» (режим колонки) — на странице колонки.
+        { title: s.mode.title, path: s.mode.path, words: s.mode.words, place: { section: 'settings', tab: 'devices', item: SPEAKER }, when: () => !onComputer() && !helper },
         { title: s.hearing.title,
             path: byMode(s.hearing.path, s.hearing.pathMic),
             words: s.hearing.words, place: { section: 'settings', tab: 'hearing' } },
         {
             title: s.resources.title, path: s.resources.path, words: s.resources.words,
-            place: { section: 'settings', tab: 'station' },
+            place: { section: 'settings', tab: 'devices', item: SPEAKER },
             when: () => onStation,
         },
         {
             title: s.placement.title, path: s.placement.path, words: s.placement.words,
-            place: { section: 'settings', tab: 'station' },
+            place: { section: 'settings', tab: 'devices', item: HUB, query: { row: 'hub' } },
             when: () => can('station.view') && !onComputer(),
         },
         // «Дом» (решение владельца 16.11): шлюз, Турбо, «Запасная», регулятор — у всех, кто видит подключения; у пульта
@@ -117,29 +120,39 @@ export function searchPlaces(helper: boolean, onStation: boolean): SearchPlace[]
         { title: s.helpers.title, path: s.helpers.path, words: s.helpers.words, place: { section: 'settings', tab: 'helpers' }, when: () => can('connectors.view') || helper },
         {
             title: s.helper.title, path: s.helper.path, words: s.helper.words,
-            place: { section: 'settings', tab: 'helpers' },
+            place: { section: 'settings', tab: 'devices', item: THIS },
             when: () => helper && !TOP_VIA,
+        },
+        // By the name and the words «Найти настройку» knows it by: dictation, the meetings and ScreenWave stand on it.
+        {
+            title: tr.one.pages.features.title, path: tr.one.settings, words: tr.hub.settingWords.features ?? '',
+            place: { section: 'settings', tab: 'features' },
+            when: featuresShown,
         },
         { title: s.access.title, path: s.access.path, words: s.access.words, place: { section: 'settings', tab: 'access' } },
         { title: s.menu.title, path: s.menu.path, words: s.menu.words, place: { section: 'settings', tab: 'menu' }, when: () => can('station.view') },
         { title: s.look.title, path: s.look.path, words: s.look.words, place: { section: 'settings', tab: 'look' } },
-        { title: s.darkLight.title, path: s.darkLight.path, words: s.darkLight.words, act: 'theme' },
+        { title: s.darkLight.title, path: s.darkLight.path, words: s.darkLight.words, act: 'theme', place: { section: 'settings', tab: 'look' } },
         { title: s.updates.title, path: s.updates.path, words: s.updates.words, place: { section: 'settings', tab: 'updates' }, when: () => can('station.view') },
         { title: s.history.title, path: s.history.path, words: s.history.words, place: { section: 'settings', tab: 'history' }, when: () => can('journal.view') },
         { title: s.dev.title, path: s.dev.path, words: s.dev.words, place: { section: 'settings', tab: 'dev' } },
         { title: s.apiKeys.title, path: s.apiKeys.path, words: s.apiKeys.words, place: { section: 'settings', tab: 'access' }, when: () => can('users.manage') && devMode() },
         { title: s.models.title, path: s.models.path, words: s.models.words, place: { section: 'character', tab: 'brain' }, when: devMode },
     ];
-    return places.map((entry) => ({ ...entry, path: settingsPath(entry) ?? entry.path }));
+    return places.map((entry) => ({ ...entry, path: pathOf(entry) }));
 }
 
-/** «Настройки → Мышление»: a place inside the settings says its page by the page's own name, so a renamed page needs no other text. */
-function settingsPath(entry: SearchPlace): string | undefined {
-    if (!entry.place) return undefined;
+/**
+ * Where a row stands, by the names the places have now, so a renamed page needs no other text: «Настройки → Мышление»,
+ * «Дом». A place of another kind has its own `path`.
+ */
+function pathOf(entry: SearchPlace): string {
+    if (!entry.place) return entry.path;
     const at = normalizePlace({ query: {}, ...entry.place });
+    if (at.section === 'home') return entry.title === tr.hub.home ? '' : tr.hub.home;
     const pages: Record<string, { title: string }> = tr.one.pages;
     const page = at.section === 'settings' && at.tab ? pages[at.tab] : undefined;
-    if (!page) return undefined;
+    if (!page) return entry.path;
     return page.title === entry.title ? tr.one.settings : `${tr.one.settings} → ${page.title}`;
 }
 

@@ -446,18 +446,6 @@ pub struct TtsConfig {
     pub markup: bool,
 }
 
-/// An OpenAI-compatible /audio/speech: tts-server/, OpenAI, …
-#[derive(Debug, Clone)]
-pub struct OwnSpeechConfig {
-    pub base_url: String,
-    pub api_key: Option<String>,
-    pub model: String,
-    pub voice: String,
-    /// wav or opus.
-    pub format: String,
-    pub timeout_ms: u64,
-}
-
 #[derive(Debug, Clone)]
 pub struct SpeechConfig {
     pub vad: VadConfig,
@@ -469,52 +457,10 @@ pub struct SpeechConfig {
 // The VAD's and the end of speech's settings are the hearing core's (crates/duowave-hearing).
 pub use duowave_hearing::endpoint::EndpointConfig;
 pub use duowave_hearing::vad::config::{VadConfig, VadEngine};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GainMode {
-    Auto,
-    Fixed,
-}
-
-#[derive(Debug, Clone)]
-pub struct GainConfig {
-    pub mode: GainMode,
-    pub fixed_db: f64,
-    pub max_db: f64,
-    /// Auto mode: level of the loudest 32 ms window of the wake word after gain, dBFS RMS.
-    pub target_dbfs: f64,
-    /// Auto mode, a request without the wake word whose station has no wake word gain yet (its first since the
-    /// database began, a wake word of our own only): this, not the maximum — at +40 dB room noise is speech for VAD.
-    pub no_wake_word_db: f64,
-}
-
-#[derive(Debug, Clone)]
-pub struct AsrConfig {
-    /// openai (any OpenAI-compatible /audio/transcriptions), local (this computer's own engine) or none.
-    pub enabled: bool,
-    pub base_url: String,
-    pub api_key: Option<String>,
-    pub model: String,
-    /// ASR_LANGUAGE as the .env sets it: unset (None) — the household's language; blank — none, the model hears
-    /// which for itself; a code — always that one (`speech::asr::wanted_language`).
-    pub language: Option<String>,
-    pub prompt: Option<String>,
-    pub timeout_ms: u64,
-    pub wake_words: Vec<String>,
-    /// Recognition on this computer itself (src/speech/asr/local); None: the server at `base_url` recognises.
-    pub local: Option<LocalAsrConfig>,
-}
-
-/// ASR_PROVIDER=local: GigaAM, Parakeet or Whisper as GGUF in a worker of this program (a build with local-asr).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LocalAsrConfig {
-    /// ASR_LOCAL_DIR, else DATA_DIR/speech: the models and the worker's log.
-    pub dir: PathBuf,
-    /// ASR_MODELS_MIRROR: a folder of the model files by name, asked before Hugging Face.
-    pub mirror: Option<String>,
-    /// ASR_LOCAL_GPU=0 keeps recognition on the processor.
-    pub gpu: bool,
-}
+// What recognition, a voice and the gain are set up with is the speech core's (crates/duowave-speech).
+pub use duowave_speech::asr::{AsrConfig, LocalAsrConfig};
+pub use duowave_speech::audio::gain::{GainConfig, GainMode};
+pub use duowave_speech::tts::own_speech::OwnSpeechConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogProvider {

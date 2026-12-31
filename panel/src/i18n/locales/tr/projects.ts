@@ -51,7 +51,7 @@ const tr: PartialTranslation<typeof ru> = {
     ruleOffPublish: 'Bu projede Ajan sormadan kod gönderecek.',
     ruleOff: 'Kapat',
     ruleKeep: 'Kalsın',
-    ruleAdminOnly: 'Soruyu yalnızca bir yönetici kapatabilir.',
+    ruleAdminOnly: 'Soruyu yalnızca evin sahibi kapatabilir.',
     results: 'Sonuçlar',
     soFar: 'Şimdiye kadar yapılan',
     week: 'Bu hafta',

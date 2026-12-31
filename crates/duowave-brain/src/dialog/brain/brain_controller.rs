@@ -14,7 +14,7 @@ use axum::Router;
 use serde_json::{json, Map, Value};
 
 use super::brain_service::{BrainView, ProviderCheck, ProviderInput, ProviderView};
-use crate::core::identity::permissions::{CONNECTORS_MANAGE, CONNECTORS_VIEW, MODELS_MANAGE};
+use crate::core::identity::permissions::{CONNECTORS_MANAGE, CONNECTORS_VIEW, MODELS_MANAGE, SETTINGS_EDIT};
 use crate::core::identity::{Principal, PrincipalKind};
 use crate::dialog::brain::BrainService;
 use crate::oauth::{client_name, invite_code, Extra, OAuthService, SignInStart};
@@ -32,6 +32,9 @@ pub fn routes<S: crate::dialog::RouteNeeds>() -> Router<S> {
         .route("/api/v1/brain/providers/{id}/signin", post(sign_in))
         .route("/api/v1/brain/choice", put(choose))
         .route("/api/v1/brain/invite", put(invite))
+        .route("/api/v1/brain/account/link", post(account_link))
+        .route("/api/v1/brain/account/choice", put(account_choice))
+        .route("/api/v1/brain/subscription", put(subscription_switch))
         .route("/api/v1/brain/local", get(local))
 }
 
@@ -191,6 +194,83 @@ pub async fn invite(
 ) -> ApiResult<BrainView> {
     person(caller.permitted(CONNECTORS_MANAGE)?)?;
     brain.set_invite(invite_of(body.code.as_deref())?.as_deref(), caller.actor())?;
+    Ok(ok(brain.view()))
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct SwitchBody {
+    #[serde(default)]
+    enabled: Option<bool>,
+}
+
+/// DuoWave's subscription, turned on or off (`{enabled}`): a developer's option behind the taps on «Для
+/// разработчиков», off until the subscription is checked (docs/plans/cloud-subscription.md, «The switch»).
+pub async fn subscription_switch(
+    Uses(brain): Uses<Arc<BrainService>>,
+    caller: Caller,
+    Body(body): Body<SwitchBody>,
+) -> ApiResult<BrainView> {
+    caller.permitted(SETTINGS_EDIT)?;
+    let on = body.enabled.ok_or_else(|| ApiError::field("enabled", "enabled: true or false"))?;
+    brain.set_subscription(on, caller.actor())?;
+    Ok(ok(brain.view()))
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkBody {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    return_url: Option<String>,
+    #[serde(default)]
+    lang: Option<String>,
+    /// The use whose question the page answers (`agent`, `machine`…), when it was opened at one.
+    #[serde(default, rename = "use")]
+    usage: Option<String>,
+}
+
+/// A page of DuoWave's cabinet for the person's browser (docs/plans/cloud-subscription.md, stage 1): `name` is one of
+/// the pages the account offers now (`plans`, `topup`, `manage`, `usage`), `returnUrl` is where the panel is, `lang`
+/// its language. The answer is `{url}`, and the panel opens it. The gateway signs nobody in there and pays nothing:
+/// the cabinet does both in its own way. `use` names the use whose question the page answers, when it was opened at
+/// a budget's end (stage 3): the choice to buy is written down.
+pub async fn account_link(
+    Uses(brain): Uses<Arc<BrainService>>,
+    caller: Caller,
+    Body(body): Body<LinkBody>,
+) -> ApiResult<Value> {
+    person(caller.permitted(CONNECTORS_VIEW)?)?;
+    let usage = body.usage.as_deref().and_then(crate::core::account::Use::parse);
+    let actor = caller.actor();
+    let url =
+        brain.account_link(&body.name, body.return_url.as_deref(), body.lang.as_deref(), usage, actor.as_ref())?;
+    Ok(ok(json!({ "url": url })))
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct ChoiceBody {
+    #[serde(default, rename = "use")]
+    usage: String,
+    #[serde(default)]
+    choice: String,
+}
+
+/// A person's answer at a budget's end (docs/plans/cloud-subscription.md, stage 3): `{use: agent | machine, choice:
+/// own | wait}`. `own`: the tasks go on with the person's own key, «Запасная», until the budget has room again;
+/// with no such key the answer is 409 in words, and the panel leads to choosing one. `wait`: the use waits. Whoever
+/// may choose the models answers: the key that pays is the home's.
+pub async fn account_choice(
+    Uses(brain): Uses<Arc<BrainService>>,
+    caller: Caller,
+    Body(body): Body<ChoiceBody>,
+) -> ApiResult<BrainView> {
+    person(caller.permitted(MODELS_MANAGE)?)?;
+    let usage = crate::core::account::Use::parse(&body.usage)
+        .ok_or_else(|| ApiError::field("use", crate::tr!(services::budget_asks_nothing)))?;
+    let choice = crate::core::account::Choice::parse(&body.choice)
+        .ok_or_else(|| ApiError::field("choice", crate::tr!(services::budget_asks_nothing)))?;
+    brain.account_choose(usage, choice, caller.actor().as_ref())?;
     Ok(ok(brain.view()))
 }
 

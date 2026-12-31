@@ -16,7 +16,7 @@ devices and screens, the apps, the connections). Ask it for one part in full whe
 
 | Group | Tools | Skill |
 |---|---|---|
-| The home | `home_brief` | this one |
+| The home | `home_brief`, `player_control` | this one |
 | Apps | `apps_list`, `app_call` | this one |
 | Desks and widgets | `desks_list`, `widget_place`, `widget_move`, `widget_remove`, `desk_show`, `show_card` | `duowave-desks` |
 | Screens and windows | `open_place`, `open_project`, the devices' tools | `duowave-screens` |
@@ -40,6 +40,14 @@ Each tool is `read`, `change` or `outward`:
 
 `apps_list` gives the apps that are on, each with its tools, their marks and their input. `app_call` runs one with
 your own rights: `{"tool": "weather_now", "input": {"city": "Lisbon"}}`. An app's keys never reach you.
+
+## What plays
+
+`home_brief {"part": "devices"}` names the speakers and the computer, what plays on each and how loud. `player_control`
+stops it, pauses it, goes on with it or changes the volume: `{"action": "stop"}`. Name a `device` only when the person
+named one. Without it the device that plays is taken, and the answer says which. If several could be meant, nothing is
+done and the answer names them: ask the person. To start a station or a song, call the app's own tool with `app_call`,
+with `room` for the device.
 
 ## Tasks
 

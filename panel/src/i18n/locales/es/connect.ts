@@ -16,19 +16,25 @@ const words: PartialTranslation<typeof ru> = {
     uninstallReboot: 'El altavoz se reinicia',
     problemNoSsh: 'El altavoz responde, pero SSH no está ejecutándose en él (el puerto 2222 está cerrado). Primero abre root y SSH con la wiki de hackalice, es su paso 2.',
     problemStationOff: 'El altavoz no responde en esta dirección: ¿está encendido? ¿Están el ordenador y el altavoz en el mismo Wi-Fi, no en el de invitados?',
+    problemStationOff__mac: 'El altavoz no responde en esta dirección: ¿está encendido? ¿Están el Mac y el altavoz en el mismo Wi-Fi, no en el de invitados?',
     problemNoRoute:
         'No hay camino al altavoz desde este ordenador. Está apagado o en otra red, o el ordenador deja a DuoWave fuera de la red doméstica: un VPN, un cortafuegos o un antivirus se interpone. En Mac, revisa «Privacidad y seguridad» → «Red local» → DuoWave.',
+    problemNoRoute__mac:
+        'No hay camino al altavoz desde este Mac. Está apagado o en otra red, o el Mac deja a DuoWave fuera de la red doméstica: un VPN, un cortafuegos o un antivirus se interpone. En Mac, revisa «Privacidad y seguridad» → «Red local» → DuoWave.',
     problemSshSlow:
         'El altavoz responde y su puerto SSH está abierto, pero SSH no respondió en 5 segundos: el altavoz está ocupado. Espera un minuto y comprueba de nuevo. Si eso no ayuda, reinicia el altavoz.',
     problemSshClosed:
         'El altavoz responde y su puerto SSH está abierto, pero la conexión se cerró de inmediato. Espera un par de minutos y comprueba de nuevo. Si eso no ayuda, reinicia el altavoz.',
     problemNoConnect:
         'Este ordenador no pudo abrir una conexión con el altavoz. Quizá un cortafuegos o un antivirus deja a DuoWave fuera. Lo que dijo el sistema está escrito en el registro de DuoWave (gateway.log).',
+    problemNoConnect__mac:
+        'Este Mac no pudo abrir una conexión con el altavoz. Quizá un cortafuegos o un antivirus deja a DuoWave fuera. Lo que dijo el sistema está escrito en el registro de DuoWave (gateway.log).',
     problemNoConfig: 'El altavoz no tiene quasar.cfg donde DuoWave lo espera: todavía no conoce este modelo.',
     problemHostKeyChanged: 'La clave SSH del altavoz no es la que se vio antes: es otro altavoz en la misma dirección, o fue reflasheado. DuoWave se detuvo sin cambiar nada.',
     problemAuthFailed: 'El altavoz rechazó SSH: DuoWave inicia sesión como root sin contraseña, como lo configura la wiki. Si root en el altavoz tiene su propia contraseña, escríbela.',
     rootPasswordLabel: 'Contraseña de root del altavoz',
     rootPasswordAbout: 'DuoWave la guarda cifrada en este ordenador y de ahora en adelante inicia sesión con ella. Una contraseña que no funciona no se guarda.',
+    rootPasswordAbout__mac: 'DuoWave la guarda cifrada en este Mac y de ahora en adelante inicia sesión con ella. Una contraseña que no funciona no se guarda.',
     rootPasswordCheck: 'Comprobar con la contraseña',
     rootPasswordWrong: 'Contraseña incorrecta.',
     problemUnreachable: 'El altavoz no responde en esta dirección: ¿misma red? ¿No es la de invitados? ¿No hay aislamiento de clientes en el router?',
@@ -48,7 +54,7 @@ const words: PartialTranslation<typeof ru> = {
     commandLabel: 'Comando para el altavoz',
     copied: 'Copiado',
     copy: 'Copiar',
-    adminConnects: 'El altavoz lo conecta un administrador.',
+    adminConnects: 'El altavoz lo conecta el dueño.',
     phoneTitle: 'Panel en tu teléfono',
     phoneText: 'Abre esta dirección en tu teléfono, en la misma red Wi-Fi, e inicia sesión con la contraseña del panel.',
     phonePrivate: (network: string) => `A través de ${network}: abre esta dirección en un teléfono con ${network} activado e inicia sesión con la contraseña del panel.`,
@@ -57,6 +63,7 @@ const words: PartialTranslation<typeof ru> = {
     findTitle: '¡Hola! Encontremos tu altavoz',
     stepOf: (step: number, all: number) => `Paso ${step} de ${all}`,
     findHint: 'El ordenador y el altavoz deben estar en la misma red Wi-Fi del hogar',
+    findHint__mac: 'El Mac y el altavoz deben estar en la misma red Wi-Fi del hogar',
     next: 'Siguiente',
     cancel: 'Cancelar',
     searching: 'Buscando altavoces en la red…',
@@ -102,7 +109,7 @@ const words: PartialTranslation<typeof ru> = {
     otherGatewayBefore: 'El altavoz ya funciona con otro hub:',
     otherGatewayAfter: '. Tras el cambio, ese hub lo perderá, y «Restaurar» lo devolverá allí.',
     voiceGoes: (where: string) =>
-        `Ahora la voz va ${where}. Después de conectar, el altavoz funciona como antes, en modo «Altavoz». Activa tus propias funciones una por una: «Ajustes» → «Dispositivos» → el altavoz → «Quién responde».`,
+        `Ahora la voz va ${where}. Después de conectar, el altavoz funciona como antes, en modo «Altavoz». Activa tus propias funciones una por una: «Ajustes», el altavoz en la lista, «Quién responde».`,
     updatesBefore: 'Las actualizaciones de firmware no están desactivadas. Una actualización devolvería el altavoz a fábrica y podría cerrar root.',
     updatesLink: 'Desactívalas como describe la wiki',
     firmwareChanged: 'El altavoz se actualizó: el firmware reemplazó su quasar.cfg y nuestra copia no se montó al arrancar. Ahora es el altavoz de fábrica. «Conectar» reconstruirá la copia.',

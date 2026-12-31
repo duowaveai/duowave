@@ -11,6 +11,7 @@
 //!   system takes it unless one is named (`who_gets`). It never hands a work to itself.
 
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use futures::future::BoxFuture;
 use serde_json::{json, Map, Value};
@@ -27,6 +28,7 @@ use crate::dialog::llm::LlmTool;
 
 use super::chat::Chat;
 use super::desks;
+use super::folder::NamedTask;
 use super::threads::{Thread, ThreadKind};
 use super::TalkLayer;
 
@@ -77,6 +79,10 @@ fn thread_named(chat: &Chat, named: &str) -> anyhow::Result<Thread> {
         .filter(|thread| chat.sees(&reader, thread))
         .ok_or_else(|| anyhow::anyhow!("no chat or project «{named}» the home shares"))
 }
+
+/// The field of the tools for works that names the agent's own task: its call may need the person's answer, and that is
+/// the task they are asked in (docs/plans/home-questions.md).
+pub const FROM: &str = "from_task";
 
 type Later = BoxFuture<'static, anyhow::Result<String>>;
 
@@ -161,29 +167,51 @@ fn works_list(
         .filter(|work| !going_only || work.going())
         .take(WORKS_MAX)
         .map(|work| {
-            json!({
+            let mut line = json!({
                 "id": work.id,
                 "title": work.title,
                 "state": work.state.as_str(),
                 "system": work.system.as_deref().unwrap_or(work.executor.as_str()),
                 "result": work.result.as_ref().map(|result| result.line.clone()),
                 "asks": work.question.as_ref().map(|question| question.text.clone()),
-            })
+            });
+            words_of_work(talk, work, &mut line);
+            line
         })
         .collect();
     Ok(json!({ "works": listed }).to_string())
 }
 
-fn work_status(
-    _chat: &Chat,
-    talk: &TalkLayer,
-    input: &Map<String, Value>,
-    _context: &ToolContext,
-) -> anyhow::Result<String> {
-    let id = text(input, "work").ok_or_else(|| anyhow::anyhow!("the field work is needed"))?;
-    let work = talk.works().get(id).ok_or_else(|| anyhow::anyhow!("no work {id}"))?;
+/// The longest `work_status` waits for a work, in seconds: as long as a call of the line waits for a person
+/// (home_line.rs, `ON_PERSON`), so the harness of an agent DuoWave runs gives up on neither.
+const WAIT_MOST: u64 = 300;
+/// How often a waiting call looks at the work.
+const LOOK: Duration = Duration::from_millis(250);
+
+/// One work in full; with `wait` told the moment it ends, is held or asks something new (31.12: an agent that needed a
+/// work's end slept a minute by its own clock, and the end had come fifteen seconds in).
+fn work_status(_chat: Arc<Chat>, talk: Arc<TalkLayer>, input: Map<String, Value>, _context: ToolContext) -> Later {
+    Box::pin(async move {
+        let work = work_named(&talk, &input)?;
+        let wait = Duration::from_secs(input.get("wait").and_then(Value::as_u64).unwrap_or(0).min(WAIT_MOST));
+        let asks = |work: &super::works::Work| work.question.as_ref().map(|question| question.id.clone());
+        let (id, asked, until) = (work.id.clone(), asks(&work), tokio::time::Instant::now() + wait);
+        let goes_on = |work: &super::works::Work| {
+            let new = asks(work).is_some_and(|question| Some(&question) != asked.as_ref());
+            (work.going() || work.state.queued()) && !new
+        };
+        let mut now = work;
+        while goes_on(&now) && tokio::time::Instant::now() < until {
+            tokio::time::sleep(LOOK).await;
+            now = talk.works().get(&id).ok_or_else(|| anyhow::anyhow!("no work {id}"))?;
+        }
+        Ok(told_whole(&talk, &now))
+    })
+}
+
+fn told_whole(talk: &TalkLayer, work: &super::works::Work) -> String {
     let notes: Vec<String> = work.notes.iter().rev().take(5).rev().map(|note| note.text.clone()).collect();
-    Ok(json!({
+    let mut told = json!({
         "id": work.id,
         "title": work.title,
         "state": work.state.as_str(),
@@ -192,14 +220,27 @@ fn work_status(
         "last_steps": notes,
         "result": work.result.as_ref().map(|result| json!({ "line": result.line, "summary": result.summary })),
         "asks": work.question.as_ref().map(|question| question.text.clone()),
-    })
-    .to_string())
+    });
+    words_of_work(talk, work, &mut told);
+    told.to_string()
+}
+
+/// Whether a work takes words now, as `work_tell` would find, and why it does not: an agent that sees it promises
+/// nothing it cannot do, and tells the person the true reason (29.12: it learned of a session nobody hears only from
+/// the refusal, after it had offered to pass the words on).
+fn words_of_work(talk: &TalkLayer, work: &super::works::Work, line: &mut Value) {
+    let takes = talk.takes_words(work);
+    line["takes_words"] = takes.into();
+    if let Some(why) = talk.why_unheard(work) {
+        line["why_no_words"] = why.into();
+    }
 }
 
 /// Where an agent's work actions come from: typed on the computer, by the agent, with the right its grant gives.
 fn agent_origin(context: &ToolContext) -> super::Origin {
     let mut origin = super::Origin::computer(super::Activator::Text).by(Some(context.principal.name.clone()));
     origin.role = Some(Role::Admin);
+    origin.call = context.told.call().map(str::to_string);
     origin
 }
 
@@ -236,7 +277,13 @@ fn work_start(
     }
     let before = crate::utils::time::now_ms();
     let said = talk
-        .start_folder_by(origin, task, folder.as_deref(), system, Some(&own))
+        .start_folder_by(
+            origin,
+            NamedTask { words: task, title: text(input, "title") },
+            folder.as_deref(),
+            system,
+            Some(&own),
+        )
         .map_err(|refusal| said_or(refusal, talk))?;
     let started = talk
         .works()
@@ -566,6 +613,7 @@ impl Connector for HomeToolsConnector {
             permission: LINE_ONLY.to_string(),
             run: run(&self.chat, &self.talk, act),
             read_only: mark == Mark::Read,
+            plays: false,
             outside: false,
             spoken: false,
             kept: None,
@@ -574,6 +622,8 @@ impl Connector for HomeToolsConnector {
         let thread = json!({ "type": "string", "description": "A chat's or project's id, a project's title, or \
             «main» for the home's shared chat (the default)." });
         let work = json!({ "type": "string", "description": "The work's id, from works_list." });
+        let from = json!({ "type": "string", "description": "Your own task's id in DuoWave (dw-…), as its note says: the \
+            home may have a question about this call, and the person answers it there." });
         let desk = json!({ "type": "string", "description": "The desk, as desks_list names it: project:<id> or \
             gateway:<person>." });
         let widget = json!({ "type": "string", "description": "The widget's key, as desks_list shows it." });
@@ -620,7 +670,8 @@ impl Connector for HomeToolsConnector {
             given(
                 tool(
                     "works_list",
-                    "The home's works, the latest first: each with its id, title, state, system, result and question.",
+                    "The home's works, the latest first: each with its id, title, state, system, result and question. \
+                     `takes_words`: whether work_tell reaches it; false — `why_no_words` says why.",
                     json!({ "going": { "type": "boolean", "description": "Only the ones going now." } }),
                     &[],
                 ),
@@ -631,11 +682,14 @@ impl Connector for HomeToolsConnector {
             given(
                 tool(
                     "work_status",
-                    "One work in full: its brief, last steps, result and question.",
-                    json!({ "work": { "type": "string", "description": "The work's id, from works_list." } }),
+                    "One work in full: its brief, last steps, result, question and whether work_tell reaches it. With \
+                     `wait` the answer comes the moment it ends or asks something: never sleep or ask again and again.",
+                    json!({ "work": { "type": "string", "description": "The work's id, from works_list." },
+                        "wait": { "type": "integer", "minimum": 0, "maximum": WAIT_MOST, "description": "Seconds to \
+                            wait for that at most, under your own limit for one call; none: as it is now." } }),
                     &["work"],
                 ),
-                Act::Now(work_status),
+                Act::Wait(work_status),
                 AGENT_WORKS,
                 Mark::Read,
             ),
@@ -643,13 +697,21 @@ impl Connector for HomeToolsConnector {
                 tool(
                     "work_start",
                     "Start a work: a task for an agent of the home, in a work folder or with none. The folder's or the \
-                     home's agent takes it unless one is named. The answer has the work's id.",
+                     home's agent takes it unless one is named. The answer has the work's id once it is started. The \
+                     home may need the person's answer first: it asks them itself, and `state` says what became of it. \
+                     With no `work` in the answer nothing is begun: never say it is. It goes on by itself and DuoWave \
+                     tells the person its end, so finish your turn; only when your own task needs what it makes, wait \
+                     for it with work_status.",
                     json!({ "task": { "type": "string", "description": "The whole task, as a person would give it." },
-                        "folder": { "type": "string", "description": "A work folder's name or id; none: no folder." },
+                        "title": { "type": "string", "description": "Its short name for the person, in their language: \
+                            what is made, not an order, as «Страница контактов»." },
+                        "folder": { "type": "string", "description": "A work folder's name or id: one of the projects home_brief \
+                            names as where a work can begin; none: no folder." },
                         "system": { "type": "string", "description": "The agent to take it, by its name; none: the \
                             folder's or the home's." },
                         "thread": { "type": "string", "description": "A project, by its name or id from \
-                            projects_list: the work belongs to it and gets its work folder; none: no project." } }),
+                            projects_list: the work belongs to it and gets its work folder; none: no project." },
+                        "from_task": from }),
                     &["task"],
                 ),
                 Act::Now(work_start),
@@ -676,7 +738,8 @@ impl Connector for HomeToolsConnector {
                 tool(
                     "work_tell",
                     "Add to a work going on: its agent takes it in between its steps. To a finished work: a new version.",
-                    json!({ "work": work, "text": { "type": "string", "description": "What to add." } }),
+                    json!({ "work": work, "text": { "type": "string", "description": "What to add." },
+                        "from_task": from }),
                     &["work", "text"],
                 ),
                 Act::Wait(work_tell),
@@ -684,7 +747,7 @@ impl Connector for HomeToolsConnector {
                 Mark::Change,
             ),
             given(
-                tool("work_stop", "Stop a work going on.", json!({ "work": work }), &["work"]),
+                tool("work_stop", "Stop a work going on.", json!({ "work": work, "from_task": from }), &["work"]),
                 Act::Wait(work_stop),
                 AGENT_WORKS,
                 Mark::Change,
@@ -793,6 +856,36 @@ mod tests {
         assert!(mark("wait_for_computer").grant == AGENT_WORKS && mark("wait_for_computer").mark == Mark::Change);
     }
 
+    /// An agent learns which works take words before it offers to pass any on, with the true reason (29.12).
+    #[tokio::test]
+    async fn the_list_says_which_works_take_words_and_why_not() {
+        use crate::talk::system::stand_in::StandIn;
+        use crate::talk::systems::{SystemExecutor, Systems};
+        let (_chat, talk) = layer();
+        let systems = Systems::new();
+        let system = Arc::new(StandIn::full("claude-code"));
+        systems.add(system.clone());
+        let _executor = SystemExecutor::new(&talk, &systems, false);
+        system.begin_outside("Слышит");
+        system.begin_watched("Не слышит");
+        let shown = || talk.works().all(None, None);
+        for _ in 0..200 {
+            if shown().len() == 2 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let told = |title: &str| {
+            let work = shown().into_iter().find(|work| work.title == title).expect("the work");
+            let mut line = json!({});
+            words_of_work(&talk, &work, &mut line);
+            line
+        };
+        assert_eq!(told("Слышит"), json!({ "takes_words": true }));
+        let watched = json!({ "takes_words": false, "why_no_words": "Этот сеанс не слышит DuoWave." });
+        assert_eq!(told("Не слышит"), watched);
+    }
+
     #[test]
     fn an_agent_makes_a_project_lists_it_and_reads_it() {
         let (chat, talk) = layer();
@@ -838,6 +931,55 @@ mod tests {
         let refused = call(&connector, "work_stop", json!({ "work": work.id })).unwrap_err().to_string();
         assert!(refused.contains("you are doing now"), "{refused}");
         assert!(talk.works().get(&work.id).unwrap().going());
+    }
+
+    /// 31.12: an agent that needed a work's end slept a minute for it, and the end had come fifteen seconds in.
+    #[tokio::test]
+    async fn a_look_at_a_work_waits_for_its_end_or_its_question_and_no_longer() {
+        use crate::talk::works::{Question, WorkState};
+        let (chat, talk) = layer();
+        let work = talk.works().create(crate::talk::works::NewWork {
+            kind: crate::talk::works::SYSTEM,
+            face: None,
+            executor: "system".into(),
+            target: None,
+            title: "Обрезать ролик".into(),
+            brief: "обрежь ролик".into(),
+            origin: crate::talk::Origin::computer(crate::talk::Activator::Text),
+            again: false,
+        });
+        let look = |wait: u64| {
+            let input = json!({ "work": work.id, "wait": wait }).as_object().cloned().unwrap();
+            let context = ToolContext {
+                principal: home(),
+                cancel: tokio_util::sync::CancellationToken::new(),
+                ear: None,
+                origin: None,
+                told: Default::default(),
+            };
+            let told = work_status(chat.clone(), talk.clone(), input, context);
+            async { serde_json::from_str::<Value>(&told.await.unwrap()).unwrap() }
+        };
+        assert_eq!(look(0).await["asks"], Value::Null, "as it is now, at once");
+        let began = std::time::Instant::now();
+        let later = |change: Box<dyn Fn(&mut crate::talk::works::Work) + Send>| {
+            let (talk, id) = (talk.clone(), work.id.clone());
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                talk.works().update(&id, |work| change(work)).unwrap();
+            })
+        };
+        let asks = later(Box::new(|work| {
+            work.question = Some(Question::new("Какой кусок оставить?".into(), 0, crate::talk::asked::Kind::Question));
+        }));
+        assert_eq!(look(60).await["asks"], json!("Какой кусок оставить?"));
+        asks.await.unwrap();
+        // The same question still open is no news: the next look waits for the end.
+        let ends = later(Box::new(|work| work.state = WorkState::Done));
+        assert_eq!(look(60).await["state"], json!("done"));
+        ends.await.unwrap();
+        assert_eq!(look(60).await["state"], json!("done"), "over: nothing to wait for");
+        assert!(began.elapsed() < Duration::from_secs(20), "{:?}", began.elapsed());
     }
 
     #[test]

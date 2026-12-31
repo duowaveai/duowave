@@ -44,7 +44,7 @@ const hi: PartialTranslation<typeof ru> = {
     localSearching: 'Ollama और LM Studio ढूँढा जा रहा है…',
     localNone: 'Ollama या LM Studio नहीं मिला',
     checking: (title: string) => `${title} जाँचा जा रहा है…`,
-    adminOnly: 'AI पैनल का एडमिन कनेक्ट करता है।',
+    adminOnly: 'AI सिर्फ़ मालिक कनेक्ट कर सकता है।',
 
     switchTitle: 'अपने AI से जवाब दिलाएँ',
     cmpHow: '“कैसे हो?”',

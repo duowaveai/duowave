@@ -169,6 +169,20 @@ pub struct DeviceContext {
     pub media_base_url: Option<String>,
 }
 
+/// The buttons of a device's player (`SkillsService::press`).
+pub const BUTTONS: &[&str] = &["pause", "resume", "next", "previous", "stop", "replay", "like", "dislike"];
+
+/// What a button pressed on a device's player did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pressed {
+    /// The commands the device got.
+    pub commands: usize,
+    /// What its own assistant plays: the words the button was said to it as («пауза»).
+    pub said: Option<&'static str>,
+    /// What there is to say of it, for people: a like kept, an app that did not answer.
+    pub words: Option<String>,
+}
+
 pub struct SkillsService {
     pub config: SkillsConfig,
     pub router: Arc<Router>,
@@ -564,9 +578,9 @@ impl SkillsService {
             .get(device)
             .cloned()
             .unwrap_or_default();
-        // A device with no request of its own (the computer's player) fetches our /media where the player says.
-        if known.media_base_url.is_none() {
-            known.media_base_url = self.player.media_base(device);
+        // The player knows it newest, and without a request: the computer's from the start, a speaker's as it connects.
+        if let Some(base) = self.player.media_base(device) {
+            known.media_base_url = Some(base);
         }
         known
     }
@@ -727,18 +741,18 @@ impl SkillsService {
         }
     }
 
-    /// The station's player commanded from the panel: pause, resume, next, previous, stop, like — as the voice
-    /// commands do it, through the router's interceptors for what plays. What Yandex played is Yandex's to control
-    /// while it is up: the voice command goes to it, the panel cannot send it there, so it is refused with the words
-    /// to say (our commands do nothing to Yandex's queue, and our old radio must not start in place of its music).
-    /// What our player plays is ours: next and previous of its own items, «продолжить» where it stood. The
-    /// directives to push to the station.
-    pub async fn player_command(
+    /// The station's player commanded from outside its own answer: pause, resume, next, previous, stop, like — as the
+    /// voice commands do it, through the router's interceptors for what plays. What Yandex played is Yandex's to control
+    /// while it is up: the voice command goes to it (`press`), our commands are refused with the words to say (they do
+    /// nothing to Yandex's queue, and our old radio must not start in place of its music). What our player plays is ours:
+    /// next and previous of its own items, «продолжить» where it stood. What there is to do and to say of it.
+    async fn player_outcome(
         &self,
         device: &str,
         action: &str,
         yandex_available: bool,
-    ) -> Result<Vec<crate::ear::Command>, ApiError> {
+        language: Option<&str>,
+    ) -> Result<Outcome, ApiError> {
         let now = now_ms();
         let (action, radio, playing, intent) = self.player_intent(device, action, yandex_available, now);
         let action = action.as_str();
@@ -750,13 +764,85 @@ impl SkillsService {
         if yandex_available && js::is_true(&intent.params, "external") {
             return Err(ApiError::conflict(yandex_plays(action)));
         }
-        let context = super::skill::ExecutionContext::new(device, Utc::now());
+        let mut context = super::skill::ExecutionContext::new(device, Utc::now());
+        if let Some(language) = language {
+            context.language = language.into();
+        }
         let outcome =
             self.playback.execute(&intent, &context).await.map_err(|error| ApiError::bad_request(error.to_string()))?;
         if action == "stop" && radio && playing.source == "station" {
             self.radio_stopped.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(device.to_string(), now);
         }
-        Ok(outcome.commands)
+        Ok(outcome)
+    }
+
+    /// A button of the player on a device, pressed from anywhere: the panel, a phone's card, a phrase another device
+    /// heard, an agent (docs/plans/control-from-anywhere.md). What Yandex plays while it is up is told to Yandex in the
+    /// button's words, as if said aloud (the owner's decision 5 of 16.11, docs/plans/speaker-alone.md): Yandex holds its
+    /// queue. What is ours goes to the device as commands. `language`: of what there is to say of it, the household's
+    /// without one. Err: why nothing was done, in words for people.
+    pub async fn press(&self, device: &str, action: &str, language: Option<&str>) -> Result<Pressed, ApiError> {
+        if !BUTTONS.contains(&action) {
+            return Err(ApiError::bad_request(crate::tr!(placement::action_pause_resume)));
+        }
+        let assistant = self.player_watch.assistant(device);
+        if let Some(words) = self.yandex_words(device, action, assistant) {
+            if !self.player_watch.tell_assistant(device, words).await {
+                return Err(ApiError::conflict(crate::tr!(services::speaker_did_not_answer, words = words)));
+            }
+            return Ok(Pressed { said: Some(words), ..Pressed::default() });
+        }
+        let outcome = self.player_outcome(device, action, assistant, language).await?;
+        let commands = outcome.commands.len();
+        if !self.tell(device, outcome.commands) {
+            return Err(ApiError::conflict(crate::tr!(placement::speaker_is_offline)));
+        }
+        Ok(Pressed { commands, said: None, words: outcome.speech })
+    }
+
+    /// Commands for a device outside its own answer: whether it took every one. A volume set so is its level from now
+    /// on: its next request would say it, and «громче» said again before that counts from here.
+    pub fn tell(&self, device: &str, commands: Vec<crate::ear::Command>) -> bool {
+        for command in commands {
+            let level = match &command {
+                crate::ear::Command::SetVolume { level, .. } => Some(*level),
+                _ => None,
+            };
+            if !self.player_watch.push(device, command) {
+                return false;
+            }
+            if let Some(level) = level {
+                self.note_volume(device, level);
+            }
+        }
+        true
+    }
+
+    /// How loud a device is, 0–10, as last known: the computer's own player says it, a station's last request does.
+    pub fn volume_of(&self, device: &str) -> Option<f64> {
+        if device == crate::core::origin::COMPUTER {
+            return super::media::here::installed().filter(|here| here.available()).map(|here| here.view().volume);
+        }
+        self.device_state(device).and_then(|(state, _)| state.sound_level)
+    }
+
+    fn note_volume(&self, device: &str, level: f64) {
+        let mut states = self.device_states.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((state, _)) = states.get_mut(device) {
+            state.sound_level = Some(level);
+        }
+    }
+
+    /// What a device's player holds, as the home's devices tell it (`door::Device`): sounding, or paused so that
+    /// «продолжи» brings it back. None: nothing.
+    pub fn plays_on(&self, device: &str, now: u64) -> Option<crate::door::Plays> {
+        let playing = self.now_playing(device, now);
+        let on = match playing.state {
+            "playing" => true,
+            "paused" => false,
+            _ => return None,
+        };
+        (playing.source != "none" || on).then_some(crate::door::Plays { title: playing.title, on })
     }
 
     /// A button of the player and what it is about: the action as it is taken (a radio's «pause» is its «stop»),
@@ -796,7 +882,7 @@ impl SkillsService {
 
     /// The words a button of the player is said as when Yandex plays and its session is up: Yandex holds the queue,
     /// so the panel's «пауза» goes to it as the same words said aloud (the owner's decision 5, 16.11,
-    /// docs/plans/speaker-alone.md). None: the button is ours (`player_command`).
+    /// docs/plans/speaker-alone.md). None: the button is ours (`player_outcome`).
     pub fn yandex_words(&self, device: &str, action: &str, yandex_available: bool) -> Option<&'static str> {
         if !yandex_available {
             return None;
@@ -1102,7 +1188,7 @@ fn our_track_named(player: &MediaPlayer, intent: &Intent, input: &RouteInput) ->
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::config::{Config, Env};
     use crate::ear::state::{PlayerView, StationAlarm};
@@ -1122,8 +1208,8 @@ mod tests {
         }
     }
 
-    struct Built {
-        service: Arc<SkillsService>,
+    pub(crate) struct Built {
+        pub(crate) service: Arc<SkillsService>,
         db: Arc<Db>,
         events: EventBus,
         _content: tempfile::TempDir,
@@ -1170,7 +1256,7 @@ mod tests {
         Built { service, db, events, _content: content }
     }
 
-    fn build(env: &[(&str, &str)]) -> Built {
+    pub(crate) fn build(env: &[(&str, &str)]) -> Built {
         build_on(Arc::new(Db::memory()), env)
     }
 
@@ -1267,7 +1353,8 @@ mod tests {
         }
     }
 
-    struct Pushed(Mutex<Vec<(String, String)>>);
+    /// What the devices were told past an answer, in order: the device and the command's name.
+    pub(crate) struct Pushed(pub(crate) Mutex<Vec<(String, String)>>);
 
     impl crate::skills::media::playback::Pusher for Pushed {
         fn push(&self, device: &str, command: crate::ear::Command) -> bool {
@@ -1517,6 +1604,16 @@ mod tests {
         }
     }
 
+    /// The commands a button of the player gives a device, or why there are none.
+    async fn commands_of(
+        skills: &SkillsService,
+        device: &str,
+        action: &str,
+        yandex: bool,
+    ) -> Result<Vec<crate::ear::Command>, ApiError> {
+        skills.player_outcome(device, action, yandex, None).await.map(|outcome| outcome.commands)
+    }
+
     /// Review G4: the panel's buttons go through the interceptors the voice commands do. Yandex's music after our old
     /// radio is Yandex's to control: our commands do nothing to its queue and «▶» must not start our radio in its
     /// place — the panel is told the words instead, and its widget does not show our radio.
@@ -1534,12 +1631,12 @@ mod tests {
         for (action, words) in
             [("resume", "«Алиса, продолжи»"), ("next", "«Алиса, дальше»"), ("pause", "«Алиса, пауза»")]
         {
-            let refused = skills.player_command("kitchen", action, true).await.unwrap_err();
+            let refused = commands_of(skills, "kitchen", action, true).await.unwrap_err();
             assert_eq!(refused.status.as_u16(), 409, "{action}");
             assert!(refused.message.contains(words), "{action}: {}", refused.message);
         }
         // Without Yandex the voice command is ours, and so is the panel's.
-        let paused = skills.player_command("kitchen", "pause", false).await.unwrap();
+        let paused = commands_of(skills, "kitchen", "pause", false).await.unwrap();
         assert!(paused.iter().any(|directive| directive.name() == "pause_player"));
     }
 
@@ -1617,12 +1714,12 @@ mod tests {
         let play = skills.player.current("kitchen").unwrap().1.play_id;
         skills.player_memory.note_callback("kitchen", "vgw_media_on_started", Utc::now());
         skills.player.on_event("kitchen", PlayerEvent::Started, &play, now - 130_000);
-        let paused = skills.player_command("kitchen", "pause", true).await.unwrap();
+        let paused = commands_of(skills, "kitchen", "pause", true).await.unwrap();
         assert_eq!(paused[0].name(), "pause_player");
         skills.player.on_event("kitchen", PlayerEvent::Stopped, &play, now);
         let shown = skills.now_playing("kitchen", now + 600_000);
         assert_eq!((shown.source, shown.state, shown.position_ms), ("own", "paused", Some(130_000)));
-        let resumed = skills.player_command("kitchen", "resume", true).await.unwrap();
+        let resumed = commands_of(skills, "kitchen", "resume", true).await.unwrap();
         assert_eq!(resumed[0].name(), "play");
         assert_eq!(resumed[0].played().unwrap().2, 130_000);
     }
@@ -1646,12 +1743,12 @@ mod tests {
         let play = skills.player.current("kitchen").unwrap().1.play_id;
         skills.player_memory.note_callback("kitchen", "vgw_media_on_started", Utc::now());
         skills.player.on_event("kitchen", PlayerEvent::Started, &play, now - 60_000);
-        let paused = skills.player_command("kitchen", "pause", true).await.unwrap();
+        let paused = commands_of(skills, "kitchen", "pause", true).await.unwrap();
         assert_eq!(names(&paused), ["stop_player"]);
         assert!(skills.player.current("kitchen").unwrap().1.stop_asked_at.is_some(), "ours: its stop is ours");
         skills.player.on_event("kitchen", PlayerEvent::Stopped, &play, now);
         assert_eq!(skills.now_playing("kitchen", now + 1000).state, "paused");
-        let resumed = skills.player_command("kitchen", "resume", true).await.unwrap();
+        let resumed = commands_of(skills, "kitchen", "resume", true).await.unwrap();
         assert_eq!(resumed[0].name(), "play");
         assert_eq!(resumed[0].played().unwrap().0.id, "radio/hit");
 
@@ -1667,7 +1764,7 @@ mod tests {
             ..DeviceState::default()
         };
         skills.note_device_state("hall", Some(&radio), now);
-        let paused = skills.player_command("hall", "pause", false).await.unwrap();
+        let paused = commands_of(skills, "hall", "pause", false).await.unwrap();
         assert_eq!(names(&paused), ["stop_player"]);
         let stopped = DeviceState {
             player: Some(PlayerView { state: PlayerState::Stopped, ..radio.player.clone().unwrap() }),
@@ -1675,14 +1772,14 @@ mod tests {
         };
         skills.note_device_state("hall", Some(&stopped), now + 1000);
         for yandex in [false, true] {
-            let refused = skills.player_command("hall", "resume", yandex).await.unwrap_err();
+            let refused = commands_of(skills, "hall", "resume", yandex).await.unwrap_err();
             assert_eq!(refused.status, axum::http::StatusCode::CONFLICT);
             assert_eq!(refused.message, station_radio_stopped(), "Yandex up: {yandex}");
         }
         // It plays again (asked of the station), then the station pauses it itself: its «продолжить» goes on.
         skills.note_device_state("hall", Some(&radio), now + 60_000);
         skills.note_device_state("hall", Some(&stopped), now + 120_000);
-        let resumed = skills.player_command("hall", "resume", false).await.unwrap();
+        let resumed = commands_of(skills, "hall", "resume", false).await.unwrap();
         assert_eq!(names(&resumed), ["continue_player"]);
 
         // A track still pauses.
@@ -1691,7 +1788,7 @@ mod tests {
             ..DeviceState::default()
         };
         skills.note_device_state("office", Some(&track), now);
-        assert_eq!(names(&skills.player_command("office", "pause", false).await.unwrap()), ["pause_player"]);
+        assert_eq!(names(&commands_of(skills, "office", "pause", false).await.unwrap()), ["pause_player"]);
     }
 
     /// The owner, 22.11: YouTube's track (an app's own sound, a stream with no length while it is fetched) played on
@@ -1705,12 +1802,12 @@ mod tests {
         let play = skills.player.current("kitchen").unwrap().1.play_id;
         skills.player_memory.note_callback("kitchen", "vgw_media_on_started", Utc::now());
         skills.player.on_event("kitchen", PlayerEvent::Started, &play, now - 30_000);
-        let paused = skills.player_command("kitchen", "pause", true).await.unwrap();
+        let paused = commands_of(skills, "kitchen", "pause", true).await.unwrap();
         let names: Vec<_> = paused.iter().map(|directive| directive.name().to_string()).collect();
         assert_eq!(names, ["stop_player"]);
         skills.player.on_event("kitchen", PlayerEvent::Stopped, &play, now);
         assert_eq!(skills.now_playing("kitchen", now + 1000).state, "paused");
-        let resumed = skills.player_command("kitchen", "resume", true).await.unwrap();
+        let resumed = commands_of(skills, "kitchen", "resume", true).await.unwrap();
         assert_eq!(resumed[0].name(), "play");
         assert_eq!(resumed[0].played().unwrap().0.id, "apps/p-youtube/abc.mp3");
     }

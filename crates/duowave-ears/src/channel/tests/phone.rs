@@ -10,35 +10,36 @@ use crate::channel::listen_live::Format;
 use crate::channel::phone::{seen, Open, PhoneAt, PhonePort, PhoneTalks};
 
 /// A hub whose phone talks stand on the test's fakes: this «Слух», this Thinking, a voice of 100 ms a phrase.
-struct Hub {
-    talks: Arc<PhoneTalks>,
-    script: Arc<Script>,
-    course: Arc<Mutex<Vec<crate::course::Event>>>,
+pub(super) struct Hub {
+    pub(super) talks: Arc<PhoneTalks>,
+    pub(super) script: Arc<Script>,
+    pub(super) hear: Arc<FakeHear>,
+    pub(super) course: Arc<Mutex<Vec<crate::course::Event>>>,
+    /// The hub computer's own player.
+    player: Arc<TestPlayer>,
 }
 
 fn hub(script: Script, heard: &[&str]) -> Hub {
+    hub_live(script, heard, None)
+}
+
+/// A hub of a home that may have a live model (phone_live.rs).
+pub(super) fn hub_live(script: Script, heard: &[&str], live: Option<Arc<dyn LiveTalks>>) -> Hub {
     let talks = PhoneTalks::new();
     let script = Arc::new(script);
     let hear = FakeHear::of(heard);
     let course = Arc::new(Mutex::new(Vec::new()));
     let settings = Arc::new(SettingsService::new(Arc::new(Db::memory()), EventBus::new()));
     settings.set(&QUIET_HOURS, &QuietHours { from: 0, to: 0 }, None).unwrap();
-    let trips = Arc::new(TestTrips {
-        journal: crate::requests::RequestsService::new(
-            Arc::new(Db::memory()),
-            EventBus::new(),
-            settings.clone(),
-            Arc::new(OwnMode),
-        ),
-        offered: Mutex::new(Vec::new()),
-    });
-    let (thinking, written) = (script.clone(), course.clone());
+    let trips = Arc::new(TestTrips::default());
+    let player = Arc::new(TestPlayer::default());
+    let (thinking, written, hears, music) = (script.clone(), course.clone(), hear.clone(), player.clone());
     talks.set_build(Arc::new(move |at: PhoneAt| {
         let written = written.clone();
         Ok(Deps {
             port: at.port,
             thinking: thinking.clone(),
-            hear: hear.clone(),
+            hear: hears.clone(),
             speak: Arc::new(FakeSpeak::default()),
             settings: settings.clone(),
             events: EventBus::new(),
@@ -48,15 +49,18 @@ fn hub(script: Script, heard: &[&str]) -> Hub {
             course: Arc::new(move |event| written.lock().unwrap().push(event)),
             says_work: Arc::new(|_: &str| true),
             place: Place { device: at.device, room: None, kind: Kind::Phone, screen: true, speaker: true },
+            player: music.clone(),
+            home_minute: Arc::new(|| MINUTE),
             own: Some(at.own),
             took: Arc::new(|_| {}),
             turn_model: None,
             voice_model: None,
+            live: live.clone(),
         })
     }));
     let written = course.clone();
     talks.set_course(Arc::new(move |event| written.lock().unwrap().push(event)));
-    Hub { talks, script, course }
+    Hub { talks, script, hear, course, player }
 }
 
 impl Hub {
@@ -74,13 +78,13 @@ impl Hub {
 }
 
 /// A phone's talk as the phone sees it: its microphone up, its events down.
-struct Phone {
-    ear: String,
-    mic: mpsc::UnboundedSender<Result<Bytes, std::io::Error>>,
+pub(super) struct Phone {
+    pub(super) ear: String,
+    pub(super) mic: mpsc::UnboundedSender<Result<Bytes, std::io::Error>>,
     events: axum::body::BodyDataStream,
     buffer: String,
     /// Every event so far.
-    seen: Vec<Value>,
+    pub(super) seen: Vec<Value>,
     ended: bool,
 }
 
@@ -90,6 +94,17 @@ impl Phone {
     }
 
     async fn open_own(hub: &Hub, person: &str, device: &str, own: Own) -> Phone {
+        Phone::call(hub, person, device, own, None).await.unwrap()
+    }
+
+    /// The same from an app that plays a voice piece by piece, in this format. Err: the hub refused.
+    pub(super) async fn call(
+        hub: &Hub,
+        person: &str,
+        device: &str,
+        own: Own,
+        voice: Option<Format>,
+    ) -> Result<Phone, String> {
         let (mic, sound) = mpsc::unbounded_channel();
         let open = Open {
             device: device.to_string(),
@@ -97,8 +112,9 @@ impl Phone {
             own,
             part: None,
             format: Format::Pcm,
+            voice,
         };
-        let response = hub.talks.open(open, Body::from_stream(UnboundedReceiverStream::new(sound))).unwrap();
+        let response = hub.talks.open(open, Body::from_stream(UnboundedReceiverStream::new(sound)))?;
         let mut phone = Phone {
             ear: String::new(),
             mic,
@@ -109,11 +125,11 @@ impl Phone {
         };
         let first = phone.next().await.expect("the ear's id");
         phone.ear = first["ear"].as_str().expect("the ear's id first").to_string();
-        phone
+        Ok(phone)
     }
 
     /// The next event; None — the answer ended.
-    async fn next(&mut self) -> Option<Value> {
+    pub(super) async fn next(&mut self) -> Option<Value> {
         loop {
             if let Some(at) = self.buffer.find('\n') {
                 let line: String = self.buffer.drain(..=at).collect();
@@ -133,7 +149,7 @@ impl Phone {
     }
 
     /// Events until one matches.
-    async fn until(&mut self, what: &str, matches: impl Fn(&Value) -> bool) -> Value {
+    pub(super) async fn until(&mut self, what: &str, matches: impl Fn(&Value) -> bool) -> Value {
         while let Some(event) = self.next().await {
             if matches(&event) {
                 return event;
@@ -150,7 +166,7 @@ impl Phone {
         }
     }
 
-    fn say(&self, samples: &[i16]) {
+    pub(super) fn say(&self, samples: &[i16]) {
         let bytes: Vec<u8> = samples.iter().flat_map(|sample| sample.to_le_bytes()).collect();
         // Pieces of odd sizes: a sample may be cut between two.
         for piece in bytes.chunks(3_331) {
@@ -186,6 +202,34 @@ async fn a_phone_talk_hears_the_phrase_and_the_answer_sounds_on_the_phone() {
     phone.until("the talk ends", |event| event["end"] == "stopped").await;
     assert_eq!(phone.next().await, None, "the answer ends after `end`");
     until("the talk is gone", || hub.talks.open_talks() == 0).await;
+}
+
+/// Said into a phone, «поставь на паузу» reaches the hub computer's player; the phone's own talk makes it no quieter.
+#[tokio::test(start_paused = true)]
+async fn a_phone_talk_passes_a_hand_to_the_computer_s_player_and_leaves_its_music_as_loud() {
+    let (script, pause) = pauses_the_player();
+    let hub = hub(script, &["поставь на паузу"]);
+    let mut phone = Phone::open(&hub, "u-1", "phone:p1").await;
+    phone.until("it listens", |event| event["state"] == "listening").await;
+    phone.say(&said(900));
+    phone.until("the answer's sound", |event| event["play"]["ms"] == 100).await;
+    assert_eq!(*hub.player.hands.lock().unwrap(), [pause]);
+    assert!(hub.player.ducked.lock().unwrap().is_empty());
+}
+
+/// Ended in words («сбрось звонок»), it is over as by the phone's own «Хватит», not as one that the hub turned off.
+#[tokio::test(start_paused = true)]
+async fn a_phone_talk_ended_in_words_is_a_stopped_one() {
+    let script = Script::answering(|_| {
+        let talk = Does::Event(What::Talk { on: false });
+        vec![Does::say("Хорошо, больше не слушаю."), talk, Does::end(Outcome::Answered)]
+    });
+    let hub = hub(script, &["сбрось звонок"]);
+    let mut phone = Phone::open(&hub, "u-1", "phone:p1").await;
+    phone.until("it listens", |event| event["state"] == "listening").await;
+    phone.say(&said(900));
+    let end = phone.until("the talk ends", |event| event.get("end").is_some()).await;
+    assert_eq!(end["end"], "stopped");
 }
 
 /// The phone session's note of 18.12: on a loudspeaker the echo passes for speech, and each time the answer was paused
@@ -344,7 +388,7 @@ fn the_view_goes_to_the_phone_as_events() {
 #[tokio::test(start_paused = true)]
 async fn the_phones_port_cuts_its_sound_into_frames_and_plays_by_the_phones_word() {
     let (out, mut events) = mpsc::unbounded_channel();
-    let port = PhonePort::new(out, true);
+    let port = PhonePort::new(out, true, None);
     assert_eq!(port.echo(), crate::ear::port::Echo::System);
     // The phone fetches its sound over the network first: the channel waits longer than for the computer's.
     assert_eq!(port.play_grace(), Duration::from_secs(10));
@@ -366,4 +410,56 @@ async fn the_phones_port_cuts_its_sound_into_frames_and_plays_by_the_phones_word
     assert!(!port.fetch(&id).is_some(), "a cut sound is gone");
     let never_told = port.play(vec![1; 1600], 16_000);
     assert!(never_told.await, "the phone that never tells: played after its length and ten seconds");
+}
+
+/// 31.12.2026: in the owner's Bluetooth headphones the end of «слушаю» never came to the app's player, and the answer
+/// behind it was not heard.
+#[tokio::test(start_paused = true)]
+async fn a_short_sound_stuck_on_the_phone_is_dropped_and_the_answer_behind_it_goes_down_again() {
+    let (out, mut events) = mpsc::unbounded_channel();
+    let port = PhonePort::new(out, true, None);
+    let id_of = |event: Value| event["play"]["id"].as_str().expect("a sound to play").to_string();
+    let began = tokio::time::Instant::now();
+    let tone = tokio::spawn(port.tone(vec![1; 1600], 16_000));
+    let answer = tokio::spawn(port.play(vec![2; 16_000], 16_000));
+    let (stuck, behind) = (id_of(events.recv().await.unwrap()), id_of(events.recv().await.unwrap()));
+    assert!(port.fetch(&stuck).is_some() && port.fetch(&behind).is_some());
+    // The tone's length and three seconds: the phone is told to drop what it has, and the answer comes by a new id.
+    assert_eq!(events.recv().await.unwrap(), json!({ "hush": true }));
+    assert_eq!(began.elapsed().as_millis(), 3_100);
+    let again = events.recv().await.unwrap();
+    assert_eq!(again["play"]["ms"], 1_000);
+    let again = id_of(again);
+    assert!(again != behind && port.fetch(&again).is_some());
+    assert!(!tone.await.unwrap(), "the tone was not played to its end");
+    // What the phone says of the sounds it dropped is of nothing, and the answer goes on waiting for its own end.
+    assert!(!port.played(&behind, false) && !port.played(&stuck, false));
+    assert!(!answer.is_finished());
+    assert!(port.played(&again, true));
+    assert!(answer.await.unwrap(), "the answer was heard");
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    assert!(events.try_recv().is_err(), "nothing more goes down");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_short_sound_that_waits_its_turn_or_was_not_fetched_yet_is_not_stuck() {
+    let (out, mut events) = mpsc::unbounded_channel();
+    let port = PhonePort::new(out, true, None);
+    let id_of = |event: Value| event["play"]["id"].as_str().expect("a sound to play").to_string();
+    // Eight seconds of an answer stand before the tone.
+    let answer = tokio::spawn(port.play(vec![1; 128_000], 16_000));
+    let tone = tokio::spawn(port.tone(vec![2; 1600], 16_000));
+    let (first, second) = (id_of(events.recv().await.unwrap()), id_of(events.recv().await.unwrap()));
+    assert!(port.fetch(&first).is_some() && port.fetch(&second).is_some());
+    tokio::time::sleep(Duration::from_secs(8)).await;
+    assert!(events.try_recv().is_err(), "the answer still sounds");
+    assert!(port.played(&first, true) && answer.await.unwrap());
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert!(port.played(&second, true) && tone.await.unwrap(), "the tone came to its end");
+    // Over a slow network the phone may still be fetching it.
+    let tone = tokio::spawn(port.tone(vec![3; 1600], 16_000));
+    let slow = id_of(events.recv().await.unwrap());
+    tokio::time::sleep(Duration::from_secs(9)).await;
+    assert!(events.try_recv().is_err() && port.fetch(&slow).is_some());
+    assert!(port.played(&slow, true) && tone.await.unwrap());
 }

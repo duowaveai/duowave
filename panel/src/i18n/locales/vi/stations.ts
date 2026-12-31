@@ -24,6 +24,7 @@ const vi: PartialTranslation<typeof ru> = {
         sand: 'cát',
         copper: 'đồng',
         white: 'trắng',
+        grey: 'xám',
     },
     colorLabel: {
         azure: 'Xanh dương',
@@ -39,6 +40,7 @@ const vi: PartialTranslation<typeof ru> = {
         sand: 'Cát',
         copper: 'Đồng',
         white: 'Trắng',
+        grey: 'Xám',
     },
     modelTitle: {
         lite2: 'Station Lite 2',

@@ -27,6 +27,7 @@ const en: Translation<typeof ru> = {
     placeOwn: 'my server',
     placeCloud: 'cloud',
     thisComputer: 'this computer',
+    thisComputer__mac: 'this Mac',
     stateHere: 'works right here',
     stateUp: (time) => `online since ${time}`,
     stateUpNow: 'online',
@@ -116,13 +117,13 @@ const en: Translation<typeof ru> = {
     addListed: (name) => `This Turbo is already on the list: “${name}”.`,
     repairKeeps: (name) => `“${name}” keeps its name, its place in the list and “Don’t take from it…”: only the link is connected again.`,
     repairDoorAbout:
-        'A new key is made on the computer: Settings → People and access → Access keys, with the right “Use this computer’s models”. Without a key the old one stays; the name, the place in the list and “Don’t take from it…” do not change.',
+        'A new key is made on the computer: “Settings” → “People and access” → “More” → “Access keys”, with the right “Use this computer’s models”. Without a key the old one stays; the name, the place in the list and “Don’t take from it…” do not change.',
     repairDoorKey: 'A key from the computer starts with vgw_ — a connection key does not fit here.',
     repaired: (name) => `“${name}” is connected again.`,
     awayTitle: 'What may leave home',
     awayHome: 'Nothing',
-    awayHomeLine: 'Without a Turbo at home only the speaker answers, if the mode lets it.',
-    awayHomeLineComputer: 'Only this computer and the Turbos at home work.',
+    awayHomeLine: 'Only the models at your home work. If there are none, the speaker answers when the mode lets it.',
+    awayHomeLineComputer: 'Only the models at your home work.',
     awayMine: 'Only to my cloud',
     awayMineLine: 'Your own server and self-hosted DuoWave, but no one else’s services.',
     awayAny: 'To any cloud',
@@ -132,6 +133,7 @@ const en: Translation<typeof ru> = {
     whereTitle: 'Where now',
     whereHereStation: 'the speaker itself',
     whereHereComputer: 'This computer',
+    whereHereComputer__mac: 'This Mac',
     whereCloud: (name) => (name ? `${name} cloud` : 'cloud'),
     whereYandex: 'Speaker’s cloud',
     whereAliceVoice: 'Speaker’s voice',
@@ -143,10 +145,12 @@ const en: Translation<typeof ru> = {
     thisComputerOpen: 'Open the computer’s panel',
     openHome: 'Open',
     computerTitle: 'This computer',
+    computerTitle__mac: 'This Mac',
     computerSub: 'my powers and who I help',
     sideTitle: 'Who I help',
     sideAbout: 'Speakers and other computers take the heavy parts from it. A Turbo keeps no memory or characters: those stay with the hub.',
     seenAs: (name) => `Homes see this computer as “${name}”`,
+    seenAs__mac: (name) => `Homes see this Mac as “${name}”`,
     gives: 'I give',
     givesNothing: 'Nothing yet: no hearing, voice or model on this computer.',
     helps: 'Homes and speakers',
@@ -167,19 +171,22 @@ const en: Translation<typeof ru> = {
     clientRemove: 'Disconnect',
     clientRemoveTitle: (name) => `Disconnect “${name}”?`,
     clientRemoveText: 'This household’s home stops taking hearing, voice and the rest from the computer. To bring it back: a new connection key.',
+    clientRemoveText__mac: 'This household’s home stops taking hearing, voice and the rest from the Mac. To bring it back: a new connection key.',
     keyTitle: 'Connection key',
     connect: 'Connect a home',
     connectAbout: 'For a speaker or another computer: text and QR code.',
-    keyAdminOnly: 'Only an administrator sees the connection key.',
+    keyAdminOnly: 'Only the owner sees the connection key.',
     keySheetTitle: 'Connect a home',
-    keySheetAbout: 'In the home’s panel open Settings → Devices → Add a device → Second computer → Connect by address and key, and paste this text or photograph the QR code.',
+    keySheetAbout: 'In the home’s panel open Settings → Devices → Add → Second computer → Connect by address and key, and paste this text or photograph the QR code.',
     keyCare: 'Whoever has the address and the key can connect their home to this computer. Show it only to your own people.',
+    keyCare__mac: 'Whoever has the address and the key can connect their home to this Mac. Show it only to your own people.',
     keyQr: 'QR code to connect',
     keyText: 'Text to connect',
     keyAddress: 'Address',
     keyAddressPick: 'Address to connect',
     keyKey: 'Key',
     keyNoAddress: 'This computer does not know its address to connect — as happens in Docker. In the home’s panel, type this computer’s address with the link port (https://address:port) and this key — or set Outside address below.',
+    keyNoAddress__mac: 'This Mac does not know its address to connect — as happens in Docker. In the home’s panel, type this Mac’s address with the link port (https://address:port) and this key — or set Outside address below.',
     keyChanges: 'The key is single-use: once a home connects, a new one appears here for the next.',
     keyRotate: 'Change the key',
     keyRotateTitle: 'Change the connection key?',
@@ -194,6 +201,7 @@ const en: Translation<typeof ru> = {
     keyOutside: 'Outside address',
     keyOutsideAbout:
         'If this computer is reachable from the internet — your own domain through a proxy or a tunnel, or the link port forwarded. Behind a proxy or a tunnel, homes can connect only once this address is set: it then goes into the text and the QR code. For example: https://helper.example.com.',
+    keyOutsideAbout__mac: 'If this Mac is reachable from the internet — your own domain through a proxy or a tunnel, or the link port forwarded. Behind a proxy or a tunnel, homes can connect only once this address is set: it then goes into the text and the QR code. For example: https://helper.example.com.',
     keyOutsideSave: 'Save the address',
     notHelper: 'This device is not a Turbo: only a computer has a connection key.',
     brainHelperOffline: 'offline',
@@ -221,11 +229,11 @@ const en: Translation<typeof ru> = {
     abilitiesSwitchLabel: (name) => `What to take from “${name}”`,
     fallTitle: 'If the Turbo sleeps',
     fallSub: 'switches by itself and back by itself',
-    fallTitleBuiltin: 'If the Turbo can’t cope',
+    fallTitleBuiltin: 'If your own models do not answer',
     fallSubBuiltin: 'the model server closed, say',
-    fallTitleNone: 'While there is no Turbo',
-    fallSubNone: 'changes by itself once a Turbo appears',
-    fallThinksSub: 'The backup answers while the Turbo’s model is silent',
+    fallTitleNone: 'While no computer helps',
+    fallSubNone: 'changes by itself once one appears',
+    fallThinksSub: 'The backup answers while the main model is silent',
     fallThinksSubNone: 'The model is chosen on the page “Thinking”. If it does not answer, the backup does',
     fallCloudEar: 'cloud hearing on your key',
     fallCloudVoice: 'cloud voice on your key',
@@ -253,35 +261,50 @@ const en: Translation<typeof ru> = {
     hubCloudLine: 'The hub runs in DuoWave’s cloud.',
     hubNotLet: 'The regulator “What may leave home” does not let the hub be where it is now. Move the hub or choose a wider regulator.',
     hubPaused: 'The hub is moving. Changes wait until it is done.',
-    hubAdminOnly: 'Only the home’s admin can change this.',
+    hubAdminOnly: 'Only the home’s owner can change this.',
     makeHub: 'Make the hub',
     makeHubSub: 'the home moves to this computer',
+    makeHubSub__mac: 'the home moves to this Mac',
     makeHubHelpOff: 'First turn on “Help the hub” on this computer. Then the hub can move to it.',
+    makeHubHelpOff__mac: 'First turn on “Help the hub” on this Mac. Then the hub can move to it.',
     makeHubOtherHome:
         'The hub can’t move here: this computer only helps the home and keeps a home of its own. Update DuoWave on it, remove it from the home and connect it again with “Join the home”.',
+    makeHubOtherHome__mac: 'The hub can’t move here: this Mac only helps the home and keeps a home of its own. Update DuoWave on it, remove it from the home and connect it again with “Join the home”.',
     makeHubAsk: (name: string) => `Make “${name}” the hub?`,
     hubOnStation: (station: string) =>
-        `This home’s hub is on the speaker “${station}”. To move it, first bring the hub back to this computer: “Move the hub back to the computer” in the speaker’s window. Then “Make the hub” takes it further.`,
+        `This home’s hub is on the speaker “${station}”. To move it, first bring the hub back to this computer: open the speaker’s page, press “Choose another hub”, then “The hub can move between the speaker and the computer”. After that “Make the hub” takes it further.`,
+    hubOnStation__mac: (station: string) =>
+        `This home’s hub is on the speaker “${station}”. To move it, first bring the hub back to this Mac: open the speaker’s page, press “Choose another hub”, then “The hub can move between the speaker and the Mac”. After that “Make the hub” takes it further.`,
     makeHubAlice: (names: string[]) =>
         names.length === 1
             ? `The speaker “${names[0]}” sends its voice to this computer. After the move it answers as the usual Alice while this computer is on.`
             : `The speakers ${names.map((name) => `“${name}”`).join(', ')} send their voice to this computer. After the move they answer as the usual Alice while this computer is on.`,
+    makeHubAlice__mac: (names: string[]) =>
+        names.length === 1
+            ? `The speaker “${names[0]}” sends its voice to this Mac. After the move it answers as the usual Alice while this Mac is on.`
+            : `The speakers ${names.map((name) => `“${name}”`).join(', ')} send their voice to this Mac. After the move they answer as the usual Alice while this Mac is on.`,
     makeHubQuiet: (names: string[]) =>
         names.length === 1
             ? `The speaker “${names[0]}” is in “Your AI” mode and never talks to Yandex. After the move it goes silent.`
             : `The speakers ${names.map((name) => `“${name}”`).join(', ')} are in “Your AI” mode and never talk to Yandex. After the move they go silent.`,
     makeHubText:
         'The home’s settings, people, keys, skills, apps and their data, and the works with their files move. The folders with people’s files and what is plugged into this computer stay here. Then this computer becomes a Turbo of the new hub, and the home’s panel opens there.',
+    makeHubText__mac: 'The home’s settings, people, keys, skills, apps and their data, and the works with their files move. The folders with people’s files and what is plugged into this Mac stay here. Then this Mac becomes a Turbo of the new hub, and the home’s panel opens there.',
     makeHubMeanwhile: (stations: boolean): string =>
         stations
             ? 'While the home moves, no changes are taken. What people say to a speaker meanwhile and the results of works already running stay on this computer. They do not reach the new hub.'
             : 'While the home moves, no changes are taken. The results of works already running stay on this computer. They do not reach the new hub.',
+    makeHubMeanwhile__mac: (stations: boolean): string =>
+        stations
+            ? 'While the home moves, no changes are taken. What people say to a speaker meanwhile and the results of works already running stay on this Mac. They do not reach the new hub.'
+            : 'While the home moves, no changes are taken. The results of works already running stay on this Mac. They do not reach the new hub.',
     makeHubOk: 'Move the hub',
     moveAsking: 'Asking the Turbo…',
     movePacking: 'Packing the home…',
     moveSending: (sent: number, count: number) => `Moving the home: ${sent} of ${count}`,
     moveCommitting: 'The new hub takes the home…',
     moveCommitted: 'The new hub is putting the home in place. This computer restarts and becomes its Turbo.',
+    moveCommitted__mac: 'The new hub is putting the home in place. This Mac restarts and becomes its Turbo.',
     moveFailed: (why: string) => `The hub did not move: ${why}`,
     moveFailedPlain: 'The hub did not move.',
     moveAborted: 'The move was stopped. The hub stays here.',
@@ -291,6 +314,7 @@ const en: Translation<typeof ru> = {
     moveStayAsk: 'Stay the hub here?',
     moveStayText:
         'This computer becomes the hub again and restarts. If the new hub starts after all, the home’s devices will not take it. What was changed there does not come here.',
+    moveStayText__mac: 'This Mac becomes the hub again and restarts. If the new hub starts after all, the home’s devices will not take it. What was changed there does not come here.',
     moveStayOk: 'Stay',
     keptTitle: 'Old copies of the home',
     keptLine: (count: number, size: string) =>
@@ -298,6 +322,7 @@ const en: Translation<typeof ru> = {
     keptAsk: 'Remove the old copies of the home?',
     keptText:
         'These are copies of the database and folders a move of the hub left on this computer. The home works without them and does not change. Once removed, the copies cannot come back.',
+    keptText__mac: 'These are copies of the database and folders a move of the hub left on this Mac. The home works without them and does not change. Once removed, the copies cannot come back.',
     keptOk: 'Remove',
 };
 

@@ -95,6 +95,7 @@ const vi: PartialTranslation<typeof ru> = {
     sourceHome: 'ngôi nhà',
     sourceHistory: 'lịch sử',
     sourceThisComputer: 'máy tính này',
+    sourceThisComputer__mac: 'máy Mac này',
 
     // app.tsx
     reachWordsOnline: 'trực tuyến',
@@ -107,6 +108,7 @@ const vi: PartialTranslation<typeof ru> = {
     tabStation: (name: string) => `Loa “${name}”`,
     tabStationNoName: 'Loa',
     tabThisComputer: 'Máy tính này',
+    tabThisComputer__mac: 'Máy Mac này',
     workshop: 'Xưởng',
     statusNoAnswer: 'không phản hồi',
     statusNoStation: 'loa chưa kết nối',
@@ -183,7 +185,7 @@ const vi: PartialTranslation<typeof ru> = {
     whyPcAsleep: 'máy tính đang ngủ',
     notePcAsleep: 'Máy tính đang ngủ hoặc tắt — loa không có nơi gửi giọng nói. Loa im lặng cho đến khi máy tính thức dậy.',
     titleSilent: 'Loa đang im lặng',
-    noteOwnNeedsPc: '“AI của bạn” trên một loa riêng lẻ cần tai nghe và giọng nói đám mây (“Giọng nói” và “Tai nghe” trong cài đặt của loa) hoặc một Turbo. Cho đến lúc đó, loa hoạt động ở chế độ “Loa + AI của bạn”.',
+    noteOwnNeedsPc: '“AI của bạn” trên một loa riêng lẻ cần tai nghe và giọng nói đám mây (trang “Trò chuyện” và “Deevi” trong cài đặt) hoặc một Turbo. Cho đến lúc đó, loa hoạt động ở chế độ “Loa + AI của bạn”.',
     notePcOfflineSwitched: 'Turbo đang ngoại tuyến và không có tai nghe, giọng nói đám mây — loa tự chuyển từ “AI của bạn” sang “Loa + AI của bạn”. Loa sẽ chuyển lại khi Turbo thức dậy.',
     hopVoiceToYandex: 'Giọng nói gửi đến đám mây của loa, loa trả lời',
     titleAliceAnswers: 'Loa đang trả lời',

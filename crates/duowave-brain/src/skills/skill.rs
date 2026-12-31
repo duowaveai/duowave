@@ -42,6 +42,13 @@ pub struct ExecutionContext {
     /// The answer will be heard, not read (a phrase typed in the chat, a panel without a voice): an app with private
     /// words has nobody to say them to otherwise.
     pub aloud: bool,
+    /// What is not ours goes on to Yandex: the capability's route has it («свой + Яндекс») and it is up on the device
+    /// that heard (`Router::goes_on`). A skill that found nothing of ours hands the request on (`Outcome::handed_on`)
+    /// instead of saying so, or of playing something else in its place.
+    pub yandex_next: bool,
+    /// Where the words it serves were said: what they put on and does not begin to sound is told there. None — nobody's
+    /// words.
+    pub asked: Option<crate::core::origin::Origin>,
 }
 
 impl ExecutionContext {
@@ -58,9 +65,14 @@ impl ExecutionContext {
             speaker: None,
             language: crate::locale::of_phrase(None, None, ""),
             aloud: true,
+            yandex_next: false,
+            asked: None,
         }
     }
 }
+
+/// What the talk's history keeps of a request Yandex took: the model reads that it was served, and by whom.
+pub const YANDEX_TOOK_IT: &str = "(Yandex took this request.)";
 
 /// Follow-ups without the wake word go back to the executor until it lets go (a game).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,8 +107,9 @@ pub struct Outcome {
     /// The answer's speech has ended on the station: called with when. An answer not spoken to its end (superseded,
     /// cancelled, deferred) never calls it.
     pub on_spoken: Option<SpokenHook>,
-    /// Not ours after all — «Своя музыка» with nothing in it: the request goes on to Yandex when it is up; without it
-    /// the speech here is said (docs/plans/speaker-alone.md, stage 2).
+    /// Not ours after all: the request goes on to Yandex, which its route names and which is up
+    /// (`ExecutionContext::yandex_next`); the speech here is said only where Yandex went away meanwhile
+    /// (docs/plans/speaker-alone.md, stage 2).
     pub to_yandex: bool,
     /// A card of the kit's parts for the chat, under the request's answer (docs/architecture/cards.md, «The sources
     /// and their doors»): the weather, a station's timer, the alarms. Whoever carries out the outcome hands it on to
@@ -114,6 +127,12 @@ impl Outcome {
 
     pub fn commands(commands: Vec<Command>) -> Outcome {
         Outcome { commands, ..Outcome::default() }
+    }
+
+    /// Nothing of ours for the request: `words` say so, or the request goes on to Yandex where its route has it next.
+    pub fn handed_on(context: &ExecutionContext, words: impl Into<String>) -> Outcome {
+        let kept = context.yandex_next.then(|| YANDEX_TOOK_IT.to_string());
+        Outcome { to_yandex: context.yandex_next, kept, ..Outcome::speech(words) }
     }
 
     /// Speech with the ear's commands.

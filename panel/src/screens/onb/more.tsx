@@ -16,7 +16,9 @@ import { tr, useLanguage } from '../../i18n';
 import { KindArt } from '../../kit/areas/set-home';
 import { KCheck, KExternal, KPhone, KSpeaker } from '../../kit/icons';
 import { Button, Chip, State } from '../../kit/parts';
+import { usePanel } from '../../shell/context';
 import { PasswordSheet, useWindowOnly } from '../../ui/first-password';
+import { askAtOnce } from '../../ui/permissions';
 import { Sheet } from '../../ui/sheet';
 import { AddSpeakerWindow, FoundRows } from '../add-speaker';
 import { PhoneLine, WIKI_ROOT } from '../connect';
@@ -136,7 +138,7 @@ function SpeakerWindow({ mac, onClose }: { mac: boolean; onClose: () => void }) 
     // undefined: closed; null: the search; an address: that speaker's way at once.
     const [adding, setAdding] = useState<string | null | undefined>(undefined);
     useEffect(() => {
-        if (windowOnly === false) void api.askPermission('localNetwork').catch(() => undefined);
+        if (windowOnly === false) void askAtOnce('localNetwork');
     }, [windowOnly]);
     if (windowOnly === null) return null;
     if (windowOnly)
@@ -216,6 +218,7 @@ export function MoreCards({ branch, machine }: { branch: Branch; machine: Machin
         [],
     );
     const { view } = useHomeDevices();
+    const { stations } = usePanel();
     const computer = machine?.kind === 'computer' ? machine : null;
     const devices = view?.devices ?? [];
     const open = (which: Win) => () => {
@@ -225,18 +228,16 @@ export function MoreCards({ branch, machine }: { branch: Branch; machine: Machin
     const close = () => setWin(null);
     const phoneDone = devices.some((device) => device.kind === 'phone');
     const turboDone = devices.some(ownTurbo);
-    const speakerDone = devices.some((device) => device.kind === 'station' && !device.roles.includes('centre'));
+    const joined = devices.find((device) => device.kind === 'station' && !device.roles.includes('centre'));
+    const speakerDone = !!joined;
     // The speaker, shown by the language as today (H5): a card in Russian, a quiet line in the others.
     const speakerCard = lang === 'ru';
     const cards = [
-        // A hub on a speaker takes no phones yet (docs/plans/self-host-later.md, «A station hub with phones»).
-        branch !== 'speaker' && (
-            <MoreCard key="phone" art={<KindArt kind="phone" />} title={c.phone} line={c.phoneSub} done={phoneDone}>
-                <OpenAction label={c.phoneOpen} done={phoneDone} doneText={c.connected} onOpen={open('phone')} />
-            </MoreCard>
-        ),
+        <MoreCard key="phone" art={<KindArt kind="phone" lit={phoneDone} />} title={c.phone} line={c.phoneSub} done={phoneDone}>
+            <OpenAction label={c.phoneOpen} done={phoneDone} doneText={c.connected} onOpen={open('phone')} />
+        </MoreCard>,
         speakerCard && branch !== 'speaker' && (
-            <MoreCard key="speaker" art={<KindArt kind="station" />} title={c.speaker} line={c.speakerSub} done={speakerDone}>
+            <MoreCard key="speaker" art={<KindArt kind="station" lit={speakerDone} speaker={stations?.find((entry) => entry.device === joined?.device)} />} title={c.speaker} line={c.speakerSub} done={speakerDone}>
                 <OpenAction label={c.speakerOpen} done={speakerDone} doneText={c.connected} onOpen={open('speaker')} />
             </MoreCard>
         ),

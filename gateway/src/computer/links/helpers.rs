@@ -38,4 +38,8 @@ impl crate::helpers::builtin::LateParts for Late {
     fn folders(&self) -> bool {
         self.0.upgrade().is_some_and(|app| crate::bus::BusFolders::files(&*app.bus).is_some())
     }
+
+    fn voice_called(&self) -> Option<crate::models::models_service::VoiceCalled> {
+        self.0.upgrade().and_then(|app| app.pc.models.voice_called())
+    }
 }

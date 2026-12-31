@@ -12,7 +12,6 @@ use tokio_util::sync::CancellationToken;
 
 use crate::app::App;
 use crate::channel::{share, Deps, HomeHearing, HomeVoice, VoiceChannel};
-use crate::core::identity::principal::user_principal;
 use crate::core::origin::{Why, COMPUTER};
 use crate::core::requests::{RequestHandle, RequestKind, RequestStart};
 use crate::door::{
@@ -20,6 +19,7 @@ use crate::door::{
     Told, Unasked, Urgency, WaitWhy, What,
 };
 use crate::health_status::HealthSources;
+use crate::links::phone_talk::names;
 use crate::placement::peer::PeerClient;
 use crate::platform::http::Provides;
 use crate::talk::thinking::{People, TalkThinking};
@@ -81,7 +81,7 @@ pub fn attach(app: &Arc<App>) {
         port,
         thinking,
         hear: Arc::new(HomeHearing(app.speech.clone())),
-        speak: Arc::new(HomeVoice(app.voice.clone())),
+        speak: Arc::new(HomeVoice::of_computer(app.voice.clone())),
         settings: app.settings.clone(),
         events: app.events.clone(),
         others: others(app),
@@ -93,15 +93,18 @@ pub fn attach(app: &Arc<App>) {
         },
         says_work: says_work(app),
         place: crate::channel::computer_place(),
+        player: Arc::new(crate::skills::media::here::Installed),
+        home_minute: Arc::new(crate::outbox::home_minute),
         own: None,
         // A press, a word, a session's button: the person's talk on their phone ends (docs/plans/phone-ear.md,
         // decision 1).
         took: {
-            let talks = app.pc.phone_talks.clone();
+            let talks = app.phone_talks.clone();
             Arc::new(move |person| talks.took_on_computer(person.as_deref()))
         },
         turn_model: turn_model(app),
         voice_model: voice_model(),
+        live: Some(crate::links::live_talk::of(app, COMPUTER)),
     });
     if app.pc.voice.set(channel.clone()).is_err() {
         return;
@@ -148,7 +151,7 @@ pub fn attach(app: &Arc<App>) {
 
 /// Smart Turn in shadow for the computer's and the phones' ears (docs/plans/continuous-talk-b9.md, «Along the way»):
 /// loaded once, when its model file is there (`TURN_MODEL_PATH`); None — the ears go on without it.
-pub(super) fn turn_model(app: &App) -> Option<crate::channel::TurnModel> {
+pub fn turn_model(app: &App) -> Option<crate::channel::TurnModel> {
     #[cfg(feature = "silero")]
     {
         static MODEL: std::sync::OnceLock<Option<crate::channel::TurnModel>> = std::sync::OnceLock::new();
@@ -182,7 +185,7 @@ pub(super) fn turn_model(app: &App) -> Option<crate::channel::TurnModel> {
 
 /// The model that tells voices apart, for the computer's and the phones' ears (docs/plans/voices-apart.md): carried
 /// inside the program, made ready once, at the first phrase it is asked about.
-pub(super) fn voice_model() -> Option<crate::channel::VoiceModel> {
+pub fn voice_model() -> Option<crate::channel::VoiceModel> {
     use duowave_voice::speech::voices::model::Voices;
     static MODEL: std::sync::OnceLock<Option<Voices>> = std::sync::OnceLock::new();
     Some(Arc::new(|speech: &[f32], secs: f32| {
@@ -199,7 +202,7 @@ pub(super) fn voice_model() -> Option<crate::channel::VoiceModel> {
 
 /// Whether a work's notice is said: the screen's own «Отвечать голосом» for its works (docs/plans/continuous-talk.md,
 /// А5); the computer's and a phone's channel read it the same way.
-pub(super) fn says_work(app: &Arc<App>) -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
+pub fn says_work(app: &Arc<App>) -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
     let app = Arc::downgrade(app);
     Arc::new(move |work: &str| {
         let Some(app) = app.upgrade() else { return true };
@@ -211,32 +214,7 @@ pub(super) fn says_work(app: &Arc<App>) -> Arc<dyn Fn(&str) -> bool + Send + Syn
 /// Who speaks into the computer's microphone: the person signed in on its panel, by their id; nobody — the
 /// household's voice (decision 3).
 fn people(app: &Arc<App>) -> People {
-    people_of(app)
-}
-
-/// What the assistant is called: the character that answers, by its name in each language the home holds when it is the
-/// built-in one, and the words it is called by. A stop said over the answer may have it beside («ДиВи, хватит»).
-pub(super) fn names(app: &Arc<App>) -> Arc<dyn Fn() -> Vec<String> + Send + Sync> {
-    let weak: Weak<App> = Arc::downgrade(app);
-    Arc::new(move || {
-        let Some(app) = weak.upgrade() else { return Vec::new() };
-        let answering = app.memory.answering();
-        let mut names = vec![answering.title];
-        if answering.id == crate::dialog::system_prompt::ALICE {
-            names.extend(crate::talk::pack::held().iter().map(|pack| pack.name.to_string()));
-        }
-        for package in app.plugins.installed_all() {
-            for activator in &package.manifest.contributes.activators {
-                names.push(activator.title.clone());
-                names.extend(activator.heard.iter().cloned());
-            }
-        }
-        if let Some(brought) = app.plugins.character_word() {
-            names.push(brought.word.title);
-            names.extend(brought.word.heard);
-        }
-        names
-    })
+    crate::links::thinking::people(&app.access)
 }
 
 /// The words of the home's stations, once one is on the line: «Алиса», the words of the activator apps (К9) and the
@@ -579,7 +557,7 @@ impl HomeThinking {
     /// The phrase goes to the hub's talk; its stream comes back as the door's events.
     fn through(&self, app: &App, hub: String, peer: PeerClient, phrase: Phrase) -> Events {
         let person = phrase.who.person.clone();
-        let principal = (people_of(app))(person.as_deref());
+        let principal = crate::links::thinking::people(&app.access)(person.as_deref());
         let failed_line = crate::talk::pack::of(app.talk.lang(crate::core::origin::COMPUTER)).failed.to_string();
         let mut body = json!({ "text": phrase.text, "voice": true });
         match why_of(&phrase) {
@@ -590,7 +568,7 @@ impl HomeThinking {
             None => body["via"] = json!("button"),
         }
         if let Some(heard) = &phrase.heard {
-            body["heard"] = json!({ "by": heard.by, "ms": heard.ms });
+            body["heard"] = json!({ "by": heard.by, "ms": heard.ms, "what": heard.model });
         }
         let cancel = CancellationToken::new();
         lock(&self.turns).insert(phrase.turn.clone(), cancel.clone());
@@ -673,20 +651,32 @@ impl HomeThinking {
     }
 }
 
+/// What a live model answered by itself, for the hub's memory of the talk (`POST /api/v1/talk/aside`). A hub from before
+/// does not know it, and goes on without.
+fn aside_to_hub(peer: &PeerClient, who: &crate::core::identity::Principal, phrase: &Phrase, said: &str) {
+    let mut body = json!({ "text": phrase.text, "said": said, "via": "button" });
+    if let Some(heard) = &phrase.heard {
+        body["heard"] = json!({ "by": heard.by, "ms": heard.ms, "what": heard.model });
+    }
+    let request = crate::platform::http::peer::as_person(
+        who,
+        hub_client().post(format!("{}/api/v1/talk/aside", peer.base())).json(&body).bearer_auth(peer.key()),
+    );
+    tokio::spawn(async move {
+        match request.send().await {
+            Ok(response) if response.status().is_success() => {}
+            Ok(response) => {
+                tracing::info!(target: "talk", "the hub kept no words of a live talk: {}", response.status())
+            }
+            Err(error) => tracing::warn!(target: "talk", "a live talk's words did not reach the hub: {error}"),
+        }
+    });
+}
+
 /// The HTTP client of the pass to the hub.
 fn hub_client() -> reqwest::Client {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     CLIENT.get_or_init(|| crate::utils::http::client_builder().build().expect("the HTTP client builds")).clone()
-}
-
-pub(super) fn people_of(app: &App) -> People {
-    let (users, household) = (app.access.users.clone(), app.access.household.clone());
-    Arc::new(move |id| {
-        id.and_then(|id| users.get(id).ok())
-            .filter(|person| person.status == crate::access::users_repository::UserStatus::Active)
-            .map(|person| user_principal(&person.id, &person.name, person.role, Some(&person.restrictions)))
-            .unwrap_or_else(|| household.speaker(None))
-    })
 }
 
 impl door::Thinking for HomeThinking {
@@ -713,6 +703,15 @@ impl door::Thinking for HomeThinking {
                     // Dropping the hub's stream stops its answer there, as the panel's does.
                     cancel.cancel();
                     return;
+                }
+            }
+            // The talk's memory is where its phrases go.
+            Told::Aside { phrase, said } => {
+                if let Some(app) = self.app.upgrade() {
+                    if let Some((_, peer)) = hub(&app) {
+                        let who = people(&app)(phrase.who.person.as_deref());
+                        return aside_to_hub(&peer, &who, phrase, said);
+                    }
                 }
             }
             Told::Delivered { notice: Some(notice), outcome, .. } => {
@@ -799,6 +798,37 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move { axum::serve(listener, router).await });
         (PeerClient::new("127.0.0.1", port, "pair-key"), asked)
+    }
+
+    /// What a live model answered by itself on a Турбо goes to the hub, where the talk's memory is.
+    #[tokio::test]
+    async fn a_live_talks_own_words_go_to_the_hub() {
+        use axum::routing::post;
+        let (kept, mut keeps) = tokio::sync::mpsc::unbounded_channel();
+        let router = axum::Router::new().route(
+            "/api/v1/talk/aside",
+            post(move |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<Value>| {
+                let key =
+                    headers.get("authorization").and_then(|key| key.to_str().ok()).unwrap_or_default().to_string();
+                let _ = kept.send((key, body));
+                async { axum::Json(json!({ "message": {}, "code": 200 })) }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        let phrase: Phrase = serde_json::from_value(json!({
+            "turn": "t-1", "text": "Как дела?", "opened": "button",
+            "heard": { "by": "cloud", "ms": 900, "model": "gpt-live-1.2" },
+            "where": { "device": COMPUTER, "kind": "computer" },
+        }))
+        .unwrap();
+        let who = crate::core::identity::principal::system();
+        aside_to_hub(&PeerClient::new("127.0.0.1", port, "pair-key"), &who, &phrase, "Хорошо.");
+        let kept = tokio::time::timeout(std::time::Duration::from_secs(5), keeps.recv()).await.expect("in time");
+        let heard = json!({ "by": "cloud", "ms": 900, "what": "gpt-live-1.2" });
+        let body = json!({ "text": "Как дела?", "said": "Хорошо.", "via": "button", "heard": heard });
+        assert_eq!(kept.unwrap(), ("Bearer pair-key".to_string(), body));
     }
 
     async fn next(notices: &mut Notices) -> Unasked {

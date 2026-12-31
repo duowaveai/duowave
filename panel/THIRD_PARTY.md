@@ -17,8 +17,8 @@
 
 ### LobeHub Icons
 
-- Что взято: знаки OpenAI, Groq, Tavily, Exa, Junie, Codex и OpenCode (`icons/<name>.svg`) и цвета брендов Tavily,
-  Exa, Junie и Codex (`icons/<name>-color.svg`).
+- Что взято: знаки OpenAI, Groq, ElevenLabs, Tavily, Exa, Microsoft, Junie, Codex и OpenCode (`icons/<name>.svg`) и
+  цвета брендов Tavily, Exa, Microsoft, Junie и Codex (`icons/<name>-color.svg`).
 - Версия: 1.102.0, npm-пакет `@lobehub/icons-static-svg@1.102.0`.
 - Лицензия: MIT — <https://github.com/lobehub/lobe-icons>.
 

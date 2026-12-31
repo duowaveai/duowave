@@ -95,6 +95,7 @@ const uk: PartialTranslation<typeof ru> = {
     sourceHome: 'дім',
     sourceHistory: 'історія',
     sourceThisComputer: 'цей комп’ютер',
+    sourceThisComputer__mac: 'цей Mac',
 
     // app.tsx
     reachWordsOnline: 'на зв’язку',
@@ -107,6 +108,7 @@ const uk: PartialTranslation<typeof ru> = {
     tabStation: (name: string) => `Колонка «${name}»`,
     tabStationNoName: 'Колонка',
     tabThisComputer: 'Цей комп’ютер',
+    tabThisComputer__mac: 'Цей Mac',
     workshop: 'Майстерня',
     statusNoAnswer: 'не відповідає',
     statusNoStation: 'колонка не під’єднана',
@@ -183,7 +185,7 @@ const uk: PartialTranslation<typeof ru> = {
     whyPcAsleep: 'комп’ютер спить',
     notePcAsleep: 'Комп’ютер спить або вимкнений — колонці немає куди надіслати голос. Колонка мовчить, доки комп’ютер не прокинеться.',
     titleSilent: 'Колонка мовчить',
-    noteOwnNeedsPc: '«Ваш ШІ» на самій колонці — лише з хмарним слухом і голосом («Голос» і «Слух» в налаштуваннях колонки) або з Turbo. Доки їх немає, колонка працює в режимі «Аліса + ваш ШІ».',
+    noteOwnNeedsPc: '«Ваш ШІ» на самій колонці — лише з хмарним слухом і голосом (сторінки «Розмова» і «ДіВі» в налаштуваннях) або з Turbo. Доки їх немає, колонка працює в режимі «Аліса + ваш ШІ».',
     notePcOfflineSwitched: 'Turbo не на зв’язку, а хмарного слуху й голосу немає — колонка сама перейшла із «Ваш ШІ» в «Аліса + ваш ШІ». Вернеться, коли Turbo прокинеться.',
     hopVoiceToYandex: 'Голос іде Яндексу, відповідає Аліса',
     titleAliceAnswers: 'Зараз відповідає Аліса',

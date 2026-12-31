@@ -53,7 +53,7 @@ const uk: PartialTranslation<typeof ru> = {
     ruleOffPublish: 'У цьому проєкті агент надсилатиме код без питання.',
     ruleOff: 'Вимкнути',
     ruleKeep: 'Залишити',
-    ruleAdminOnly: 'Вимкнути питання може лише адміністратор.',
+    ruleAdminOnly: 'Вимкнути питання може лише власник.',
     results: 'Результати',
     soFar: 'Що вже зроблено',
     week: 'Цього тижня',

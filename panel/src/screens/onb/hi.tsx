@@ -9,9 +9,11 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
 import { type MachineView, type PartNow, type VariantsView, api } from '../../api';
+import { thisIsMac } from '../../device-word';
 import { tr } from '../../i18n';
 import { KApps, KCheck, KMemory, KTasks, KWarn, KWave } from '../../kit/icons';
 import { Button, Input } from '../../kit/parts';
+import { type Machine, MachineArt, SpeakerArt, useOwnSpeaker } from '../../machines';
 import { DuoWaveMark } from '../../ui/duowave';
 import { useBrainConnect } from '../brain-connect';
 import { hearingWhy } from './hearing-voice';
@@ -52,84 +54,13 @@ export function LiveFace({ pose = 'open' }: { pose?: 'open' | 'happy' }) {
     );
 }
 
-type Art = 'laptop' | 'imac' | 'pc' | 'server' | 'station';
-
-/** The picture of the machine: a Mac laptop, a Mac on a desk, a Windows computer, a Linux server, a speaker. */
-function artOf(branch: Branch, machine: MachineView | null): Art {
-    if (branch === 'speaker' || machine?.kind === 'station') return 'station';
-    if (!machine) return branch === 'server' ? 'server' : 'laptop';
+/** The picture of a computer: a laptop, a Mac as it looks, a Windows computer, a Linux server. */
+function artOf(branch: Branch, machine: MachineView | null): Machine {
+    if (machine?.kind !== 'computer') return branch === 'server' ? 'server' : 'laptop';
     if (machine.laptop) return 'laptop';
-    if (machine.os === 'mac') return 'imac';
+    if (machine.os === 'mac') return machine.form ?? 'imac';
     if (machine.os === 'windows') return 'pc';
     return 'server';
-}
-
-/** DiVi on the machine's screen: the accent's one detail of the picture. */
-function ScreenFace({ x, y }: { x: number; y: number }) {
-    return (
-        <>
-            <rect x={x} y={y} width="12" height="12" rx="4" fill="var(--k-accent)" />
-            <circle cx={x + 4} cy={y + 5} r="1.1" fill="var(--k-on-accent)" />
-            <circle cx={x + 8} cy={y + 5} r="1.1" fill="var(--k-on-accent)" />
-        </>
-    );
-}
-
-/** The flat style of «Добавить устройство» (kit/areas/set-home.tsx KindArt): body in the chip colour, quiet lines. */
-function MachineArt({ art }: { art: Art }) {
-    const body = { fill: 'var(--k-chip)', stroke: 'var(--k-sub)', 'stroke-opacity': 0.55, 'stroke-width': 1.5 };
-    return (
-        <svg class="oh1-art" viewBox="0 0 120 72" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
-            {art === 'laptop' && (
-                <>
-                    <ellipse cx="60" cy="66" rx="46" ry="3" fill="var(--k-line-soft)" />
-                    <rect x="24" y="8" width="72" height="46" rx="4" {...body} />
-                    <rect x="29" y="13" width="62" height="36" rx="2" fill="var(--k-surface)" />
-                    <path d="M16 56h88l-6 7H22z" {...body} />
-                    <ScreenFace x={54} y={25} />
-                </>
-            )}
-            {art === 'imac' && (
-                <>
-                    <ellipse cx="60" cy="66" rx="28" ry="3" fill="var(--k-line-soft)" />
-                    <path d="M53 50l-3 13h20l-3-13" {...body} />
-                    <rect x="20" y="4" width="80" height="48" rx="4" {...body} />
-                    <rect x="25" y="9" width="70" height="34" rx="2" fill="var(--k-surface)" />
-                    <ScreenFace x={54} y={20} />
-                </>
-            )}
-            {art === 'pc' && (
-                <>
-                    <ellipse cx="60" cy="66" rx="46" ry="3" fill="var(--k-line-soft)" />
-                    <rect x="14" y="8" width="64" height="42" rx="4" {...body} />
-                    <rect x="19" y="13" width="54" height="32" rx="2" fill="var(--k-surface)" />
-                    <path d="M46 50v8M36 60h20" stroke="var(--k-sub)" stroke-width="1.5" />
-                    <rect x="84" y="10" width="24" height="54" rx="4" {...body} />
-                    <path d="M90 18h12M90 23h12" stroke="var(--k-sub)" stroke-width="1.5" />
-                    <circle cx="96" cy="54" r="2.2" fill="var(--k-sub)" />
-                    <ScreenFace x={40} y={23} />
-                </>
-            )}
-            {art === 'server' && (
-                <>
-                    <ellipse cx="60" cy="66" rx="30" ry="3" fill="var(--k-line-soft)" />
-                    <rect x="32" y="6" width="56" height="18" rx="3" {...body} />
-                    <rect x="32" y="26" width="56" height="18" rx="3" {...body} />
-                    <rect x="32" y="46" width="56" height="18" rx="3" {...body} />
-                    <path d="M40 15h3M40 35h3M40 55h3" stroke="var(--k-accent-text)" stroke-width="3" />
-                    <path d="M62 12v6M67 12v6M72 12v6M77 12v6M62 32v6M67 32v6M72 32v6M77 32v6M62 52v6M67 52v6M72 52v6M77 52v6" stroke="var(--k-sub)" stroke-width="1.5" />
-                </>
-            )}
-            {art === 'station' && (
-                <>
-                    <ellipse cx="60" cy="64" rx="17" ry="3" fill="var(--k-line-soft)" />
-                    <rect x="44" y="6" width="32" height="58" rx="16" {...body} />
-                    <ellipse cx="60" cy="14" rx="10" ry="3.2" stroke="var(--k-accent-text)" stroke-width="2" />
-                    <path d="M54 46h12M54 51h12M54 56h12" stroke="var(--k-sub)" stroke-width="1.5" />
-                </>
-            )}
-        </svg>
-    );
 }
 
 /** Hearing, thinking and voice now (`GET /api/v1/speech/variants`), read again while something gets ready or waits. */
@@ -185,10 +116,12 @@ function PartLine({ what, part }: { what: string; part: PartNow }) {
 /** The machine the hub runs on: its picture, name, chip and RAM, and hearing and voice getting ready. */
 function MachineCard({ branch, machine }: { branch: Branch; machine: MachineView | null }) {
     const t = tr.onbSteps.hi;
-    const speaker = branch === 'speaker';
+    const speaker = branch === 'speaker' || machine?.kind === 'station';
+    // The hub's own speaker in its own look: the one it names, or the only one there is yet.
+    const own = useOwnSpeaker();
     const view = useParts(!speaker);
     const computer = machine?.kind === 'computer' ? machine : null;
-    const name = speaker ? t.speaker : branch === 'server' ? t.server : computer?.os === 'windows' || computer?.os === 'linux' ? t.thisComputer : t.thisMac;
+    const name = speaker ? t.speaker : branch === 'server' ? t.server : t.thisComputer;
     const facts = computer ? [computer.chip ?? computer.arch, computer.ramGb !== null ? tr.onbHub.machine.ram(computer.ramGb) : null].filter(Boolean).join(' · ') : null;
     const light = !!view?.hearing.title && hearingWhy(view.hearing.title) === 'whisperSmall';
     const parts = view
@@ -196,7 +129,7 @@ function MachineCard({ branch, machine }: { branch: Branch; machine: MachineView
         : [];
     return (
         <div class="os-machine">
-            <MachineArt art={artOf(branch, machine)} />
+            {speaker ? <SpeakerArt class="oh1-art" look={own?.look} model={own?.deviceModel} lit /> : <MachineArt machine={artOf(branch, machine)} class="oh1-art" />}
             <span class="os-machine-text">
                 <b>{name}</b>
                 {(speaker ? t.speakerSub : facts) && <span>{speaker ? t.speakerSub : facts}</span>}
@@ -259,7 +192,7 @@ function JoinCard({ join, onAgain, onBack, onAddress }: { join: Join; onAgain: (
             <h2>{t.title}</h2>
             <p>{t.about}</p>
             {/* The hub is looked for in the home network: what keeps it out shows here, with its way back. */}
-            <NetworkAccess pictures={false} />
+            <NetworkAccess onAllowed={onAgain} />
             {join.searching ? (
                 <div class="oh1-part-line" role="status">
                     <span class="oh1-part-mark" aria-hidden="true">
@@ -381,7 +314,7 @@ export function HiStep({ branch, machine, join, onJoin, onAddress }: { branch: B
                         brain={brain}
                         own={own}
                         server={branch === 'server'}
-                        mac={machine?.kind === 'computer' ? machine.os === 'mac' : true}
+                        mac={thisIsMac()}
                         win={win}
                         onAct={acted}
                         onWindow={setWin}

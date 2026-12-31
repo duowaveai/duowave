@@ -128,6 +128,20 @@ pub fn read_tool_in(modes: &[&super::modes::Mode]) -> LlmTool {
     tool
 }
 
+/// The answers to the account's question at a budget's end (talk/account.rs): a choice only while it waits, so a home
+/// without the subscription never hears of them.
+fn with_account(mut tool: LlmTool) -> LlmTool {
+    let answer = &mut tool.parameters["properties"]["answer"];
+    if let Some(answers) = answer["enum"].as_array_mut() {
+        answers.extend([json!("own"), json!("buy")]);
+    }
+    let told = answer["description"].as_str().unwrap_or_default().trim_end_matches('.').to_string();
+    answer["description"] = json!(format!(
+        "{told}; to «DuoWave's budget is used up: buy tokens, go on with your own key, or wait?» — buy, own, wait or stop."
+    ));
+    tool
+}
+
 /// What the reader is told before it reads.
 const INSTRUCTIONS: &str = "Read the person's last phrase first. Do not answer it in words: call `read` once.
 - add — words that change what a work makes: they add to its thing or want it changed, its look too, and the \
@@ -247,7 +261,7 @@ impl Reader {
         let mut context = context;
         context.seat = Some(crate::router::Seat::Sense);
         context.model = None;
-        let tool = read_tool_in(aside.modes);
+        let tool = layer.read_tool_at(&origin.device, aside.modes);
         let choice = match dialog.decide(key, text, context, cancel, vec![tool], Some(instructions)).await {
             Ok(choice) => choice,
             Err(error) => {
@@ -296,7 +310,7 @@ impl Reader {
         let mut context = context;
         context.seat = Some(crate::router::Seat::Sense);
         context.model = None;
-        let tool = read_tool_in(&modes);
+        let tool = layer.read_tool_at(&device, &modes);
         let choice = match dialog.decide(key, text, context, cancel, vec![tool], Some(instructions)).await {
             Ok(choice) => choice,
             Err(error) => {
@@ -316,8 +330,10 @@ impl Reader {
             let (Some(work), Some(label)) = (&near, &near_label) else { return Verdict::Noise };
             // By its voice (docs/plans/voices-apart.md): another's words are what the reader says they are; the person's
             // own are asked about, aloud; where nobody can tell the question is only shown. With no question put over
-            // one already waiting here.
-            let free = layer.asked.open(&device).is_none_or(|question| question.kind == super::asked::Kind::Meant);
+            // one already waiting here, or one of a work that is about to be asked here (31.12: «Это к …?» was shown
+            // while the agent's question about the folder was said).
+            let free = layer.asked.open(&device).is_none_or(|question| question.kind == super::asked::Kind::Meant)
+                && !layer.question_comes(&device);
             match origin.voice {
                 Some(Voice::Other) => return Verdict::Noise,
                 Some(voice) if free => {
@@ -638,6 +654,16 @@ impl TalkLayer {
         text
     }
 
+    /// The reader's tool for a phrase of this device: the acts of the modes on, and the answers to the account's
+    /// question while it waits here.
+    fn read_tool_at(&self, device: &str, modes: &[&super::modes::Mode]) -> LlmTool {
+        let tool = read_tool_in(modes);
+        match self.asked.open(device) {
+            Some(question) if question.kind == Kind::Account => with_account(tool),
+            _ => tool,
+        }
+    }
+
     /// The thing a reading names, as the one pick rule lets it stand (М1 of docs/plans/continuous-talk-b9-fixes.md, fix
     /// 15 of the recheck of 21.12: «Stop.» with two works being made held the one the reader chose, with no «какую?»).
     /// What a phrase names is the model's; which work a phrase that names none means is the pick's (`sense::pick`: the
@@ -750,8 +776,12 @@ impl TalkLayer {
                     "third" => Answer::Choice(2),
                     "last" => Answer::Choice(usize::MAX),
                     "redo" => Answer::Redo { text },
-                    "wait" if matches!(question.kind, Kind::Wait | Kind::Signin) => Answer::Wait,
-                    "stop" if matches!(question.kind, Kind::Wait | Kind::Budget | Kind::Signin) => Answer::Stop,
+                    "wait" if matches!(question.kind, Kind::Wait | Kind::Signin | Kind::Account) => Answer::Wait,
+                    "stop" if matches!(question.kind, Kind::Wait | Kind::Budget | Kind::Signin | Kind::Account) => {
+                        Answer::Stop
+                    }
+                    "own" if question.kind == Kind::Account => Answer::OwnKey,
+                    "buy" | "raise" if question.kind == Kind::Account => Answer::Buy,
                     "raise" if question.kind == super::asked::Kind::Budget => Answer::Raise,
                     _ => return None,
                 };
@@ -858,6 +888,26 @@ mod tests {
         assert_eq!(layer.of_day(COMPUTER, Some("отели".into()), &yesterday), Some("отели".into()), "none: as named");
         assert!(read_tool().parameters["properties"]["day"].is_object());
         assert!(layer.reading_instructions(COMPUTER).contains(&format!("Today is {today}.")));
+    }
+
+    /// The answers at the end of DuoWave's budget are the reader's to choose only while the account's question waits on
+    /// that device: a home without the subscription is told nothing of them.
+    #[test]
+    fn the_accounts_answers_are_a_choice_only_while_its_question_waits() {
+        use crate::talk::acts::tests::{going, layer};
+        let (layer, _keeper) = layer();
+        let work = going(&layer, "Отели в Порту");
+        let answers = |device: &str| layer.read_tool_at(device, &[]).parameters["properties"]["answer"].clone();
+        let plain = read_tool().parameters["properties"]["answer"].clone();
+        assert!(!plain.to_string().contains("DuoWave") && !plain["enum"].to_string().contains("\"own\""));
+        assert_eq!(answers(COMPUTER), plain);
+        layer.asked.ask(COMPUTER, &work.id, Kind::Budget, false);
+        assert_eq!(answers(COMPUTER), plain, "a work's own budget is another question");
+        layer.asked.ask(COMPUTER, &work.id, Kind::Account, false);
+        let asked = answers(COMPUTER);
+        assert!(["\"own\"", "\"buy\"", "\"raise\""].iter().all(|answer| asked["enum"].to_string().contains(answer)));
+        assert!(asked["description"].as_str().unwrap().ends_with("— buy, own, wait or stop."));
+        assert_eq!(answers("kitchen"), plain, "asked at the computer, not here");
     }
 
     /// Finding 46 of docs/plans/continuous-talk-b9-fixes.md: «Покажи план поездки в Лиссабон» offered two plans for

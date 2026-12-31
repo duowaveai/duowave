@@ -24,6 +24,7 @@ const uk: PartialTranslation<typeof ru> = {
         sand: 'пісочна',
         copper: 'мідна',
         white: 'біла',
+        grey: 'сіра',
     },
     colorLabel: {
         azure: 'Синій',
@@ -39,6 +40,7 @@ const uk: PartialTranslation<typeof ru> = {
         sand: 'Пісочний',
         copper: 'Мідний',
         white: 'Білий',
+        grey: 'Сірий',
     },
     modelTitle: {
         lite2: 'Station Lite 2',

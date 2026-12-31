@@ -39,9 +39,9 @@ const es: PartialTranslation<typeof ru> = {
     emptyComputer: 'Nada por ahora. Toca «Hablar» y pregunta, y la solicitud aparecerá aquí mientras DuoWave responde.',
     loading: 'Cargando…',
     more: 'Más',
+    noRightStation: 'Lo que se le dijo al altavoz lo ve cualquiera a quien el dueño le dio permiso del diario.',
+    noRightComputer: 'Lo que se le dijo a DuoWave lo ve cualquiera a quien el dueño le dio permiso del diario.',
 
-    noRightStation: 'Lo que se le dijo al altavoz lo ve cualquiera a quien el administrador le dio permiso del diario.',
-    noRightComputer: 'Lo que se le dijo a DuoWave lo ve cualquiera a quien el administrador le dio permiso del diario.',
     unsupported: 'Aún no compatible',
     unsupportedEmpty: 'Vacío: todo lo que se pidió lo atendió alguien.',
     opened: (activator: 'word' | 'button' | 'answer' | 'text', name?: string) =>

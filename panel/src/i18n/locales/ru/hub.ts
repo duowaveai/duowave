@@ -11,6 +11,7 @@ export default {
     unpin: 'Открепить',
     waitsShort: 'ждёт',
     footHere: 'этот компьютер',
+    footHere__mac: 'этот Мак',
     footSpeaker: 'колонка',
     footHome: (where: string) => `Дом · ${where}`,
     footNear: (n: number) => (n === 1 ? 'На связи, 1 устройство' : n >= 2 && n <= 4 ? `На связи, ${n} устройства` : `На связи, ${n} устройств`),
@@ -63,15 +64,16 @@ export default {
     cardTurnOffTitle: (title: string) => `Отключить «${title}»?`,
     cardTurnOffText: 'Агенты и приложения перестанут брать его инструменты. Включить можно здесь же.',
     // «Дом» (этап 4).
-    thisMac: 'Этот Mac',
     hubName: 'Хаб',
     hubHere: 'Работает на этом компьютере',
     hubOnSpeaker: 'Работает на колонке',
     hubOn: (name: string) => `Работает на «${name}»`,
-    hubTitleHere: 'Хаб на этом компьютере',
-    hubTitleSpeaker: 'Хаб на колонке',
-    hubTitleOn: (name: string) => `Хаб на «${name}»`,
-    hubOnline: 'На связи',
+    hubLine: (name: string, state: string) => `Хаб: ${name}, ${state}`,
+    whoDoesAll: 'Кто что делает для всех устройств',
+    whoDoes: 'Кто что делает',
+    thinks: 'Думает',
+    cloud: 'Облако',
+    agentOn: 'Агент включён',
     allInTasks: 'Все в «Задачах»',
     needsAnswer: 'Нужен ответ',
     workCopy: (what: string) => `Скопировать: ${what}`,
@@ -79,6 +81,8 @@ export default {
     agents: 'Агенты',
     agentsAdd: 'Подключить своего агента',
     agentsAddSub: 'Hermes, OpenClaw или другой, который у вас уже есть',
+    /** The row of the page «Агент» among the agents: the built-in one stands below it by its own name. */
+    agentsSettings: 'Настройки агента',
     agentsPage: 'Как агент работает, его скиллы и модели',
     devices: 'Устройства',
     // Настройки (этап 5).
@@ -92,7 +96,8 @@ export default {
     /** Слова, по которым «Найти настройку» находит страницу, кроме её названия и строки под ним. */
     settingWords: {
         features: 'возможности диктовка встречи экран',
-        app: 'приложение вид тема тёмная светлая цвет фон стол первые шаги язык языки перевод речь обновления версии',
+        look: 'приложение оформление вид тема тёмная светлая цвет фон стол первые шаги язык языки перевод речь',
+        updates: 'обновить обновления проверить версии новая версия',
         persona: 'персонаж характер манера голос озвучка говорит время часы часовой пояс тихие часы ночь утро расписание напоминания слежки',
         thinking: 'модель мышление ии ум ключ openrouter chatgpt расход деньги ollama lm studio облако роли быстрая умная запасная глубина',
         memory: 'память помнит воспоминания забыть',
@@ -111,4 +116,5 @@ export default {
         developer: 'разработчик скрытые отладка',
     } as Partial<Record<string, string>>,
     weakComputer: 'Этот компьютер слабоват для моделей на нём самом: ответы будут медленными. Лучше облачная модель.',
+    weakComputer__mac: 'Этот Мак слабоват для моделей на нём самом: ответы будут медленными. Лучше облачная модель.',
 };

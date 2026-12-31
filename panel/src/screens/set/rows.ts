@@ -2,7 +2,7 @@
 // «Дополнительно» too, and opens the page at the row. A row is found on its page by the words it shows, so the title
 // here is the same key of the dictionary as on the page, and a row needs no id of its own.
 
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 
 import { can } from '../../api';
 import { tr } from '../../i18n';
@@ -39,7 +39,7 @@ export const rowsShown = (panel: PanelState): SetRow[] =>
 export const rowById = (id: string | undefined): SetRow | undefined => (id ? ROWS.find((row) => row.id === id) : undefined);
 
 /** Where a found row flashes: its own row, else the part it heads. */
-const HEADS = '.k-row-t, .k-row-danger, .k-section-title, .k-h2, .k-h3, .k-win-section-title, .theme-bg-label';
+const HEADS = '.k-row-t, .k-row-danger, .k-section-title, .k-section-big, .k-h2, .k-h3, .k-win-section-title, .theme-bg-label';
 const WAIT_MS = 6000;
 
 const RING_MS = 2700;
@@ -81,6 +81,9 @@ function ring(first: HTMLElement, found: () => HTMLElement | null) {
  */
 export function useAskedRow(): SetRow | undefined {
     const panel = usePanel();
+    // The page may write its device's id into the address meanwhile: the row leaves the address that is there at the end.
+    const now = useRef(panel);
+    now.current = panel;
     const row = panel.link.section === 'settings' ? rowById(panel.link.query[ROW]) : undefined;
     const at = row ? `${row.page}/${row.item ?? ''}/${row.id}` : '';
     useEffect(() => {
@@ -103,8 +106,9 @@ export function useAskedRow(): SetRow | undefined {
             if (node) {
                 ring(node, found);
             }
-            const { [ROW]: _row, ...query } = panel.link.query;
-            panel.openItem('settings', row.page, panel.link.item ?? null, query, true);
+            const { link, openItem } = now.current;
+            const { [ROW]: _row, ...query } = link.query;
+            openItem('settings', row.page, link.item ?? null, query, true);
         };
         const look = () => {
             const node = found();
@@ -123,8 +127,8 @@ export function useAskedRow(): SetRow | undefined {
     return row;
 }
 
-/** Where a found row stands, in words: «Разговор, Дополнительно»; «Возможности, Диктовка». */
-export function rowPlace(row: SetRow, title: (id: SetPageDef['id']) => string): string {
+/** Where a found row stands, in words: «Разговор, Дополнительно»; «Возможности, Диктовка». `title` of a page, and of its item. */
+export function rowPlace(row: SetRow, title: (id: SetPageDef['id'], item?: string) => string): string {
     const page = pageOf(row);
-    return [page?.parent && title(page.parent), title(row.page), row.deep && tr.kit.fold].filter(Boolean).join(', ');
+    return [page?.parent && title(page.parent), title(row.page, row.item), row.deep && tr.kit.fold].filter(Boolean).join(', ');
 }

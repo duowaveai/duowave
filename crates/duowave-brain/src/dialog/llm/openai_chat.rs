@@ -14,8 +14,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::describe_http_error as describe;
 use super::llm_client::{
-    bearer_of, describe_models, interrupted, AssistantTurn, LlmClient, LlmEvent, LlmMessage, LlmRequest, LlmSettings,
-    LlmStream, LlmUsage, TokensField, ToolCall, ToolCallCut, ToolChoice,
+    bearer_of, describe_models, interrupted, AssistantTurn, CallMark, LlmClient, LlmEvent, LlmMessage, LlmRequest,
+    LlmSettings, LlmStream, LlmUsage, TokensField, ToolCall, ToolCallCut, ToolChoice,
 };
 use super::sse::Lines;
 use super::tool_markup::{Found, ToolMarkup};
@@ -78,11 +78,12 @@ impl LlmClient for OpenAiChatLlm {
         let url = format!("{}/chat/completions", self.base_url);
         generate(move |y| async move {
             let limits = settings.limits.clone();
-            let result = match super::llm_client::claim(limits.as_ref()) {
+            let usage = CallMark::usage_of(&request);
+            let result = match super::llm_client::claim_for(limits.as_ref(), usage) {
                 Ok(_) => run(&settings, &url, &request, &cancel, &y).await,
                 Err(paused) => Err(paused),
             };
-            super::llm_client::settle(limits.as_ref(), &result);
+            super::llm_client::settle_for(limits.as_ref(), usage, &result);
             if let Err(error) = result {
                 y.send(Err(error)).await;
             }
@@ -220,6 +221,40 @@ pub(super) async fn request_headers(settings: &LlmSettings) -> anyhow::Result<He
         headers.insert(name, value);
     }
     Ok(headers)
+}
+
+/// Contract 2 is spoken with this provider: it is DuoWave's, and the home has the subscription turned on (limits.rs,
+/// `ProviderCell::board`).
+fn subscribed(settings: &LlmSettings) -> bool {
+    settings.limits.as_ref().is_some_and(|cell| cell.board().is_some())
+}
+
+/// What DuoWave's gateway is told of a call (docs/plans/cloud-subscription-contract.md, section 2): the contract the
+/// gateway speaks, and what the call is for. Only DuoWave is told, and only by a home with the subscription turned on:
+/// another service gets none of it.
+fn mark_headers(settings: &LlmSettings, request: &LlmRequest, headers: &mut HeaderMap) {
+    if !subscribed(settings) {
+        return;
+    }
+    let mut put = |name: &'static str, value: &str| {
+        if let Ok(value) = HeaderValue::from_str(value) {
+            headers.insert(HeaderName::from_static(name), value);
+        }
+    };
+    put("x-duowave-contract", &crate::core::account::CONTRACT.to_string());
+    let Some(mark) = &request.mark else {
+        put("x-duowave-use", CallMark::usage_of(request).as_str());
+        return;
+    };
+    put("x-duowave-use", mark.usage.as_str());
+    put("x-duowave-seat", mark.seat);
+    // An opaque id only: anything else (a title, a person's words) is left out.
+    let plain = |work: &&String| {
+        (1..=64).contains(&work.len()) && work.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    };
+    if let Some(work) = mark.work.as_ref().filter(plain) {
+        put("x-duowave-work", work);
+    }
 }
 
 /// The request's output limit (or the client's), never above what the service gives this model (DuoWave's
@@ -381,15 +416,17 @@ async fn run(
         }
     }
 
-    let headers = request_headers(settings).await?;
+    let mut headers = request_headers(settings).await?;
     if let Some(refused) = super::llm_client::egress_refusal(url) {
         return Err(refused);
     }
+    let usage_of_call = CallMark::usage_of(request);
     // DuoWave's list of models says how long an answer each gives: asked beside this request, now and then
     // (`ProviderCell::take_caps_turn`), for the next ones.
     if let Some(cell) = settings.limits.as_ref().filter(|cell| cell.take_caps_turn(chrono::Utc::now())) {
         tokio::spawn(read_output_caps(settings.clone(), headers.clone(), cell.clone()));
     }
+    mark_headers(settings, request, &mut headers);
     let mut body = Value::Object(body);
     let response = loop {
         let send = client().post(url).headers(headers.clone()).body(body.to_string()).send();
@@ -427,7 +464,8 @@ async fn run(
         }
         // A limit, or DuoWave's word on the access: words the owner can act on, kept for «Мозг» and the card.
         if let Some(cell) = &settings.limits {
-            if let Some(refused) = super::llm_client::refusal(cell, status, &refused_headers, &text) {
+            if let Some(refused) = super::llm_client::refusal_for(cell, usage_of_call, status, &refused_headers, &text)
+            {
                 return Err(refused);
             }
         }
@@ -481,7 +519,9 @@ async fn run(
                 let count = |path: &str| found.pointer(path).and_then(Value::as_u64);
                 if let (Some(input), Some(output)) = (count("/prompt_tokens"), count("/completion_tokens")) {
                     let cache_read = count("/prompt_tokens_details/cached_tokens").filter(|cached| *cached > 0);
-                    usage = Some(LlmUsage { input, output, cache_read, cache_write: None });
+                    // DuoWave's own word on what the turn cost (contract 2): the deal is priced by it.
+                    let charged = count("/charged_tokens").filter(|_| subscribed(settings));
+                    usage = Some(LlmUsage { input, output, cache_read, cache_write: None, charged });
                 }
             }
             let delta = chunk.get("choices").and_then(|choices| choices.get(0)).and_then(|choice| choice.get("delta"));
@@ -1183,6 +1223,45 @@ pub mod tests {
         assert_eq!(sent["max_tokens"], json!(16_000));
     }
 
+    /// What DuoWave is told of a call beside it, and its own count of what the call cost (contract 2): only in a home
+    /// with the subscription turned on. Without it the request goes as it always did, and no answer names a cost.
+    #[tokio::test]
+    async fn duowave_is_told_what_a_call_is_for_only_with_the_subscription_turned_on() {
+        use crate::core::account::{testing::turned_on, AccountBoard, Use};
+        use crate::dialog::llm::{CallMark, ErrorWords, ProviderCell};
+        let (server, url) = stub().await;
+        let spent = json!({"prompt_tokens": 100, "completion_tokens": 20, "charged_tokens": 412});
+        *server.chunks.lock().unwrap() = vec![delta(json!({"content": "Да."})), json!({"choices": [], "usage": spent})];
+        for (board, told, cost) in [
+            (AccountBoard::new(), vec![], None),
+            (turned_on(), vec![("contract", "2"), ("seat", "agent"), ("use", "agent"), ("work", "task-17")], Some(412)),
+        ] {
+            let cell = ProviderCell::new("DuoWave", ErrorWords::DuoWave);
+            cell.set_board(Some(board));
+            let llm = OpenAiChatLlm::new(LlmSettings { limits: Some(cell), ..settings(&url) });
+            let mark = CallMark { usage: Use::Agent, seat: "agent", work: Some("task-17".into()) };
+            let request = LlmRequest { messages: question(), mark: Some(mark), ..LlmRequest::default() };
+            let answered = events(&llm, request).await;
+            let usage = answered.iter().find_map(|event| match event {
+                LlmEvent::Turn(turn) => turn.usage.clone(),
+                _ => None,
+            });
+            assert_eq!(usage.expect("the turn says what it spent").charged, cost);
+            let headers = server.requests.lock().unwrap().last().cloned().unwrap().1;
+            let mut names: Vec<(String, String)> = headers
+                .iter()
+                .filter_map(|(name, value)| {
+                    let name = name.as_str().strip_prefix("x-duowave-")?;
+                    Some((name.to_string(), value.to_str().unwrap().to_string()))
+                })
+                .collect();
+            names.sort();
+            let told: Vec<(String, String)> =
+                told.into_iter().map(|(name, value)| (name.to_string(), value.to_string())).collect();
+            assert_eq!(names, told);
+        }
+    }
+
     /// The plan's ceilings come from DuoWave's list of models, asked beside a request with its key: the first request
     /// goes as asked, the next ones no higher than the list says, and the list is not asked again within the hour.
     /// Another service's list is never asked.
@@ -1332,12 +1411,7 @@ pub mod tests {
                 Some(LimitReason::Ended),
                 "Доступ к DuoWave закончился. Загляните в кабинет DuoWave.",
             ),
-            (
-                "quota",
-                None,
-                Some(LimitReason::Week),
-                "Лимит DuoWave на эту неделю закончился. Загляните в кабинет DuoWave.",
-            ),
+            ("quota", None, Some(LimitReason::Week), "Лимит DuoWave закончился. Загляните в кабинет DuoWave."),
             ("busy", None, None, "Слишком много запросов к DuoWave. Попробуйте через 2 мин."),
             (
                 "model",

@@ -39,9 +39,9 @@ const de: PartialTranslation<typeof ru> = {
     emptyComputer: 'Noch nichts. Tippen Sie auf „Sagen“ und fragen Sie, und die Anfrage erscheint hier, während DuoWave antwortet.',
     loading: 'Wird geladen…',
     more: 'Mehr',
+    noRightStation: 'Was zum Lautsprecher gesagt wurde, sieht jeder, dem der Besitzer Journalrechte gegeben hat.',
+    noRightComputer: 'Was zu DuoWave gesagt wurde, sieht jeder, dem der Besitzer Journalrechte gegeben hat.',
 
-    noRightStation: 'Was zum Lautsprecher gesagt wurde, sieht jeder, dem der Administrator Journalrechte gegeben hat.',
-    noRightComputer: 'Was zu DuoWave gesagt wurde, sieht jeder, dem der Administrator Journalrechte gegeben hat.',
     unsupported: 'Noch nicht unterstützt',
     unsupportedEmpty: 'Leer: Alles, worum gebeten wurde, hat jemand anderes erledigt.',
     opened: (activator: 'word' | 'button' | 'answer' | 'text', name?: string) =>

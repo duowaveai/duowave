@@ -54,6 +54,7 @@ export default {
         'На телефоне говорите прямо с колонкой: микрофон в пульте работает на компьютере с DuoWave (браузер даёт его только там или по HTTPS).',
     listening: 'Слушаю',
     heardHere: 'слышит этот компьютер',
+    heardHere__mac: 'слышит этот Мак',
     heardCloud: 'слышало облако',
     micFailed: 'Микрофон не открылся',
     listeningAnswer: 'Слушаю ответ',
@@ -110,6 +111,7 @@ export default {
     pillBarge: 'Слушаю вас. Ответ на паузе.',
     pillThinksOut: 'думает через интернет',
     pillThinksHome: 'думает на этом компьютере',
+    pillThinksHome__mac: 'думает на этом Маке',
     pillParked: (key: string) => `Нажмите ${key} и договорите. Крестик забудет эту мысль.`,
     pillWaits: 'ждёт ответа',
     pillSpeaker: 'колонка',
@@ -143,6 +145,8 @@ export default {
     pillScreenSteps: 'Шаги',
     // «Разговор» (docs/plans/continuous-talk-b.md, Б2): the talk session's name over the island.
     pillTalkNote: 'разговор',
+    /** A call where a live model hears and speaks: whose it is. */
+    pillTalkLive: (service: string) => `живой разговор, ${service}`,
     // Where a phrase of the session went while a work acted (docs/plans/continuous-talk.md, А4).
     pillWentAdded: (you: string) => (you ? `В работу: ${you}` : 'Добавлено в работу'),
     pillWentQueued: (you: string) => (you ? `В очередь: ${you}` : 'Поставлено в очередь'),
@@ -157,7 +161,15 @@ export default {
     pillSilentText: 'От микрофона не пришло ни звука. Проверьте, тот ли микрофон выбран.',
     pillThinkingTitle: 'ИИ не ответил',
     pillThinkingText: 'Ответа нет уже минуту. Попробуйте ещё раз или выберите другой ИИ.',
+    pillLiveTitle: 'Живой разговор прервался',
+    /** The same in the call that goes on without it. */
+    pillLiveOver: 'Живой разговор прервался, дальше отвечаю обычным голосом.',
+    /** Its line never opened. */
+    pillNoLiveTitle: 'Живой разговор не начался',
+    pillNoLiveOver: 'Живой разговор не начался, отвечаю обычным голосом.',
+    pillLiveText: 'Сервис не отвечает. Проверьте ключ и деньги на счёте у сервиса.',
     pillVoiceText: 'У компьютера нет своего голоса, поэтому ответ только текстом.',
+    pillVoiceText__mac: 'У Мака нет своего голоса, поэтому ответ только текстом.',
     // Таймеры компьютера (этап 6 docs/plans/agent-first-decisions.md): звенящий на острове, отсчёт на линии.
     pillTimerFor: (clock: string) => `Таймер на ${clock}`,
     pillTimeUp: 'Время вышло',

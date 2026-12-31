@@ -5,7 +5,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
 
 const fr: PartialTranslation<typeof ru> = {
-    rightsAdminOnly: 'les liens d’une application sont autorisés par l’administrateur',
+    rightsAdminOnly: 'les liens d’une application sont autorisés par le propriétaire',
     cannotAsk: 'le tableau de bord ne peut pas demander',
     badSender: 'de : personne ou app/<id>',
     cannotShare: 'le tableau de bord ne peut pas afficher « Partager »',
@@ -18,7 +18,7 @@ const fr: PartialTranslation<typeof ru> = {
     draftNoShare: 'un brouillon n’envoie rien',
     draftNoFolder: 'un brouillon n’a pas de dossier propre',
     draftSettings: 'les paramètres d’un brouillon se changent dans l’atelier',
-    settingsAdminOnly: 'les paramètres d’une application sont changés par l’administrateur',
+    settingsAdminOnly: 'les paramètres d’une application sont changés par le propriétaire',
     title: 'Partager',
     textOnly: 'texte',
     fileNotReady: (why: string) => `Le fichier n’est pas prêt : ${why}`,

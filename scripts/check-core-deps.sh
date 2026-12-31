@@ -1,15 +1,20 @@
 #!/bin/sh
-# The hearing core and the apps' cores stand without DuoWave: the dictation and call-notes programs take them from
-# the public repository by tag (docs/plans/hearing-core-and-apps.md). Their dependency trees, every feature and every
+# The hearing core, the speech core and the apps' cores stand without DuoWave: other programs, the dictation and
+# call-notes ones among them, take them from the public repository by tag (docs/plans/hearing-core-and-apps.md,
+# docs/plans/voice-engine.md). Their dependency trees, every feature and every
 # platform, hold no DuoWave floor (duowave-base, duowave-voice…) and not the gateway (duowave): only the cores
 # themselves. Dev-dependencies are left out, as the programs never build them.
 #
-#   scripts/check-core-deps.sh          from anywhere in the repository; exit 1 when a core takes a floor
+# And the wall of the voice engine (docs/plans/voice-engine.md): the voice channel, duowave-ears, stands without
+# Thinking, its tests too.
+#
+#   scripts/check-core-deps.sh          from anywhere in the repository; exit 1 when a core takes a floor, or the
+#                                       channel takes Thinking
 #   scripts/check-core-deps.sh <tree>   the same in another copy of it: the public tree (release/check-cores.sh)
 set -eu
 cd "${1:-$(git rev-parse --show-toplevel)}"
 
-CORES="duowave-hearing duowave-capture duowave-dictation duowave-meetings"
+CORES="duowave-hearing duowave-speech duowave-capture duowave-dictation duowave-meetings"
 failed=0
 for core in $CORES; do
     [ -f "crates/$core/Cargo.toml" ] || continue
@@ -33,4 +38,15 @@ for core in $CORES; do
         echo "$core: no DuoWave floor inside"
     fi
 done
+
+# Every crate above the wall stands on duowave-brain, so its name alone tells.
+if [ -f crates/duowave-ears/Cargo.toml ]; then
+    tree=$(cargo tree -p duowave-ears --all-features --target all --prefix none --format '{p}')
+    if echo "$tree" | grep -q '^duowave-brain '; then
+        echo "duowave-ears takes duowave-brain: the channel is given what it needs at its start (channel::Deps)" >&2
+        failed=1
+    else
+        echo "duowave-ears: no Thinking inside"
+    fi
+fi
 exit $failed

@@ -56,7 +56,7 @@ const words: PartialTranslation<typeof ru> = {
     appMissing: 'Không có trong danh mục của Ngôi nhà này',
     appWaits: 'Chưa cài',
     appThere: 'Đã có sẵn',
-    appAdmin: 'Quản trị viên mới cài được ứng dụng',
+    appAdmin: 'Chỉ chủ nhà mới cài được ứng dụng',
     update: 'Cập nhật',
 
     stepSet: (name: string) => `Đang thêm bộ ${name}`,
@@ -110,6 +110,7 @@ const words: PartialTranslation<typeof ru> = {
     importZipNote: 'Tệp nén của plugin có .claude-plugin/plugin.json bên trong.',
     importZipPick: 'Chọn tệp nén',
     importFolder: 'Thư mục trên máy tính này',
+    importFolder__mac: 'Thư mục trên máy Mac này',
     importFolderPlaceholder: '/đường/dẫn/đến/plugin',
     importFolderNote: 'Đường dẫn đầy đủ đến thư mục của plugin.',
     importReading: 'Đang đọc plugin…',

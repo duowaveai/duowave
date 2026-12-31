@@ -31,10 +31,10 @@ export default {
     speechLabel: 'Язык речи дома',
     speechAbout:
         'На нём DuoWave отвечает, когда язык фразы не ясен. На нём же говорят приложения, расписания и уведомления. Фразу на другом языке из списка DuoWave поймёт и ответит на её языке.',
-    speechOnlyAdmin: (name: string) => `Язык речи дома: ${name}. Меняет администратор.`,
+    speechOnlyAdmin: (name: string) => `Язык речи дома: ${name}. Меняет владелец.`,
     speechUnset: 'Не выбран',
 
-    roleAdmin: 'Администратор',
+    roleAdmin: 'Владелец',
     roleMember: 'Домашний',
     roleGuest: 'Гость',
     people: 'Люди',
@@ -165,12 +165,14 @@ export default {
     // «Сети дома» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Сети дома',
     homeNetworksAbout:
-        'Устройства из этих сетей хаб считает домашними: им открыт пульт и вход в дом. Частная сеть даёт телефону и Mac адрес, по которому хаб видно и вне дома. Подойдёт любая: Tailscale, NetBird, ZeroTier, WireGuard или VPN на роутере.',
+        'Устройства из этих сетей хаб считает домашними: им открыт пульт и вход в дом. Частная сеть даёт телефону и компьютеру адрес, по которому хаб видно и вне дома. Подойдёт любая: Tailscale, NetBird, ZeroTier, WireGuard или VPN на роутере.',
     homeNetworksBase: 'Из настроек сервера',
     homeNetworksPrivate: 'домашние сети и этот компьютер',
+    homeNetworksPrivate__mac: 'домашние сети и этот Мак',
     homeNetworksRemove: 'Убрать',
     homeNetworksAdd: 'Добавить',
     homeNetworksOffer: (name: string) => `${name} на этом компьютере`,
+    homeNetworksOffer__mac: (name: string) => `${name} на этом Маке`,
     homeNetworksOfferWarn: 'Все устройства добавленной сети смогут открыть пульт. Добавляйте только свою частную сеть.',
     homeNetworksTyped: 'Другая сеть',
     homeNetworksTypedNote: 'Например 100.64.0.0/10 или 10.8.0.0/24.',

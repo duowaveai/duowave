@@ -34,7 +34,9 @@ use crate::bus::provider::{BusError, Handle};
 /// The home's devices as the floors below see them: the bus's word (bus/providers/devices.rs).
 pub use crate::bus::providers::devices::{home_id, split_id, Choice, PlaceOf, PlaceState, Whereabouts, HERE};
 use crate::bus::providers::devices::{Device, Devices, House, Instance, Nature};
+use crate::bus::providers::files::{has_address, MUSIC_ASKED, MUSIC_FOLDER};
 use crate::bus::Level;
+use crate::gateway::media::TURBO_MUSIC;
 use crate::helpers::contract::Ability;
 use crate::helpers::{HelperKind, Helpers};
 use crate::settings::definitions::TurboShares;
@@ -146,6 +148,23 @@ pub trait TurboSource: Send + Sync {
     fn media_base(&self, _turbo: &str) -> Option<String> {
         None
     }
+}
+
+/// How long the home's music waits for a Турбо: a person's phrase waits with it, and an app has 2 s for one in all.
+const MUSIC_WAIT: Duration = Duration::from_millis(1200);
+
+/// A Турбо's tracks as the home names them: their place there under this gateway's /media (`TURBO_MUSIC`).
+fn music_at(place: &str, mut answer: Value) -> Vec<Value> {
+    let Some(Value::Array(items)) = answer.get_mut("items").map(Value::take) else { return Vec::new() };
+    let named = |mut item: Value| {
+        let content = item.get("content")?.as_str().filter(|content| has_address(content))?;
+        let path = content.strip_prefix("music/")?;
+        let there = Value::String(format!("{TURBO_MUSIC}{place}/{path}"));
+        item["id"] = there.clone();
+        item["content"] = there;
+        Some(item)
+    };
+    items.into_iter().filter_map(named).collect()
 }
 
 /// A key of a Турбо's engine as the home names it: the media's word (src/gateway/media), where the fetch is sent on.
@@ -464,6 +483,48 @@ impl HouseDevices {
     pub async fn files_at(&self, place: &str, to: &str, handle: &str, input: Value) -> Result<Value, BusError> {
         let source = self.source.get().cloned().ok_or_else(|| BusError::Failed(crate::tr!(devices::home_has_no)))?;
         source.files(place, to, handle, input).await
+    }
+
+    /// The Турбо whose music is the home's too, now: those giving their folders at a home address. Over the link a
+    /// player that reads as it plays would hold up everything else on it (`helpers::link`, `STALL`).
+    fn music_places(&self) -> Vec<(String, String)> {
+        let Some(source) = self.source.get() else { return Vec::new() };
+        self.folder_places().into_iter().filter(|(place, _)| source.media_base(place).is_some()).collect()
+    }
+
+    /// The first of them by name, for the window «Музыка».
+    pub fn music_at_turbo(&self) -> Option<String> {
+        self.music_places().into_iter().next().map(|(_, name)| name)
+    }
+
+    /// The home's music at its Турбо («Своя музыка», 29.12.2026: a hub on a speaker has no room for one's own files, the
+    /// folder on the computer is where people put them): the best for a query of each one's folder «Музыка», as items of
+    /// `system/content`. One that is late, or older than this letter, gives nothing.
+    pub async fn music(&self, query: Option<&str>, limit: usize) -> Vec<Value> {
+        let Some(source) = self.source.get().cloned() else { return Vec::new() };
+        let answers = self.music_places().into_iter().map(|(place, _)| {
+            let letter = source.files(&place, MUSIC_FOLDER, MUSIC_ASKED, json!({ "query": query, "limit": limit }));
+            async move {
+                match tokio::time::timeout(MUSIC_WAIT, letter).await {
+                    Ok(Ok(answer)) => music_at(&place, answer),
+                    Ok(Err(error)) => {
+                        tracing::debug!(target: "home", "the music of Турбо {place}: {error}");
+                        Vec::new()
+                    }
+                    Err(_) => {
+                        tracing::warn!(target: "home", "the music of Турбо {place}: no answer in time");
+                        Vec::new()
+                    }
+                }
+            }
+        });
+        futures::future::join_all(answers).await.into_iter().flatten().collect()
+    }
+
+    /// Where a file of a Турбо's folder «Музыка» is fetched now: a key of its engine, at its home address.
+    pub async fn music_url(&self, place: &str, path: &str) -> Option<String> {
+        let answer = self.files_at(place, &format!("{MUSIC_FOLDER}/{path}"), "play", json!({})).await.ok()?;
+        self.media_url(place, answer.get("file")?.as_str()?)
     }
 
     /// Where a Турбо's file is fetched by its engine's key: its home address — the centre sends the fetch there.
@@ -1233,6 +1294,10 @@ pub mod tools;
 impl crate::gateway::media::TurboMedia for HouseDevices {
     fn media_url(&self, place: &str, key: &str) -> Option<String> {
         HouseDevices::media_url(self, place, key)
+    }
+
+    fn music_url<'a>(&'a self, place: &'a str, path: &'a str) -> BoxFuture<'a, Option<String>> {
+        Box::pin(HouseDevices::music_url(self, place, path))
     }
 }
 

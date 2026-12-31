@@ -43,6 +43,24 @@ fn the_first_road_that_gives_is_in_use_and_the_first_ones_problem_says_why() {
     assert_eq!(row(Ability::Messages, Vec::new()).by, By::None);
 }
 
+/// The way of a phrase on the scheme of the home (docs/plans/home-scheme.md): a Турбо by its id among the devices, the
+/// hub as `hub`, a cloud as a cloud.
+#[test]
+fn a_step_is_done_by_the_device_or_the_cloud_its_row_names() {
+    use crate::core::requests::{Doer, Place};
+    let by = |by: By, helper: Option<&str>| {
+        let road = Road { by, helper: helper.map(str::to_string), name: None, reach: None, problem: None };
+        doer_of(row(Ability::Hearing, vec![road]))
+    };
+    let own = |device: &str| Some(Doer { by: Place::Own, device: Some(device.into()) });
+    assert_eq!(by(By::Helper, Some("mac")), own("turbo:mac"));
+    assert_eq!(by(By::Helper, Some(crate::helpers::SELF)), own("hub"), "the hub's own computer is the hub");
+    assert_eq!(by(By::Here, None), own("hub"));
+    assert_eq!(by(By::Cloud, None), Some(Doer { by: Place::Cloud, device: None }));
+    assert_eq!(by(By::Yandex, None), None, "the sessions name Yandex themselves");
+    assert_eq!(doer_of(row(Ability::Hearing, Vec::new())), None);
+}
+
 /// «Где сейчас» and the registry say a helper has no bot by one rule (`RemoteHelper::no_bot`): its contacts answer
 /// so, or its contract of version 1 declares the messages not ready, read or not; its contacts only unread (just
 /// added) are «не готов» on both.

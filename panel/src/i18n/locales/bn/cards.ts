@@ -69,7 +69,7 @@ const bn: PartialTranslation<typeof ru> = {
         minimal: 'মিনিমাল',
         light: 'লাইট',
         dark: 'ডার্ক',
-        themeNote: 'এই সুইচগুলো পুরো প্যানেলের থিম বদলায়, যেমন “চেহারা” করে।',
+        themeNote: 'এই সুইচগুলো পুরো প্যানেলের থিম বদলায়, যেমন “চেহারা ও ভাষা” করে।',
         tableTitle: 'জায়গার টেবিল',
         part: 'অংশ',
         places: {

@@ -33,6 +33,7 @@ const en: Translation<typeof ru> = {
         rows: 'Rows',
         rowTitle: 'Hearing',
         rowSub: 'Recognises speech on this computer',
+        rowSub__mac: 'Recognises speech on this Mac',
         works: 'works',
         toggleTitle: 'Keep the computer awake',
         toggleSub: 'The agent finishes its works while you are away. The screen may turn off.',

@@ -15,9 +15,9 @@ use crate::stations::connect::station_connect::StationConnectService;
 
 pub fn router<S>() -> Router<S>
 where
-    S: crate::stations::RouteNeeds + duowave_ears::stations::RouteNeeds,
+    S: crate::stations::RouteNeeds + duowave_yandex_station::stations::RouteNeeds,
 {
-    duowave_ears::stations::routes::router::<S>()
+    duowave_yandex_station::stations::routes::router::<S>()
         .route("/api/v1/stations/connect/discover", get(connect::discover))
         .route("/api/v1/stations/connect/moved", get(connect::moved))
         .route("/api/v1/stations/connect/check", axum::routing::post(connect::check))

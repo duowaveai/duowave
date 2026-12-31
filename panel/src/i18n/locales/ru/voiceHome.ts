@@ -16,6 +16,7 @@ export default {
     // Запасной голос персонажа (замечание 14 после 0.18.1: «Дмитрий: ставлю модель голоса» не говорил, зачем он).
     waitPillBackup: (name: string) => `${name}: ставлю запасной голос`,
     backupCant: (name: string) => `Голос персонажа ${name} на этом компьютере не запустится.`,
+    backupCant__mac: (name: string) => `Голос персонажа ${name} на этом Маке не запустится.`,
     backupInstall: (name: string, voice: string) => `Ставлю запасной голос ${voice}. Здесь ${name} будет говорить им.`,
     backupChip: (name: string) => `${name} · запасной голос`,
     waitPillFile: (name: string) => `${name}: скачиваю голос`,
@@ -25,7 +26,7 @@ export default {
     waitOn: (computer: string) => `на «${computer}»`,
     waitMeanwhile: 'Пока вы не ответите, говорит прежний голос.',
     waitLater: 'Решить позже',
-    waitAdminOnly: 'Ответить может администратор.',
+    waitAdminOnly: 'Ответить может владелец.',
 
     modelTitle: (name: string) => `Модель голоса «${name}»`,
     modelSub: (computer: string) => `Звучит на «${computer}»`,

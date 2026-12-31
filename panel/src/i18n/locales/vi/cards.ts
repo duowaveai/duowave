@@ -69,7 +69,7 @@ const vi: PartialTranslation<typeof ru> = {
         minimal: 'Tối giản',
         light: 'Sáng',
         dark: 'Tối',
-        themeNote: 'Các công tắc này đổi giao diện của cả Bảng điều khiển, giống như “Hình thức”.',
+        themeNote: 'Các công tắc này đổi giao diện của cả Bảng điều khiển, giống như “Giao diện và ngôn ngữ”.',
         tableTitle: 'Bảng vị trí',
         part: 'Phần',
         places: {

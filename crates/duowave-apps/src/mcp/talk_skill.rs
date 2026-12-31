@@ -123,6 +123,7 @@ impl Connector for TalkSkillConnector {
             permission: use_of(CapabilityName::Chat),
             run: run(self.store.clone()),
             read_only: true,
+            plays: false,
             outside: false,
             spoken: false,
             kept: None,

@@ -1,6 +1,6 @@
 // «Приватность» (docs/plans/settings-simple.md): what may leave the home and how long the talk is kept, then the journal and
 // the VPN. In the fold: what stands in when a Turbo sleeps, whether apps may ask each other through a cloud, what DuoWave
-// cannot do yet, where the hub runs with the copies its moves left. `#/settings/privacy/egress` is the VPN's page.
+// cannot do yet. `#/settings/privacy/egress` is the VPN's page.
 
 import { can } from '../../api';
 import { tr } from '../../i18n';
@@ -10,7 +10,6 @@ import { Row, Section, Tile } from '../../kit/parts';
 import { usePanel } from '../../shell/context';
 import { EgressScreen, useEgressLine } from '../egress';
 import { AwayChoice, FallPart } from '../helpers';
-import { HubPlaceSection } from '../hub-move';
 import { KeepRow } from '../journal';
 import { CloudAsksRow } from '../settings';
 import { SetPage } from './page';
@@ -53,7 +52,6 @@ export function PrivacyPage() {
                         {can('plugins.manage') && <CloudAsksRow />}
                         {journal && <Row title={tr.journal.unsupported} sub={t.unsupportedSub} onClick={() => panel.openItem('settings', 'journal', null, { [ROW]: 'unsupported' })} />}
                     </Section>
-                    {services && <HubPlaceSection />}
                 </More>
             )}
         </SetPage>

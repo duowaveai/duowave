@@ -20,6 +20,8 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { FoundStation, HomeStatusRow, HomeStatusView, api, can, problemOf, Station, stationCall } from '../api';
 import { useOwnHealth } from '../home-devices';
+import { goesOn } from '../hub-back';
+import { useBackRun } from '../hub-back-run';
 import { tr } from '../i18n';
 import { Button, Note, Row, RowGroup, Section, StatusDot } from '../kit/parts';
 import { usePanel } from '../shell/context';
@@ -99,7 +101,10 @@ export function useHomeStatus(centre?: string): {
             alive = false;
         };
     }, [known, role]);
-    return { view, error, found, reread: () => setRound((n) => n + 1) };
+    // The hub goes back to the computer and the voice goes there first: no fault, and its button would undo the move.
+    const returns = goesOn(useBackRun());
+    const told = view && returns ? { ...view, rows: view.rows.filter((row) => row.action !== 'pointLocal') } : view;
+    return { view: told, error, found, reread: () => setRound((n) => n + 1) };
 }
 
 /** Память карточки на столе: строки, оставленные как есть (`id` → действие строки), и что было, когда свернули. */
@@ -243,7 +248,7 @@ export function HomeStatusRows({
                         const canFix = row.action && !(row.action === 'firewall' && onTurboOf(row));
                         const opens = row.action === 'windowsVoice' && note?.id === row.id && onTurboOf(row);
                         return (
-                            <div key={row.id}>
+                            <div key={row.id} class="k-home-look">
                                 <Row
                                     icon={<StatusDot tone={row.state === 'bad' ? 'danger' : 'warn'} />}
                                     title={row.text}

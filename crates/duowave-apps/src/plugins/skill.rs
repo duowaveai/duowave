@@ -36,7 +36,7 @@ use super::runtime::CallKind;
 use crate::core::private::Private;
 use crate::skills::capabilities::{CapabilityName, Intent};
 use crate::skills::media::player::MediaPlayer;
-use crate::skills::router::{Router, FALLBACK};
+use crate::skills::router::{Router, FALLBACK, NAMED};
 use crate::skills::skill::{ContinuationRequest, ExecutionContext, Outcome, OwnSkill, PhraseStream};
 use crate::utils::time::now_ms;
 
@@ -425,7 +425,8 @@ impl PluginSkill {
                 media_items_with(plugin, kind, play, context.media_base_url.as_deref(), &host.play_rights(plugin));
             if !items.is_empty() {
                 let index = answer.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
-                let directives = self.player.play(&context.device_tag, items, index, 0);
+                let asked = context.asked.as_ref();
+                let directives = self.player.play_for(&context.device_tag, items, index, 0, asked);
                 // A long speech first, then the music: sent together, the station starts the music over the words.
                 let spoken = outcome.speech.as_ref().map(|speech| speech.chars().count()).unwrap_or(0);
                 let later = (spoken > LONG_SPEECH)
@@ -452,7 +453,8 @@ impl PluginSkill {
                     outcome.speech = Some(crate::skills::commands::say(&context.language, "media.nothing_to_add", &[]));
                 }
             } else if !self.player.add(&context.device_tag, items.clone()) {
-                outcome.commands.extend(self.player.play(&context.device_tag, items, 0, 0));
+                let asked = context.asked.as_ref();
+                outcome.commands.extend(self.player.play_for(&context.device_tag, items, 0, 0, asked));
             }
         }
         outcome.listen = answer.get("listen").and_then(Value::as_bool).unwrap_or(false);
@@ -654,11 +656,20 @@ impl PluginSkill {
         let host = self.host.upgrade().ok_or_else(|| anyhow::anyhow!("plugins are gone"))?;
         let answer =
             in_trail(context, host.call(&plugin, &handler, PluginSkill::input(intent, context), CallKind::Voice)).await;
+        let answer = answer.map(|answer| passed(&answer).ok_or(answer));
+        let mut words = None;
         let failed = match answer {
-            Ok(answer) => match self.outcome_shown(&plugin, &handler, intent.capability, answer, context, None).await {
-                Some(outcome) => return Ok(outcome),
-                None => None,
-            },
+            // Not the app's: whoever is next takes the phrase, and the app's words are for when there is nobody.
+            Ok(Ok(said)) => {
+                words = said;
+                None
+            }
+            Ok(Err(answer)) => {
+                match self.outcome_shown(&plugin, &handler, intent.capability, answer, context, None).await {
+                    Some(outcome) => return Ok(outcome),
+                    None => None,
+                }
+            }
             // The app's code is at a Турбо that sleeps: why, and «Разбудить?» — the device's question
             // (docs/plans/turbo-devices.md, owner 20.11, 5).
             Err(error) => match host.offer_wake(&plugin, &context.device_tag) {
@@ -671,7 +682,16 @@ impl PluginSkill {
         }
         match failed {
             Some(error) => Err(anyhow::anyhow!("plugin {plugin}: {error}")),
-            None => Ok(Outcome::speech("Не получилось.")),
+            None => {
+                let words = words.unwrap_or_else(|| "Не получилось.".into());
+                // «Свой + Яндекс»: Yandex is next, for a capability it has too («добавь в очередь …»). A phrase that
+                // names the app was said to the app, and the plugins' own capability is nobody else's.
+                let named = intent.params.get(NAMED).and_then(Value::as_bool).unwrap_or(false);
+                if named || intent.capability == CapabilityName::Plugins {
+                    return Ok(Outcome::speech(words));
+                }
+                Ok(Outcome::handed_on(context, words))
+            }
         }
     }
 }
@@ -710,6 +730,19 @@ impl OwnSkill for PluginSkill {
     }
 }
 
+/// What an answer of «not mine» says: `null` nothing, `{pass: true, say}` the words for when nobody else takes the
+/// phrase. None: the answer is an answer.
+fn passed(answer: &Value) -> Option<Option<String>> {
+    match answer {
+        Value::Null => Some(None),
+        Value::Object(answer) if answer.get("pass") == Some(&Value::Bool(true)) => {
+            let say = answer.get("say").and_then(Value::as_str).map(str::trim).filter(|say| !say.is_empty());
+            Some(say.map(|say| say.chars().take(1000).collect()))
+        }
+        _ => None,
+    }
+}
+
 /// A call of a plugin in the chain of who speaks (src/bus/trail.rs): whatever it reaches on the bus, it reaches as
 /// them. Without a speaker (a check, a test) the app's own chain.
 async fn in_trail<F: std::future::Future>(context: &ExecutionContext, call: F) -> F::Output {
@@ -741,11 +774,15 @@ mod tests {
     const CODE: &str = r#"
         export function play({ station, request }) {
             if (station === "ошибка") throw new Error("каталог упал");
+            if (station === "чужое") return { pass: true, say: "Такой станции у меня нет." };
             if (station !== "джаз") return null;
             return { say: `Включаю: ${request.text}`, play: [{ id: "jazz", title: "Джаз", url: "https://radio.example/jazz.mp3" }] };
         }
         export function queue({ station }) {
             return { say: "Добавила", add: [{ id: station, title: station, url: `https://radio.example/${station}.mp3` }] };
+        }
+        export function mine({ query }) {
+            return query === "ничего" ? { pass: true, say: "Не нашла." } : { say: `Моё: ${query}` };
         }
         export function page({ tab }) {
             if (tab === "молча") return { open: true };
@@ -761,9 +798,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let manifest = serde_json::json!({
             "schema": 1, "id": "radio", "version": "1.0.0", "title": "Радио", "api": "^2", "runs": ["pc"],
-            "permissions": [],
+            "permissions": [], "names": ["Волн"],
             "contributes": { "intents": [
                 { "phrases": ["включи радио {station}"], "handler": "play", "capability": "radio" },
+                { "phrases": ["поставь {query} на волне", "включи {query} на волне", "поставь себе {query}"], "handler": "mine", "capability": "music" },
                 { "phrases": ["добавь станцию {station}"], "handler": "queue", "capability": "radio" },
                 { "phrases": ["покажи радио {tab}"], "handler": "page" }
             ], "panel": { "sections": [{ "id": "radio", "title": "Радио" }] } }
@@ -859,6 +897,44 @@ mod tests {
         // The plugin failed: our radio answers as it would without the plugin.
         let failed = heard(&router, "включи радио ошибка").await.unwrap();
         assert_eq!(failed.speech.as_deref(), Some("Такой станции не нашлось."));
+    }
+
+    /// «Свой + Яндекс» and an app that found nothing: Yandex takes the phrase, and a phrase that names the app stays
+    /// with it, whatever the route says.
+    #[tokio::test]
+    async fn a_phrase_the_app_let_go_goes_on_and_one_that_names_it_stays() {
+        let (router, _host, _dir, _player) = router().await;
+        let said = |text: &'static str, yandex_next: bool| {
+            let router = router.clone();
+            async move {
+                let input = RouteInput {
+                    text: text.into(),
+                    device_tag: "kitchen".into(),
+                    model: ModelState { enabled: true, tools: true, ..Default::default() },
+                    yandex_available: true,
+                    now: now_ms(),
+                    ..RouteInput::default()
+                };
+                let Decision::Intent { intent, resolution, .. } = router.decide(&input) else {
+                    panic!("{text}: not a phrase of the app");
+                };
+                let Resolution::Own(skill) = resolution else { return None };
+                let context = ExecutionContext { yandex_next, ..ExecutionContext::new("kitchen", Utc::now()) };
+                let outcome = skill.execute(&intent, &context).await.unwrap();
+                Some((outcome.speech.unwrap_or_default(), outcome.to_yandex))
+            }
+        };
+        assert_eq!(said("поставь себе ничего", true).await, Some(("Не нашла.".into(), true)));
+        assert_eq!(said("поставь себе ничего", false).await, Some(("Не нашла.".into(), false)));
+        assert_eq!(said("поставь ничего на волне", true).await, Some(("Не нашла.".into(), false)), "said to the app");
+        // The built-in skill of the same words goes first, as before.
+        assert_eq!(said("включи радио чужое", false).await.unwrap().0, "Такой станции не нашлось.");
+        assert_eq!(said("включи радио джаз на волне", true).await.unwrap().0, "Моё: радио джаз", "not our radio");
+        router.replace_routes(RouteTable::parse("own,yandex", "music=yandex"));
+        assert_eq!(said("поставь себе кино", true).await, None, "the route gives it to Yandex");
+        assert_eq!(said("поставь кино на волне", true).await, Some(("Моё: кино".into(), false)));
+        router.replace_routes(RouteTable::parse("own,yandex", "music=off"));
+        assert_eq!(said("поставь кино на волне", true).await, None, "off is off");
     }
 
     /// `open`: the app's page comes up on the screens, and what is said tells whether it did.

@@ -9,6 +9,7 @@ const de: PartialTranslation<typeof ru> = {
     midiUnavailable: (why: string) => `MIDI-Keyboard: ${why}`,
     midiNone: 'in diesem DuoWave-Build ist keins vorhanden',
     zoneLocal: 'dieser Computer',
+    zoneLocal__mac: 'dieser Mac',
     zoneHome: 'Zuhause',
     zoneAway: 'unterwegs',
     midiListening: (devices: string, zones: string) => `Hört jetzt auf das Keyboard: ${devices} · ${zones}`,
@@ -78,7 +79,7 @@ const de: PartialTranslation<typeof ru> = {
     toolsAbout: 'die KI ruft sie selbst auf, wenn nötig',
     sourcesTitle: 'Quellen',
     eventsTitle: 'Ereignisse',
-    adminOnly: 'Nur ein Administrator kann Apps einschalten, einrichten und ändern.',
+    adminOnly: 'Nur der Besitzer kann Apps einschalten, einrichten und ändern.',
 };
 
 export default de;

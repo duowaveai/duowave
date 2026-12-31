@@ -12,9 +12,13 @@ pub mod hands;
 pub mod input;
 pub mod media;
 pub mod mode;
+/// The computer's own player, as its voice channel uses it.
+pub mod player;
 /// A device's own sound for the gateway's voice channel (stage 3, «К2», «К3»).
 pub mod port;
 pub mod state;
+/// The timers the gateway keeps for an ear with no clock of its own.
+pub mod timers;
 pub mod word;
 
 use std::sync::Arc;

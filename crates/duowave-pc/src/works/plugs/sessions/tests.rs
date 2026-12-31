@@ -418,3 +418,16 @@ fn an_old_plugin_is_heard_and_forgotten_once_updated() {
     system.heard_plugin(Some(&need));
     assert_eq!(system.plugin_old(), None);
 }
+
+/// The refusal names the true reason and what helps (29.12: every session was told «Подключите DuoWave», while Claude
+/// Code was connected, to another DuoWave on the same computer).
+#[test]
+fn a_session_not_heard_says_why() {
+    use plugin::Plugged;
+    let why = |plugged: Plugged| why_not_heard(&plugged, "Claude Code");
+    let elsewhere = why(Plugged::Elsewhere("/other/claude-plugin".into()));
+    assert!(elsewhere.contains("к другой DuoWave") && !elsewhere.contains("/other"), "{elsewhere}");
+    assert!(why(Plugged::Here).contains("начат до того"));
+    assert_eq!(why(Plugged::Nobody), why(Plugged::Untold), "with no record to read nothing is made up");
+    assert!(why(Plugged::Nobody).contains("Подключите DuoWave к Claude Code"));
+}

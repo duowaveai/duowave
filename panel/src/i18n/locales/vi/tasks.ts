@@ -107,6 +107,7 @@ const words: PartialTranslation<typeof ru> = {
     addFolder: 'Thư mục làm việc',
     addNoFolder: 'Không có thư mục',
     addFolderNote: 'Thư mục chứa mã trên máy tính này. Agent làm việc trong bản sao riêng, tệp của bạn không thay đổi.',
+    addFolderNote__mac: 'Thư mục chứa mã trên máy Mac này. Agent làm việc trong bản sao riêng, tệp của bạn không thay đổi.',
     addFolders: 'Thiết lập thư mục',
     addNoFiles: 'Nhiệm vụ trong thư mục làm việc được gửi không kèm tệp.',
     addAtOnceNote: 'Agent bắt đầu ngay',

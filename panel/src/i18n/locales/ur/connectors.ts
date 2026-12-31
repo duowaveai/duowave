@@ -56,6 +56,7 @@ const words: PartialTranslation<typeof ru> = {
     weatherCity: 'شہر',
     weatherCityPlaceholderSpeaker: 'خالی: اسپیکر کے ٹائم زون کا شہر',
     weatherCityPlaceholderOwn: 'خالی: کمپیوٹر کے ٹائم زون کا شہر',
+    weatherCityPlaceholderOwn__mac: 'خالی: Mac کے ٹائم زون کا شہر',
     check: 'جانچیں',
     checkedOk: (ago: string, text: string) => `جانچا ${ago}: ${text}`,
     checkedFail: (ago: string, text: string) => `چل نہیں رہا: ${text}۔ جانچا ${ago}۔`,
@@ -157,6 +158,7 @@ const words: PartialTranslation<typeof ru> = {
     systemReady: 'تیار',
     systemNotReady: 'تیار نہیں',
     systemsAbout: 'DuoWave کے علاوہ اس کمپیوٹر کے دوسرے نظام کام کر سکتے ہیں، جیسے bb اور T3 Code۔ DuoWave انہیں خود پاتا ہے جب وہ انسٹال ہوں۔',
+    systemsAbout__mac: 'DuoWave کے علاوہ اس Mac کے دوسرے نظام کام کر سکتے ہیں، جیسے bb اور T3 Code۔ DuoWave انہیں خود پاتا ہے جب وہ انسٹال ہوں۔',
     systemCanTitle: 'کیا کر سکتا ہے',
     systemCan: (list: string) => `یہ ${list} کر سکتا ہے۔`,
     toolReady: 'تیار',
@@ -226,6 +228,13 @@ const words: PartialTranslation<typeof ru> = {
     byHandInstall: 'پلگ اِن انسٹال کریں',
     byHandRemove: 'پلگ اِن ہٹائیں',
     byHandElsewhere: (title: string, path: string) => `${title} پہلے سے ${path} فولڈر کا ایک اور DuoWave پلگ اِن جانتا ہے۔ پہلے ”پلگ اِن ہٹائیں“ کی کمانڈز سے اسے ہٹائیں، پھر یہ انسٹال کریں۔`,
+    byHandElsewhereLine: 'ایک اور DuoWave سے جڑا ہے',
+    byHandElsewhereAbout: (title: string) =>
+        `اس کمپیوٹر پر ایک اور DuoWave ہے، اور ${title} ابھی اپنے سیشنز کی خبر اسے دیتا ہے۔ یہاں وہ سنائی نہیں دیتے: نہ کام میں کچھ شامل کیا جا سکتا ہے، نہ سوال کا جواب دیا جا سکتا ہے، نہ سیشن روکا جا سکتا ہے۔`,
+    byHandElsewhereAbout__mac: (title: string) =>
+        `اس Mac پر ایک اور DuoWave ہے، اور ${title} ابھی اپنے سیشنز کی خبر اسے دیتا ہے۔ یہاں وہ سنائی نہیں دیتے: نہ کام میں کچھ شامل کیا جا سکتا ہے، نہ سوال کا جواب دیا جا سکتا ہے، نہ سیشن روکا جا سکتا ہے۔`,
+    byHandMove: 'یہاں جوڑیں',
+    byHandMoved: (title: string) => `ہو گیا۔ DuoWave اس کے بعد شروع ہونے والے ${title} سیشن سنے گا۔`,
     byHandOldLine: 'DuoWave پلگ اِن کو اپ ڈیٹ چاہیے',
     byHandOld: (title: string, heard: string, need: string) =>
         `${title} کے لیے DuoWave کا پلگ اِن پرانا ہے: ورژن ${heard} انسٹال ہے، ${need} چاہیے۔ جب تک اپ ڈیٹ نہ ہو، DuoWave ٹرمینل سیشنز کے مراحل نہیں دیکھتا اور خطرناک مرحلے کو چلنے سے پہلے نہیں روک سکتا۔`,

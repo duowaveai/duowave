@@ -69,7 +69,7 @@ const ur: PartialTranslation<typeof ru> = {
         minimal: 'منیمل',
         light: 'لائٹ',
         dark: 'ڈارک',
-        themeNote: 'یہ سوئچ پورے پینل کی تھیم بدلتے ہیں، جیسے ”ظاہری شکل“ کرتی ہے۔',
+        themeNote: 'یہ سوئچ پورے پینل کی تھیم بدلتے ہیں، جیسے ”ظاہری شکل اور زبان“ کرتی ہے۔',
         tableTitle: 'جگہوں کی جدول',
         part: 'حصہ',
         places: {

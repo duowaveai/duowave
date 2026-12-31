@@ -3,6 +3,8 @@
 //! a secret, each station's own): its settings package, its updates, a restart. Only from the home network. The
 //! station reaches the computer's — its home server — with a key of the computer's own (an API key with the right
 //! `home.models`, src/home_server).
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -141,8 +143,14 @@ impl PeerClient {
 
     /// A signed update for the station's gateway (src/updates): the archive itself as the body, its version and
     /// signature in headers; the station streams the program from it to its disk (PEER_API 2). A station's gateway
-    /// before that has no such route: it is told to be updated by hand once.
-    pub async fn upload_update(&self, version: &str, archive: &[u8], signature: &str) -> Result<Value, Refused> {
+    /// before that has no such route: it is told to be updated by hand once. `sent` — the percent that went.
+    pub async fn upload_update(
+        &self,
+        version: &str,
+        archive: &[u8],
+        signature: &str,
+        sent: Arc<AtomicU8>,
+    ) -> Result<Value, Refused> {
         use base64::Engine as _;
         // A header holds one line: Tauri's form of a signature is one line of base64, minisign's own text is not.
         let signature = signature.trim();
@@ -156,9 +164,11 @@ impl PeerClient {
             .bearer_auth(&self.key)
             .timeout(Duration::from_secs(300))
             .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            // The station looks for the room by it before it reads anything.
+            .header(reqwest::header::CONTENT_LENGTH, archive.len())
             .header(crate::updates::VERSION_HEADER, version)
             .header(crate::updates::SIGNATURE_HEADER, signature)
-            .body(archive.to_vec())
+            .body(in_pieces(archive, sent))
             .send()
             .await
             .map_err(|error| Refused::unsaid(describe(&error)))?;
@@ -175,6 +185,19 @@ impl PeerClient {
             said,
         })
     }
+}
+
+/// The archive piece by piece, the percent told as each one leaves.
+fn in_pieces(archive: &[u8], sent: Arc<AtomicU8>) -> reqwest::Body {
+    const PIECE: usize = 64 * 1024;
+    let archive = axum::body::Bytes::copy_from_slice(archive);
+    let whole = archive.len();
+    let pieces = (0..whole).step_by(PIECE).map(move |from| {
+        let to = (from + PIECE).min(whole);
+        sent.store((to * 100 / whole) as u8, Ordering::Relaxed);
+        Ok::<_, std::io::Error>(archive.slice(from..to))
+    });
+    reqwest::Body::wrap_stream(futures::stream::iter(pieces))
 }
 
 /// Why a station did not take an update sent to it.

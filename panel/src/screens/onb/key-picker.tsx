@@ -14,12 +14,12 @@ import { readAppVoice, useAppVoice } from '../../voice/app-voice';
 import { dictationKeyLabel, pauseDictationKey, saveDictation, useDictation } from '../../voice/dictation';
 import { defaultKey, keyFromPress, sameKey, type DictationOs } from '../../voice/dictation-model';
 import { keysClash } from '../../voice/key-clash';
+import { macKeyboard, ownOs } from '../../device-word';
 import {
     SPARE_TALK_KEY,
     keyLabel,
     keyName,
     loneKey,
-    macKeyboard,
     recordTalkKey,
     same,
     setChoosingTalkKey,
@@ -194,7 +194,7 @@ export function DictationKeys() {
     const talk = useTalkKeyChoice();
     const [waiting, setWaiting] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
-    const os = dictation?.os ?? 'mac';
+    const os = dictation?.os ?? ownOs();
     const mac = os === 'mac';
     const chosen = dictation?.settings.key ?? defaultKey(os);
     const pick = (next: string) => {

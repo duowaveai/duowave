@@ -11,9 +11,9 @@ use tokio::net::TcpListener;
 pub use duowave_apps::{capabilities, mcp};
 pub use duowave_base::{platform, settings};
 pub use duowave_brain::characters;
-pub use duowave_ears::stations;
 pub use duowave_home::{helpers, home, home_server, placement};
 pub use duowave_voice::{models, speech, voice_lab};
+pub use duowave_yandex_station::stations;
 
 use crate::access::AccessService;
 use crate::app::App;
@@ -59,8 +59,12 @@ pub fn in_container() -> bool {
     false
 }
 
-/// The computer's services: none.
-pub struct Computer;
+/// The computer's services: none. The devices' door of a station hub (helpers/dial_in.rs) stands here as the computer's
+/// does, with its own port (helpers/device_port.rs).
+pub struct Computer {
+    pub dial: Arc<helpers::dial_in::DialIn>,
+    port: helpers::device_port::DevicePort,
+}
 
 /// What each step of `App::build` takes of the gateway's base.
 pub struct Base<'a> {
@@ -71,16 +75,24 @@ pub struct Base<'a> {
     pub events: &'a crate::core::events::EventBus,
 }
 
-/// The steps of `App::build` that make the computer's services: here they make none.
+/// The steps of `App::build` that make the computer's services: here only the devices' door.
 #[derive(Default)]
-pub struct Building;
+pub struct Building {
+    dial: Option<Arc<helpers::dial_in::DialIn>>,
+    port: helpers::device_port::DevicePort,
+}
 
 impl Building {
     pub fn new() -> Building {
-        Building
+        Building::default()
     }
 
-    pub fn link(&mut self, _base: &Base<'_>) {}
+    /// The door of the devices that dial this hub: a phone at home.
+    pub fn link(&mut self, base: &Base<'_>) {
+        let (secrets, settings) = (base.secrets.clone(), base.settings.clone());
+        let dial = helpers::dial_in::DialIn::new(secrets, settings, self.port.listens());
+        self.dial = Some(Arc::new(dial.at_home_only()));
+    }
 
     pub fn heavy(
         &mut self,
@@ -178,7 +190,7 @@ impl Building {
     }
 
     pub fn done(self, _events: &crate::core::events::EventBus) -> Computer {
-        Computer
+        Computer { dial: self.dial.expect("the devices' door is made in `link`"), port: self.port }
     }
 }
 
@@ -203,10 +215,24 @@ impl Computer {
         Arc::new(|| false)
     }
 
+    /// Its models are at the computers that help it.
+    pub fn own_models(&self) -> Option<Arc<dyn crate::helpers::choices::OwnModels>> {
+        None
+    }
+
     /// Stations do not announce: their RAM and space are tight, and they are found as before.
     pub fn announce(&self, _app: &App) {}
 
     pub fn before_helpers(&self) {}
+
+    /// A station has no engines of its own to choose between: its chain and its «Голос» place the cloud's parts.
+    pub async fn subscription(&self, _app: &App) {}
+
+    /// Nor to take a part back to.
+    pub fn subscription_over(&self, _app: &App) {}
+
+    /// A station keeps no model or voice of its own to wake.
+    pub fn cloud_moved(&self, _app: &App) {}
 
     pub fn after_helpers(&self, _app: &App) {}
 
@@ -234,13 +260,40 @@ impl Computer {
     pub fn listening(&self, _port: u16) {}
 }
 
-pub fn attach(_app: &Arc<App>) {}
+/// The devices' door takes the helpers' list it keeps them in, and who this hub is.
+pub fn attach(app: &Arc<App>) {
+    let parts = helpers::dial_in::DialParts { helpers: app.helpers.clone(), identity: app.identity.clone() };
+    app.pc.dial.attach(parts);
+}
 
 /// No routes of a computer's: the station's build has no /calls. The call in the panel asks for the computer's talk
 /// session (docs/plans/simpler-hub.md, stage 1): here there is none, and the panel runs its own call.
 pub fn routes(routes: Router<Arc<App>>) -> Router<Arc<App>> {
     use axum::routing::post;
-    routes.route("/api/v1/talk/voice/session", post(no_ear).put(no_ear).delete(no_ear))
+    routes
+        .route("/api/v1/talk/voice/session", post(no_ear).put(no_ear).delete(no_ear))
+        .route("/api/v1/helpers/dial", axum::routing::get(helpers::dial_in::view))
+        .route("/api/v1/helpers/dial/key", post(helpers::dial_in::arm).delete(helpers::dial_in::disarm))
+}
+
+/// No voice channel of its own: the station hears a room through its sessions, and a phone's talk has a channel apart.
+pub fn own_channel(_app: &App) -> Option<Arc<crate::channel::VoiceChannel>> {
+    None
+}
+
+/// No screen here to keep quiet: every work's notice is said.
+pub fn says_work(_app: &Arc<App>) -> Arc<dyn Fn(&str) -> bool + Send + Sync> {
+    Arc::new(|_| true)
+}
+
+/// No model that reads the pauses: they are judged by their length.
+pub fn turn_model(_app: &App) -> Option<crate::channel::TurnModel> {
+    None
+}
+
+/// No model of the voices: a phone's words over an answer are not told from another person's.
+pub fn voice_model() -> Option<crate::channel::VoiceModel> {
+    None
 }
 
 /// No facts of a computer's: the station's `GET /api/v1/machine` says only what it is and where the hub is.
@@ -258,11 +311,11 @@ pub fn outermost(routes: Router, _app: &Arc<App>) -> Router {
     routes
 }
 
-/// No link's port: the station helps no home over the link.
-pub struct LinkPort;
+/// The devices' port: the station helps no home over the link, but a phone at home calls it there.
+pub struct LinkPort(Option<helpers::link_port::LinkListener>);
 
-pub async fn bind_link(_app: &Arc<App>, _listener: &TcpListener) -> LinkPort {
-    LinkPort
+pub async fn bind_link(app: &Arc<App>, listener: &TcpListener) -> LinkPort {
+    LinkPort(app.pc.port.bind(&app.secrets, listener, app.config.app.link_port).await)
 }
 
 /// A station listens on the home network from its first start: no door to open later.
@@ -274,14 +327,20 @@ pub async fn serve_home_door(
 ) {
 }
 
-/// The HTTP server alone.
+/// The HTTP server, and beside it until `stop` the devices' port.
 pub async fn serve_with(
-    _app: &Arc<App>,
-    _link: LinkPort,
+    app: &Arc<App>,
+    link: LinkPort,
     main: impl std::future::IntoFuture<Output = std::io::Result<()>>,
-    _stop: tokio_util::sync::CancellationToken,
+    stop: tokio_util::sync::CancellationToken,
 ) -> std::io::Result<()> {
-    main.await
+    let Some(port) = link.0 else { return main.await };
+    let devices = helpers::device_port::serve(app.pc.dial.clone(), port, stop.cancelled_owned());
+    let (served, devices) = tokio::join!(main.into_future(), devices);
+    if let Err(error) = devices {
+        tracing::warn!("devices: the port stopped: {error}");
+    }
+    served
 }
 
 /// The station's own build plays no pretend station.
@@ -315,5 +374,11 @@ pub mod tools {
 impl Provides<Arc<dyn crate::plugins::routes::AgentSeats>> for App {
     fn provide(&self) -> Arc<dyn crate::plugins::routes::AgentSeats> {
         Arc::new(crate::plugins::routes::NoSeats)
+    }
+}
+
+impl Provides<Arc<helpers::dial_in::DialIn>> for App {
+    fn provide(&self) -> Arc<helpers::dial_in::DialIn> {
+        self.pc.dial.clone()
     }
 }

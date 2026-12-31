@@ -1,5 +1,4 @@
 // Bengali: a draft by scripts/i18n/draft-panel.mjs from en/setFeatures.ts (a person who checked it writes «// checked» here).
-// (screens/set/features.tsx, screens/dictation.tsx, meetings.tsx, touch.tsx).
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/setFeatures';
 
@@ -8,14 +7,15 @@ const words: PartialTranslation<typeof ru> = {
     dictation: 'বলুন, আর লেখা আসে কার্সর যেখানে আছে সেখানে।',
     meetings: 'কল রেকর্ড করে আর কী ঠিক হলো তা লেখে।',
     touch: 'আপনার কথামতো স্ক্রিনে ক্লিক করে আর লেখে।',
-    recordings: (n: number): string => (n > 0 ? `রেকর্ডিং: ${n}` : 'এখনো কোনো রেকর্ডিং নেই'),
     needsAccess: 'অনুমতি দরকার',
     unfit: 'এই কম্পিউটারের জন্য নয়',
-    apps: 'নিজস্ব সেটিংসের অ্যাপ',
+    unfit__mac: 'এই Mac-এর জন্য নয়',
+    recordings: (n: number): string => (n > 0 ? `রেকর্ডিং: ${n}` : 'এখনো কোনো রেকর্ডিং নেই'),
 
     // What a feature hears with
     auto: 'স্বয়ংক্রিয়',
     thisComputer: 'এই কম্পিউটারে',
+    thisComputer__mac: 'এই Mac-এ',
     openPage: (page: string) => `“${page}” খুলুন`,
 
     // Dictation
@@ -26,6 +26,7 @@ const words: PartialTranslation<typeof ru> = {
 
     // Meeting notes
     moreMeetings: 'কম্পিউটারের শব্দ, ভাষা, মাইক্রোফোন, নোটের ধরন',
+    moreMeetings__mac: 'Mac-এর শব্দ, ভাষা, মাইক্রোফোন, নোটের ধরন',
     recent: 'সাম্প্রতিক',
     all: (n: number) => `সব ${n}টি`,
     fewer: 'কম দেখান',

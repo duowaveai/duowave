@@ -37,10 +37,16 @@ fn place(heard: Option<&str>, ear_here: bool) -> Where {
 
 /// Whether the work still asks this and nobody answered nor heard it aloud.
 fn waits(work: &Work, question: &str) -> bool {
+    work.question.as_ref().is_some_and(|asked| asked.id == question) && unsaid(work)
+}
+
+/// The work asks something nobody answered nor heard aloud yet.
+fn unsaid(work: &Work) -> bool {
     work.going()
-        && work.question.as_ref().is_some_and(|asked| {
-            asked.id == question && asked.kind.is_some() && asked.outcome.is_none() && asked.asked_at.is_none()
-        })
+        && work
+            .question
+            .as_ref()
+            .is_some_and(|asked| asked.kind.is_some() && asked.outcome.is_none() && asked.asked_at.is_none())
 }
 
 impl TalkLayer {
@@ -57,6 +63,12 @@ impl TalkLayer {
     /// This computer has a voice of its own (the app gave its sound).
     pub fn set_ear_here(&self) {
         self.ear_here.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// A work begun on this device asks something that is about to be said there, or is being said now: it becomes the
+    /// device's question once it was.
+    pub(super) fn question_comes(&self, device: &str) -> bool {
+        self.works.all(None, None).iter().any(|work| work.device() == device && unsaid(work))
     }
 
     /// Says the question of a work aloud in `after`, when it still waits then. `terminal`: its program shows it too, and

@@ -474,12 +474,12 @@ async fn board_do(
         }
         ("pause", Found::Task(work)) => {
             let paused = talk.pause_work(&work.id, &who, false).map_err(ApiError::conflict)?;
-            talk.button_acted(&super::routes::typed(&caller), &work, crate::sense::Act::Pause);
+            talk.button_acted(&caller.typed(), &work, crate::sense::Act::Pause);
             Found::Task(paused)
         }
         ("resume", Found::Task(work)) => {
             let resumed = talk.resume_work(&work.id, &who).map_err(ApiError::conflict)?;
-            talk.button_acted(&super::routes::typed(&caller), &work, crate::sense::Act::Resume);
+            talk.button_acted(&caller.typed(), &work, crate::sense::Act::Resume);
             Found::Task(resumed)
         }
         ("lead", found) => lead(&talk, &chat, &caller, &principal, found, current.as_ref(), &body).await?,
@@ -517,7 +517,7 @@ async fn lead(
     if let (Some(work), "agent" | "system") = (going, kind) {
         let now = board::leader_of_work(talk, work);
         if now.id != to {
-            let origin = super::routes::typed(caller);
+            let origin = caller.typed();
             talk.hand(origin, &work.id, Some(key), false).await.map_err(|refusal| {
                 ApiError::conflict(refusal.for_person(super::pack::of(talk.lang(crate::core::origin::COMPUTER))))
             })?;

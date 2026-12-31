@@ -307,7 +307,9 @@ impl KeyGrant {
         let key = answer.get("key").and_then(Value::as_str).map(str::trim).filter(|key| plain_token(key, 512))?;
         let base_url = match answer.get("base_url").and_then(Value::as_str) {
             Some(given) => {
-                let trusted = trusted_base(exchange, given);
+                // A developer's cloud hub names an address on this computer (core/account.rs).
+                let dev = crate::core::account::dev_cloud().and_then(|_| crate::core::account::trusted(given));
+                let trusted = trusted_base(exchange, given).or(dev);
                 if trusted.is_none() {
                     tracing::warn!(target: "oauth", "{with}: the exchange gave an address outside its domain; the preset's stays");
                 }
@@ -658,7 +660,9 @@ impl OAuthService {
         // A key's page: the return and the challenge, then what the page takes beyond them. A relay key's page takes
         // the hub's name and never an invitation.
         let key_page = |authorize: &str, invite: bool, client: bool| {
-            let mut url = url::Url::parse(authorize).expect("a flow's address is a URL");
+            // A developer's cloud hub stands in DuoWave's place (core/account.rs); any other address stays.
+            let authorize = crate::core::account::own_address(authorize);
+            let mut url = url::Url::parse(&authorize).expect("a flow's address is a URL");
             {
                 let mut query = url.query_pairs_mut();
                 if here {
@@ -796,6 +800,7 @@ impl OAuthService {
     pub async fn exchange(&self, taken: &Taken, given: &Given) -> Result<Credential, ApiError> {
         match taken.flow {
             Flow::KeyExchange { exchange, .. } => {
+                let exchange = &crate::core::account::own_address(exchange);
                 let body =
                     json!({ "code": given.code, "code_verifier": taken.verifier, "code_challenge_method": "S256" });
                 let client = http_client().map_err(|_| refused(taken.with))?;

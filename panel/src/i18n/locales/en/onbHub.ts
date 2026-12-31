@@ -16,9 +16,12 @@ const en: Translation<typeof ru> = {
     mind: {
         why: {
             parakeet: 'understands 25 European languages and runs fast on this computer',
+            parakeet__mac: 'understands 25 European languages and runs fast on this Mac',
             whisperTurbo: 'understands almost every language and runs well on this computer',
+            whisperTurbo__mac: 'understands almost every language and runs well on this Mac',
             gigaam: 'understands Russian best and spares RAM',
             whisperSmall: 'light: it does not load a weak computer',
+            whisperSmall__mac: 'light: it does not load a weak Mac',
             piper: 'sounds natural and runs on the processor',
             alba: 'this language has no voice of its own yet, an English one speaks',
         },

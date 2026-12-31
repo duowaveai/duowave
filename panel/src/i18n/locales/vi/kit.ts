@@ -33,6 +33,7 @@ const vi: PartialTranslation<typeof ru> = {
         rows: 'Các dòng',
         rowTitle: 'Thính giác',
         rowSub: 'Nhận diện giọng nói trên máy tính này',
+        rowSub__mac: 'Nhận diện giọng nói trên máy Mac này',
         works: 'hoạt động',
         toggleTitle: 'Không để máy tính ngủ',
         toggleSub: 'Agent làm xong các công việc trong lúc bạn vắng mặt. Màn hình có thể tắt.',

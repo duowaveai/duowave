@@ -21,7 +21,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -214,6 +214,8 @@ pub struct ManagedTts {
     child: tokio::sync::Mutex<Option<tokio::process::Child>>,
     wake: Arc<Notify>,
     stop: CancellationToken,
+    /// Told when the server has come up or gone (`on_turn`).
+    turned: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl Drop for ManagedTts {
@@ -304,11 +306,24 @@ impl ManagedTts {
             child: tokio::sync::Mutex::new(None),
             wake: Arc::new(Notify::new()),
             stop: CancellationToken::new(),
+            turned: OnceLock::new(),
         })
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
         locked(&self.state)
+    }
+
+    /// `told` runs each time the server has come up or gone: whoever shows who speaks looks at it then, and not at its
+    /// next round (31.12: a voice just started, and the home said for 15 seconds more that nobody speaks).
+    pub fn on_turn(&self, told: impl Fn() + Send + Sync + 'static) {
+        let _ = self.turned.set(Box::new(told));
+    }
+
+    fn turn(&self) {
+        if let Some(told) = self.turned.get() {
+            told();
+        }
     }
 
     pub fn port(&self) -> u16 {
@@ -620,7 +635,9 @@ impl ManagedTts {
                 let _ = running.kill().await;
                 tracing::info!("own voice server: stopped (no own voice speaks)");
             }
-            self.lock().running = false;
+            if std::mem::replace(&mut self.lock().running, false) {
+                self.turn();
+            }
             return;
         }
         if installing || paused || self.stop.is_cancelled() {
@@ -757,11 +774,14 @@ impl ManagedTts {
                 }
             };
             if up && !exited {
-                let mut state = self.lock();
-                state.starting = false;
-                state.running = true;
-                state.error = None;
+                {
+                    let mut state = self.lock();
+                    state.starting = false;
+                    state.running = true;
+                    state.error = None;
+                }
                 tracing::info!("own voice server: up on port {}", self.options.port);
+                self.turn();
                 return;
             }
             if exited || Instant::now() > deadline {
@@ -799,6 +819,8 @@ impl ManagedTts {
             state.paused = true;
             state.error = Some(crate::tr!(services::voice_server_crashed, count = state.failures.len(), why = why));
         }
+        drop(state);
+        self.turn();
     }
 
     /// The server log's last line, as «: …», or nothing.
@@ -1171,6 +1193,10 @@ mod tests {
     use super::*;
 
     fn tts(dir: &Path) -> Arc<ManagedTts> {
+        tts_at(dir, 18091)
+    }
+
+    fn tts_at(dir: &Path, port: u16) -> Arc<ManagedTts> {
         let server = dir.join("tts-server");
         std::fs::create_dir_all(&server).unwrap();
         std::fs::write(server.join("requirements.txt"), "numpy==2.5.4\ntorch==2.15.0\nscipy==1.18.1\n").unwrap();
@@ -1181,10 +1207,24 @@ mod tests {
                 server_dir: server,
                 models_dir: dir.join("voices"),
                 piper_root: dir.join("piper"),
-                port: 18091,
+                port,
             },
             EventBus::new(),
         )
+    }
+
+    /// The light kit is here, and its server is a program that only runs.
+    #[cfg(unix)]
+    fn runs(dir: &Path, tts: &ManagedTts) {
+        use std::os::unix::fs::PermissionsExt;
+        let speech = dir.join("speech").join("tts");
+        let piper = dir.join("piper").join("piper-00aa11bb-123456");
+        parts(&speech, "env-00aa11bb", &piper);
+        let ready = serde_json::json!({ "requirements": tts.requirements_hash_of(Kit::Piper), "kit": "piper", "env": "env-00aa11bb", "piperPath": piper });
+        std::fs::write(speech.join("ready.json"), ready.to_string()).unwrap();
+        let python = program(&tts.env_dir(), "python");
+        std::fs::write(&python, "#!/bin/sh\nexec sleep 30\n").unwrap();
+        std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     #[test]
@@ -1369,17 +1409,9 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_lent_server_runs_for_its_time_and_then_goes() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let tts = tts(dir.path());
-        let speech = dir.path().join("speech").join("tts");
-        let piper = dir.path().join("piper").join("piper-00aa11bb-123456");
-        parts(&speech, "env-00aa11bb", &piper);
-        let ready = serde_json::json!({ "requirements": tts.requirements_hash_of(Kit::Piper), "kit": "piper", "env": "env-00aa11bb", "piperPath": piper });
-        std::fs::write(speech.join("ready.json"), ready.to_string()).unwrap();
-        let python = program(&tts.env_dir(), "python");
-        std::fs::write(&python, "#!/bin/sh\nexec sleep 30\n").unwrap();
-        std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+        runs(dir.path(), &tts);
 
         tts.lend(Duration::from_millis(400));
         tts.settle().await;
@@ -1391,5 +1423,40 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(700)).await;
         let state = tts.lock();
         assert!(state.failures.is_empty() && state.error.is_none() && !state.starting, "{:?}", state.error);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_server_that_came_up_or_went_is_told_at_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        // Its answer to /health, for the program that only runs.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let tts = tts_at(dir.path(), listener.local_addr().unwrap().port());
+        let health = axum::Router::new().route("/health", axum::routing::get(|| async { "ok" }));
+        tokio::spawn(async move { axum::serve(listener, health).await });
+        runs(dir.path(), &tts);
+        let turns = Arc::new(AtomicUsize::new(0));
+        let told = turns.clone();
+        tts.on_turn(move || {
+            told.fetch_add(1, Ordering::SeqCst);
+        });
+
+        tts.settle().await;
+        assert_eq!(turns.load(Ordering::SeqCst), 0, "nothing ran, nothing went");
+        tts.want(true);
+        tts.settle().await;
+        let up = async {
+            while tts.status().phase != TtsPhase::Ready || turns.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), up).await.expect("it is up, and that is told");
+        assert_eq!(turns.load(Ordering::SeqCst), 1);
+        tts.want(false);
+        tts.settle().await;
+        assert_eq!(turns.load(Ordering::SeqCst), 2, "another voice speaks: it went");
+        tts.settle().await;
+        assert_eq!(turns.load(Ordering::SeqCst), 2, "once");
     }
 }

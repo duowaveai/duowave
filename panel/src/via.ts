@@ -22,6 +22,10 @@ export const VIA: string | null = params.get('via')?.trim() || null;
  */
 export const VIA_LINK: boolean = !!VIA && VIA.startsWith('link:');
 
+/** The key of the speaker that is the hub, when this is its panel opened through a computer: that computer is asked past
+ *  the pass for what it did there (hub-back-run.ts). */
+export const VIA_SPEAKER: string | null = VIA_LINK ? null : VIA;
+
 /** Раздел, который окно помощника открыло. */
 export const WINDOW: string | null = params.get('window')?.trim() || null;
 

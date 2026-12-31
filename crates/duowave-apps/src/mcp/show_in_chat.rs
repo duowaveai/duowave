@@ -6,7 +6,7 @@
 //!   this turn gave. Never a path of the disk. What this turn may name at all is judged before the call
 //!   (`talk/given.rs`, `refusal`): it alone knows the turn.
 //! - **Shown is not read:** a file goes from the folder to the person past the model, so a folder closed to the cloud's
-//!   model (its tick «Модель может читать») does not keep a person from their own file.
+//!   model (its tick «Читать файлы и отвечать по ним») does not keep a person from their own file.
 //! - **Offered** only once the turn has something to show (`ToolBox::held_back`): the chat's files count from the start.
 //! - **Where it goes:** the line of the answer of this call's request, and «Результаты» under «Из чата»
 //!   (`talk/shown.rs`).
@@ -237,6 +237,7 @@ impl Connector for ShowInChatConnector {
             // It changes nothing, so it is offered after a text from outside too: what it may name then is judged
             // before the call.
             read_only: true,
+            plays: false,
             outside: false,
             spoken: false,
             kept: None,

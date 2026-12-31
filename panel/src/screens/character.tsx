@@ -1,5 +1,5 @@
-// «ДиВи» (docs/plans/settings-simple.md; `#/settings/persona`): who answers, its manner (ready chips; the regulators are in
-// the fold), its voice, its word, and the way to all characters.
+// «ДиВи» (docs/plans/settings-simple.md; `#/settings/persona`): who answers, its manner (the ready ones and the regulators
+// they set, in one block), its voice, its word, and the way to all characters.
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -14,8 +14,8 @@ import { usePanel } from '../shell/context';
 import { readAppVoice, useAppVoice } from '../voice/app-voice';
 import { useOnComputer } from '../voice-input';
 import { chooseWord, restWord, useCallWords } from './call-words';
-import { CharAvatar, MannerChips, OWN, PlaySample, Regulators } from './characters';
-import { hasManners, positionsOf } from './manners';
+import { CharAvatar, MannerBlock, OWN, PlaySample } from './characters';
+import { positionsOf } from './manners';
 import { type CharNote, NoteLine, PersonaTab } from './persona';
 import { SaySheet } from './say';
 import { WordWindow } from './voice-home';
@@ -114,7 +114,6 @@ export function CharacterPage({
     // The manner: the character's regulators apply at once, from the next question; the voice stays as it is.
     const tones = character?.tones ?? [];
     const positions = positionsOf(tones, active?.tones);
-    const chips = hasManners(tones);
     const setTones = (next: Record<string, number>) =>
         character &&
         void act('tones', 'manner', async () => {
@@ -221,7 +220,7 @@ export function CharacterPage({
                         <div class="k-set-char-hero-end">
                             {!relay && character && <PlaySample id={character.id} url={character.samples[0]?.url} label={character.title} />}
                             <Button size="sm" onClick={onAll}>
-                                {p.change}
+                                {mayEdit ? p.change : tr.common.open}
                             </Button>
                         </div>
                     </div>
@@ -238,13 +237,11 @@ export function CharacterPage({
                         />
                     )}
                     {!relay && character && active?.update && <Row title={t.newVersionTitle} sub={t.newVersionSub} onClick={() => onCard(character.id)} />}
-                    {!relay && chips && (
-                        <div class="k-set-char-manner">
-                            <span class="k-row-t">{p.manner}</span>
-                            <MannerChips positions={positions} disabled={!mayEdit || busy !== null} onPick={setTones} />
+                    {!relay && tones.length > 0 && (
+                        <MannerBlock title={p.manner} tones={tones} positions={positions} disabled={!mayEdit || busy !== null} onPick={setTones}>
                             {note?.at === 'manner' && <NoteLine note={note.note} />}
                             {!mayEdit && <p class="k-small">{t.adminChangesCharacter}</p>}
-                        </div>
+                        </MannerBlock>
                     )}
                     {voiceRow}
                     {wordRow}
@@ -264,13 +261,9 @@ export function CharacterPage({
                 <More id="persona" inside={rest ? p.more : p.moreShort}>
                     {!relay && (
                         <Section title={p.character} group>
-                            {tones.length > 0 && character && (
-                                <Regulators tones={tones} positions={positions} disabled={!mayEdit || busy !== null} onPick={(id, at) => setTones({ ...positions, [id]: at })} />
-                            )}
                             <Row title={t.textTitle} sub={active?.id === null ? t.ownTextDescription : t.textAbout} onClick={() => onCard(character?.id ?? active?.id ?? OWN)} />
                         </Section>
                     )}
-                    {!chips && note?.at === 'manner' && <NoteLine note={note.note} />}
                     <Section title={p.voiceAndWord} group>
                         <Row title={tr.say.rowTitle} sub={p.saySub} onClick={() => setWindow('say')} />
                         {!relay && <Row title={p.otherWord} sub={p.otherWordSub} onClick={() => setWindow('word')} />}

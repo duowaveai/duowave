@@ -10,12 +10,13 @@ pub use duowave_base::{route_needs, tr, ApiError, VERSION};
 pub use duowave_brain::{
     characters, clock, dialog, door, inbox, memory, oauth, outbox, router, skills, sleep, talk, tasks,
 };
-#[cfg(feature = "yandex-station")]
-pub use duowave_ears::activator;
-pub use duowave_ears::{gateway, live, requests, stations};
 pub use duowave_files::files;
+pub use duowave_request_logs::{live, requests};
 pub use duowave_rights::{access, rights};
 pub use duowave_voice::{ear, models, speech, voice_lab};
+#[cfg(feature = "yandex-station")]
+pub use duowave_yandex_station::activator;
+pub use duowave_yandex_station::{gateway, stations};
 
 pub mod agent_skills;
 pub mod agents;

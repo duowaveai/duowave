@@ -91,6 +91,7 @@ const words: PartialTranslation<typeof ru> = {
     stateFailed: 'olmadı',
     stateStopped: 'durduruldu',
     statePaused: 'beklemede',
+    stateUnchanged: 'değişiklik yok',
     stateUnfinished: 'bitirilmedi',
     progressLabel: (title: string) => `«${title}» nasıl gidiyor`,
     foldedWorking: 'devredildi',
@@ -120,6 +121,7 @@ const words: PartialTranslation<typeof ru> = {
     keyPlaceholder: 'Anahtarı yapıştırın',
     keySave: 'Kaydet',
     keyNote: 'Anahtar bu bilgisayarda kalır. Konuşmaya ya da Modele asla gitmez.',
+    keyNote__mac: 'Anahtar bu Mac’te kalır. Konuşmaya ya da Modele asla gitmez.',
     keySaved: (title: string) => `${title} Anahtarı kaydedildi`,
     // The sentence that took back what the answer said was done (docs/plans/agent-first-decisions.md, stage 6).
     correction: 'Düzeltme: bu yapılmadı',

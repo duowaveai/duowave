@@ -77,6 +77,9 @@ events! {
         #[serde(default, skip_serializing_if = "Option::is_none")] voice_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] actor: Option<Actor>,
     }
+    /// Who hears, who speaks or the live talk is another now, or may be another (src/helpers/choices): a burst of
+    /// changes is one word. The phones and the panels read `GET /api/v1/speech/choices` again.
+    SpeechChanged = "speech.changed" {}
     PersonaChanged = "persona.changed" {
         preset_id: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] actor: Option<Actor>,
@@ -199,11 +202,12 @@ events! {
     /// why the window is open, the seconds left, the journal's request of the turn, the thought left hanging, what is
     /// heard so far and the answer's phrase that sounds now (speech: the panel's live channel gives these three only to
     /// those who may read the journal), why the ear could not do its part (`mic`, `hearing`, `silent`, `thinking`,
-    /// `voice`), the language «Слух» hears in (docs/plans/voice-pill.md) and the timers the gateway keeps on the
-    /// computer, ringing or counting down (stage 6 of docs/plans/agent-first-decisions.md; their names are words too),
-    /// and the part whose session stands (`touch`, docs/plans/touch-voice.md), where the session's last phrase went
-    /// (`added`, `queued`, `stopped`) and the answer's lines shown and not said (words: as speech; both of
-    /// docs/plans/continuous-talk.md, А4 and А5).
+    /// `voice`, `live`, `no_live`; `problem_why` says it in a person's words), the language «Слух» hears in
+    /// (docs/plans/voice-pill.md) and the timers the gateway keeps on the computer, ringing or counting down (stage 6
+    /// of docs/plans/agent-first-decisions.md; their names are words too), and the part whose session stands (`touch`,
+    /// docs/plans/touch-voice.md), where the session's last phrase went (`added`, `queued`, `stopped`) and the answer's
+    /// lines shown and not said (words: as speech; both of docs/plans/continuous-talk.md, А4 and А5). `live`: the
+    /// service whose live model hears and speaks in the call.
     VoiceChannel = "voice.channel" {
         device: String,
         state: String,
@@ -215,6 +219,7 @@ events! {
         #[serde(default, skip_serializing_if = "Option::is_none")] heard: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] saying: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] problem: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] problem_why: Option<Box<str>>,
         #[serde(default, skip_serializing_if = "Option::is_none")] language: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")] timers: Vec<serde_json::Value>,
         #[serde(default, skip_serializing_if = "Option::is_none")] session: Option<String>,
@@ -222,6 +227,7 @@ events! {
         #[serde(default, skip_serializing_if = "Option::is_none")] went: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] shown: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")] muted: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")] live: Option<Box<str>>,
     }
     WorkChanged = "work.changed" {
         work: String,
@@ -503,7 +509,8 @@ events! {
         #[serde(default, skip_serializing_if = "Option::is_none")] actor: Option<Actor>,
     }
     /// The helpers' list changed (src/helpers): a helper `added`, `updated`, `removed`, their `order`, the regulator
-    /// (`away`), the pair's door (`door`) — or what a helper declares (`contract`).
+    /// (`away`), the pair's door (`door`) — or what a helper declares (`contract`), or only the model and the voice it
+    /// works with (`models`).
     HelpersChanged = "helpers.changed" {
         #[serde(default, skip_serializing_if = "Option::is_none")] id: Option<String>,
         change: String,
@@ -525,6 +532,11 @@ events! {
     /// list changed. `reason` — the first event of the burst.
     HomeDevicesChanged = "home.devices.changed" {
         reason: String,
+    }
+    /// «Обновить всё» moved (updates/home): it began, a device was asked, went or failed, or it is over. The panel reads
+    /// `GET /api/v1/home/updates` again.
+    HomeUpdatesChanged = "home.updates.changed" {
+        going: bool,
     }
     /// The agent of this computer moved (crates/duowave-pc/src/own_agent): a new phase, «Включить», «Выключить», a
     /// failure, or its download's or unpacking's progress, at most each 2 s. `phase` as `GET /api/v1/own-agent` says

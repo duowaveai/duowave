@@ -1,0 +1,49 @@
+/* The label that says where a setting works, and its card (kit/where.tsx; docs/plans/hub-and-devices.md, board `Label`).
+   Kit tokens only. */
+
+/* A heading with its label: one line while they fit, the label under the heading when they do not, the card under both. */
+.k-where-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+.k-where {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 28px;
+    box-sizing: border-box;
+    padding: 4px 12px 4px 10px;
+    border: 0;
+    border-radius: 14px;
+    background: var(--k-chip);
+    color: var(--k-text);
+    font: inherit;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-align: left;
+    cursor: pointer;
+}
+.k-where > svg { flex: none; }
+.k-where.is-shared { background: color-mix(in srgb, var(--k-ok) 14%, var(--k-surface)); color: var(--k-accent-text); }
+.k-where.is-waits { background: color-mix(in srgb, var(--k-warn) 16%, var(--k-surface)); }
+.k-where.is-waits > svg { color: var(--k-warn); }
+.k-where:hover { box-shadow: inset 0 0 0 1px var(--k-line); }
+.k-where:focus-visible { outline: 2px solid var(--k-text); outline-offset: 2px; }
+
+.k-where-card {
+    flex: 1 1 100%;
+    margin: 4px 0;
+    border-radius: var(--k-r-card);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+}
+.k-where-card > div { padding: 10px 16px 12px; }
+.k-where-card > div:not(:last-child) { border-bottom: 1px solid var(--k-line-soft); }
+.k-where-card dt { font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.k-where-card dd { margin: 2px 0 0; font-size: 15px; line-height: 21px; font-weight: 500; color: var(--k-text); overflow-wrap: anywhere; }
+
+/* A part of a page with a heading of its own: it says where the part works, small grey captions stand under it. */
+.k-section.is-big { gap: 10px; }
+.k-section.is-big > .k-section-head { flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 6px 12px; margin-top: 6px; }
+.k-section-big { margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; color: var(--k-text); }
+.k-section-lead { flex: 1 1 100%; margin: 0; font-size: 14px; line-height: 20px; color: var(--k-sub); }

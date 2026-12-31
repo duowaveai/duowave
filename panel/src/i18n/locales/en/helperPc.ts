@@ -11,13 +11,16 @@ const en: Translation<typeof ru> = {
     reportSelect: 'Could not copy it: select the text below and copy it.',
     modelsLabel: 'Models on this computer',
     hearingTitle: 'Hearing on this computer',
+    hearingTitle__mac: 'Hearing on this Mac',
     hearingAbout: 'recognition models the speaker borrows from the computer',
+    hearingAbout__mac: 'recognition models the speaker borrows from the Mac',
     voicesTitle: 'Voices on this computer',
+    voicesTitle__mac: 'Voices on this Mac',
     voicesAbout: 'ready-made and your own, which the speaker uses through the computer',
     sharesTitle: 'What this computer gives the home',
     sharesNothing: 'nothing plugged in now',
     sharesSensitive: 'Off by default: the home gets a camera, a microphone and keyboard-like devices only if you turn them on here.',
-    sharesAdminOnly: 'Only an admin can change this.',
+    sharesAdminOnly: 'Only the owner can change this.',
 };
 
 export default en;

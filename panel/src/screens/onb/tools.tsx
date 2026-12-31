@@ -97,7 +97,7 @@ function ClaudePlugin() {
         setStage('running');
         setProblem(null);
         try {
-            const result = await api.sessionPluginRun(CLAUDE, 'install');
+            const result = await api.sessionPluginRun(CLAUDE, plugin?.elsewhere ? 'move' : 'install');
             if (result.done) {
                 plugged.add(CLAUDE);
                 setStage('done');
@@ -111,7 +111,8 @@ function ClaudePlugin() {
             setStage('byHand');
         }
     };
-    const commands = plugin?.install.join('\n') ?? '';
+    // Another DuoWave's plugin goes first: the program knows one at a time.
+    const commands = plugin ? [...(plugin.elsewhere ? plugin.remove : []), ...plugin.install].join('\n') : '';
     const copy = (
         <Button
             size="sm"
@@ -143,7 +144,7 @@ function ClaudePlugin() {
                 </span>
             ) : (
                 <>
-                    {plugin?.elsewhere && <Note tone="warn">{t.pluginElsewhere(plugin.elsewhere)}</Note>}
+                    {plugin?.elsewhere && <Note tone="warn">{t.pluginMoves}</Note>}
                     <span>{stage === 'byHand' ? t.pluginByHand : p.pluginShow}</span>
                     <pre class="os-commands">{commands}</pre>
                     <span class="os-plugin-act">

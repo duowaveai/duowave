@@ -22,7 +22,8 @@ const tr: PartialTranslation<typeof ru> = {
     presetsSection: 'Hazır',
     ownSection: 'Kendi sunucularım',
     ownProgram: 'Kendi programım',
-    ownProgramText: 'Bu Mac üzerinde bir komut: npx, uvx veya kendi dosyanız.',
+    ownProgramText: 'Bu bilgisayarda bir komut: npx, uvx veya kendi dosyanız.',
+    ownProgramText__mac: 'Bu Mac’te bir komut: npx, uvx veya kendi dosyanız.',
     ownAddress: 'Kendi adresim',
     ownAddressText: 'Bir adresteki sunucu: Streamable HTTP veya eski SSE.',
     pasteJson: 'JSON yapıştır',
@@ -89,15 +90,18 @@ const tr: PartialTranslation<typeof ru> = {
         music: 'Müzik',
         other: 'Diğer',
     },
+    programAbout: 'DuoWave’in bu bilgisayarda çalıştıracağı bir MCP sunucusu',
+    programAbout__mac: 'DuoWave’in bu Mac’te çalıştıracağı bir MCP sunucusu',
 
-    programAbout: 'DuoWave’nin bu Mac üzerinde çalıştıracağı bir MCP sunucusu',
     fieldName: 'Ad',
     programNamePlaceholder: 'Örneğin, Dosyalar',
     fieldCommand: 'Komut',
     fieldArgs: 'Boşlukla ayrılmış değişkenler',
     fieldEnv: 'Değişkenler, satır başına bir tane: AD=değer',
     programWarning:
-        'DuoWave bu komutu Mac üzerinde olduğu gibi, kabuk olmadan, kendi klasöründe ve yalnızca bu değişkenlerle çalıştırır. Yalnızca güvendiğiniz programları bağlayın.',
+        'DuoWave bu komutu bilgisayarda olduğu gibi, kabuk olmadan, kendi klasöründe ve yalnızca bu değişkenlerle çalıştırır. Yalnızca güvendiğiniz programları bağlayın.',
+    programWarning__mac:
+        'DuoWave bu komutu Mac’te olduğu gibi, kabuk olmadan, kendi klasöründe ve yalnızca bu değişkenlerle çalıştırır. Yalnızca güvendiğiniz programları bağlayın.',
 
     addressAbout: 'Ağdaki bir MCP sunucusu',
     addressNamePlaceholder: 'Örneğin, Sunucum',
@@ -126,7 +130,9 @@ const tr: PartialTranslation<typeof ru> = {
     loginAgain: 'Yeniden giriş yap',
     loginByYou: 'Girişi hizmetin sayfasında siz yaparsınız.',
     loginPhoneNote:
-        'Bu Mac üzerinde giriş kendiliğinden tamamlanır. Telefonda girişten sonra tarayıcı bir localhost adres hatası gösterir. O sayfanın adresini kopyalayıp buraya yapıştırın.',
+        'Bu bilgisayarda giriş kendiliğinden tamamlanır. Telefonda girişten sonra tarayıcı bir localhost adres hatası gösterir. O sayfanın adresini kopyalayıp buraya yapıştırın.',
+    loginPhoneNote__mac:
+        'Bu Mac’te giriş kendiliğinden tamamlanır. Telefonda girişten sonra tarayıcı bir localhost adres hatası gösterir. O sayfanın adresini kopyalayıp buraya yapıştırın.',
     returnedLabel: 'Girişten sonraki sayfa adresi',
     finishLogin: 'Girişi tamamla',
     reconnect: 'Yeniden bağlan',
@@ -179,7 +185,7 @@ const tr: PartialTranslation<typeof ru> = {
     voiceAllowed: 'Sesle kullanılabilir',
     voiceAllowedSpeaker: 'Yakındaki herkes Hoparlörle duyulur. Kişisel şeyler için kapatın.',
     voiceAllowedMic: 'Yakındaki herkes mikrofonla duyulur. Kişisel şeyler için kapatın.',
-    adminOnly: 'Yalnızca yönetici',
+    adminOnly: 'Yalnızca evin sahibi',
     adminOnlySub: 'Ev halkı onu test sohbetinde görmez.',
     outsideAnswers: 'İnternetten yanıtlar',
     outsideAnswersSub: 'Bunlardan sonra model o yanıtta hiçbir şeyi değiştirmez.',

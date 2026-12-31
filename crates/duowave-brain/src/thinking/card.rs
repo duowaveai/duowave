@@ -225,7 +225,7 @@ pub fn tools_tokens(tools: &[LlmTool]) -> u32 {
 }
 
 /// Whether works are in the talk: one going on or waiting for its decision in the home, or a question open here.
-fn works_in_the_talk(parts: &Parts, device: &str) -> bool {
+pub(super) fn works_in_the_talk(parts: &Parts, device: &str) -> bool {
     parts.talk.asked.open(device).is_some()
         || parts.talk.works.all(None, None).iter().any(|work| work.going() || work.awaiting())
 }
@@ -267,6 +267,10 @@ pub fn start_card(all: &[LlmTool], sources: &Sources, input: &Input<'_>) -> Star
         }
     }
     let fixed = tools.len();
+    // Something plays in the home: what rules it, so that «потише и следующую» needs no round to `open` it.
+    let sounds = input.devices.iter().any(|device| device.plays.as_ref().is_some_and(|plays| plays.on));
+    let rules_it: Vec<LlmTool> =
+        ["control_playback", "set_volume"].iter().filter(|_| sounds).filter_map(|name| find(name)).collect();
     // The groups the phrase's words pick: the home's own.
     let mut picked: Vec<String> = Vec::new();
     let plain = super::words::plain(input.text);
@@ -307,7 +311,9 @@ pub fn start_card(all: &[LlmTool], sources: &Sources, input: &Input<'_>) -> Star
     let budget = |tools: &[LlmTool], usual: &[LlmTool], phrase: &[LlmTool]| {
         tools_tokens(tools) + tools_tokens(usual) + tools_tokens(phrase)
     };
-    while budget(&tools[..fixed], &usual, &phrase) > caps.tools && (!phrase.is_empty() || !usual.is_empty()) {
+    while budget(&tools[..fixed], &usual, &phrase) + tools_tokens(&rules_it) > caps.tools
+        && (!phrase.is_empty() || !usual.is_empty())
+    {
         if phrase.pop().is_none() {
             usual.pop();
         }
@@ -324,7 +330,7 @@ pub fn start_card(all: &[LlmTool], sources: &Sources, input: &Input<'_>) -> Star
             }
         }
     }
-    for tool in phrase {
+    for tool in rules_it.into_iter().chain(phrase) {
         push(Some(tool), &mut tools);
     }
     let (catalog_text, folded) = catalog.text(caps.catalog, &input.used);

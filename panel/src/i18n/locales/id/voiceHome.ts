@@ -16,6 +16,7 @@ const id: PartialTranslation<typeof ru> = {
     waitPillAnyModel: (name: string) => `${name}: memasang model suara`,
     waitPillBackup: (name: string) => `${name}: memasang suara cadangan`,
     backupCant: (name: string) => `Suara ${name} tidak bisa jalan di komputer ini.`,
+    backupCant__mac: (name: string) => `Suara ${name} tidak bisa jalan di Mac ini.`,
     backupInstall: (name: string, voice: string) => `Memasang suara cadangan ${voice}. Di sini ${name} akan bicara dengannya.`,
     backupChip: (name: string) => `${name} · suara cadangan`,
     waitPillFile: (name: string) => `${name}: mengunduh suara`,
@@ -25,7 +26,7 @@ const id: PartialTranslation<typeof ru> = {
     waitOn: (computer: string) => `di "${computer}"`,
     waitMeanwhile: 'Sampai Anda menjawab, suara sebelumnya yang bicara.',
     waitLater: 'Putuskan nanti',
-    waitAdminOnly: 'Hanya administrator yang bisa menjawab.',
+    waitAdminOnly: 'Hanya pemilik yang bisa menjawab.',
 
     modelTitle: (name: string) => `Model suara "${name}"`,
     modelSub: (computer: string) => `Bunyi di "${computer}"`,

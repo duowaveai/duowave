@@ -239,6 +239,90 @@ case "$(service status)" in
 esac
 service stop
 
+# 10. An update cut while it put the new program in the old one's place (29.12.2026: a speaker's hub was gone for good):
+# no program under its name, half of it beside, the packed copy whole. Boot brings it back before the voice is mounted,
+# only with the sum the trial's mark names, and from memory where there is no packed copy.
+rm -f "$DIR/gateway.pid" "$DIR/gateway-loop.pid" "$DIR/gateway-watch.pid" "$DIR/disabled" "$DIR/crashes"
+export DUOWAVE_START_WAIT_SECS=0
+printf '#!/bin/sh\n# the new version\nsleep 300\n' >"$DIR/whole"
+new_sum=$(sha256sum "$DIR/whole" | cut -d' ' -f1)
+echo "$DIR/program" >"$DIR/gateway-bin"
+trial() { printf '{"version":"0.99.0","program":"/tmp/duowave-0.99.0","sha256":"%s","boot":"another"}\n' "$1" >"$DIR/trying"; }
+cut_now() {
+    rm -f "$DIR/program" "$DIR/program.kept.gz" /tmp/duowave-0.99.0
+    head -c 20 "$DIR/whole" >"$DIR/program.new"
+}
+back() { cmp -s "$DIR/whole" "$DIR/program" && [ -x "$DIR/program" ] && [ ! -e "$DIR/program.new" ]; }
+voice point ws://192.0.2.11/uni.ws '' --force >/dev/null 2>&1
+echo '#!/bin/sh' >"$DIR/program" && chmod 755 "$DIR/program"
+voice point ws://127.0.0.1:8790/uni.ws '' >/dev/null 2>&1
+unmount_all
+cut_now
+gzip -c "$DIR/whole" >"$DIR/program.kept.gz"
+trial "$new_sum"
+voice boot >/dev/null 2>&1
+if back && mounted && [ "$(url)" = ws://127.0.0.1:8790/uni.ws ]; then
+    ok "a cut update: boot brings the program back, and the voice still goes to it"
+else
+    fail "a cut update at boot" "url $(url), $(ls -l "$DIR"/program* 2>&1)"
+fi
+service start
+sleep 1
+case "$(service status)" in
+    "gateway: running"*) ok "a cut update: the program brought back runs" ;;
+    *) fail "a cut update runs" "$(service status)" ;;
+esac
+service stop
+cut_now
+gzip -c "$DIR/whole" >"$DIR/program.kept.gz"
+trial 0000
+if service program || [ -e "$DIR/program" ] || [ -e "$DIR/program.new" ]; then
+    fail "another sum" "$(ls -l "$DIR"/program* 2>&1)"
+else
+    ok "a cut update: a copy with another sum is not the program"
+fi
+cut_now
+cp "$DIR/whole" /tmp/duowave-0.99.0
+trial "$new_sum"
+if service program && back; then ok "a cut update without a packed copy: back from memory"; else fail "back from memory" "$(ls -l "$DIR"/program* 2>&1)"; fi
+cut_now
+unmount_all
+voice boot >/dev/null 2>&1
+if [ ! -e "$DIR/program" ] && [ "$(url)" = ws://192.0.2.11/uni.ws ]; then
+    ok "a cut update with nothing to bring back: the voice goes where it went before"
+else
+    fail "nothing to bring back" "url $(url)"
+fi
+rm -f /tmp/duowave-0.99.0
+
+# 11. The first update to a version that keeps a packed copy: the loop is still the one before it, which ends when it
+# finds no program. The gateway falls in the move, no restart of the station: `mind` starts it again. A stop on purpose
+# does not.
+service stop
+rm -f "$DIR/disabled" "$DIR/crashes" "$DIR/gateway-ended"
+sleep 1 &
+old_loop=$!
+wait "$old_loop"
+trial "$new_sum"
+printf '%s %s\n' "$old_loop" "$boot" >"$DIR/gateway-loop.pid"
+cut_now
+gzip -c "$DIR/whole" >"$DIR/program.kept.gz"
+DUOWAVE_RESPAWN_PAUSE=1 service mind
+waited=0
+while [ "$(service status)" = "gateway: not running" ] && [ "$waited" -lt 15 ]; do
+    sleep 1
+    waited=$((waited + 1))
+done
+case "$(service status)" in
+    "gateway: running"*) back && ok "a gateway that fell in the move with an old loop is started again" || fail "minded" "$(ls -l "$DIR"/program* 2>&1)" ;;
+    *) fail "a gateway that fell in the move" "$(service status), $(tail -n 3 "$DIR/gateway/gateway.log" 2>&1)" ;;
+esac
+DUOWAVE_RESPAWN_PAUSE=1 service mind
+service stop
+sleep 3
+[ "$(service status)" = "gateway: not running" ] && ok "a stop on purpose in the move stays a stop" || fail "a stop in the move" "$(service status)"
+rm -f "$DIR/trying"
+
 unmount_all
 rm -rf "$DIR" "$DUOWAVE_INITD"
 [ "$WHERE" = container ] && umount /system/vendor/quasar

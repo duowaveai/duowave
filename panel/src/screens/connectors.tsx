@@ -8,7 +8,7 @@
 // screens/set/connections.tsx.
 
 import type { ComponentChildren } from 'preact';
-import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 import {
     AgentDay,
@@ -41,6 +41,7 @@ import { More } from '../kit/more';
 import { Button, Chip, DangerRow, Field, IconButton, Input, Note, Row, State, Tile, Toggle, type Tone } from '../kit/parts';
 import { timeAgo } from '../time';
 import { APP_EMOJI } from '../app-icons';
+import { useUid } from '../kit/uid';
 import { BrandMark } from '../ui/brand';
 import { Emoji } from '../ui/builtin-logos';
 import { ask } from '../ui/confirm';
@@ -176,7 +177,7 @@ export function RadioRows({
     /** A last row of the same group: «Добавить чат». */
     after?: ComponentChildren;
 }) {
-    const name = useId();
+    const name = useUid();
     return (
         <fieldset class="k-set-agent-radios">
             <legend>{legend}</legend>
@@ -1288,6 +1289,7 @@ function facts(harness: HarnessView): Array<{ title: string; value: string }> {
 
 /** An AI tool in a row: ready, and a line about it. */
 export function harnessLine(harness: HarnessView): string {
+    if (harness.pluginElsewhere) return tr.connectors.byHandElsewhereLine;
     if (harness.pluginOld) return tr.connectors.byHandOldLine;
     if (harness.description) return harness.description;
     if (harness.builtin) return tr.connectors.claudeAbout;
@@ -1484,7 +1486,7 @@ export function HarnessWindow({
             footer={dirty || busy === 'save' ? <SaveBar dirty={dirty} busy={busy === 'save'} what={t.unsaved} onRevert={revert} onSave={save} /> : undefined}
         >
             <ToolNeeds harness={harness} onField={(next) => setAsked((was) => ({ field: next, turn: (was?.turn ?? 0) + 1 }))} onSigned={() => void readAgain()} />
-            {byHand && <PluginOld harness={harness} onUpdated={() => onChanged({ ...harness, pluginOld: undefined })} />}
+            {byHand && <PluginCare harness={harness} onDone={() => onChanged({ ...harness, pluginOld: undefined, pluginElsewhere: undefined })} />}
             <p class="k-lead">{harness.description ?? (builtin ? t.claudeLead : t.toolLead)}</p>
             {setup && <AssignChoice system={{ id: harness.id, title: harness.title }} setup={setup} onAssigned={onAssigned} />}
             {card?.asks === false && <Note tone="warn">{t.noQuestions}</Note>}
@@ -1556,55 +1558,60 @@ export function HarnessWindow({
 }
 
 /**
- * The program has a DuoWave plugin older than the one the gateway writes (`pluginOld`, heard from its hooks): said in
- * sight, with an update. DuoWave runs the commands, and when it cannot, shows them.
+ * DuoWave's plugin in the program needs the person: it is older than the one the gateway writes (`pluginOld`, heard from
+ * its hooks), or another DuoWave's on this computer (`pluginElsewhere`), and then this one hears no session at all. Said
+ * in sight, with what mends it. DuoWave runs the commands, and when it cannot, shows them.
  */
-function PluginOld({ harness, onUpdated }: { harness: HarnessView; onUpdated: () => void }) {
+function PluginCare({ harness, onDone }: { harness: HarnessView; onDone: () => void }) {
     const t = tr.connectors;
-    const { id, title, pluginOld: old } = harness;
+    const { id, title, pluginOld: old, pluginElsewhere: elsewhere } = harness;
     const [commands, setCommands] = useState<string[] | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
-    const [updating, setUpdating] = useState(false);
-    const [updated, setUpdated] = useState(false);
-    const update = async () => {
-        setUpdating(true);
+    const [busy, setBusy] = useState(false);
+    const [done, setDone] = useState<string | null>(null);
+    const care = elsewhere
+        ? { action: 'move' as const, line: t.byHandElsewhereLine, about: t.byHandElsewhereAbout(title), button: t.byHandMove, done: t.byHandMoved(title) }
+        : old && { action: 'update' as const, line: t.byHandOldLine, about: t.byHandOld(title, old.heard, old.need), button: t.byHandUpdate, done: t.byHandUpdated(title) };
+    if (done)
+        return (
+            <p class="k-field-note" role="status">
+                {done}
+            </p>
+        );
+    if (!care) return null;
+    const mend = async () => {
+        setBusy(true);
         setProblem(null);
         try {
-            const result = await api.sessionPluginRun(id, 'update');
+            const result = await api.sessionPluginRun(id, care.action);
             if (result.done) {
-                setUpdated(true);
-                onUpdated();
+                setDone(care.done);
+                onDone();
                 return;
             }
             setProblem(result.output ?? null);
         } catch (e) {
             setProblem(problemOf(e));
         } finally {
-            setUpdating(false);
+            setBusy(false);
         }
-        // Not updated from here: the commands to run by hand.
+        // Not done from here: the commands to run by hand.
         try {
-            setCommands((await api.sessionPlugin(id)).update);
+            const plugin = await api.sessionPlugin(id);
+            setCommands(care.action === 'move' ? [...plugin.remove, ...plugin.install] : plugin.update);
         } catch (e) {
             setProblem(problemOf(e));
         }
     };
-    if (updated)
-        return (
-            <p class="k-field-note" role="status">
-                {t.byHandUpdated(title)}
-            </p>
-        );
-    if (!old) return null;
     return (
         <>
             <DevState
-                title={t.byHandOldLine}
-                text={t.byHandOld(title, old.heard, old.need)}
+                title={care.line}
+                text={care.about}
                 action={
                     !commands && (
-                        <DevStateButton busy={updating} onClick={() => void update()}>
-                            {t.byHandUpdate}
+                        <DevStateButton busy={busy} onClick={() => void mend()}>
+                            {care.button}
                         </DevStateButton>
                     )
                 }
@@ -1612,7 +1619,7 @@ function PluginOld({ harness, onUpdated }: { harness: HarnessView; onUpdated: ()
             {commands && (
                 <>
                     <p class="k-field-note">{t.byHandUpdateByHand}</p>
-                    <CopyBlock text={commands.join('\n')} label={t.byHandUpdate} rows={linesOf(commands)} />
+                    <CopyBlock text={commands.join('\n')} label={care.button} rows={linesOf(commands)} />
                 </>
             )}
             <Problem text={problem} />
@@ -1623,7 +1630,7 @@ function PluginOld({ harness, onUpdated }: { harness: HarnessView; onUpdated: ()
 /**
  * A program whose sessions you begin yourself in the terminal (docs/plans/agent-sessions.md): Claude Code, or one of a
  * catalog card. DuoWave's plugin for it tells DuoWave of them. You put it in yourself with the commands and take it out
- * the same way; `inside` is what is left to do in the program itself. Its update is `PluginOld`.
+ * the same way; `inside` is what is left to do in the program itself. Its update and its move here are `PluginCare`.
  */
 function ByHand({ harness }: { harness: HarnessView }) {
     const t = tr.connectors;

@@ -4,9 +4,11 @@
 // Используется в шаге первых шагов «Разрешения», в шаге «Где» (если что-то не пустило поиск), в «Настройках» →
 // «Доступ» и на странице окна-подсказки рядом с «Системными настройками».
 
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { type PermissionItem, type PermissionRow, type PermissionsView, api, problemOf } from '../api';
+import { macKeyboard } from '../device-word';
 import { tr } from '../i18n';
 import appIcon from './guide-app-icon.png';
 import './permissions.css';
@@ -16,6 +18,24 @@ export const needs = (row: PermissionRow): boolean => row.state === 'denied' || 
 
 /** Сколько после «Разрешить» строка ждёт ответа в окне macOS, прежде чем предложить настройки. */
 const WAIT_MS = 20_000;
+
+/** When each item was asked since the panel opened, for every list: a window closed and opened again does not ask anew. */
+const askedAt: Partial<Record<PermissionItem, number>> = {};
+
+/**
+ * A page that begins with the system's question itself, as connecting a device in the home network does: a Mac's alone,
+ * the others have no such question. Its row waits for the answer only when the question is new: a Mac does not ask twice.
+ */
+export async function askAtOnce(item: PermissionItem): Promise<void> {
+    if (!macKeyboard()) return;
+    try {
+        const { items } = await api.permissions();
+        if (items.some((row) => row.item === item && row.state === 'notAsked')) askedAt[item] = Date.now();
+        await api.askPermission(item);
+    } catch {
+        // Not the app, or not this computer: there is nothing to ask.
+    }
+}
 
 export interface Permissions {
     view: PermissionsView | null;
@@ -36,7 +56,6 @@ export interface Permissions {
 export function usePermissions(active = true): Permissions {
     const [view, setView] = useState<PermissionsView | null>(null);
     const [failed, setFailed] = useState(false);
-    const [asked, setAsked] = useState<Partial<Record<PermissionItem, number>>>({});
     const [busy, setBusy] = useState<PermissionItem | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [round, setRound] = useState(0);
@@ -83,7 +102,7 @@ export function usePermissions(active = true): Permissions {
         setProblem(null);
         try {
             if (action === 'ask') {
-                setAsked((now) => ({ ...now, [row.item]: Date.now() }));
+                askedAt[row.item] = Date.now();
                 setView(await api.askPermission(row.item));
             } else if (action === 'open') {
                 setView(await api.openPermission(row.item, view?.os === 'mac'));
@@ -99,7 +118,7 @@ export function usePermissions(active = true): Permissions {
             setBusy(null);
         }
     };
-    return { view, failed, asked, busy, problem, act, reread: () => setRound((now) => now + 1) };
+    return { view, failed, asked: askedAt, busy, problem, act, reread: () => setRound((now) => now + 1) };
 }
 
 /** Строки, которые можно показать с кнопками: приложение есть и пульт открыт на этом компьютере. */
@@ -193,8 +212,8 @@ function why(row: PermissionRow, os: PermissionsView['os']): string {
     }
 }
 
-/** Что сделать в системе, когда кнопка открыла настройки: Windows — по шагам, Mac — если окна не было. */
-function steps(row: PermissionRow, os: PermissionsView['os'], waiting: boolean): string | null {
+/** Что сделать в системе, когда кнопка открыла настройки: Windows — по шагам, Mac — если окна не было (`asked`). */
+function steps(row: PermissionRow, os: PermissionsView['os'], asked: boolean): string | null {
     const t = tr.permissions;
     if (row.state === 'granted') return null;
     if (os === 'windows') {
@@ -204,7 +223,9 @@ function steps(row: PermissionRow, os: PermissionsView['os'], waiting: boolean):
         return null;
     }
     if (os === 'linux' && row.item === 'firewall') return t.stepsFirewallLinux;
-    if (os === 'mac' && (row.state === 'denied' || waiting)) return t.noWindowMac;
+    if (os === 'mac' && (row.state === 'denied' || asked)) {
+        return row.item === 'screenRecording' ? `${t.noWindowMac} ${tr.touch.permissionHint}` : t.noWindowMac;
+    }
     return null;
 }
 
@@ -223,7 +244,10 @@ const BUTTONS = {
  * Строки разрешений. `items` — какие показать и в каком порядке (по умолчанию все); `order` — по очереди: кнопка
  * следующей строки появляется, когда у предыдущей есть ответ (шаг «Разрешения» на Mac). `look` — где стоят строки.
  * `pictures`: each row shows a drawing of the system's own window and where to press instead of its icon, the button
- * under the text (the onboarding's «Доступы», decision 33). `why`: a row's own line in place of the usual one.
+ * under the text (the onboarding's «Доступы», decision 33); `missing` draws only what is not allowed yet and keeps an
+ * allowed row small. `why`: a row's own line in place of the usual one.
+ *
+ * A Mac's question comes once: a row that was asked and is still not allowed offers the settings, not the question again.
  */
 export function PermissionRows({
     perms,
@@ -237,7 +261,7 @@ export function PermissionRows({
     items?: PermissionItem[];
     order?: boolean;
     look?: 'onb' | 'panel';
-    pictures?: boolean;
+    pictures?: boolean | 'missing';
     why?: Partial<Record<PermissionItem, string>>;
 }) {
     const t = tr.permissions;
@@ -252,13 +276,18 @@ export function PermissionRows({
     return (
         <div class="perm-rows">
             {rows.map((row) => {
-                const askedAt = perms.asked[row.item];
-                const waiting = row.state !== 'granted' && !!askedAt && Date.now() - askedAt < WAIT_MS;
+                const given = row.state === 'granted';
+                const asked = given ? undefined : perms.asked[row.item];
+                // A «no» is known at once, except the home network's: it reads as closed until the person answers.
+                const refused = row.state === 'denied' && row.item !== 'localNetwork';
+                const waiting = !!asked && !refused && Date.now() - asked < WAIT_MS;
+                const action = asked && view.os === 'mac' ? 'open' : row.action;
+                const drawn = pictures === 'missing' ? needs(row) : pictures;
                 const turn = !blocked;
                 if (order && needs(row) && !waiting) blocked = true;
-                const hint = can ? steps(row, view.os, waiting) : null;
+                const hint = can ? steps(row, view.os, !!asked) : null;
                 const side =
-                    row.state === 'granted' ? (
+                    given ? (
                         <span class="perm-ok">
                             <svg viewBox="0 0 24 24" aria-hidden="true">
                                 <path d="M5 12.5l4.5 4.5L19 7.5" />
@@ -270,15 +299,15 @@ export function PermissionRows({
                             <span class="perm-spin" aria-hidden="true" />
                             {t.waiting}
                         </span>
-                    ) : can && row.action && turn ? (
+                    ) : can && action && turn ? (
                         <button
                             type="button"
-                            class={`${row.action === 'ask' ? buttons.main : buttons.light} perm-btn`}
+                            class={`${action === 'ask' ? buttons.main : buttons.light} perm-btn`}
                             disabled={perms.busy !== null}
                             aria-busy={perms.busy === row.item || undefined}
-                            onClick={() => void perms.act(row)}
+                            onClick={() => void perms.act(row, action === 'open' ? 'open' : undefined)}
                         >
-                            {label(row.action)}
+                            {label(action)}
                         </button>
                     ) : null;
                 // Ждём ответа, а окна, может быть, не было: настройки — здесь же, тише кнопки.
@@ -288,9 +317,9 @@ export function PermissionRows({
                     </button>
                 );
                 return (
-                    <div key={row.item} class={`perm-row${row.state === 'granted' ? ' is-ok' : ''}${pictures ? ' has-pic k-card' : ''}`}>
-                        {pictures ? (
-                            <PermissionPicture item={row.item} os={view.os} action={row.action} done={row.state === 'granted'} />
+                    <div key={row.item} class={`perm-row${given ? ' is-ok' : ''}${drawn ? ' has-pic k-card' : ''}`}>
+                        {drawn ? (
+                            <PermissionPicture item={row.item} os={view.os} action={waiting ? 'ask' : action} done={given} />
                         ) : (
                             <span class="perm-icon">
                                 <Icon item={row.item} />
@@ -300,7 +329,7 @@ export function PermissionRows({
                             <b>{title(row)}</b>
                             <span class="perm-why">{whyOwn?.[row.item] ?? why(row, view.os)}</span>
                             {hint && <span class="perm-hint">{hint}</span>}
-                            {pictures ? (
+                            {drawn ? (
                                 (side || again) && (
                                     <span class="perm-act">
                                         {side}
@@ -311,7 +340,7 @@ export function PermissionRows({
                                 again
                             )}
                         </span>
-                        {!pictures && <span class="perm-side">{side}</span>}
+                        {!drawn && <span class="perm-side">{side}</span>}
                     </div>
                 );
             })}
@@ -340,6 +369,41 @@ export function useGranted(perms: Permissions, items: PermissionItem[], onGrante
             before.current[row.item] = now;
         }
     }, [perms.view]);
+}
+
+// ─── One permission where it is needed ─────────────────────────
+
+/**
+ * What a page or a window needs allowed, asked right there with the drawing of what to press (owner, 29.12: it was only
+ * in the first steps). `onGranted` lets the page read its own state again at once.
+ */
+export function PermissionAsk({
+    items,
+    why: whyOwn,
+    pictures = true,
+    onGranted,
+}: {
+    items: PermissionItem[];
+    why?: Partial<Record<PermissionItem, string>>;
+    pictures?: boolean | 'missing';
+    onGranted?: () => void;
+}) {
+    const perms = usePermissions();
+    useGranted(perms, items, () => onGranted?.());
+    return <PermissionRows perms={perms} items={items} look="onb" pictures={pictures} why={whyOwn} />;
+}
+
+/**
+ * The window's own recorder got no microphone. In the app that is the system's «no»: its row with the drawing, which
+ * stays, small, once it is allowed. Anywhere else, and for any other reason, the window's own line (`children`).
+ */
+export function MicProblem({ children }: { children: ComponentChildren }) {
+    const perms = usePermissions();
+    const refused = useRef(false);
+    if (actionable(perms.view) && perms.view?.items.some((row) => row.item === 'microphone' && needs(row))) refused.current = true;
+    if (refused.current) return <PermissionRows perms={perms} items={['microphone']} look="onb" pictures="missing" />;
+    if (!perms.view && !perms.failed) return null;
+    return <>{children}</>;
 }
 
 // ─── Нарисованное окно macOS ───────────────────────────────────

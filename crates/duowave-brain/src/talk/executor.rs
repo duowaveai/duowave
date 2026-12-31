@@ -157,6 +157,8 @@ pub struct Told {
     pub more: Option<String>,
     pub data: Option<String>,
     pub error: Option<String>,
+    /// How far it came, by its doer's own word (`system::HowFar`).
+    pub how_far: Option<super::system::HowFar>,
 }
 
 /// Whether an executor's thing is there, by its id.

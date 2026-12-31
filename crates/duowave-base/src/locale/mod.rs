@@ -20,6 +20,9 @@ pub mod panel;
 pub mod phrase;
 pub mod text;
 
+/// The languages by name and a phrase by its letters: the speech core's (crates/duowave-speech), as a voice needs them.
+pub use duowave_speech::languages::{english_name, letters, letters_to_read, normalize, plural, LANGUAGES};
+
 /// The keys of the gateway's words, a module per area, and the built-in catalogs (written by build.rs from
 /// gateway/locales).
 pub mod keys {
@@ -49,53 +52,6 @@ pub const SOURCE: &str = "ru";
 
 tokio::task_local! {
     static REQUEST: Option<String>;
-}
-
-/// A language code as we keep it: the primary subtag of a BCP 47 tag, lower case — `en-GB` → `en`; not a language
-/// (`*`, a number, a word) — none.
-pub fn normalize(tag: &str) -> Option<String> {
-    let base = tag.trim().split(['-', '_']).next()?.to_ascii_lowercase();
-    ((2..=3).contains(&base.len()) && base.chars().all(|c| c.is_ascii_lowercase())).then_some(base)
-}
-
-/// The languages we name: the packs' and a few more, by code, with the name in English and the detector's code
-/// (ISO 639-3, `locale/phrase.rs`), where it has one. Russian and English first: of the languages of a script, the
-/// first is taken when the text says no more (`phrase::of_text`).
-pub const LANGUAGES: [(&str, &str, Option<&str>); 24] = [
-    ("ru", "Russian", Some("rus")),
-    ("en", "English", Some("eng")),
-    ("ar", "Arabic", Some("ara")),
-    ("bn", "Bengali", Some("ben")),
-    ("de", "German", Some("deu")),
-    ("es", "Spanish", Some("spa")),
-    ("fr", "French", Some("fra")),
-    ("hi", "Hindi", Some("hin")),
-    ("id", "Indonesian", Some("ind")),
-    ("it", "Italian", Some("ita")),
-    ("ja", "Japanese", Some("jpn")),
-    ("kk", "Kazakh", None),
-    ("ko", "Korean", Some("kor")),
-    ("nl", "Dutch", Some("nld")),
-    ("pl", "Polish", Some("pol")),
-    ("pt", "Portuguese", Some("por")),
-    ("th", "Thai", Some("tha")),
-    ("tl", "Tagalog", Some("tgl")),
-    ("tr", "Turkish", Some("tur")),
-    ("uk", "Ukrainian", Some("ukr")),
-    ("ur", "Urdu", Some("urd")),
-    ("uz", "Uzbek", Some("uzb")),
-    ("vi", "Vietnamese", Some("vie")),
-    ("zh", "Chinese", Some("cmn")),
-];
-
-/// A language's name in English, for the rules DuoWave writes for models in English («Answer in Russian»): the
-/// languages of `LANGUAGES`; another code — the code itself.
-pub fn english_name(code: &str) -> String {
-    let Some(code) = normalize(code) else { return code.trim().to_string() };
-    match LANGUAGES.iter().find(|(known, ..)| *known == code) {
-        Some((_, name, _)) => name.to_string(),
-        None => code,
-    }
 }
 
 /// A character of a word: a letter, a digit, or a mark on a letter. `char::is_alphanumeric` leaves out the marks that
@@ -262,10 +218,15 @@ pub struct LanguageView {
     speech: Vec<packs::Spoken>,
     /// The panel's languages besides its own ru and en: with their words here, or on our server (`panel.rs`).
     panel: Vec<packs::Offered>,
+    /// The system of this computer: the panel reads it before it draws the first word, and says «этот Мак» or «этот
+    /// компьютер» by it. None on a speaker.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    os: Option<&'static str>,
 }
 
 fn language_view(language: Option<String>, guessed: bool) -> LanguageView {
-    LanguageView { language, guessed, speech: packs::global().spoken(), panel: panel::languages() }
+    let os = crate::core::build::own_os();
+    LanguageView { language, guessed, speech: packs::global().spoken(), panel: panel::languages(), os }
 }
 
 pub fn routes<S: RouteState + Provides<Arc<SettingsService>>>() -> Router<S> {
@@ -304,61 +265,6 @@ pub fn of_phrase(matched: Option<&str>, heard: Option<&str>, text: &str) -> Stri
     phrase::decide(matched, heard, None, text).code
 }
 
-/// A letter of the Cyrillic block.
-fn cyrillic(c: char) -> bool {
-    ('\u{0400}'..='\u{04FF}').contains(&c)
-}
-
-/// Russian or English by the letters: more Cyrillic than Latin — `ru`, more Latin — `en`; neither — none.
-pub fn letters(text: &str) -> Option<&'static str> {
-    let (mut cyrillic, mut latin) = (0usize, 0usize);
-    for c in text.chars() {
-        if self::cyrillic(c) {
-            cyrillic += 1;
-        } else if c.is_ascii_alphabetic() {
-            latin += 1;
-        }
-    }
-    match (cyrillic, latin) {
-        (0, 0) => None,
-        (cyrillic, latin) if cyrillic >= latin => Some("ru"),
-        _ => Some("en"),
-    }
-}
-
-/// In which letters a voice reads a phrase, `ru` or `en`: the words tell, not the count of letters. A Cyrillic word
-/// written small, or a Cyrillic first word, is a phrase in Cyrillic whatever Latin names stand in it — «Играет Daft Punk»;
-/// an English voice reads none of it, a Russian one says the names. Cyrillic names alone leave a Latin phrase Latin —
-/// "Playing Кино". Neither — none.
-pub fn letters_to_read(text: &str) -> Option<&'static str> {
-    let mut words = text
-        .split(|c: char| !c.is_alphabetic())
-        .filter(|word| word.chars().any(|c| cyrillic(c) || c.is_ascii_alphabetic()));
-    let in_cyrillic = |word: &str| word.chars().any(cyrillic);
-    let first = words.next()?;
-    if in_cyrillic(first) {
-        return Some("ru");
-    }
-    let small = |word: &str| word.chars().all(char::is_lowercase);
-    Some(if words.any(|word| in_cyrillic(word) && small(word)) { "ru" } else { "en" })
-}
-
-/// The Russian plural of `n`: one, few (2–4) or many.
-pub fn plural<'a>(n: i64, one: &'a str, few: &'a str, many: &'a str) -> &'a str {
-    let tens = n % 100;
-    let units = n % 10;
-    if (11..=14).contains(&tens) {
-        return many;
-    }
-    if units == 1 {
-        return one;
-    }
-    if (2..=4).contains(&units) {
-        return few;
-    }
-    many
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,24 +274,6 @@ mod tests {
         assert!("अलार्म".chars().all(word_char));
         assert!("অ্যালার্ম".chars().all(word_char));
         assert!(!word_char(' ') && !word_char('!') && !word_char('।'));
-    }
-
-    #[test]
-    fn a_phrase_is_read_in_the_letters_of_its_words_and_not_of_the_names_in_it() {
-        for phrase in [
-            "Играет Daft Punk.",
-            "Daft Punk играет на кухне",
-            "Включаю плейлист lofi beats",
-            "Открываю youtube.com",
-            "Привет",
-        ] {
-            assert_eq!(letters_to_read(phrase), Some("ru"), "{phrase}");
-        }
-        for phrase in ["Playing Daft Punk, 2 songs.", "Playing Кино.", "iPhone found", "Que hora es"] {
-            assert_eq!(letters_to_read(phrase), Some("en"), "{phrase}");
-        }
-        assert_eq!(letters_to_read("12:30"), None);
-        assert_eq!(letters_to_read("नमस्ते"), None);
     }
 
     /// The rules for agents name a language in English (stage 2 of docs/plans/agent-first-decisions.md).

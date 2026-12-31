@@ -43,6 +43,7 @@ const vi: PartialTranslation<typeof ru> = {
     byAddressOpen: 'Hub trên máy chủ hoặc mạng khác',
     byAddressLabel: 'Địa chỉ Hub',
     byAddressNote: 'Ví dụ 100.101.102.103 hoặc một tên trong mạng riêng. Không cần ghi cổng nếu chưa đổi. Máy tính này và Hub phải nằm trong cùng một mạng: mạng nhà hoặc mạng riêng.',
+    byAddressNote__mac: 'Ví dụ 100.101.102.103 hoặc một tên trong mạng riêng. Không cần ghi cổng nếu chưa đổi. Máy Mac này và Hub phải nằm trong cùng một mạng: mạng nhà hoặc mạng riêng.',
     byAddressWrong: 'Đây không phải địa chỉ. Ví dụ: 100.101.102.103:7780',
     byAddressGo: 'Kết nối',
     whereComputer: 'Hub: máy tính này',
@@ -91,6 +92,7 @@ const vi: PartialTranslation<typeof ru> = {
 
     helperTitle: (name: string) => `Ngôi nhà đã có sẵn: Hub là loa “${name}”`,
     helperAbout: 'Máy tính này trở thành Turbo: nó giúp Hub khi đang bật. Nó sẽ không có ngôi nhà riêng. Nhân vật, bộ nhớ và mọi người vẫn ở trên Hub.',
+    helperAbout__mac: 'Máy Mac này trở thành Turbo: nó giúp Hub khi đang bật. Nó sẽ không có ngôi nhà riêng. Nhân vật, bộ nhớ và mọi người vẫn ở trên Hub.',
     helperVoice: 'Đọc câu trả lời',
     helperVoiceSub: 'câu trả lời vang lên bằng giọng nhân vật',
     helperEar: 'Nhận dạng giọng nói',
@@ -98,6 +100,7 @@ const vi: PartialTranslation<typeof ru> = {
     helperHeavy: 'Gánh các việc nặng',
     helperHeavySub: 'mô hình trên máy tính, tiện ích và trò chơi theo yêu cầu',
     helperStays: 'Bộ nhớ, nhân vật, ứng dụng và cài đặt nằm trên Hub, dùng chung cho cả nhà. Nếu máy tính này ngủ, Hub vẫn hoạt động.',
+    helperStays__mac: 'Bộ nhớ, nhân vật, ứng dụng và cài đặt nằm trên Hub, dùng chung cho cả nhà. Nếu máy Mac này ngủ, Hub vẫn hoạt động.',
     helperPassword: (name: string) => `Mật khẩu Bảng điều khiển của Hub “${name}”`,
     helperPasswordHint: 'mật khẩu bạn đã đặt trên Hub',
     helperLinkNote: 'Máy tính và Hub chỉ liên lạc trong mạng của bạn. Để ngắt kết nối, vào «Cài đặt» → «Thiết bị».',
@@ -131,8 +134,11 @@ const vi: PartialTranslation<typeof ru> = {
     helperByCode: 'Bằng mã',
     // “What this computer gives” (onb/turbo.tsx)
     turboTitle: (name: string) => `Máy tính này mang lại gì cho ngôi nhà “${name}”`,
+    turboTitle__mac: (name: string) => `Máy Mac này mang lại gì cho ngôi nhà “${name}”`,
     turboAbout:
         'Khi máy tính bật, nó nhận dạng giọng nói cho loa, nói bằng giọng nhân vật và chạy mô hình. Tắt những gì bạn không cần. Loa sẽ dùng đám mây hoặc giọng của riêng nó thay thế.',
+    turboAbout__mac:
+        'Khi máy Mac bật, nó nhận dạng giọng nói cho loa, nói bằng giọng nhân vật và chạy mô hình. Tắt những gì bạn không cần. Loa sẽ dùng đám mây hoặc giọng của riêng nó thay thế.',
     turboLink: (name: string) => `Liên kết với loa “${name}”`,
     turboLinkUp: 'Loa thấy máy tính, chế độ giúp đỡ đang hoạt động.',
     turboLinkDown: 'Loa không thấy máy tính. Hãy cho phép DuoWave trong tường lửa và kiểm tra xem cả hai có cùng một mạng không.',
@@ -195,7 +201,6 @@ const vi: PartialTranslation<typeof ru> = {
     moveAlready: 'Đã xong: DuoWave chạy đúng như bạn đã chọn.',
     moveNoStation: 'Hãy kết nối loa trước: quay lại một bước.',
     moveRoom: 'Nếu loa không đủ chỗ, DuoWave ở lại trên máy tính và loa kết nối với nó. Cách đó cũng hoạt động.',
-    moveLater: 'Bạn có thể làm việc này sau trong «Cài đặt» → «Ngôi nhà» → «Hub».',
 
     characterTitle: 'Ai sẽ nói chuyện với bạn?',
     characterAbout: 'Nhân vật là một phong cách và một giọng nói. Mô hình vẫn giữ nguyên. Đổi bất cứ lúc nào: «Nhân vật» trong thanh công cụ.',

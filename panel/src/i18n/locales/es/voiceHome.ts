@@ -16,6 +16,7 @@ const es: PartialTranslation<typeof ru> = {
     waitPillAnyModel: (name: string) => `${name}: instalando el modelo de voz`,
     waitPillBackup: (name: string) => `${name}: instalando una voz de respaldo`,
     backupCant: (name: string) => `La voz de ${name} no funcionará en este ordenador.`,
+    backupCant__mac: (name: string) => `La voz de ${name} no funcionará en este Mac.`,
     backupInstall: (name: string, voice: string) => `Instalando la voz de respaldo ${voice}. Aquí ${name} hablará con ella.`,
     backupChip: (name: string) => `${name} · voz de respaldo`,
     waitPillFile: (name: string) => `${name}: descargando la voz`,
@@ -25,7 +26,7 @@ const es: PartialTranslation<typeof ru> = {
     waitOn: (computer: string) => `en «${computer}»`,
     waitMeanwhile: 'Hasta que respondas, habla la voz anterior.',
     waitLater: 'Decidir más tarde',
-    waitAdminOnly: 'Solo un administrador puede responder.',
+    waitAdminOnly: 'Solo el dueño puede responder.',
 
     modelTitle: (name: string) => `Modelo de voz «${name}»`,
     modelSub: (computer: string) => `Suena en «${computer}»`,

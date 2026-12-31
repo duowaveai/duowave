@@ -13,7 +13,7 @@ const es: PartialTranslation<typeof ru> = {
     reconnecting: 'El altavoz se está reconectando en el nuevo modo…',
     collapse: 'contraer',
     more: 'más',
-    adminSwitches: ' Lo cambia un administrador.',
+    adminSwitches: ' Lo cambia el dueño.',
     yandexEar: 'Escucha en la nube del altavoz',
     yandexEarNote: 'Sin escucha propia, la nube del altavoz reconoce la pregunta y tu IA responde. La voz va a la nube del altavoz para eso.',
     autoNow: (mode, reason, since, from) => `Ahora «${mode}»: ${reason} desde ${since}. Volveré a «${from}» cuando vuelva a estar disponible.`,

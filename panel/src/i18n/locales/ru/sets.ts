@@ -56,7 +56,7 @@ export default {
     appMissing: 'Нет в каталоге этого дома',
     appWaits: 'Не установлено',
     appThere: 'Уже стоит',
-    appAdmin: 'Приложения ставит администратор',
+    appAdmin: 'Приложения ставит владелец',
     update: 'Обновить',
 
     stepSet: (name: string) => `Добавляю набор ${name}`,
@@ -115,6 +115,7 @@ export default {
     importZipNote: 'Архив плагина с файлом .claude-plugin/plugin.json внутри.',
     importZipPick: 'Выбрать архив',
     importFolder: 'Папка на этом компьютере',
+    importFolder__mac: 'Папка на этом Маке',
     importFolderPlaceholder: '/путь/к/плагину',
     importFolderNote: 'Полный путь к папке плагина.',
     importReading: 'Читаю плагин…',

@@ -51,7 +51,7 @@ const pt: PartialTranslation<typeof ru> = {
     ruleOffPublish: 'Neste projeto o agente vai enviar código sem perguntar.',
     ruleOff: 'Desligar',
     ruleKeep: 'Manter',
-    ruleAdminOnly: 'Só um administrador pode desligar a pergunta.',
+    ruleAdminOnly: 'Só o dono pode desligar a pergunta.',
     results: 'Resultados',
     soFar: 'Feito até agora',
     week: 'Esta semana',

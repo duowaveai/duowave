@@ -95,6 +95,7 @@ const pt: PartialTranslation<typeof ru> = {
     sourceHome: 'casa',
     sourceHistory: 'histórico',
     sourceThisComputer: 'este computador',
+    sourceThisComputer__mac: 'este Mac',
 
     // app.tsx
     reachWordsOnline: 'online',
@@ -107,6 +108,7 @@ const pt: PartialTranslation<typeof ru> = {
     tabStation: (name: string) => `Alto-falante “${name}”`,
     tabStationNoName: 'Alto-falante',
     tabThisComputer: 'Este computador',
+    tabThisComputer__mac: 'Este Mac',
     workshop: 'Oficina',
     statusNoAnswer: 'não responde',
     statusNoStation: 'alto-falante não conectado',
@@ -183,7 +185,7 @@ const pt: PartialTranslation<typeof ru> = {
     whyPcAsleep: 'o computador está dormindo',
     notePcAsleep: 'O computador está dormindo ou desligado — o alto-falante não tem para onde enviar a voz. Ele fica em silêncio até o computador acordar.',
     titleSilent: 'O alto-falante está em silêncio',
-    noteOwnNeedsPc: '“Sua IA” só no alto-falante precisa de audição e voz da nuvem (“Voz” e “Audição” nas configurações do alto-falante) ou de um Turbo. Até lá, o alto-falante trabalha no modo “Alto-falante + sua IA”.',
+    noteOwnNeedsPc: '“Sua IA” só no alto-falante precisa de audição e voz da nuvem (as páginas “Conversa” e “Deevi” nas configurações) ou de um Turbo. Até lá, o alto-falante trabalha no modo “Alto-falante + sua IA”.',
     notePcOfflineSwitched: 'O Turbo está offline e não há audição nem voz da nuvem — o alto-falante mudou sozinho de “Sua IA” para “Alto-falante + sua IA”. Ele volta quando o Turbo acordar.',
     hopVoiceToYandex: 'A voz vai para a nuvem do alto-falante, o alto-falante responde',
     titleAliceAnswers: 'O alto-falante está respondendo agora',

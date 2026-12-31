@@ -179,7 +179,7 @@ const words: PartialTranslation<typeof ru> = {
     keepWho: 'Quién lo sabe',
     keepWhoAbout: 'Por ahora, todo el hogar. Cada entrada recuerda quién la dijo, y más adelante la memoria se separa por persona.',
     voiceLock:
-        'La memoria no se puede apagar ni borrar por voz. Solo aquí, y solo con el permiso «Cambiar la memoria». Un administrador da los permisos en la página «Personas y acceso».',
+        'La memoria no se puede apagar ni borrar por voz. Solo aquí, y solo con el permiso «Cambiar la memoria». El dueño da los permisos en la página «Personas y acceso».',
 
     widgetOff: 'Apagada',
     widgetPausedUntil: (time: string) => `En pausa hasta ${time}`,

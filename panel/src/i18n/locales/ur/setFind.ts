@@ -16,6 +16,7 @@ const words: PartialTranslation<typeof ru> = {
     hearing: 'پہچان مائیکروفون مائیک سماعت سننا ماڈل whisper',
     key: 'ہاٹ کی بٹن کلید آپشن option شارٹ کٹ کی بورڈ',
     sounds: 'والیوم آواز ساؤنڈ رنگ گھنٹی اشارہ',
+    liveTalk: 'کال ماڈل openai gemini آواز کلاؤڈ',
     whoDoes: 'موسیقی گانے میوزک الارم لائٹ بتی روشنی ٹائمر روٹ',
     agentMay: 'سائٹس ویب سائٹ فائلیں کمانڈز حقوق اجازت پرمیشن',
     people: 'صارف یوزر مہمان خاندان فیملی کردار رول',
@@ -30,8 +31,9 @@ const words: PartialTranslation<typeof ru> = {
     background: 'رنگ کلر وال پیپر پس منظر بیک گراؤنڈ',
     language: 'زبان اردو انگریزی انگلش روسی ترجمہ',
     login: 'آٹو اسٹارٹ خود شروع اسٹارٹ اپ',
-    updates: 'ورژن نیا اپ ڈیٹ',
+    updates: 'ورژن نیا اپ ڈیٹ اپڈیٹ چیک',
     themes: 'تھیم گلاس شیشہ رنگ کلر',
+    lightDark: 'لائٹ ہلکا ڈارک گہرا رات ظاہری شکل تھیم',
 };
 
 export default words;

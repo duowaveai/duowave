@@ -141,6 +141,7 @@ impl Connector for ClockConnector {
                     permission: use_of(CapabilityName::Chat),
                     run,
                     read_only,
+                    plays: false,
                     outside: false,
                     spoken: false,
                     kept: None,

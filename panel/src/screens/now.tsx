@@ -36,6 +36,7 @@ import { goPlace, openProject } from '../chat/state';
 import { clock, timeAgo } from '../time';
 import { ask } from '../ui/confirm';
 import { Sheet } from '../ui/sheet';
+import { tapCard } from '../ui/account-page';
 import { useWidgetSize } from '../ui/widget';
 import { VIA } from '../via';
 import { asksOwner, goesOn, pendingWords, plainName, rereadVoiceWaiting, showVoiceWaiting, useVoiceWaiting } from '../voice/pending-voice';
@@ -116,6 +117,7 @@ export function useOpenCard(): (item: ClientCardView) => void {
  * строку открывает дело там, где о нём говорили; вся карточка — в чате. Без мест (пульт Турбо) — карточка целиком.
  */
 function NowItem({ item, onDone, whole = false, row = false }: { item: ClientCardView; onDone: () => void; whole?: boolean; row?: boolean }) {
+    const panel = usePanel();
     const open = useOpenCard();
     const [busy, setBusy] = useState(false);
     const [said, setSaid] = useState<string | null>(null);
@@ -123,9 +125,10 @@ function NowItem({ item, onDone, whole = false, row = false }: { item: ClientCar
         if (fn === 'panel') return open(item);
         setBusy(true);
         setSaid(null);
-        api.clientTap(item.id, fn, input)
+        tapCard(item.id, fn, input)
             .then((tapped) => {
                 if (tapped.open === 'panel') open(item);
+                if (tapped.open === 'thinking') panel.go('settings', 'thinking');
                 if (tapped.said) setSaid(tapped.said);
                 if (tapped.again) sendLine(tapped.again, {}, { again: true });
                 onDone();
@@ -603,7 +606,7 @@ function useFirstButton(item: ClientCardView, onSaid: (title: string, said: stri
     const press = () => {
         if (!first) return;
         setBusy(true);
-        api.clientTap(item.id, first.tap, first.with ?? {})
+        tapCard(item.id, first.tap, first.with ?? {})
             .then((tapped) => onSaid(item.title, tapped.said ?? ''))
             .catch((error) => onSaid(item.title, problemOf(error)))
             .finally(() => setBusy(false));

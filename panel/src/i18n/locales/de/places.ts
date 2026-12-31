@@ -23,7 +23,8 @@ const de: PartialTranslation<typeof ru> = {
     backBusy: 'Wird zurückgesetzt …',
 
     copiesTitle: 'Sicherungen und Auffangnetz',
-    stationUpdatesLead: 'Dieser Computer aktualisiert den Lautsprecher: Seine neue Version wird hier installiert, mit „Aktualisieren auf …“. Auch die Kopie seiner Einstellungen wird hier abgelegt.',
+    stationUpdatesLead: 'Die neue Version bekommt der Lautsprecher von diesem Computer. Auch eine Kopie seiner Einstellungen wird hier angelegt.',
+    stationUpdatesLead__mac: 'Die neue Version bekommt der Lautsprecher von diesem Mac. Auch eine Kopie seiner Einstellungen wird hier angelegt.',
 
     devTitle: 'Für Entwickler',
     workshop: 'Werkstatt',
@@ -49,6 +50,8 @@ const de: PartialTranslation<typeof ru> = {
     showHiddenPackagesAbout: 'Pakete, die die Feeds versteckt halten: im Katalog, bei der Wahl der Charaktere und per Sprache, aus allen Quellen',
     hiddenPackagesNow: (titles: string) => `Jetzt sichtbar versteckt: ${titles}.`,
     hiddenPackagesNone: 'Die Feeds verstecken gerade keine Pakete.',
+    duowaveSubscription: 'DuoWave-Abo',
+    duowaveSubscriptionAbout: 'der Tarif und seine Budgets, Hören und Stimme von DuoWave. Solange es aus ist, arbeitet das Zuhause wie bisher und zeigt nichts davon',
     hiddenClose: 'Versteckte Optionen ausblenden',
     thinkingTitle: 'Denken',
     thinkingAbout: 'Alle Varianten und Zahlen des Denkens in einer Einstellung. Sie gilt ab dem nächsten Satz.',
@@ -111,6 +114,7 @@ const de: PartialTranslation<typeof ru> = {
     firstSmall: (model: string) => `Kleines Modell: ${model}`,
     firstSmallPick: 'Kleines Modell',
     firstSmallPickAbout: 'Ein schnelles Modell, das beste auf diesem Computer. Es entscheidet erst, wenn es die Prüfung bestanden hat.',
+    firstSmallPickAbout__mac: 'Ein schnelles Modell, das beste auf diesem Mac. Es entscheidet erst, wenn es die Prüfung bestanden hat.',
     firstSmallOff: 'Ohne kleines Modell',
     firstSmallNone: 'Kein kleines Modell gewählt: das Hauptmodell antwortet',
     firstPassed: (right: number, total: number) => `Prüfung bestanden: ${right} von ${total}`,
@@ -120,7 +124,7 @@ const de: PartialTranslation<typeof ru> = {
     firstCheck: 'Prüfen',
     firstAim: 'Sätze bei laufenden Aufgaben',
     firstAimAbout:
-        'Während Aufgaben laufen, entscheidet das kleine Modell, zu welcher Aufgabe ein Satz gehört und was damit geschieht. Jeder solche Satz ist ein Aufruf des Modells. Der Satz und die Namen der Aufgaben gehen an seinen Anbieter. Ein lokales Modell auf einem Mac oder einem Turbo behält sie zu Hause. Im Schatten schreibt das Modell seine Antworten nur zum Vergleich auf. Einschalten geht nach einer Prüfung.',
+        'Während Aufgaben laufen, entscheidet das kleine Modell, zu welcher Aufgabe ein Satz gehört und was damit geschieht. Jeder solche Satz ist ein Aufruf des Modells. Der Satz und die Namen der Aufgaben gehen an seinen Anbieter. Ein lokales Modell auf dem Hub oder einem Turbo behält sie zu Hause. Im Schatten schreibt das Modell seine Antworten nur zum Vergleich auf. Einschalten geht nach einer Prüfung.',
     firstAimOff: 'Aus',
     firstAimShadow: 'Im Schatten',
     firstAimOn: 'An',
@@ -181,6 +185,8 @@ const de: PartialTranslation<typeof ru> = {
     exportTitle: 'Ereignisexport',
     exportAbout:
         'Sendet das Ereignisprotokoll der Aufgaben an Ihren OpenTelemetry-Collector. Standardmäßig aus. Gesendet wird von diesem Computer, wenig auf einmal, alle paar Sekunden. Die Vergangenheit wird nicht gesendet, nur was nach dem Einschalten passiert.',
+    exportAbout__mac:
+        'Sendet das Ereignisprotokoll der Aufgaben an Ihren OpenTelemetry-Collector. Standardmäßig aus. Gesendet wird von diesem Mac, wenig auf einmal, alle paar Sekunden. Die Vergangenheit wird nicht gesendet, nur was nach dem Einschalten passiert.',
     exportOn: 'Ereignisse exportieren',
     exportUrl: 'Collector-Adresse',
     exportUrlNote: 'Eine OTLP-over-HTTP-Adresse. /v1/logs wird ergänzt, wenn es nicht am Ende steht.',

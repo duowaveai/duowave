@@ -5,7 +5,7 @@
 //! first. The model's row is «Мозг»'s own answer (stage 4). On a computer that takes its own parts from itself, its
 //! built-in helper («Этот компьютер») is the first road of hearing and voice (stage 6); the clouds' roads go under the
 //! regulator on every gateway. A device the person chose for hearing or voice («Где работает») is the first road while
-//! it gives it.
+//! it gives it, and so are the cloud and Yandex chosen there (docs/plans/hub-and-devices.md, stage 5; charge.rs).
 
 use std::sync::Arc;
 
@@ -15,9 +15,12 @@ use super::contract::Ability;
 use super::{reach_of, Helpers, Parts, Reach};
 use crate::config::{ModelProfile, TtsProvider};
 use crate::core::availability::State;
+use crate::core::requests::{Doer, Place, RequestPhase};
 use crate::operations::networks::is_local_url;
 use crate::placement::service::Role;
 use crate::settings::definitions::PanelMode;
+use crate::speech::cloud_speech::Part;
+use crate::speech::VoiceService;
 
 /// Who gives an ability now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -93,6 +96,11 @@ pub fn row(ability: Ability, roads: Vec<Road>) -> NowRow {
 
 /// Every shown ability's row.
 pub fn rows(parts: &Parts) -> Vec<NowRow> {
+    SHOWN.into_iter().map(|ability| row_of(parts, ability)).collect()
+}
+
+/// One ability's row: who gives it now.
+pub fn row_of(parts: &Parts, ability: Ability) -> NowRow {
     let station = parts.placement.role() == Role::Station;
     let yandex_allowed = parts.modes.current() != PanelMode::Own;
     let yandex = || {
@@ -104,72 +112,154 @@ pub fn rows(parts: &Parts) -> Vec<NowRow> {
     let own = helpers.own.get();
     let ours = |ability: Ability| own.is_some_and(|own| own.gives_here(ability));
     let silent = |ability: Ability| own.is_some_and(|own| own.silent(ability));
-    SHOWN
-        .into_iter()
-        .map(|ability| {
-            if ability == Ability::Model {
-                return model_row(&parts.brain, &parts.helpers, &parts.modes, station);
+    if ability == Ability::Model {
+        return model_row(&parts.brain, &parts.helpers, &parts.modes, station);
+    }
+    // Hearing and voice go the helpers' way on a computer too (stage 6): its own helpers after itself.
+    let through = station
+        || ability == Ability::Messages
+        || (own.is_some() && matches!(ability, Ability::Hearing | Ability::Voice));
+    let mut roads = if through { helper_roads(helpers, ability) } else { Vec::new() };
+    match ability {
+        Ability::Hearing => {
+            if ours(Ability::Hearing) {
+                let problem = silent(Ability::Hearing).then(|| crate::tr!(placement::hearing_on_this));
+                roads.insert(0, built_in(problem));
             }
-            // Hearing and voice go the helpers' way on a computer too (stage 6): its own helpers after itself.
-            let through = station
-                || ability == Ability::Messages
-                || (own.is_some() && matches!(ability, Ability::Hearing | Ability::Voice));
-            let mut roads = if through { helper_roads(helpers, ability) } else { Vec::new() };
-            match ability {
-                Ability::Hearing => {
-                    if ours(Ability::Hearing) {
-                        let problem = silent(Ability::Hearing).then(|| crate::tr!(placement::hearing_on_this));
-                        roads.insert(0, built_in(problem));
+            // The cloud goes under the regulator: a speaker's as its panel or .env set it up, a computer's
+            // as the person chose it, the .env's otherwise (its chain, stage 6).
+            let sides = parts.voice.computer_speech();
+            let panels = sides.as_ref().is_none_or(|sides| sides.cloud_may_hear());
+            let asr = &parts.config.speech.asr;
+            match set_up_cloud(parts, Ability::Hearing).filter(|_| panels) {
+                Some(road) if sides.is_some_and(|sides| sides.cloud_hears_first()) => roads.insert(0, road),
+                Some(road) if helpers.cloud_chosen(Ability::Hearing) => roads.insert(0, road),
+                Some(road) => roads.push(road),
+                None if asr.enabled && !is_local_url(Some(&asr.base_url)) => {
+                    roads.push(cloud(helpers, &asr.base_url));
+                }
+                None => {}
+            }
+            // Chosen to recognise what is said to a speaker, she goes first there.
+            let at = if parts.modes.yandex_hears() { 0 } else { roads.len() };
+            roads.insert(at, yandex());
+        }
+        Ability::Voice => {
+            // Alice's voice is the first road only when a person chose it; when ours has nobody to speak
+            // with (the helpers away, the cloud kept in) she stands in, and the chain says why.
+            if parts.voice.chosen_provider() == TtsProvider::Yandex && yandex_allowed {
+                roads = vec![yandex()];
+            } else {
+                if ours(Ability::Voice) {
+                    let problem = silent(Ability::Voice).then(|| crate::tr!(placement::voice_on_this));
+                    roads.insert(0, built_in(problem));
+                }
+                if let Some(own) = parts.voice.own_speech() {
+                    let url = own.base_url();
+                    if !is_local_url(Some(&url)) {
+                        roads.push(cloud(helpers, &url));
+                    } else if !ours(Ability::Voice) {
+                        // Our voice at home; on a computer that takes it from itself, the built-in road is it.
+                        // A server elsewhere in the home is named by its host: a speaker runs none itself.
+                        roads.push(Road::of(By::Here, home_name(&url), Some(Reach::Home), None));
                     }
-                    let asr = &parts.config.speech.asr;
-                    if asr.enabled && !is_local_url(Some(&asr.base_url)) {
-                        // The .env's cloud hearing goes under the regulator, a computer's too (its chain, stage 6).
-                        roads.push(cloud(helpers, &asr.base_url));
+                }
+                // The panel's cloud: before all when the person chose it, else a speaker's after its helpers. A
+                // computer with a voice server of its own never goes on to it by itself.
+                if let Some(road) = set_up_cloud(parts, Ability::Voice) {
+                    if parts.voice.cloud_first() {
+                        roads.insert(0, road);
+                    } else if station || parts.voice.own_speech().is_none() {
+                        roads.push(road);
                     }
+                }
+                if station {
                     roads.push(yandex());
                 }
-                Ability::Voice => {
-                    // Alice's voice is the first road only when a person chose it; when ours has nobody to speak
-                    // with (the helpers away, the cloud kept in) she stands in, and the chain says why.
-                    if parts.voice.chosen_provider() == TtsProvider::Yandex && yandex_allowed {
-                        roads = vec![yandex()];
-                    } else {
-                        if ours(Ability::Voice) {
-                            let problem = silent(Ability::Voice).then(|| crate::tr!(placement::voice_on_this));
-                            roads.insert(0, built_in(problem));
-                        }
-                        if let Some(own) = parts.voice.own_speech() {
-                            let url = own.base_url();
-                            if !is_local_url(Some(&url)) {
-                                roads.push(cloud(helpers, &url));
-                            } else if !ours(Ability::Voice) {
-                                // Our voice at home; on a computer that takes it from itself, the built-in road is it.
-                                // A server elsewhere in the home is named by its host: a speaker runs none itself.
-                                roads.push(Road::of(By::Here, home_name(&url), Some(Reach::Home), None));
-                            }
-                        }
-                        if station {
-                            roads.push(yandex());
-                        }
-                    }
-                }
-                Ability::Messages => {
-                    if own_bot(parts) {
-                        roads.insert(0, Road::of(By::Here, None, Some(Reach::Home), None));
-                    }
-                }
-                _ => roads.push(Road::of(By::Here, None, Some(Reach::Home), None)),
             }
-            // «Где работает» (docs/plans/one-interface.md, stage 10): the device chosen for it first while it gives it.
-            if let Some(id) = helpers.chosen_now(ability) {
-                if let Some(at) = roads.iter().position(|road| road.helper.as_deref() == Some(id.as_str())) {
-                    let road = roads.remove(at);
-                    roads.insert(0, road);
-                }
+        }
+        Ability::Messages => {
+            if own_bot(parts) {
+                roads.insert(0, Road::of(By::Here, None, Some(Reach::Home), None));
             }
-            row(ability, roads)
-        })
-        .collect()
+        }
+        _ => roads.push(Road::of(By::Here, None, Some(Reach::Home), None)),
+    }
+    // «Где работает» (docs/plans/one-interface.md, stage 10): the device chosen for it first while it gives it.
+    // Not before the cloud, where it stands first: on a computer's hub a person gave it the work later, and the chains
+    // ask it first too.
+    if let Some(id) = helpers.chosen_now(ability) {
+        if let Some(at) = roads.iter().position(|road| road.helper.as_deref() == Some(id.as_str())) {
+            let after = usize::from(roads[0].by == By::Cloud);
+            let road = roads.remove(at);
+            roads.insert(after, road);
+        }
+    }
+    row(ability, roads)
+}
+
+/// The hub itself among the doers of a step, whatever its id in the home's list is.
+const HUB: &str = "hub";
+
+/// Who of the home does a step of a phrase now (docs/plans/home-scheme.md): the device that hears, thinks or speaks, or a
+/// cloud. None: Yandex, whom the sessions name themselves, or nobody knows. `what` is the model the step names: a thinking
+/// step that names none of the home's models is an app's.
+pub fn doer(parts: &Parts, phase: RequestPhase, what: Option<&str>) -> Option<Doer> {
+    let ability = match phase {
+        RequestPhase::Listen | RequestPhase::Recognize => Ability::Hearing,
+        RequestPhase::Speak => Ability::Voice,
+        RequestPhase::Think => {
+            let model = what?;
+            let profiles = [ModelProfile::Fast, ModelProfile::Smart];
+            let now = profiles.into_iter().map(|profile| parts.brain.now(profile));
+            return Some(at_home(now.into_iter().find(|now| now.model.as_deref() == Some(model))?.helper));
+        }
+        RequestPhase::Tool | RequestPhase::Play => return None,
+    };
+    doer_of(row_of(parts, ability))
+}
+
+/// The doer of a row: a device of the home, or a cloud.
+pub fn doer_of(row: NowRow) -> Option<Doer> {
+    match row.by {
+        By::Helper => Some(at_home(row.helper)),
+        By::Here => Some(at_home(None)),
+        By::Cloud => Some(Doer { by: Place::Cloud, device: None }),
+        By::Yandex | By::None => None,
+    }
+}
+
+/// A device of the home does it, by its entry; without one, and by the hub's own computer, the hub.
+fn at_home(entry: Option<String>) -> Doer {
+    let device = match entry.filter(|entry| entry != super::SELF) {
+        Some(entry) => crate::home::devices::turbo_id(&entry),
+        None => HUB.to_string(),
+    };
+    Doer { by: Place::Own, device: Some(device) }
+}
+
+/// The cloud set up for hearing or voice, in the panel or the .env: kept in by the regulator, or closed with DuoWave's
+/// budget or plan.
+fn set_up_cloud(parts: &Parts, ability: Ability) -> Option<Road> {
+    let cloud = parts.voice.cloud()?;
+    let part = part_of(ability);
+    cloud.named(part)?;
+    let kept_in = (!parts.helpers.lets(Reach::Foreign)).then(|| crate::tr!(placement::regulator_keeps_cloud));
+    let problem = kept_in.or_else(|| cloud.closed_why(part));
+    Some(Road::of(By::Cloud, cloud_called(&parts.voice, ability), Some(Reach::Foreign), problem))
+}
+
+fn part_of(ability: Ability) -> Part {
+    match ability {
+        Ability::Hearing => Part::Hearing,
+        _ => Part::Voice,
+    }
+}
+
+/// The name of the cloud set up for hearing or voice, for people: its service's, else its host.
+pub(super) fn cloud_called(voice: &VoiceService, ability: Ability) -> Option<String> {
+    let named = voice.cloud()?.named(part_of(ability))?;
+    named.title.or_else(|| cloud_name(&named.url?))
 }
 
 /// A cloud's road: the regulator keeps it out unless it lets foreign roads out.

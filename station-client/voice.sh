@@ -291,6 +291,11 @@ boot() {
     pick=$COPY
     if local_url "$(url_of "$COPY")"; then
         program=$(cat "$DIR/gateway-bin" 2>/dev/null)
+        # An update cut while it put the new program in: the service puts it back first, or the voice would go away
+        # from a gateway that starts a moment later.
+        if [ -n "$program" ] && [ ! -x "$program" ] && [ ! -f "$DIR/disabled" ] && [ -f "$DIR/gateway.sh" ]; then
+            sh "$DIR/gateway.sh" program >/dev/null 2>&1
+        fi
         if [ -f "$DIR/disabled" ] || [ -z "$program" ] || [ ! -x "$program" ]; then
             if [ -f "$PREVIOUS" ] && ! local_url "$(url_of "$PREVIOUS")"; then
                 pick=$PREVIOUS

@@ -231,6 +231,9 @@ mod tests {
                 enabled: true,
                 without: Vec::new(),
                 helper_id: None,
+                os: None,
+                form: None,
+                program: None,
                 also: Vec::new(),
                 dial: None,
             };

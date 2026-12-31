@@ -8,7 +8,10 @@
 //! listens through), `state` (`online`, `reconnecting`, `asleep` — a computer or a phone that sleeps or is away,
 //! `offline`, `off` — switched off, `unknown`), `copy` (keeps a copy of the home and can answer by itself; stage 3),
 //! `asking` (the device whose own request this is: a phone finds its record by it), and what is its own: a station's
-//! `device` and `model`, a gateway's `gatewayId` (a computer finds itself in the list by it), a Turbo's `order`.
+//! `device` and `model`, a gateway's `gatewayId` (a computer finds itself in the list by it), a Turbo's `order`, and
+//! `does`: the works the home takes from it now (`hearing`, `voice`, `model`, `works`), for a phone's «Дом». The scheme of
+//! the home (docs/plans/home-scheme.md) draws a device by `form` (a computer: `laptop`, `mini`, `imac`, `pc`) and `os` (a
+//! phone: `ios`, `android`), and beyond the wall by `outside` (`relay`, `private`).
 //!
 //! A phone that dialed in (docs/plans/self-host-phone-spec.md) is a remote control, not a Турбо: kind `phone`, no
 //! role, it does not hear the home. Its id is its entry's, `turbo:<entry>`, as every entry of the helpers' list. Once
@@ -28,6 +31,7 @@ use serde::Serialize;
 use super::Parts;
 use crate::core::events::{EventBus, GatewayEvent};
 use crate::core::stations::presence::PresenceState;
+use crate::helpers::contract::Ability;
 use crate::helpers::{HelperKind, HelperState, HelperView};
 use crate::platform::http::{ok, ApiResult, Caller, Uses};
 use crate::stations::service::StationStatus;
@@ -95,11 +99,26 @@ pub struct HomeDevice {
     /// The gateway's own id (src/core/identity/home.rs): a computer finds itself in the list by it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gateway_id: Option<String>,
+    /// A computer's system — `mac`, `windows`, `linux`: the panel and the phones call it «Мак» or «компьютер» by it
+    /// (docs/plans/hub-and-devices.md, «Words»). A phone's — `ios`, `android` — once its app named itself. None: a
+    /// speaker, a computer of an older version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub os: Option<String>,
+    /// What a computer looks like: `laptop`, `mini`, `imac`, `pc`. None: not known, or an older version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub form: Option<String>,
+    /// The device is on the line and not at home now: it came by the home's `relay`, or by a `private` network.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outside: Option<&'static str>,
     /// A Turbo's place in the order, from 1; and whether the home takes from it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub order: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
+    /// What the home takes from a Turbo now, of the four works people see (docs/plans/hub-and-devices.md, stage 7): the
+    /// phone says it under the name, «Турбо, распознаёт речь и озвучивает ответы».
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub does: Vec<Ability>,
     /// A Turbo the regulator «Что может уходить из дома» keeps out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kept: Option<bool>,
@@ -133,8 +152,12 @@ impl HomeDevice {
             device: None,
             model: None,
             gateway_id: None,
+            os: None,
+            form: None,
+            outside: None,
             order: None,
             enabled: None,
+            does: Vec::new(),
             kept: None,
             older: false,
             voice: None,
@@ -158,10 +181,15 @@ pub struct HomeDevices {
     pub devices: Vec<HomeDevice>,
 }
 
+/// The id of an entry of the helpers' list among the home's devices.
+pub fn turbo_id(entry: &str) -> String {
+    format!("turbo:{entry}")
+}
+
 impl HomeDevices {
     /// The record of the entry `entry` of the helpers' list is the asker's (`asking`).
     pub fn asked_by(&mut self, entry: &str) {
-        let id = format!("turbo:{entry}");
+        let id = turbo_id(entry);
         for device in &mut self.devices {
             device.asking = device.id == id;
         }
@@ -178,6 +206,9 @@ pub struct Centre {
     /// The station it runs on (a station's build).
     pub device: Option<String>,
     pub model: Option<String>,
+    /// The computer's system (`core::build::own_os`) and its look (`own_form`); none on a station.
+    pub os: Option<String>,
+    pub form: Option<String>,
 }
 
 /// A station from the list of stations.
@@ -197,6 +228,18 @@ pub struct StationIn {
     pub copy: bool,
     /// Its voice came over loopback: on a station's gateway, the station's own voice client.
     pub local: bool,
+}
+
+/// The works of a computer that people see, in the order they are said.
+const WORKS: [Ability; 4] = [Ability::Hearing, Ability::Voice, Ability::Model, Ability::Works];
+
+/// What the home takes from this helper now: allowed, not switched off, and ready there as last read.
+fn does(helper: &HelperView) -> Vec<Ability> {
+    if !helper.enabled || !helper.allowed || helper.relay {
+        return Vec::new();
+    }
+    let ready = |work: &Ability| helper.abilities.iter().any(|ability| ability.id == *work && ability.ready);
+    WORKS.into_iter().filter(|work| !helper.without.contains(work) && ready(work)).collect()
 }
 
 fn presence_state(presence: Option<PresenceState>) -> DeviceState {
@@ -248,6 +291,8 @@ pub fn gather(
     me.device = centre.device.clone();
     me.model = centre.model.clone();
     me.gateway_id = centre.gateway_id.clone();
+    me.os = centre.os.clone().filter(|_| !centre.on_station);
+    me.form = centre.form.clone().filter(|_| !centre.on_station);
     me.voice = own.map(|own| presence_state(own.presence));
     // The computer's own built-in Turbo is the centre itself: one device, two roles.
     if !centre.on_station && helpers.iter().any(|helper| helper.builtin && helper.enabled) {
@@ -311,7 +356,7 @@ pub fn gather(
             .map(|identity| identity.name.clone())
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| helper.name.clone());
-        let mut turbo = HomeDevice::new(format!("turbo:{}", helper.id), kind, name);
+        let mut turbo = HomeDevice::new(turbo_id(&helper.id), kind, name);
         if turbo_role {
             order += 1;
             turbo.roles.push(DeviceRole::Turbo);
@@ -338,8 +383,12 @@ pub fn gather(
             .as_ref()
             .map(|identity| identity.id.clone())
             .filter(|id| !id.is_empty() && kind != DeviceKind::Phone);
+        turbo.os = helper.os.clone();
+        turbo.form = helper.form.clone().filter(|_| kind != DeviceKind::Phone);
+        turbo.outside = helper.outside;
         turbo.copy = turbo.gateway_id.as_deref().is_some_and(|id| copies.contains(id));
         turbo.enabled = Some(helper.enabled);
+        turbo.does = does(helper);
         turbo.kept = (!helper.allowed).then_some(true);
         turbo.older = helper.contract.is_some_and(|version| version < crate::helpers::contract::VERSION);
         turbo.relay = helper.relay;
@@ -431,6 +480,8 @@ pub fn of_app(parts: &Parts) -> HomeDevices {
         name: station_name.or_else(|| me.as_ref().map(|me| me.name.clone())).unwrap_or_else(|| home.name.clone()),
         device,
         model,
+        os: crate::core::build::own_os().map(str::to_string),
+        form: crate::core::build::own_form().map(str::to_string),
     };
     let elsewhere = elsewhere(parts);
     let stations: Vec<StationIn> = parts
@@ -530,6 +581,8 @@ mod tests {
             name: "Кухня".into(),
             device: Some("d-kitchen".into()),
             model: Some("plum".into()),
+            os: None,
+            form: None,
         }
     }
 
@@ -565,6 +618,9 @@ mod tests {
             contract: None,
             helper: Some(HelperIdentity { id: format!("g-{id}"), name: format!("Компьютер {id}") }),
             version: None,
+            os: None,
+            form: None,
+            outside: None,
             abilities: Vec::new(),
             link: None,
             dial: None,
@@ -603,6 +659,8 @@ mod tests {
             name: "MacBook".into(),
             device: None,
             model: None,
+            os: Some("mac".into()),
+            form: None,
         };
         let helpers = [
             helper("builtin", HelperKind::Home, HelperState::Itself, true, true),
@@ -686,10 +744,74 @@ mod tests {
         assert!(!row.hears);
     }
 
+    /// The scheme of the home draws a device by these (docs/plans/home-scheme.md): what a computer looks like, the
+    /// phone's system, and that it is on the line from outside. A phone never looks like a computer, and a speaker's hub
+    /// is no computer at all.
+    #[test]
+    fn a_device_says_how_it_looks_and_whether_it_is_out() {
+        use crate::helpers::DialMark;
+        let mut mac = helper("mac", HelperKind::Home, HelperState::Up, true, false);
+        (mac.os, mac.form) = (Some("mac".into()), Some("mini".into()));
+        let mut phone = helper("dial-ph", HelperKind::Home, HelperState::Up, true, false);
+        phone.dial = Some(DialMark { own_home: false, device: "phone".into(), since: String::new(), person: None });
+        (phone.os, phone.form, phone.outside) = (Some("ios".into()), Some("laptop".into()), Some("relay"));
+        let pc = Centre {
+            on_station: false,
+            device: None,
+            os: Some("mac".into()),
+            form: Some("laptop".into()),
+            ..station_centre()
+        };
+        let list = gather(home(), pc.clone(), &[], &[mac, phone], &HashSet::new());
+        let said = |id: &str| {
+            let device = list.devices.iter().find(|device| device.id == id).unwrap();
+            (device.os.as_deref(), device.form.as_deref(), device.outside)
+        };
+        assert_eq!(said(&list.centre), (Some("mac"), Some("laptop"), None));
+        assert_eq!(said("turbo:mac"), (Some("mac"), Some("mini"), None));
+        assert_eq!(said("turbo:dial-ph"), (Some("ios"), None, Some("relay")));
+        let on_a_speaker = gather(home(), Centre { on_station: true, ..pc }, &[], &[], &HashSet::new());
+        assert_eq!((&on_a_speaker.devices[0].os, &on_a_speaker.devices[0].form), (&None, &None));
+        let bare = serde_json::to_value(&on_a_speaker.devices[0]).unwrap();
+        assert!(bare.get("form").is_none() && bare.get("outside").is_none(), "{bare}");
+    }
+
+    /// The phone says under a computer's name what the home takes from it: what is ready there, not switched off here.
+    #[test]
+    fn a_turbo_says_what_the_home_takes_from_it() {
+        use crate::helpers::contract::AbilityState;
+        let mut mac = helper("mac", HelperKind::Home, HelperState::Up, true, false);
+        mac.abilities = vec![
+            AbilityState::new(Ability::Works, true),
+            AbilityState::new(Ability::Voice, true),
+            AbilityState::new(Ability::Hearing, true),
+            AbilityState::new(Ability::Model, false),
+            AbilityState::new(Ability::Files, true),
+        ];
+        let does = |helper: &HelperView| {
+            let list = gather(home(), station_centre(), &[], std::slice::from_ref(helper), &HashSet::new());
+            serde_json::to_value(&list.devices[1]).unwrap()["does"].clone()
+        };
+        assert_eq!(does(&mac), serde_json::json!(["hearing", "voice", "works"]), "ready ones, in their order");
+        mac.without = vec![Ability::Voice];
+        assert_eq!(does(&mac), serde_json::json!(["hearing", "works"]), "switched off at this home");
+        mac.allowed = false;
+        assert!(does(&mac).is_null(), "kept out by «Что может уходить из дома»");
+        mac = HelperView { allowed: true, enabled: false, ..mac };
+        assert!(does(&mac).is_null(), "switched off in the home's list");
+    }
+
     #[test]
     fn stations_of_another_centre_and_unapproved_ones_are_not_ears() {
-        let centre =
-            Centre { on_station: false, gateway_id: Some("g".into()), name: "PC".into(), device: None, model: None };
+        let centre = Centre {
+            on_station: false,
+            gateway_id: Some("g".into()),
+            name: "PC".into(),
+            device: None,
+            model: None,
+            os: None,
+            form: None,
+        };
         let mut own = station("d-own", "Дача", Some(PresenceState::Voice));
         own.elsewhere = true;
         let mut pending = station("d-new", "Колонка", None);

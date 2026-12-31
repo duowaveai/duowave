@@ -24,6 +24,7 @@ const bn: PartialTranslation<typeof ru> = {
         sand: 'বালি',
         copper: 'তামা',
         white: 'সাদা',
+        grey: 'ধূসর',
     },
     colorLabel: {
         azure: 'নীল',
@@ -39,6 +40,7 @@ const bn: PartialTranslation<typeof ru> = {
         sand: 'বালি',
         copper: 'তামা',
         white: 'সাদা',
+        grey: 'ধূসর',
     },
     modelTitle: {
         lite2: 'Station Lite 2',

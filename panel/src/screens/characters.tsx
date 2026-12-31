@@ -4,6 +4,7 @@
 // «Каталог», cut to characters (screens/catalog.tsx). A row opens the character's page (apppage/character.tsx,
 // `#/settings/character/<id>`), the same before and after it is installed: its manner, its voice and its word together.
 
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
 import {
@@ -50,7 +51,7 @@ import { Sheet } from '../ui/sheet';
 import { WidgetProblem, WidgetSkeleton } from '../ui/widget';
 import { byMode } from '../words';
 import { catalogOpen, catalogStatus, entryPills, feedLines, isInstalled, useCatalog, useEngines } from './catalog';
-import { MANNERS, mannerOf, mannerTitle, withManner } from './manners';
+import { MANNERS, hasManners, mannerOf, mannerTitle, withManner } from './manners';
 import { type CharNote, NoteLine, PersonaEditor, PersonaTab } from './persona';
 import { OwnVoiceRows, VoiceWizard } from './voice-lab';
 import '../kit/areas/set-char.css';
@@ -169,7 +170,7 @@ export function PlaySample({ id, url, label }: { id: string; url?: string | null
 }
 
 /** The regulators of a character, one row each: «Ирония: без шуток · в меру · с искоркой». */
-export function Regulators({
+function Regulators({
     tones,
     positions,
     onPick,
@@ -201,8 +202,8 @@ export function Regulators({
     );
 }
 
-/** The ready manners as chips; the chip whose set the regulators stand at is chosen. */
-export function MannerChips({
+/** The ready manners as chips; the chip whose set the regulators stand at is chosen, none when they were moved by hand. */
+function MannerChips({
     positions,
     onPick,
     disabled,
@@ -225,6 +226,43 @@ export function MannerChips({
                 </ChipButton>
             ))}
         </Chips>
+    );
+}
+
+/**
+ * How a character answers, one block (the owner, 31.12: the chips and the regulators stood far apart, as two different
+ * things): the ready manners, a line that says a press sets three regulators, and those regulators right under them. A
+ * character with regulators of its own has no ready manners (screens/manners.ts): its regulators stand alone.
+ * `children`: what the last press said, or who may change it.
+ */
+export function MannerBlock({
+    title,
+    tones,
+    positions,
+    onPick,
+    disabled,
+    children,
+}: {
+    title?: string;
+    tones: CharacterTone[];
+    positions: Record<string, number>;
+    onPick: (positions: Record<string, number>) => void;
+    disabled?: boolean;
+    children?: ComponentChildren;
+}) {
+    const ready = hasManners(tones);
+    return (
+        <div class="k-set-char-manner">
+            {(title || ready) && (
+                <span class="k-set-char-manner-head">
+                    {title && <span class="k-row-t">{title}</span>}
+                    {ready && <span class="k-row-s">{tr.setChar.mannersNote}</span>}
+                </span>
+            )}
+            {ready && <MannerChips positions={positions} disabled={disabled} onPick={onPick} />}
+            <Regulators tones={tones} positions={positions} disabled={disabled} onPick={(id, at) => onPick({ ...positions, [id]: at })} />
+            {children}
+        </div>
     );
 }
 

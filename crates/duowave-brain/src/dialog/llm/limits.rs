@@ -8,6 +8,10 @@
 //! day at 90 %. And how long an answer its plan gives each model (`max_output_tokens` in `GET /v1/models`): a request
 //! asks no more than that.
 //!
+//! With a subscription (docs/plans/cloud-subscription-contract.md) a refusal by budget names the pocket that is spent
+//! (`x-budget-pocket`). Such a refusal holds only the use it came for, the conversation or the works (`Use`): a spent
+//! budget of tasks leaves the conversation going. What the answers say of the pockets goes to the account's board.
+//!
 //! All in memory: a restart starts clean, the next request finds out again.
 
 use std::collections::BTreeMap;
@@ -21,7 +25,13 @@ use serde_json::Value;
 use futures::StreamExt;
 use tokio_util::sync::CancellationToken;
 
-use super::llm_client::{AccessProblem, ErrorWords, LlmClient, LlmEvent, LlmRequest, LlmStream, SpokenFailure};
+use super::llm_client::{
+    AccessProblem, ErrorWords, LlmClient, LlmEvent, LlmRequest, LlmStream, Refused, SpokenFailure,
+};
+pub use crate::core::account::Use;
+use crate::core::account::{
+    Account, AccountBoard, Hold, HoldWhy, PocketSeen, POCKET_AGENT, POCKET_MACHINE, POCKET_TOPUP,
+};
 use crate::dialog::generator::generate;
 
 /// How often a paused provider is asked once more: its limit may be raised, its plan renewed.
@@ -35,6 +45,11 @@ pub const NEAR_PERCENT: u8 = 90;
 /// How often DuoWave's models are asked for their output limits again: a plan changes (the trial week ends), and a
 /// list that failed once is asked again.
 const CAPS_EVERY_MINUTES: i64 = 60;
+/// While a use is held, a call of it asks the account again at most this often: bought tokens show without waiting
+/// for the next probe.
+const ACCOUNT_EVERY_SECONDS: i64 = 60;
+/// An account older than this does not keep a call at home: the cloud hub is asked and says itself.
+const ACCOUNT_FRESH_MINUTES: i64 = 120;
 
 /// What a refusal asks: wait a minute, wait until a time, or act.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,8 +69,12 @@ pub enum LimitReason {
     Later,
     /// The day's limit (DuoWave's `day_limit`).
     Day,
-    /// The week's — the plan period's — limit (DuoWave's `quota_exhausted`).
+    /// The plan period's limit (DuoWave's `quota_exhausted` from a cloud hub that names no pocket).
     Week,
+    /// A pocket of the plan's budget is spent (DuoWave's `quota_exhausted` that names its pocket).
+    Budget,
+    /// The plan does not hold this use (DuoWave's `service_not_in_plan`).
+    Absent,
     /// The subscription's limit (the ChatGPT plan).
     Plan,
     /// The service as a whole is busy (DuoWave's `service_busy`).
@@ -72,10 +91,13 @@ impl LimitReason {
     pub fn kind(self) -> LimitKind {
         match self {
             LimitReason::Busy => LimitKind::Wait,
-            LimitReason::Later | LimitReason::Day | LimitReason::Week | LimitReason::Plan | LimitReason::Service => {
-                LimitKind::Until
-            }
-            LimitReason::Credits | LimitReason::Ended | LimitReason::Revoked => LimitKind::Action,
+            LimitReason::Later
+            | LimitReason::Day
+            | LimitReason::Week
+            | LimitReason::Budget
+            | LimitReason::Plan
+            | LimitReason::Service => LimitKind::Until,
+            LimitReason::Credits | LimitReason::Ended | LimitReason::Revoked | LimitReason::Absent => LimitKind::Action,
         }
     }
 }
@@ -90,6 +112,20 @@ pub struct Limit {
     /// How long `Retry-After` asked to wait, for «через N мин».
     #[serde(skip)]
     pub wait_seconds: Option<u64>,
+    /// The pocket of budget the refusal named (`x-budget-pocket`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pocket: Option<String>,
+}
+
+impl Limit {
+    /// A refusal that holds one use, not the whole provider: a spent pocket, or a use the plan does not hold.
+    pub fn of_use(&self) -> bool {
+        match self.reason {
+            LimitReason::Budget | LimitReason::Absent => true,
+            LimitReason::Day => self.pocket.is_some(),
+            _ => false,
+        }
+    }
 }
 
 /// One of DuoWave's counters: spent, the limit, and when it renews (the day) or the period ends.
@@ -134,6 +170,21 @@ pub struct LimitView {
     pub words: String,
 }
 
+/// A use held on its own, as the provider's card shows it: the conversation goes on while the works wait, or the
+/// other way round.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UseLimit {
+    #[serde(rename = "use")]
+    pub usage: Use,
+    pub reason: LimitReason,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pocket: Option<String>,
+    pub words: String,
+}
+
 /// A held limit: the pause and what was said about it.
 #[derive(Debug, Clone)]
 struct Held {
@@ -156,7 +207,14 @@ impl Held {
 struct CellState {
     /// DuoWave's last word on the access that a new connection fixes: the model is not in the plan.
     problem: Option<AccessProblem>,
+    /// The whole provider is held.
     held: Option<Held>,
+    /// One use is held on its own (`Limit::of_use`).
+    uses: BTreeMap<Use, Held>,
+    /// The account's board, on the provider that reaches DuoWave: what the answers say of the pockets goes there.
+    board: Option<Arc<AccountBoard>>,
+    /// When a held use last asked for a fresh account.
+    account_asked: Option<DateTime<Utc>>,
     quota: Option<Quota>,
     /// The day (by its reset) the 90 % line was said for.
     near_said: Option<DateTime<Utc>>,
@@ -166,6 +224,20 @@ struct CellState {
     output_caps: BTreeMap<String, u32>,
     /// When the models were last asked for it.
     caps_asked: Option<DateTime<Utc>>,
+}
+
+impl CellState {
+    /// The hold that stops a use now: the provider's own, else the use's.
+    fn held_of(&self, usage: Use) -> Option<&Held> {
+        self.held.as_ref().or_else(|| self.uses.get(&usage))
+    }
+
+    fn held_of_mut(&mut self, usage: Use) -> Option<&mut Held> {
+        match self.held {
+            Some(_) => self.held.as_mut(),
+            None => self.uses.get_mut(&usage),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -223,13 +295,130 @@ impl ProviderCell {
         let mut state = self.state();
         state.problem = None;
         state.held = None;
+        state.uses.clear();
+    }
+
+    // The account's board.
+
+    /// This provider reaches DuoWave for the whole home: the pockets its answers name go to the board.
+    pub fn set_board(&self, board: Option<Arc<AccountBoard>>) {
+        self.state().board = board;
+    }
+
+    /// The board, while the home has the subscription turned on (`AccountBoard::on`). With it off a provider knows no
+    /// pockets and no uses of a plan.
+    pub fn board(&self) -> Option<Arc<AccountBoard>> {
+        let board = self.state().board.clone();
+        board.filter(|board| board.on())
+    }
+
+    /// DuoWave's provider in a home without the subscription: its refusals are read as a cloud hub of contract 1 gives
+    /// them, whatever contract it speaks.
+    fn plain(&self) -> bool {
+        self.words() == ErrorWords::DuoWave && self.board().is_none()
+    }
+
+    /// A refusal of this provider read as a limit (`limit_of`). In a home without the subscription DuoWave's names no
+    /// pocket, and a service the plan lacks is a plain error.
+    pub fn limit_of(&self, status: u16, headers: &HeaderMap, body: &str, now: DateTime<Utc>) -> Option<Limit> {
+        if !self.plain() {
+            return limit_of(self.words(), status, headers, body, now);
+        }
+        let mut headers = headers.clone();
+        headers.remove("x-duowave-code");
+        headers.remove("x-budget-pocket");
+        limit_of(self.words(), status, &headers, body, now).filter(|limit| limit.reason != LimitReason::Absent)
+    }
+
+    /// The subscription was turned on or off: what held single uses of the plan goes, the provider's own limit stays.
+    pub fn forget_uses(&self) {
+        self.state().uses.clear();
+    }
+
+    /// A fresh account: a use held by its budget goes on at once when a pocket for it has room again (bought tokens, a
+    /// new period, another plan), and so does the provider held by a plan that is served again. The uses let go.
+    ///
+    /// A hold also ends without the use going on, when the account no longer gives its reason: the plan ended while
+    /// a budget was spent, or changed to one without the use. Nothing covers the use then, the spent budget is no
+    /// reason any more, and the account's own word stops the calls (`absent`) with the words that are true now.
+    pub fn account_seen(&self, account: &Account, now: DateTime<Utc>) -> Vec<Use> {
+        let mut state = self.state();
+        let mut freed = Vec::new();
+        let over = !account.plan.state.served();
+        state.uses.retain(|usage, held| {
+            let room = account.room(*usage, now);
+            // An account that lists no pockets at all says nothing about what covers a use.
+            let uncovered = room.is_none() && (over || !account.budget.is_empty());
+            let goes = match held.limit.reason {
+                LimitReason::Absent => account.covers(*usage),
+                _ => room == Some(true),
+            };
+            if goes {
+                freed.push(*usage);
+            }
+            let outdated = match held.limit.reason {
+                LimitReason::Absent => over,
+                _ => uncovered,
+            };
+            !(goes || outdated)
+        });
+        let whole = state.held.as_ref().map(|held| held.limit.reason);
+        let served = account.plan.state.served() || account.room(Use::Talk, now) == Some(true);
+        let goes = match whole {
+            Some(LimitReason::Ended) => served,
+            Some(LimitReason::Week) => account.room(Use::Talk, now) == Some(true),
+            _ => false,
+        };
+        if goes {
+            state.held = None;
+            if state.problem == Some(AccessProblem::Ended) {
+                state.problem = None;
+            }
+            freed.extend([Use::Talk, Use::Agent].into_iter().filter(|usage| !state.uses.contains_key(usage)));
+            freed.dedup();
+        }
+        freed
+    }
+
+    /// The account says the plan does not hold this use (no pocket covers it), or that the plan is over: its calls
+    /// are not sent at all. Only a fresh account with pockets says so; anything less is left to the cloud hub.
+    fn absent(&self, usage: Use, now: DateTime<Utc>) -> Option<LimitReason> {
+        let board = self.board()?;
+        let account = board.account()?;
+        if account.covers(usage) || now - account.at > Duration::minutes(ACCOUNT_FRESH_MINUTES) {
+            return None;
+        }
+        match account.plan.state.served() {
+            true if account.budget.is_empty() => None,
+            true => Some(LimitReason::Absent),
+            false => Some(LimitReason::Ended),
+        }
+    }
+
+    /// A call of a held use asks the account again, now and then: the hold ends as soon as the account shows room.
+    fn ask_account(&self, now: DateTime<Utc>) {
+        {
+            let mut state = self.state();
+            if state.account_asked.is_some_and(|asked| now - asked < Duration::seconds(ACCOUNT_EVERY_SECONDS)) {
+                return;
+            }
+            state.account_asked = Some(now);
+        }
+        if let Some(board) = self.board() {
+            board.ask();
+        }
     }
 
     // The pause.
 
-    /// The limit held now, paused or due for its probe.
+    /// The limit that holds the conversation now, paused or due for its probe.
     pub fn limit(&self) -> Option<Limit> {
-        self.state().held.as_ref().map(|held| held.limit.clone())
+        self.limit_for(Use::Talk)
+    }
+
+    /// The limit that holds a use now: the provider's own, else the use's.
+    pub fn limit_for(&self, usage: Use) -> Option<Limit> {
+        self.state().held_of(usage).map(|held| held.limit.clone())
     }
 
     /// Whether «Мозг» passes the provider by now: a limit is held and its probe is not due (or is under way).
@@ -238,7 +427,56 @@ impl ProviderCell {
     }
 
     pub fn paused_at(&self, now: DateTime<Utc>) -> bool {
-        self.state().held.as_ref().is_some_and(|held| held.probing(now) || now < held.next_probe)
+        self.paused_for(Use::Talk, now)
+    }
+
+    /// The same for one use: the provider is held, or the use is on its own.
+    pub fn paused_for(&self, usage: Use, now: DateTime<Utc>) -> bool {
+        self.stopping(usage, now).is_some()
+    }
+
+    /// The limit that would stop a call of a use right now, its probe left untaken: the provider's or the use's hold
+    /// whose probe is not due, or the account's word that the plan lacks the use or is over.
+    fn stopping(&self, usage: Use, now: DateTime<Utc>) -> Option<Limit> {
+        let held = {
+            let state = self.state();
+            let held = state.held_of(usage).filter(|held| held.probing(now) || now < held.next_probe);
+            held.map(|held| held.limit.clone())
+        };
+        held.or_else(|| {
+            let reason = self.absent(usage, now)?;
+            Some(Limit { reason, until: None, wait_seconds: None, pocket: None })
+        })
+    }
+
+    /// Whether a person is asked before anything else answers a call this limit stopped (docs/plans/
+    /// cloud-subscription.md, stage 3): a work whose budget at DuoWave is spent, whose plan lacks works or is over
+    /// is not moved to the person's own key without their word. The conversation never asks: its backup answers by
+    /// itself and says so once. Nor does a work once the person said «на своём ключе» (the board keeps the answer
+    /// until the budget is full again), nor anything of a cloud hub that has no account to show (contract 1).
+    pub fn asks_first(&self, usage: Use, limit: &Limit, now: DateTime<Utc>) -> bool {
+        if usage != Use::Agent {
+            return false;
+        }
+        let Some(board) = self.board() else { return false };
+        // A home with an account is asked at any of its ends, one told without its pocket too: a refusal that says
+        // less than the contract asks for is no leave to spend the person's own money.
+        let ends = matches!(limit.reason, LimitReason::Ended | LimitReason::Week | LimitReason::Day);
+        let ours = limit.of_use() || (ends && board.account().is_some());
+        ours && !board.own_key(usage, now)
+    }
+
+    /// Whether a call of this use now would be refused with the person asked first: a limit stops it, and it is one of
+    /// those (`asks_first`).
+    pub fn asks_now(&self, usage: Use, now: DateTime<Utc>) -> bool {
+        self.stopping(usage, now).is_some_and(|limit| self.asks_first(usage, &limit, now))
+    }
+
+    /// Whether «Мозг» passes the provider by for a call of this use now: a limit stops it, and nobody is to be asked
+    /// first — the backup takes the call at once. A call a person is asked about goes to the provider all the same:
+    /// it is refused in words there, and the work asks.
+    pub fn passed_by(&self, usage: Use, now: DateTime<Utc>) -> bool {
+        self.stopping(usage, now).is_some_and(|limit| !self.asks_first(usage, &limit, now))
     }
 
     /// Right before a request: it goes out, or — paused — not, and no request goes to the service. While the probe is
@@ -248,13 +486,32 @@ impl ProviderCell {
     }
 
     pub fn claim_at(&self, now: DateTime<Utc>) -> Claim {
-        let mut state = self.state();
-        let Some(held) = state.held.as_mut() else { return Claim::Go { probe: false } };
-        if held.probing(now) || now < held.next_probe {
-            return Claim::Paused(held.limit.clone());
+        self.claim_for(Use::Talk, now)
+    }
+
+    pub fn claim_for(&self, usage: Use, now: DateTime<Utc>) -> Claim {
+        let paused = {
+            let mut state = self.state();
+            match state.held_of_mut(usage) {
+                None => None,
+                Some(held) if held.probing(now) || now < held.next_probe => Some(held.limit.clone()),
+                Some(held) => {
+                    held.probing_since = Some(now);
+                    return Claim::Go { probe: true };
+                }
+            }
+        };
+        if let Some(limit) = paused {
+            if limit.of_use() || limit.reason == LimitReason::Ended {
+                self.ask_account(now);
+            }
+            return Claim::Paused(limit);
         }
-        held.probing_since = Some(now);
-        Claim::Go { probe: true }
+        if let Some(reason) = self.absent(usage, now) {
+            self.ask_account(now);
+            return Claim::Paused(Limit { reason, until: None, wait_seconds: None, pocket: None });
+        }
+        Claim::Go { probe: false }
     }
 
     /// A refusal read as a limit. Wait is held by no pause (a probe under way ends, its next one in 15 minutes);
@@ -264,20 +521,42 @@ impl ProviderCell {
     }
 
     pub fn refused_at(&self, limit: &Limit, now: DateTime<Utc>) {
+        self.refused_for(Use::Talk, limit, now);
+    }
+
+    /// The same for a call of one use: a refusal by budget holds that use alone (`Limit::of_use`), any other the
+    /// whole provider.
+    pub fn refused_for(&self, usage: Use, limit: &Limit, now: DateTime<Utc>) {
         let mut state = self.state();
         let next_probe = next_probe(limit.until, now);
         if limit.reason.kind() == LimitKind::Wait {
-            if let Some(held) = state.held.as_mut().filter(|held| held.probing_since.is_some()) {
+            if let Some(held) = state.held_of_mut(usage).filter(|held| held.probing_since.is_some()) {
                 held.probing_since = None;
                 held.next_probe = next_probe;
             }
             return;
         }
-        let (warned, asked) = match &state.held {
+        let before = if limit.of_use() { state.uses.get(&usage) } else { state.held.as_ref() };
+        let (warned, asked) = match before {
             Some(held) if held.limit.reason == limit.reason => (held.warned, held.asked),
             _ => (false, false),
         };
-        state.held = Some(Held { limit: limit.clone(), next_probe, probing_since: None, warned, asked });
+        let held = Held { limit: limit.clone(), next_probe, probing_since: None, warned, asked };
+        if !limit.of_use() {
+            state.held = Some(held);
+            return;
+        }
+        state.uses.insert(usage, held);
+        let board = state.board.clone();
+        drop(state);
+        // The board holds the use for everyone who shows or asks about it, and asks the account again.
+        if let Some(board) = board {
+            let why = match limit.reason {
+                LimitReason::Absent => HoldWhy::Absent,
+                _ => HoldWhy::Budget,
+            };
+            board.refused(usage, Hold::new(why, limit.pocket.clone(), limit.until, now));
+        }
     }
 
     /// A request failed otherwise (no connection, the service's own error): a probe under way ends, the pause goes on.
@@ -286,7 +565,11 @@ impl ProviderCell {
     }
 
     pub fn failed_at(&self, now: DateTime<Utc>) {
-        if let Some(held) = self.state().held.as_mut().filter(|held| held.probing_since.is_some()) {
+        self.failed_for(Use::Talk, now);
+    }
+
+    pub fn failed_for(&self, usage: Use, now: DateTime<Utc>) {
+        if let Some(held) = self.state().held_of_mut(usage).filter(|held| held.probing_since.is_some()) {
             held.probing_since = None;
             held.next_probe = next_probe(held.limit.until, now);
         }
@@ -294,15 +577,27 @@ impl ProviderCell {
 
     /// A request went through: the limit and the access's word go.
     pub fn answered(&self) {
-        let mut state = self.state();
-        state.held = None;
-        state.problem = None;
+        self.answered_for(Use::Talk);
+    }
+
+    /// A call of one use went through: what held the provider and that use goes. Another use held on its own stays.
+    pub fn answered_for(&self, usage: Use) {
+        let board = {
+            let mut state = self.state();
+            state.held = None;
+            state.uses.remove(&usage);
+            state.problem = None;
+            state.board.clone()
+        };
+        if let Some(board) = board {
+            board.served(usage);
+        }
     }
 
     /// The backup's one sentence for this pause: once, then None until another limit.
     pub fn take_warning(&self) -> Option<Limit> {
         let mut state = self.state();
-        let held = state.held.as_mut().filter(|held| !held.warned)?;
+        let held = state.held_of_mut(Use::Talk).filter(|held| !held.warned)?;
         held.warned = true;
         Some(held.limit.clone())
     }
@@ -310,9 +605,37 @@ impl ProviderCell {
     /// «Пока передавать вопросы Алисе?» for this pause: once, then None until another limit.
     pub fn take_ask(&self) -> Option<Limit> {
         let mut state = self.state();
-        let held = state.held.as_mut().filter(|held| !held.asked)?;
+        let held = state.held_of_mut(Use::Talk).filter(|held| !held.asked)?;
         held.asked = true;
         Some(held.limit.clone())
+    }
+
+    /// The uses held on their own now, with the station's words for each: for the card.
+    pub fn use_limits(&self) -> Vec<UseLimit> {
+        let (now, zone) = (Utc::now(), timezone());
+        let state = self.state();
+        state
+            .uses
+            .iter()
+            .map(|(usage, held)| UseLimit {
+                usage: *usage,
+                reason: held.limit.reason,
+                until: held.limit.until,
+                pocket: held.limit.pocket.clone(),
+                words: phrase(&held.limit, self.title(), now, zone.as_deref()),
+            })
+            .collect()
+    }
+
+    /// The station's words for what holds a use now: the provider's limit, the use's own, or the account's word
+    /// that the plan lacks the use.
+    pub fn phrase_for(&self, usage: Use) -> Option<String> {
+        let now = Utc::now();
+        let limit = self.limit_for(usage).or_else(|| {
+            let reason = self.absent(usage, now)?;
+            Some(Limit { reason, until: None, wait_seconds: None, pocket: None })
+        })?;
+        Some(phrase(&limit, self.title(), now, timezone().as_deref()))
     }
 
     /// The station's words for the held limit now.
@@ -338,6 +661,12 @@ impl ProviderCell {
     pub fn quota_seen_at(&self, headers: &HeaderMap, now: DateTime<Utc>) {
         if let Some(quota) = quota_of_headers(headers, now) {
             self.state().quota = Some(quota);
+        }
+        // The pocket this call is paid from, or the one that refused it (contract 2).
+        if let Some(seen) = pocket_of_headers(headers) {
+            if let Some(board) = self.board() {
+                board.pocket_seen(&seen);
+            }
         }
     }
 
@@ -436,6 +765,11 @@ pub fn quota_of_headers(headers: &HeaderMap, now: DateTime<Utc>) -> Option<Quota
     (day.is_some() || period.is_some()).then_some(Quota { day, period, at: now })
 }
 
+/// The pocket an answer names (`x-budget-pocket`, `-used`, `-limit`, `-resets`): none without its id and both numbers.
+pub fn pocket_of_headers(headers: &HeaderMap) -> Option<PocketSeen> {
+    PocketSeen::of_headers(headers)
+}
+
 /// The answer of `GET /v1/quota`: `day` and `period` null when the plan has no such limit.
 pub fn quota_of_body(body: &Value, now: DateTime<Utc>) -> Option<Quota> {
     let part = |name: &str, time: &str| {
@@ -477,12 +811,19 @@ pub fn limit_of(words: ErrorWords, status: u16, headers: &HeaderMap, body: &str,
     let parsed: Value = serde_json::from_str(body).unwrap_or(Value::Null);
     let error = parsed.get("error").unwrap_or(&parsed);
     let code = error.get("code").and_then(Value::as_str).unwrap_or_default().to_lowercase();
+    // DuoWave says the code in a header too, where a body's form has no place for one (contract 2).
+    let code = match headers.get("x-duowave-code").and_then(|value| value.to_str().ok()) {
+        Some(header) if code.is_empty() && words == ErrorWords::DuoWave => header.trim().to_lowercase(),
+        _ => code,
+    };
     let message = error.get("message").and_then(Value::as_str).unwrap_or_default().to_lowercase();
     let kind = error.get("type").and_then(Value::as_str).unwrap_or_default().to_lowercase();
     let wait = super::llm_client::retry_after_secs(headers).map(|after| after.as_secs());
     let after = wait.map(|seconds| now + Duration::seconds(seconds as i64));
     let header_time = |name: &str| headers.get(name).and_then(|value| value.to_str().ok()).and_then(parse_time);
-    let limit = |reason: LimitReason, until: Option<DateTime<Utc>>| Some(Limit { reason, until, wait_seconds: wait });
+    let limit = |reason: LimitReason, until: Option<DateTime<Utc>>| {
+        Some(Limit { reason, until, wait_seconds: wait, pocket: None })
+    };
     // Too many requests: a minute's wait, or — asked to wait long — until a time.
     let busy = || match wait {
         Some(seconds) if seconds > LONG_WAIT_SECONDS => limit(LimitReason::Later, after),
@@ -491,9 +832,24 @@ pub fn limit_of(words: ErrorWords, status: u16, headers: &HeaderMap, body: &str,
     if words == ErrorWords::DuoWave {
         return match (status, code.as_str()) {
             (401, _) => limit(LimitReason::Revoked, None),
-            (402, "quota_exhausted") => limit(LimitReason::Week, after.or_else(|| header_time("x-quota-period-ends"))),
+            // A cloud hub of contract 2 names the pocket that is spent: only the call's use is held.
+            (402, "quota_exhausted") => match pocket_of_headers(headers) {
+                Some(pocket) => Some(Limit {
+                    reason: LimitReason::Budget,
+                    until: after.or(pocket.resets_at),
+                    wait_seconds: wait,
+                    pocket: Some(pocket.id),
+                }),
+                None => limit(LimitReason::Week, after.or_else(|| header_time("x-quota-period-ends"))),
+            },
             (402, _) => limit(LimitReason::Ended, None),
-            (429, "day_limit") => limit(LimitReason::Day, after.or_else(|| header_time("x-quota-day-reset"))),
+            (403, "service_not_in_plan") => limit(LimitReason::Absent, None),
+            (429, "day_limit") => Some(Limit {
+                reason: LimitReason::Day,
+                until: after.or_else(|| header_time("x-quota-day-reset")),
+                wait_seconds: wait,
+                pocket: pocket_of_headers(headers).map(|pocket| pocket.id),
+            }),
             (429, "rate_limited" | "too_many_parallel") => limit(LimitReason::Busy, after),
             (429, _) => busy(),
             (503, "service_busy") => limit(LimitReason::Service, after),
@@ -526,14 +882,32 @@ pub fn limit_of(words: ErrorWords, status: u16, headers: &HeaderMap, body: &str,
 /// A limit as the error a client returns: the station's words, the detail for the log. Held limits are kept on the
 /// cell first.
 pub fn failure(cell: &ProviderCell, limit: &Limit, status: Option<u16>, code: &str) -> anyhow::Error {
+    failure_for(cell, Use::Talk, limit, status, code)
+}
+
+/// The same for a call of one use: the error says which use the limit stopped.
+pub fn failure_for(cell: &ProviderCell, usage: Use, limit: &Limit, status: Option<u16>, code: &str) -> anyhow::Error {
     let phrase = phrase(limit, cell.title(), Utc::now(), timezone().as_deref());
     let status = status.map(|status| format!("HTTP {status}")).unwrap_or_else(|| "paused".into());
     let code = if code.is_empty() { String::new() } else { format!(": {code}") };
     let until = limit.until.map(|until| format!(" until {}", until.to_rfc3339())).unwrap_or_default();
+    let asks = cell.asks_first(usage, limit, Utc::now());
     anyhow::Error::new(SpokenFailure {
         phrase,
         detail: format!("{}: {status}{code} ({:?}{until})", cell.title(), limit.reason),
+        held: (!cell.plain()).then(|| Refused { usage, limit: limit.clone(), asks }),
     })
+}
+
+/// The provider's limit behind a failure, when it is one: which use it stopped, and why.
+pub fn refused_of(error: &anyhow::Error) -> Option<&Refused> {
+    error.downcast_ref::<SpokenFailure>().and_then(|failure| failure.held.as_ref())
+}
+
+/// A failure the person is asked about before anything else answers in the model's place (`ProviderCell::
+/// asks_first`): the backup does not take this call over.
+pub fn asks_first(error: &anyhow::Error) -> bool {
+    refused_of(error).is_some_and(|refused| refused.asks)
 }
 
 /// The refusal's code, for the log: `error.code`, else `error.type`.
@@ -704,6 +1078,13 @@ pub fn headline(limit: &Limit, title: &str) -> String {
         LimitReason::Busy | LimitReason::Later => crate::tr!(services::too_many_requests, title = title),
         LimitReason::Day => crate::tr!(services::title_daily_limit_is, title = title),
         LimitReason::Week => crate::tr!(services::title_limit_for, title = title),
+        LimitReason::Budget => match limit.pocket.as_deref() {
+            Some(POCKET_AGENT) => crate::tr!(services::title_tasks_budget, title = title),
+            Some(POCKET_MACHINE) => crate::tr!(services::title_machine_budget, title = title),
+            Some(POCKET_TOPUP) => crate::tr!(services::title_bought_tokens, title = title),
+            _ => crate::tr!(services::title_budget_is, title = title),
+        },
+        LimitReason::Absent => crate::tr!(services::title_plan_lacks, title = title),
         LimitReason::Plan => crate::tr!(services::title_subscription_limit, title = title),
         LimitReason::Service => crate::tr!(services::title_is_overloaded, title = title),
         LimitReason::Credits => crate::tr!(services::title_account_is, title = title),
@@ -728,10 +1109,13 @@ pub fn phrase(limit: &Limit, title: &str, now: DateTime<Utc>, timezone: Option<&
             Some(when) => crate::tr!(services::it_renews_when, when = when),
             None => crate::tr!(services::it_renews_tomorrow),
         },
-        LimitReason::Week => match limit.until.and_then(|until| date_words(until, now, timezone)) {
-            Some(date) => crate::tr!(services::it_renews_date, date = date),
-            None => crate::tr!(services::check_your_title, title = title),
-        },
+        LimitReason::Week | LimitReason::Budget => {
+            match limit.until.and_then(|until| date_words(until, now, timezone)) {
+                Some(date) => crate::tr!(services::it_renews_date, date = date),
+                None => crate::tr!(services::check_your_title, title = title),
+            }
+        }
+        LimitReason::Absent => crate::tr!(services::check_your_title, title = title),
         LimitReason::Plan => match when {
             Some(when) => crate::tr!(services::it_renews_when, when = when),
             None => crate::tr!(services::choose_another_model),
@@ -741,6 +1125,23 @@ pub fn phrase(limit: &Limit, title: &str, now: DateTime<Utc>, timezone: Option<&
         LimitReason::Revoked => crate::tr!(services::connect_title_again, title = title),
     };
     format!("{head} {tail}")
+}
+
+/// A hold of hearing, voice or the machine in a limit's own words: «Бюджет DuoWave закончился. Он обновится 24
+/// января.» The floors below «Мозг» show them through the gateway's wiring (speech/cloud_speech.rs).
+pub fn hold_words(hold: &Hold, title: &str, now: DateTime<Utc>, timezone: Option<&str>) -> String {
+    let reason = match hold.why {
+        HoldWhy::Budget => LimitReason::Budget,
+        HoldWhy::Ended => LimitReason::Ended,
+        HoldWhy::Absent => LimitReason::Absent,
+        HoldWhy::Revoked => LimitReason::Revoked,
+    };
+    phrase(&Limit { reason, until: hold.until, wait_seconds: None, pocket: hold.pocket.clone() }, title, now, timezone)
+}
+
+/// The same for DuoWave, with the home's time zone and the clock now.
+pub fn hold_words_now(hold: &Hold) -> String {
+    hold_words(hold, "DuoWave", Utc::now(), home_timezone().as_deref())
 }
 
 /// The backup's one sentence: «Дневной лимит DuoWave закончился. До 7:00 отвечает OpenRouter.»
@@ -875,6 +1276,30 @@ mod tests {
         format!(r#"{{"error":{{"code":"{code}","message":"x","type":"rate_limit_error"}}}}"#)
     }
 
+    /// Hearing and voice have no cell of their own in «Мозг»: their hold is said in a limit's words all the same
+    /// (docs/plans/cloud-subscription.md, stage 2).
+    #[test]
+    fn a_hold_of_hearing_or_voice_is_said_in_a_limits_own_words() {
+        let now = evening();
+        let back = Utc.with_ymd_and_hms(2026, 12, 24, 9, 0, 0).unwrap();
+        let hold = |why, pocket: Option<&str>, until| Hold::new(why, pocket.map(str::to_string), until, now);
+        let spent = hold_words(&hold(HoldWhy::Budget, Some("plan"), Some(back)), "DuoWave", now, Some("Asia/Jakarta"));
+        let same = phrase(
+            &Limit { reason: LimitReason::Budget, until: Some(back), wait_seconds: None, pocket: Some("plan".into()) },
+            "DuoWave",
+            now,
+            Some("Asia/Jakarta"),
+        );
+        assert_eq!(spent, same, "one wording for a model's limit and a voice's");
+        assert!(spent.contains("DuoWave") && spent.contains("24"), "{spent}");
+        let said: Vec<String> = [HoldWhy::Ended, HoldWhy::Absent, HoldWhy::Revoked]
+            .into_iter()
+            .map(|why| hold_words(&hold(why, None, None), "DuoWave", now, None))
+            .collect();
+        assert!(said.iter().all(|words| words.contains("DuoWave")), "{said:?}");
+        assert!(said[0] != said[1] && said[1] != said[2], "each reason has its own sentence: {said:?}");
+    }
+
     #[test]
     fn reads_every_services_refusals_as_three_kinds() {
         let now = evening();
@@ -934,7 +1359,12 @@ mod tests {
     #[test]
     fn says_when_the_limit_renews_where_the_station_is() {
         let now = evening();
-        let day = Limit { reason: LimitReason::Day, until: Some(now + Duration::seconds(22080)), wait_seconds: None };
+        let day = Limit {
+            reason: LimitReason::Day,
+            until: Some(now + Duration::seconds(22080)),
+            wait_seconds: None,
+            pocket: None,
+        };
         // 00:52 in Jakarta: the renewal at 07:00 is the same local day.
         assert_eq!(
             phrase(&day, "DuoWave", now, Some("Asia/Jakarta")),
@@ -954,23 +1384,25 @@ mod tests {
             reason: LimitReason::Week,
             until: Some(Utc.with_ymd_and_hms(2026, 11, 28, 9, 14, 2).unwrap()),
             wait_seconds: None,
+            pocket: None,
         };
         assert_eq!(
             phrase(&week, "DuoWave", now, Some("Asia/Jakarta")),
-            "Лимит DuoWave на эту неделю закончился. Он обновится 28 ноября."
+            "Лимит DuoWave закончился. Он обновится 28 ноября."
         );
-        let busy = Limit { reason: LimitReason::Busy, until: None, wait_seconds: Some(30) };
+        let busy = Limit { reason: LimitReason::Busy, until: None, wait_seconds: Some(30), pocket: None };
         assert_eq!(phrase(&busy, "DuoWave", now, None), "Слишком много запросов к DuoWave. Попробуйте через минуту.");
         let later = Limit {
             reason: LimitReason::Later,
             until: Some(now + Duration::seconds(22080)),
             wait_seconds: Some(22080),
+            pocket: None,
         };
         assert_eq!(
             phrase(&later, "OpenRouter", now, Some("Asia/Jakarta")),
             "Слишком много запросов к OpenRouter. Попробуйте после 7:00."
         );
-        let credits = Limit { reason: LimitReason::Credits, until: None, wait_seconds: None };
+        let credits = Limit { reason: LimitReason::Credits, until: None, wait_seconds: None, pocket: None };
         assert_eq!(
             phrase(&credits, "OpenAI", now, None),
             "Деньги на счёте OpenAI закончились. Пополните счёт или выберите в пульте другую модель."
@@ -995,7 +1427,8 @@ mod tests {
         let now = evening();
         let cell = ProviderCell::new("DuoWave", ErrorWords::DuoWave);
         assert_eq!(cell.claim_at(now), Claim::Go { probe: false });
-        let day = Limit { reason: LimitReason::Day, until: Some(now + Duration::hours(6)), wait_seconds: None };
+        let day =
+            Limit { reason: LimitReason::Day, until: Some(now + Duration::hours(6)), wait_seconds: None, pocket: None };
         cell.refused_at(&day, now);
         assert!(cell.paused_at(now));
         assert_eq!(cell.claim_at(now + Duration::minutes(5)), Claim::Paused(day.clone()), "no request while paused");
@@ -1026,7 +1459,12 @@ mod tests {
     fn the_probe_comes_at_the_limits_own_time_when_it_is_sooner() {
         let now = evening();
         let cell = ProviderCell::new("DuoWave", ErrorWords::DuoWave);
-        let soon = Limit { reason: LimitReason::Day, until: Some(now + Duration::minutes(4)), wait_seconds: None };
+        let soon = Limit {
+            reason: LimitReason::Day,
+            until: Some(now + Duration::minutes(4)),
+            wait_seconds: None,
+            pocket: None,
+        };
         cell.refused_at(&soon, now);
         assert!(cell.paused_at(now + Duration::minutes(3)));
         assert!(!cell.paused_at(now + Duration::minutes(4)));
@@ -1045,7 +1483,7 @@ mod tests {
     fn a_minutes_wait_holds_no_pause() {
         let now = evening();
         let cell = ProviderCell::new("DuoWave", ErrorWords::DuoWave);
-        cell.refused_at(&Limit { reason: LimitReason::Busy, until: None, wait_seconds: Some(30) }, now);
+        cell.refused_at(&Limit { reason: LimitReason::Busy, until: None, wait_seconds: Some(30), pocket: None }, now);
         assert!(!cell.paused_at(now));
         assert_eq!(cell.limit(), None);
     }
@@ -1146,5 +1584,239 @@ mod tests {
         cell.caps_read(BTreeMap::from([("duowave-smart".to_string(), 16384)]), now + Duration::minutes(103));
         assert_eq!(cell.output_cap("duowave-smart"), Some(16384));
         assert!(!ProviderCell::new("OpenRouter", ErrorWords::Plain).take_caps_turn(now));
+    }
+
+    /// An account of the contract's kind: «Плюс с агентом», the agent's pocket spent or not.
+    fn account(agent_used: u64, now: DateTime<Utc>) -> Account {
+        let resets = (now + Duration::days(30)).to_rfc3339();
+        let body = serde_json::json!({
+            "contract": 2, "now": now.to_rfc3339(),
+            "plan": { "tier": "plus_agent", "state": "active", "renews": false },
+            "budget": [
+                { "id": "plan", "covers": ["talk", "hearing", "voice"], "used": 10, "limit": 6_000_000,
+                  "resets_at": resets },
+                { "id": "agent", "covers": ["agent"], "used": agent_used, "limit": 12_000_000, "resets_at": resets }
+            ]
+        });
+        Account::of_in(&body, now, None).expect("an account")
+    }
+
+    fn duowave_with_board() -> (ProviderCell, Arc<AccountBoard>) {
+        let cell = ProviderCell::new("DuoWave", ErrorWords::DuoWave);
+        let board = crate::core::account::testing::turned_on();
+        cell.set_board(Some(board.clone()));
+        (cell, board)
+    }
+
+    /// The cloud hub's refusal by the agent's pocket, as the contract words it.
+    fn agent_refusal(now: DateTime<Utc>) -> Limit {
+        let resets = (now + Duration::days(30)).to_rfc3339();
+        let refusal = headers(&[
+            ("x-duowave-code", "quota_exhausted"),
+            ("x-budget-pocket", "agent"),
+            ("x-budget-used", "12003400"),
+            ("x-budget-limit", "12000000"),
+            ("x-budget-resets", resets.as_str()),
+        ]);
+        limit_of(ErrorWords::DuoWave, 402, &refusal, "", now).expect("a limit")
+    }
+
+    /// A work's budget that ended holds the works alone: the conversation goes on with the same provider. The work
+    /// is not moved to the backup by itself — the person is asked first, and their «на своём ключе» lets it.
+    #[test]
+    fn a_spent_pocket_holds_its_use_alone_and_a_work_asks_before_the_backup() {
+        let now = Utc::now();
+        let (cell, board) = duowave_with_board();
+        board.set_account(Some(account(11_000_000, now)), now);
+        let limit = agent_refusal(now);
+        assert_eq!((limit.reason, limit.pocket.as_deref()), (LimitReason::Budget, Some("agent")));
+        assert!(limit.until.is_some_and(|until| until > now + Duration::days(29)), "the pocket's own date");
+        assert!(limit.of_use());
+        cell.refused_for(Use::Agent, &limit, now);
+
+        // The conversation is not touched; the works are stopped before anything goes out.
+        assert!(!cell.paused_for(Use::Talk, now) && cell.paused_for(Use::Agent, now));
+        assert_eq!(cell.claim_for(Use::Talk, now), Claim::Go { probe: false });
+        assert_eq!(cell.claim_for(Use::Agent, now), Claim::Paused(limit.clone()));
+        assert_eq!(cell.limit(), None, "the card's own limit is the conversation's");
+        assert_eq!(cell.use_limits().iter().map(|held| held.usage).collect::<Vec<_>>(), [Use::Agent]);
+        assert_eq!(cell.phrase_for(Use::Agent).map(|words| words.contains("Бюджет задач DuoWave")), Some(true));
+        // The board holds it for the panel and the question.
+        let hold = board.hold(Use::Agent, now).expect("held on the board");
+        assert_eq!((hold.why, hold.pocket.as_deref()), (HoldWhy::Budget, Some("agent")));
+        assert!(board.hold(Use::Talk, now).is_none());
+
+        // «Мозг» does not pass the provider by for a work: the call is refused in words and the work asks.
+        assert!(cell.asks_first(Use::Agent, &limit, now));
+        assert!(!cell.passed_by(Use::Agent, now) && !cell.passed_by(Use::Talk, now));
+        let refused = failure_for(&cell, Use::Agent, &limit, Some(402), "quota_exhausted");
+        assert!(asks_first(&refused));
+        assert_eq!(refused_of(&refused).map(|refused| refused.usage), Some(Use::Agent));
+        // The person's yes: from now on the backup takes the works at once.
+        board.choose(Use::Agent, crate::core::account::Choice::Own, now);
+        assert!(cell.passed_by(Use::Agent, now) && !cell.passed_by(Use::Talk, now));
+        assert!(!asks_first(&failure_for(&cell, Use::Agent, &limit, Some(402), "quota_exhausted")));
+
+        // Tokens bought: the account shows room, and the works go on at once, with no probe to wait for.
+        let fresh = account(1_000_000, now);
+        board.set_account(Some(fresh.clone()), now);
+        assert_eq!(cell.account_seen(&fresh, now), [Use::Agent]);
+        assert!(!cell.paused_for(Use::Agent, now) && !cell.passed_by(Use::Agent, now));
+        assert!(board.hold(Use::Agent, now).is_none() && !board.own_key(Use::Agent, now));
+        assert_eq!(cell.claim_for(Use::Agent, now), Claim::Go { probe: false });
+    }
+
+    /// The subscription turned off, as every home has it until a developer turns it on: the same refusals of a cloud
+    /// hub that speaks contract 2 already are read as contract 1 gives them. The period's limit holds the whole
+    /// provider, the backup takes everything by itself, and nobody is asked. Turned off again, the uses it held go.
+    #[test]
+    fn without_the_subscription_a_refusal_names_no_pocket_and_nobody_is_asked() {
+        let now = Utc::now();
+        let ends = Utc.with_ymd_and_hms(2027, 1, 24, 9, 0, 0).unwrap();
+        let refusal = headers(&[
+            ("x-duowave-code", "quota_exhausted"),
+            ("x-budget-pocket", "agent"),
+            ("x-budget-used", "12003400"),
+            ("x-budget-limit", "12000000"),
+            ("x-budget-resets", "2027-01-20T09:00:00Z"),
+            ("x-quota-period-ends", "2027-01-24T09:00:00Z"),
+        ]);
+        let cell = ProviderCell::new("DuoWave", ErrorWords::DuoWave);
+        let board = AccountBoard::new();
+        cell.set_board(Some(board.clone()));
+        assert!(cell.board().is_none(), "the board is there, and it is turned off");
+        let limit = cell.limit_of(402, &refusal, &body("quota_exhausted"), now).expect("a limit");
+        assert_eq!((limit.reason, limit.pocket.as_deref(), limit.until), (LimitReason::Week, None, Some(ends)));
+        cell.quota_seen_at(&refusal, now);
+        cell.refused_for(Use::Agent, &limit, now);
+        for usage in [Use::Agent, Use::Talk] {
+            assert!(cell.passed_by(usage, now) && !cell.asks_first(usage, &limit, now), "{usage:?}");
+        }
+        assert!(cell.use_limits().is_empty() && cell.limit() == Some(limit.clone()));
+        let refused = failure_for(&cell, Use::Agent, &limit, Some(402), "quota_exhausted");
+        assert!(refused_of(&refused).is_none() && !asks_first(&refused), "a work goes on with the backup");
+        // The code told in the header alone, and a service the plan lacks: contract 1 has neither.
+        assert_eq!(cell.limit_of(402, &refusal, "", now).map(|limit| limit.reason), Some(LimitReason::Ended));
+        assert!(cell.limit_of(403, &headers(&[]), &body("service_not_in_plan"), now).is_none());
+        // Another provider's refusals are read as ever, and a work's stop knows its limit.
+        let other = ProviderCell::new("OpenRouter", ErrorWords::Plain);
+        let money = other.limit_of(402, &headers(&[]), "", now).expect("a limit");
+        assert_eq!(money.reason, LimitReason::Credits);
+        assert!(refused_of(&failure_for(&other, Use::Agent, &money, Some(402), "")).is_some());
+
+        // The same refusal with the subscription on, and turned off again: the use is held no more.
+        cell.reset();
+        board.turn(true);
+        board.set_account(Some(account(11_000_000, now)), now);
+        let limit = cell.limit_of(402, &refusal, &body("quota_exhausted"), now).expect("a limit");
+        assert_eq!((limit.reason, limit.pocket.as_deref()), (LimitReason::Budget, Some("agent")));
+        cell.refused_for(Use::Agent, &limit, now);
+        assert!(cell.asks_now(Use::Agent, now) && !cell.passed_by(Use::Agent, now));
+        board.turn(false);
+        cell.forget_uses();
+        assert!(!cell.paused_for(Use::Agent, now) && cell.use_limits().is_empty());
+        assert_eq!(cell.claim_for(Use::Agent, now), Claim::Go { probe: false });
+    }
+
+    /// The plan ended while a budget was spent (seen on a run against the pretend cloud hub, 24.12.2026): the words
+    /// about the budget and its date would be false now. The hold goes, and the account's word stops the calls.
+    #[test]
+    fn a_spent_budget_is_no_reason_once_the_plan_is_over() {
+        let now = Utc::now();
+        let (cell, board) = duowave_with_board();
+        board.set_account(Some(account(0, now)), now);
+        let refusal = headers(&[("x-budget-pocket", "plan"), ("x-budget-used", "6"), ("x-budget-limit", "6")]);
+        let limit = limit_of(ErrorWords::DuoWave, 402, &refusal, &body("quota_exhausted"), now).unwrap();
+        cell.refused_for(Use::Talk, &limit, now);
+        assert_eq!(cell.use_limits().iter().map(|held| held.reason).collect::<Vec<_>>(), [LimitReason::Budget]);
+        assert_eq!(board.hold(Use::Talk, now).map(|hold| hold.why), Some(HoldWhy::Budget));
+
+        // The plan is over, and the cloud hub lists no pocket any more.
+        let mut ended = account(0, now);
+        ended.plan.state = crate::core::account::PlanState::Ended;
+        ended.budget.clear();
+        board.set_account(Some(ended.clone()), now);
+        assert!(cell.account_seen(&ended, now).is_empty(), "nothing has budget again");
+        assert!(cell.use_limits().is_empty(), "no words about a budget that is no reason now");
+        assert!(board.hold(Use::Talk, now).is_none());
+        assert_eq!(board.state(Use::Talk, now), crate::core::account::UseState::Ended);
+        // The calls are still not sent, and the words are about the plan.
+        let Claim::Paused(stopped) = cell.claim_for(Use::Talk, now) else {
+            panic!("a use of an ended plan is not sent")
+        };
+        assert_eq!(stopped.reason, LimitReason::Ended);
+
+        // A plan again, with room: the calls go.
+        let fresh = account(1_000_000, now);
+        board.set_account(Some(fresh.clone()), now);
+        cell.account_seen(&fresh, now);
+        assert_eq!(cell.claim_for(Use::Talk, now), Claim::Go { probe: false });
+        assert_eq!(board.state(Use::Talk, now), crate::core::account::UseState::Fine);
+    }
+
+    /// The conversation's budget keeps today's manner: the provider is passed by, the backup answers by itself and
+    /// says so once. Nobody is asked.
+    #[test]
+    fn the_conversations_budget_is_passed_to_the_backup_without_a_question() {
+        let now = Utc::now();
+        let (cell, board) = duowave_with_board();
+        board.set_account(Some(account(0, now)), now);
+        let refusal = headers(&[("x-budget-pocket", "plan"), ("x-budget-used", "6"), ("x-budget-limit", "6")]);
+        let limit = limit_of(ErrorWords::DuoWave, 402, &refusal, &body("quota_exhausted"), now).unwrap();
+        assert_eq!(limit.reason, LimitReason::Budget);
+        cell.refused_for(Use::Talk, &limit, now);
+        assert!(cell.passed_by(Use::Talk, now) && !cell.asks_first(Use::Talk, &limit, now));
+        assert!(!cell.paused_for(Use::Agent, now), "the works have a pocket of their own");
+        assert_eq!(cell.take_warning().map(|limit| limit.reason), Some(LimitReason::Budget));
+        assert_eq!(cell.take_warning(), None, "said once");
+        assert!(!asks_first(&failure_for(&cell, Use::Talk, &limit, Some(402), "quota_exhausted")));
+        // An answer of the conversation ends its hold; a work's hold would stay.
+        cell.refused_for(Use::Agent, &agent_refusal(now), now);
+        cell.answered_for(Use::Talk);
+        assert!(!cell.paused_for(Use::Talk, now) && cell.paused_for(Use::Agent, now));
+        assert!(board.hold(Use::Talk, now).is_none() && board.hold(Use::Agent, now).is_some());
+    }
+
+    /// A plan without works («Плюс»): a work's call is not sent at all, in words the plan lacks it, and the work
+    /// asks. A cloud hub of contract 1 names no pocket and has no account: everything is as before.
+    #[test]
+    fn a_use_the_plan_lacks_is_not_sent_and_an_old_cloud_hub_changes_nothing() {
+        let now = Utc::now();
+        let (cell, board) = duowave_with_board();
+        let plus = serde_json::json!({
+            "contract": 2, "now": now.to_rfc3339(), "plan": { "tier": "plus", "state": "active" },
+            "budget": [ { "id": "plan", "covers": ["talk", "hearing", "voice"], "used": 1, "limit": 10 } ]
+        });
+        board.set_account(Account::of_in(&plus, now, None), now);
+        let Claim::Paused(limit) = cell.claim_for(Use::Agent, now) else { panic!("a work's call went out") };
+        assert_eq!(limit.reason, LimitReason::Absent);
+        assert!(cell.asks_first(Use::Agent, &limit, now) && !cell.passed_by(Use::Agent, now));
+        assert_eq!(
+            cell.phrase_for(Use::Agent).as_deref(),
+            Some("В тарифе DuoWave этого нет. Загляните в кабинет DuoWave.")
+        );
+        assert_eq!(cell.claim_for(Use::Talk, now), Claim::Go { probe: false });
+        // An account read long ago says nothing: the cloud hub is asked.
+        let later = now + Duration::minutes(ACCOUNT_FRESH_MINUTES + 1);
+        assert_eq!(cell.claim_for(Use::Agent, later), Claim::Go { probe: false });
+        // The plan over, as the account says it: a work asks («Продлить»), the conversation goes to its backup.
+        let ended = Limit { reason: LimitReason::Ended, until: None, wait_seconds: None, pocket: None };
+        assert!(cell.asks_first(Use::Agent, &ended, now) && !cell.asks_first(Use::Talk, &ended, now));
+
+        // Contract 1: the period's limit holds the whole provider, the backup takes everything, nobody is asked.
+        let (old, _) = duowave_with_board();
+        let week = limit_of(ErrorWords::DuoWave, 402, &headers(&[]), &body("quota_exhausted"), now).unwrap();
+        assert_eq!((week.reason, week.of_use()), (LimitReason::Week, false));
+        old.refused_for(Use::Agent, &week, now);
+        assert!(old.passed_by(Use::Agent, now) && old.passed_by(Use::Talk, now));
+        assert!(!old.asks_first(Use::Agent, &week, now));
+        assert!(!old.asks_first(Use::Agent, &ended, now), "no account to show: as before");
+        // The same refusal told a home with an account, its pocket left out: the person is asked all the same.
+        assert!(cell.asks_first(Use::Agent, &week, now) && !cell.asks_first(Use::Talk, &week, now));
+        // Another provider's limit never asks.
+        let other = ProviderCell::new("OpenRouter", ErrorWords::Plain);
+        let credits = Limit { reason: LimitReason::Credits, until: None, wait_seconds: None, pocket: None };
+        other.refused_for(Use::Agent, &credits, now);
+        assert!(other.passed_by(Use::Agent, now) && !other.asks_first(Use::Agent, &credits, now));
     }
 }

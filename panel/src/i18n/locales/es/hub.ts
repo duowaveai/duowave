@@ -15,6 +15,7 @@ const es: PartialTranslation<typeof ru> = {
     unpin: 'Dejar de fijar',
     waitsShort: 'espera',
     footHere: 'este equipo',
+    footHere__mac: 'este Mac',
     footSpeaker: 'altavoz',
     footHome: (where: string) => `Hogar · ${where}`,
     footNear: (n: number) => (n === 1 ? 'En línea, 1 dispositivo' : `En línea, ${n} dispositivos`),
@@ -66,15 +67,16 @@ const es: PartialTranslation<typeof ru> = {
     cardTurnOffTitle: (title: string) => `¿Apagar «${title}»?`,
     cardTurnOffText: 'Los agentes y las apps dejan de tomar sus herramientas. Puedes encenderla aquí de nuevo.',
     // «Дом» (stage 4).
-    thisMac: 'Este Mac',
     hubName: 'Hub',
     hubHere: 'Funciona en este equipo',
     hubOnSpeaker: 'Funciona en el altavoz',
     hubOn: (name: string) => `Funciona en «${name}»`,
-    hubTitleHere: 'El hub en este equipo',
-    hubTitleSpeaker: 'El hub en el altavoz',
-    hubTitleOn: (name: string) => `El hub en «${name}»`,
-    hubOnline: 'En línea',
+    hubLine: (name: string, state: string) => `Hub: ${name}, ${state}`,
+    whoDoesAll: 'Quién hace qué para todos los dispositivos',
+    whoDoes: 'Quién hace qué',
+    thinks: 'Piensa',
+    cloud: 'Nube',
+    agentOn: 'El agente está activado',
     allInTasks: 'Todo en «Tareas»',
     needsAnswer: 'Necesita una respuesta',
     workCopy: (what: string) => `Copiar: ${what}`,
@@ -82,6 +84,7 @@ const es: PartialTranslation<typeof ru> = {
     agents: 'Agentes',
     agentsAdd: 'Conecta tu propio agente',
     agentsAddSub: 'Hermes, OpenClaw u otro que ya tengas',
+    agentsSettings: 'Ajustes del agente',
     agentsPage: 'Cómo funciona el agente, sus habilidades y modelos',
     devices: 'Dispositivos',
     // Settings (stage 5).
@@ -95,7 +98,8 @@ const es: PartialTranslation<typeof ru> = {
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     settingWords: {
         features: 'funciones dictado reuniones pantalla',
-        app: 'app apariencia aspecto tema oscuro claro color fondo inicio primeros pasos idioma idiomas traducción actualizaciones versiones',
+        look: 'app apariencia aspecto tema oscuro claro color fondo inicio primeros pasos idioma idiomas traducción actualizaciones versiones',
+        updates: 'actualizar actualización actualizaciones comprobar buscar versión versiones nueva versión novedades',
         persona: 'personaje carácter manera voz habla hora reloj zona horaria horas de silencio noche mañana horario recordatorios vigilancias',
         thinking: 'modelo pensamiento ia clave openrouter chatgpt gasto dinero ollama lm studio nube roles rápido inteligente respaldo profundidad',
         memory: 'memoria recuerda recuerdos olvidar',
@@ -115,6 +119,7 @@ const es: PartialTranslation<typeof ru> = {
     } as Partial<Record<string, string>>,
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     weakComputer: 'Este equipo es algo débil para los modelos por sí solo: las respuestas serán lentas. Es mejor un modelo en la nube.',
+    weakComputer__mac: 'Este Mac es algo débil para los modelos por sí solo: las respuestas serán lentas. Es mejor un modelo en la nube.',
 };
 
 export default es;

@@ -60,7 +60,7 @@ impl Role {
     pub fn info(self) -> RoleInfo {
         match self {
             Role::Admin => RoleInfo {
-                title: "Администратор",
+                title: "Владелец",
                 description: "Настраивает всё: режим, маршруты, модели, людей и подключения.",
                 grants: vec!["*".into()],
             },

@@ -27,6 +27,7 @@ const vi: PartialTranslation<typeof ru> = {
     placeOwn: 'máy chủ của tôi',
     placeCloud: 'đám mây',
     thisComputer: 'máy tính này',
+    thisComputer__mac: 'máy Mac này',
     stateHere: 'chạy ngay tại đây',
     stateUp: (time) => `trực tuyến từ ${time}`,
     stateUpNow: 'trực tuyến',
@@ -116,13 +117,13 @@ const vi: PartialTranslation<typeof ru> = {
     addListed: (name) => `Turbo này đã có trong danh sách: “${name}”.`,
     repairKeeps: (name) => `“${name}” giữ nguyên tên, vị trí trong danh sách và “Không lấy từ nó…”: chỉ kết nối được thiết lập lại.`,
     repairDoorAbout:
-        'Khóa mới được tạo trên máy tính: Cài đặt → Con người và quyền truy cập → Khóa truy cập, với quyền “Dùng các Mô hình của máy tính này”. Nếu không có khóa, khóa cũ vẫn được dùng; tên, vị trí trong danh sách và “Không lấy từ nó…” không thay đổi.',
+        'Khóa mới được tạo trên máy tính: “Cài đặt” → “Con người và quyền truy cập” → “Xem thêm” → “Khóa truy cập”, với quyền “Dùng các Mô hình của máy tính này”. Nếu không có khóa, khóa cũ vẫn được dùng; tên, vị trí trong danh sách và “Không lấy từ nó…” không thay đổi.',
     repairDoorKey: 'Khóa từ máy tính bắt đầu bằng vgw_ — Khóa API kết nối không dùng được ở đây.',
     repaired: (name) => `“${name}” đã được kết nối lại.`,
     awayTitle: 'Những gì có thể rời khỏi nhà',
     awayHome: 'Không gì cả',
-    awayHomeLine: 'Không có Turbo ở nhà thì chỉ loa trả lời, nếu chế độ cho phép.',
-    awayHomeLineComputer: 'Chỉ máy tính này và các Turbo ở nhà làm việc.',
+    awayHomeLine: 'Chỉ các mô hình ở nhà bạn làm việc. Nếu không có, loa trả lời khi chế độ cho phép.',
+    awayHomeLineComputer: 'Chỉ các mô hình ở nhà bạn làm việc.',
     awayMine: 'Chỉ lên đám mây của tôi',
     awayMineLine: 'Máy chủ riêng và DuoWave của bạn trên đám mây, nhưng không có dịch vụ của bên khác.',
     awayAny: 'Lên mọi đám mây',
@@ -132,6 +133,7 @@ const vi: PartialTranslation<typeof ru> = {
     whereTitle: 'Hiện đang ở đâu',
     whereHereStation: 'chính Loa',
     whereHereComputer: 'Máy tính này',
+    whereHereComputer__mac: 'Máy Mac này',
     whereCloud: (name) => (name ? `đám mây ${name}` : 'đám mây'),
     whereYandex: 'Đám mây của Loa',
     whereAliceVoice: 'Giọng nói của Loa',
@@ -143,10 +145,12 @@ const vi: PartialTranslation<typeof ru> = {
     thisComputerOpen: 'Mở Bảng điều khiển của máy tính',
     openHome: 'Mở',
     computerTitle: 'Máy tính này',
+    computerTitle__mac: 'Máy Mac này',
     computerSub: 'khả năng của tôi và người tôi giúp',
     sideTitle: 'Tôi giúp ai',
     sideAbout: 'Các Loa và máy tính khác lấy phần nặng từ nó. Turbo không lưu Bộ nhớ hay nhân vật: những thứ đó ở lại với Hub.',
     seenAs: (name) => `Các Ngôi nhà nhìn thấy máy tính này là “${name}”`,
+    seenAs__mac: (name) => `Các Ngôi nhà nhìn thấy máy Mac này là “${name}”`,
     gives: 'Tôi cung cấp',
     givesNothing: 'Chưa có gì: không có khả năng nghe, Giọng nói hay Mô hình trên máy tính này.',
     helps: 'Các Ngôi nhà và Loa',
@@ -167,19 +171,22 @@ const vi: PartialTranslation<typeof ru> = {
     clientRemove: 'Ngắt kết nối',
     clientRemoveTitle: (name) => `Ngắt kết nối “${name}”?`,
     clientRemoveText: 'Ngôi nhà của gia đình này sẽ ngừng lấy khả năng nghe, Giọng nói và những thứ khác từ máy tính. Để kết nối lại: cần một Khóa API kết nối mới.',
+    clientRemoveText__mac: 'Ngôi nhà của gia đình này sẽ ngừng lấy khả năng nghe, Giọng nói và những thứ khác từ máy Mac. Để kết nối lại: cần một Khóa API kết nối mới.',
     keyTitle: 'Khóa API kết nối',
     connect: 'Kết nối một ngôi nhà',
     connectAbout: 'Dành cho Loa hoặc máy tính khác: văn bản và mã QR.',
-    keyAdminOnly: 'Chỉ quản trị viên mới thấy Khóa API kết nối.',
+    keyAdminOnly: 'Chỉ chủ nhà mới thấy Khóa API kết nối.',
     keySheetTitle: 'Kết nối một ngôi nhà',
-    keySheetAbout: 'Trong Bảng điều khiển của ngôi nhà, mở Cài đặt → Thiết bị → Thêm thiết bị → Máy tính thứ hai → Kết nối bằng địa chỉ và khóa, rồi dán văn bản này hoặc chụp mã QR.',
+    keySheetAbout: 'Trong Bảng điều khiển của ngôi nhà, mở Cài đặt → Thiết bị → Thêm → Máy tính thứ hai → Kết nối bằng địa chỉ và Khóa API, rồi dán văn bản này hoặc chụp mã QR.',
     keyCare: 'Bất kỳ ai có địa chỉ và khóa đều có thể kết nối ngôi nhà của họ với máy tính này. Chỉ cho những người thân thiết của bạn xem.',
+    keyCare__mac: 'Bất kỳ ai có địa chỉ và khóa đều có thể kết nối ngôi nhà của họ với máy Mac này. Chỉ cho những người thân thiết của bạn xem.',
     keyQr: 'Mã QR để kết nối',
     keyText: 'Văn bản để kết nối',
     keyAddress: 'Địa chỉ',
     keyAddressPick: 'Địa chỉ để kết nối',
     keyKey: 'Khóa',
     keyNoAddress: 'Máy tính này không biết địa chỉ để kết nối của mình — như thường thấy trong Docker. Trong Bảng điều khiển của ngôi nhà, hãy nhập địa chỉ của máy tính này kèm cổng kết nối (https://địa-chỉ:cổng) và khóa này — hoặc đặt Địa chỉ bên ngoài ở dưới.',
+    keyNoAddress__mac: 'Máy Mac này không biết địa chỉ để kết nối của mình — như thường thấy trong Docker. Trong Bảng điều khiển của ngôi nhà, hãy nhập địa chỉ của máy Mac này kèm cổng kết nối (https://địa-chỉ:cổng) và khóa này — hoặc đặt Địa chỉ bên ngoài ở dưới.',
     keyChanges: 'Khóa chỉ dùng một lần: khi một ngôi nhà kết nối xong, khóa mới sẽ hiện ở đây cho lần tiếp theo.',
     keyRotate: 'Đổi khóa',
     keyRotateTitle: 'Đổi Khóa API kết nối?',
@@ -194,6 +201,8 @@ const vi: PartialTranslation<typeof ru> = {
     keyOutside: 'Địa chỉ bên ngoài',
     keyOutsideAbout:
         'Nếu máy tính này truy cập được từ internet — tên miền riêng của bạn qua proxy hoặc đường hầm, hoặc cổng kết nối đã được chuyển tiếp. Đằng sau proxy hoặc đường hầm, các ngôi nhà chỉ kết nối được khi địa chỉ này đã đặt: nó sẽ đi vào văn bản và mã QR. Ví dụ: https://helper.example.com.',
+    keyOutsideAbout__mac:
+        'Nếu máy Mac này truy cập được từ internet — tên miền riêng của bạn qua proxy hoặc đường hầm, hoặc cổng kết nối đã được chuyển tiếp. Đằng sau proxy hoặc đường hầm, các ngôi nhà chỉ kết nối được khi địa chỉ này đã đặt: nó sẽ đi vào văn bản và mã QR. Ví dụ: https://helper.example.com.',
     keyOutsideSave: 'Lưu địa chỉ',
     notHelper: 'Thiết bị này không phải Turbo: chỉ máy tính mới có Khóa API kết nối.',
     brainHelperOffline: 'ngoại tuyến',
@@ -221,11 +230,11 @@ const vi: PartialTranslation<typeof ru> = {
     abilitiesSwitchLabel: (name) => `Lấy gì từ “${name}”`,
     fallTitle: 'Nếu Turbo ngủ',
     fallSub: 'tự chuyển và tự chuyển lại',
-    fallTitleBuiltin: 'Nếu Turbo không xoay xở',
+    fallTitleBuiltin: 'Nếu các mô hình của bạn không trả lời',
     fallSubBuiltin: 'ví dụ máy chủ Mô hình bị đóng',
-    fallTitleNone: 'Khi chưa có Turbo',
-    fallSubNone: 'tự thay đổi khi có Turbo',
-    fallThinksSub: 'Mô hình dự phòng trả lời khi mô hình của Turbo im lặng',
+    fallTitleNone: 'Khi chưa có máy tính nào giúp',
+    fallSubNone: 'tự thay đổi khi có máy tính',
+    fallThinksSub: 'Mô hình dự phòng trả lời khi mô hình chính im lặng',
     fallThinksSubNone: 'Mô hình được chọn trên trang “Suy nghĩ”. Nếu nó không trả lời, mô hình dự phòng sẽ trả lời',
     fallCloudEar: 'khả năng nghe đám mây theo khóa của bạn',
     fallCloudVoice: 'Giọng nói đám mây theo khóa của bạn',
@@ -253,35 +262,52 @@ const vi: PartialTranslation<typeof ru> = {
     hubCloudLine: 'Hub chạy trong đám mây của DuoWave.',
     hubNotLet: 'Bộ điều tiết “Những gì có thể rời khỏi nhà” không cho phép Hub ở nơi hiện tại. Hãy chuyển Hub hoặc chọn bộ điều tiết rộng hơn.',
     hubPaused: 'Hub đang di chuyển. Các thay đổi sẽ chờ đến khi hoàn tất.',
-    hubAdminOnly: 'Chỉ quản trị viên của ngôi nhà mới thay đổi được mục này.',
+    hubAdminOnly: 'Chỉ chủ nhà mới thay đổi được mục này.',
     makeHub: 'Biến thành Hub',
     makeHubSub: 'ngôi nhà sẽ chuyển sang máy tính này',
+    makeHubSub__mac: 'ngôi nhà sẽ chuyển sang máy Mac này',
     makeHubHelpOff: 'Trước tiên hãy bật “Giúp Hub” trên máy tính này. Khi đó Hub mới có thể chuyển sang nó.',
+    makeHubHelpOff__mac: 'Trước tiên hãy bật “Giúp Hub” trên máy Mac này. Khi đó Hub mới có thể chuyển sang nó.',
     makeHubOtherHome:
         'Hub không thể chuyển đến đây: máy tính này chỉ giúp ngôi nhà và có một ngôi nhà riêng. Hãy cập nhật DuoWave trên nó, xóa nó khỏi ngôi nhà rồi kết nối lại bằng “Tham gia ngôi nhà”.',
+    makeHubOtherHome__mac:
+        'Hub không thể chuyển đến đây: máy Mac này chỉ giúp ngôi nhà và có một ngôi nhà riêng. Hãy cập nhật DuoWave trên nó, xóa nó khỏi ngôi nhà rồi kết nối lại bằng “Tham gia ngôi nhà”.',
     makeHubAsk: (name: string) => `Biến “${name}” thành Hub?`,
     hubOnStation: (station: string) =>
-        `Hub của ngôi nhà này đang trên Loa “${station}”. Để chuyển nó, trước tiên hãy đưa Hub về máy tính này: “Chuyển Hub về máy tính” trong cửa sổ của Loa. Sau đó “Biến thành Hub” sẽ tiếp tục đưa nó đi tiếp.`,
+        `Hub của ngôi nhà này đang trên Loa “${station}”. Để chuyển nó, trước tiên hãy đưa Hub về máy tính này: mở trang của Loa, nhấn “Chọn hub khác”, rồi nhấn “Hub có thể chuyển giữa Loa và máy tính”. Sau đó “Biến thành Hub” sẽ đưa nó đi tiếp.`,
+    hubOnStation__mac: (station: string) =>
+        `Hub của ngôi nhà này đang trên Loa “${station}”. Để chuyển nó, trước tiên hãy đưa Hub về máy Mac này: mở trang của Loa, nhấn “Chọn hub khác”, rồi nhấn “Hub có thể chuyển giữa Loa và máy Mac”. Sau đó “Biến thành Hub” sẽ đưa nó đi tiếp.`,
     makeHubAlice: (names: string[]) =>
         names.length === 1
             ? `Loa “${names[0]}” gửi Giọng nói của mình đến máy tính này. Sau khi chuyển, nó sẽ trả lời như Loa thường trong khi máy tính này bật.`
             : `Các Loa ${names.map((name) => `“${name}”`).join(', ')} gửi Giọng nói của mình đến máy tính này. Sau khi chuyển, chúng sẽ trả lời như Loa thường trong khi máy tính này bật.`,
+    makeHubAlice__mac: (names: string[]) =>
+        names.length === 1
+            ? `Loa “${names[0]}” gửi Giọng nói của mình đến máy Mac này. Sau khi chuyển, nó sẽ trả lời như Loa thường trong khi máy Mac này bật.`
+            : `Các Loa ${names.map((name) => `“${name}”`).join(', ')} gửi Giọng nói của mình đến máy Mac này. Sau khi chuyển, chúng sẽ trả lời như Loa thường trong khi máy Mac này bật.`,
     makeHubQuiet: (names: string[]) =>
         names.length === 1
             ? `Loa “${names[0]}” đang ở chế độ “AI của bạn” và không bao giờ nói chuyện với Yandex. Sau khi chuyển, nó sẽ im lặng.`
             : `Các Loa ${names.map((name) => `“${name}”`).join(', ')} đang ở chế độ “AI của bạn” và không bao giờ nói chuyện với Yandex. Sau khi chuyển, chúng sẽ im lặng.`,
     makeHubText:
         'Cài đặt của ngôi nhà, con người, khóa, Kỹ năng, Ứng dụng và dữ liệu của chúng, cùng các Công việc và tệp của chúng sẽ được chuyển. Các thư mục chứa tệp của mọi người và những gì cắm vào máy tính này sẽ ở lại đây. Sau đó máy tính này sẽ trở thành Turbo của Hub mới, và Bảng điều khiển của ngôi nhà sẽ mở ở đó.',
+    makeHubText__mac:
+        'Cài đặt của ngôi nhà, con người, khóa, Kỹ năng, Ứng dụng và dữ liệu của chúng, cùng các Công việc và tệp của chúng sẽ được chuyển. Các thư mục chứa tệp của mọi người và những gì cắm vào máy Mac này sẽ ở lại đây. Sau đó máy Mac này sẽ trở thành Turbo của Hub mới, và Bảng điều khiển của ngôi nhà sẽ mở ở đó.',
     makeHubMeanwhile: (stations: boolean): string =>
         stations
             ? 'Trong khi ngôi nhà di chuyển, không có thay đổi nào được nhận. Những gì người ta nói với Loa trong lúc đó và kết quả của các Công việc đang chạy sẽ ở lại máy tính này. Chúng không đến được Hub mới.'
             : 'Trong khi ngôi nhà di chuyển, không có thay đổi nào được nhận. Kết quả của các Công việc đang chạy sẽ ở lại máy tính này. Chúng không đến được Hub mới.',
+    makeHubMeanwhile__mac: (stations: boolean): string =>
+        stations
+            ? 'Trong khi ngôi nhà di chuyển, không có thay đổi nào được nhận. Những gì người ta nói với Loa trong lúc đó và kết quả của các Công việc đang chạy sẽ ở lại máy Mac này. Chúng không đến được Hub mới.'
+            : 'Trong khi ngôi nhà di chuyển, không có thay đổi nào được nhận. Kết quả của các Công việc đang chạy sẽ ở lại máy Mac này. Chúng không đến được Hub mới.',
     makeHubOk: 'Chuyển Hub',
     moveAsking: 'Đang hỏi Turbo…',
     movePacking: 'Đang đóng gói ngôi nhà…',
     moveSending: (sent: number, count: number) => `Đang chuyển ngôi nhà: ${sent} / ${count}`,
     moveCommitting: 'Hub mới đang nhận ngôi nhà…',
     moveCommitted: 'Hub mới đang đặt ngôi nhà vào chỗ. Máy tính này sẽ khởi động lại và trở thành Turbo của nó.',
+    moveCommitted__mac: 'Hub mới đang đặt ngôi nhà vào chỗ. Máy Mac này sẽ khởi động lại và trở thành Turbo của nó.',
     moveFailed: (why: string) => `Hub không chuyển được: ${why}`,
     moveFailedPlain: 'Hub không chuyển được.',
     moveAborted: 'Việc chuyển đã bị dừng. Hub vẫn ở đây.',
@@ -291,6 +317,8 @@ const vi: PartialTranslation<typeof ru> = {
     moveStayAsk: 'Giữ Hub ở đây?',
     moveStayText:
         'Máy tính này sẽ trở lại làm Hub và khởi động lại. Nếu Hub mới vẫn khởi động được, các thiết bị của ngôi nhà sẽ không nhận nó. Những gì đã thay đổi ở đó sẽ không về đây.',
+    moveStayText__mac:
+        'Máy Mac này sẽ trở lại làm Hub và khởi động lại. Nếu Hub mới vẫn khởi động được, các thiết bị của ngôi nhà sẽ không nhận nó. Những gì đã thay đổi ở đó sẽ không về đây.',
     moveStayOk: 'Ở lại',
     keptTitle: 'Các bản sao cũ của ngôi nhà',
     keptLine: (count: number, size: string) =>
@@ -298,6 +326,8 @@ const vi: PartialTranslation<typeof ru> = {
     keptAsk: 'Xóa các bản sao cũ của ngôi nhà?',
     keptText:
         'Đây là các bản sao của cơ sở dữ liệu và thư mục mà việc chuyển Hub để lại trên máy tính này. Ngôi nhà vẫn hoạt động mà không cần chúng và không thay đổi. Sau khi xóa, các bản sao không thể khôi phục lại.',
+    keptText__mac:
+        'Đây là các bản sao của cơ sở dữ liệu và thư mục mà việc chuyển Hub để lại trên máy Mac này. Ngôi nhà vẫn hoạt động mà không cần chúng và không thay đổi. Sau khi xóa, các bản sao không thể khôi phục lại.',
     keptOk: 'Xóa',
 };
 

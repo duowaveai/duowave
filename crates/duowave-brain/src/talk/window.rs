@@ -171,6 +171,9 @@ fn dropped_or_closed(dropped: bool) -> TalkEvent {
     }
 }
 
+/// Where a phrase went that is asked about: nobody knows yet whether it was said to the home.
+const ASKED: &str = "asked";
+
 /// What the window decided about a phrase, for the course.
 enum Decision {
     /// Taken: by the rules, a word that closes, the brain's question, the reader's act (`act`), or the face.
@@ -183,6 +186,8 @@ enum Decision {
 /// last there (`TalkLayer::hot_on`; its course, when it has one — the window is that talk's), and what was decided.
 fn decided(parts: &Parts, principal: &Principal, turn: &Turn, decision: Decision, how: course::How) {
     match &decision {
+        // Asked about: nobody knows yet whether they were said to the home, so the talk's language stays what it was.
+        Decision::Taken { to: ASKED, .. } => parts.talk.works().let_go(&turn.origin.device),
         Decision::Taken { .. } => parts.talk.works().taken(&turn.origin.device),
         Decision::Dropped { .. } => parts.talk.works().let_go(&turn.origin.device),
     }
@@ -240,7 +245,7 @@ pub async fn judge(
             decided(parts, principal, turn, to, course::How::Guessed);
         }
         Verdict::Asked { .. } => {
-            decided(parts, principal, turn, Decision::Taken { to: "asked", act: None }, course::How::Guessed);
+            decided(parts, principal, turn, Decision::Taken { to: ASKED, act: None }, course::How::Guessed);
         }
         Verdict::Talk => {
             tracing::info!(target: "talk", "the window on {device} took a phrase for the conversation");
@@ -446,5 +451,32 @@ mod tests {
         assert_eq!(read_as(&layer, "noise", Some(Voice::Unsure)).await, Verdict::Noise);
         assert_eq!(layer.asked.open("computer").unwrap().kind, Kind::Extra);
         assert!(keeper.added.lock().unwrap().is_empty());
+    }
+
+    /// Nor is a work's question that is being said here now: it is the device's only once it was said (31.12: «Это к …?»
+    /// stood in the chat while the voice asked about the folder, and the «да» answered the voice).
+    #[tokio::test]
+    async fn a_question_about_to_be_said_here_is_not_asked_beside() {
+        let (layer, keeper) = layer();
+        let work = going(&layer, "Отели на Пхукете");
+        let folder = crate::talk::works::Question::new("Работать в папке «Сайт»?".into(), 0, Kind::Question);
+        layer.works.update(&work.id, |work| work.question = Some(folder));
+        assert_eq!(read_as(&layer, "noise", Some(Voice::Unsure)).await, Verdict::Noise);
+        assert!(layer.asked.open("computer").is_none() && keeper.added.lock().unwrap().is_empty());
+    }
+
+    /// A noise heard as a word of another language: what is asked about it is in the talk's own, and the talk stays in it
+    /// (31.12: «Sir.» made the home ask in English, the agent's question about the folder too).
+    #[tokio::test]
+    async fn a_noise_in_another_language_does_not_turn_the_questions() {
+        let (layer, _) = layer();
+        let work = going(&layer, "Отели на Пхукете");
+        layer.heard_in("computer", "ru");
+        layer.turn_in(&Origin::computer(Activator::Answer), "en");
+        assert_eq!(layer.lang("computer"), "en", "its own rules are read in its language");
+        assert_eq!(layer.ask_meant(&voice(), &work, "Sir."), "Это к «Отели на Пхукете»?");
+        // An agent's call for a work begun in Russian, meanwhile.
+        let call = Origin { language: Some("ru".into()), ..Origin::computer(Activator::Button) };
+        assert_eq!(layer.lang_of_origin(&call), "ru");
     }
 }

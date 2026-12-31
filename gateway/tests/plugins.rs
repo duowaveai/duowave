@@ -208,6 +208,83 @@ async fn plays_the_pilots_radio_when_the_station_says_vklyuchi_radio_and_leaves_
     assert_eq!(status(media(&format!("/media/packages/{RADIO}/jingle.mp3"))).await, StatusCode::NOT_FOUND);
 }
 
+/// An app people call by its name, with the music's route given to Yandex.
+const TAPES: &str = "p-0000000000e6";
+
+fn install_tapes(data: &Path) {
+    let dir = data.join("packages").join(TAPES).join("1.0.0");
+    std::fs::create_dir_all(&dir).unwrap();
+    let manifest = json!({
+        "schema": 1, "id": TAPES, "version": "1.0.0", "title": "Кассетник", "names": ["кассетник"], "api": "^2",
+        "runs": ["pc"], "permissions": [],
+        "contributes": {
+            "intents": [
+                { "phrases": ["включи {query} на кассетнике"], "handler": "play", "capability": "music" },
+                { "phrases": ["добавь в очередь {query}"], "handler": "add", "capability": "music" }
+            ],
+            "events": [{ "name": "player.started", "handler": "started" }]
+        }
+    });
+    std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+    let code = r#"
+        const song = (id) => ({ id, title: id, url: `https://tapes.example/${id}.mp3`, type: "Track" });
+        export const play = ({ query }) => ({ say: `Включаю ${query}.`, play: [song("one"), song("two")] });
+        export const add = () => ({ pass: true, say: "Кассета не играет." });
+        export const started = ({ payload }) => (payload.item.id === "one" ? { next: [song("mix")] } : null);
+    "#;
+    std::fs::write(dir.join("backend.js"), code).unwrap();
+}
+
+async fn env_of(extra: &[(&str, &str)]) -> Env {
+    let env = env(extra).await;
+    install_tapes(env.gateway.dir.path());
+    let (code, answer) = env.post(&format!("/api/v1/packages/{TAPES}/enable"), &env.admin).await;
+    assert_eq!(code, StatusCode::OK, "{answer}");
+    env
+}
+
+/// «Для музыки — Яндекс»: a phrase that names the app is the app's all the same, the rest stays Yandex's, and with «свой
+/// + Яндекс» Yandex gets what the app let go. What the app found after the answer goes after the song that plays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_phrase_that_names_an_app_is_its_own_whatever_the_route_and_what_it_lets_go_is_yandexs() {
+    let say = |station: &StationClient, id: &str, text: &str| {
+        station.text_input(&format!("text-{id}"), id, json!({ "type": "text_input", "text": text }));
+    };
+    let env = env_of(&[("ROUTES", "music=yandex")]).await;
+    let station = env.station("sync-tapes").await;
+    say(&station, "req-named", "Включи джаз на кассетнике");
+    let response = station.wait_for(response_to("req-named"), 8000).await;
+    let play = directives(&response).into_iter().find(|d| d["name"] == "audio_play").expect("the app plays");
+    let payload = plain(&play["payload"]);
+    assert_eq!(payload["stream"]["url"], "https://tapes.example/one.mp3");
+    // It plays: the app has found what goes after it, in place of what it answered with.
+    let started = play.pointer("/payload/fields/callbacks/structValue/fields/on_started/structValue/fields").unwrap();
+    let event = json!({
+        "type": "server_action", "name": started["name"]["stringValue"], "payload": started["payload"]["structValue"],
+    });
+    station.text_input("started-1", "req-started", event);
+    let device = env.get("/debug/sessions").await[0]["deviceTag"].as_str().expect("the station's tag").to_string();
+    let queue = || -> Vec<String> {
+        let playing = env.gateway.app.skills.player.current(&device);
+        playing.into_iter().flat_map(|(_, state)| state.queue).map(|item| item.title).collect()
+    };
+    assert!(until(5000, || queue() == ["one", "mix"]).await, "{:?}", queue());
+    // Not named: Yandex's, as the route says.
+    say(&station, "req-queue", "Добавь в очередь кино");
+    let queued = env.route("Добавь в очередь кино").await;
+    assert_eq!((&queued["capability"], &queued["executor"]), (&json!("music"), &json!("yandex")), "{queued}");
+    station.close();
+    drop(env);
+
+    // «Свой + Яндекс»: the app is asked first, has nothing, and Yandex gets the phrase.
+    let env = env_of(&[("ROUTES", "music=own,yandex")]).await;
+    let station = env.station("sync-tapes-2").await;
+    say(&station, "req-let-go", "Добавь в очередь кино");
+    let asked = || env._yandex.text_inputs().iter().any(|input| input.text.as_deref() == Some("Добавь в очередь кино"));
+    assert!(until(8000, asked).await, "{:?}", env._yandex.text_inputs());
+    station.close();
+}
+
 /// The whole way of a station the speaker keeps silent on: 5 s and the retry the first time, the gateway's own link in
 /// the very answer the next time (owner, 23.12).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -301,7 +378,8 @@ async fn lets_only_the_admin_switch_plugins_and_shows_them_to_whoever_sees_the_c
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn runs_no_plugin_in_the_safe_mode() {
-    let env = env(&[("PLUGINS_DISABLED", "1")]).await;
+    // «Свой» alone: with Yandex next a station ours does not know would be Yandex's to play.
+    let env = env(&[("PLUGINS_DISABLED", "1"), ("ROUTES", "radio=own")]).await;
     let listed = env.get("/api/v1/packages").await;
     assert_eq!(listed["safeMode"], true);
     assert_eq!(listed["packages"][0]["state"], "safeMode");

@@ -9,6 +9,7 @@ const hi: PartialTranslation<typeof ru> = {
     backendRocm: 'AMD GPU',
     backendCpu: 'CPU',
     backendThis: 'यह कंप्यूटर',
+    backendThis__mac: 'यह Mac',
 
     downloading: (done: number, total: number) => `मॉडल डाउनलोड हो रहा है · ${total} में से ${done} MB`,
     loadingWhile: (serving: string) => `${serving} के काम करते हुए नया मॉडल लोड हो रहा है`,
@@ -22,6 +23,7 @@ const hi: PartialTranslation<typeof ru> = {
     titleFailed: 'सुनना शुरू नहीं हुआ',
     titleSetup: 'सुनने की तैयारी हो रही है',
     downloadingNote: 'स्पीच रिकग्निशन मॉडल एक बार डाउनलोड होगा। उसके बाद यह इसी कंप्यूटर पर, बिना इंटरनेट के चलेगा।',
+    downloadingNote__mac: 'स्पीच रिकग्निशन मॉडल एक बार डाउनलोड होगा। उसके बाद यह इसी Mac पर, बिना इंटरनेट के चलेगा।',
     progressLabel: 'रिकग्निशन मॉडल',
     notStarted: 'रिकग्निशन शुरू नहीं हुआ।',
     listening: (serving: string) => `फ़िलहाल ${serving} सुन रहा है।`,

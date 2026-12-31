@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::anthropic::AnthropicLlm;
 use super::echo::EchoLlm;
-pub use super::limits::ProviderCell;
+pub use super::limits::{ProviderCell, Use};
 use super::openai_by_model::OpenAiByModelLlm;
 use super::openai_chat::{tokens_field_for, OpenAiChatLlm, OPENAI_BASE_URL};
 use super::openai_responses::OpenAiResponsesLlm;
@@ -54,6 +54,26 @@ pub enum AccessProblem {
     Model,
 }
 
+/// What a call to a model is for, as DuoWave's gateway is told (docs/plans/cloud-subscription-contract.md, section 2):
+/// the use decides which pocket of the plan pays, the seat and the work are for its own counting. Put on a request at
+/// the router's door (router/mod.rs, `Marked`); a request without one is the conversation's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallMark {
+    /// `talk` or `agent`: `x-duowave-use`.
+    pub usage: Use,
+    /// The gateway's seat as its deals name it: `x-duowave-seat`.
+    pub seat: &'static str,
+    /// One opaque id for all the calls of one work, never a person's words: `x-duowave-work`.
+    pub work: Option<String>,
+}
+
+impl CallMark {
+    /// The use of a request: the conversation's without a mark.
+    pub fn usage_of(request: &LlmRequest) -> Use {
+        request.mark.as_ref().map(|mark| mark.usage).unwrap_or(Use::Talk)
+    }
+}
+
 /// A refusal of a provider with limits (limits.rs) in words: a limit — kept on the cell, a pause when it is one —, or
 /// DuoWave's model not in the plan. None — not one of these: the plain error stays.
 pub fn refusal(
@@ -62,21 +82,49 @@ pub fn refusal(
     headers: &reqwest::header::HeaderMap,
     body: &str,
 ) -> Option<anyhow::Error> {
-    let code = super::limits::code_of(body);
-    if let Some(limit) = super::limits::limit_of(cell.words(), status, headers, body, chrono::Utc::now()) {
-        cell.refused(&limit);
+    refusal_for(cell, Use::Talk, status, headers, body)
+}
+
+/// The same for a call of one use: a refusal by budget holds that use alone (limits.rs, `Limit::of_use`).
+pub fn refusal_for(
+    cell: &ProviderCell,
+    usage: Use,
+    status: u16,
+    headers: &reqwest::header::HeaderMap,
+    body: &str,
+) -> Option<anyhow::Error> {
+    let code = match super::limits::code_of(body) {
+        // DuoWave says the code in a header where the body's form has no place for one (contract 2).
+        code if code.is_empty() && cell.board().is_some() => headers
+            .get("x-duowave-code")
+            .and_then(|value| value.to_str().ok())
+            .map(|code| code.trim().to_string())
+            .unwrap_or_default(),
+        code => code,
+    };
+    let now = chrono::Utc::now();
+    if let Some(limit) = cell.limit_of(status, headers, body, now) {
+        cell.refused_for(usage, &limit, now);
+        // The account says more than one refusal does: whether the plan is over, what the person may do. (A refusal
+        // by budget asked it already, when the use was put on hold.)
+        if limit.reason == super::limits::LimitReason::Ended {
+            if let Some(board) = cell.board() {
+                board.ask();
+            }
+        }
         match limit.reason {
             super::limits::LimitReason::Revoked => cell.set_problem(Some(AccessProblem::Revoked)),
             super::limits::LimitReason::Ended => cell.set_problem(Some(AccessProblem::Ended)),
             _ => {}
         }
-        return Some(super::limits::failure(cell, &limit, Some(status), &code));
+        return Some(super::limits::failure_for(cell, usage, &limit, Some(status), &code));
     }
     if cell.words() == ErrorWords::DuoWave && status == 403 && code.eq_ignore_ascii_case("model_not_in_plan") {
         cell.set_problem(Some(AccessProblem::Model));
         return Some(anyhow::Error::new(SpokenFailure {
             phrase: crate::tr!(services::this_model_is).to_string(),
             detail: format!("DuoWave: HTTP {status}: {code}"),
+            held: None,
         }));
     }
     None
@@ -85,21 +133,31 @@ pub fn refusal(
 /// Right before a request of a provider with limits: Err(the words) while it is paused — nothing goes out —, else
 /// whether this request is its one probe.
 pub fn claim(cell: Option<&ProviderCell>) -> anyhow::Result<bool> {
+    claim_for(cell, Use::Talk)
+}
+
+/// The same for a call of one use.
+pub fn claim_for(cell: Option<&ProviderCell>, usage: Use) -> anyhow::Result<bool> {
     let Some(cell) = cell else { return Ok(false) };
-    match cell.claim() {
+    match cell.claim_for(usage, chrono::Utc::now()) {
         super::limits::Claim::Go { probe } => Ok(probe),
-        super::limits::Claim::Paused(limit) => Err(super::limits::failure(cell, &limit, None, "")),
+        super::limits::Claim::Paused(limit) => Err(super::limits::failure_for(cell, usage, &limit, None, "")),
     }
 }
 
 /// After a request of a provider with limits: an answer ends its limit; another failure ends a probe under way (a
 /// refusal was told the cell already, in `refusal`).
 pub fn settle(cell: Option<&ProviderCell>, result: &anyhow::Result<()>) {
+    settle_for(cell, Use::Talk, result);
+}
+
+/// The same for a call of one use.
+pub fn settle_for(cell: Option<&ProviderCell>, usage: Use, result: &anyhow::Result<()>) {
     let Some(cell) = cell else { return };
     match result {
-        Ok(()) => cell.answered(),
+        Ok(()) => cell.answered_for(usage),
         Err(error) if error.downcast_ref::<SpokenFailure>().is_some() => {}
-        Err(_) => cell.failed(),
+        Err(_) => cell.failed_for(usage, chrono::Utc::now()),
     }
 }
 
@@ -141,6 +199,17 @@ impl fmt::Debug for Access {
 pub struct SpokenFailure {
     pub phrase: String,
     pub detail: String,
+    /// The provider's limit behind it, when it is one (limits.rs): which use of the provider it stopped, and why.
+    pub held: Option<Refused>,
+}
+
+/// A provider's limit as a failure carries it: the use of the call it stopped, the limit, and whether a person is
+/// asked before anything else answers in the model's place (a work whose budget at DuoWave ended).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refused {
+    pub usage: Use,
+    pub limit: super::limits::Limit,
+    pub asks: bool,
 }
 
 impl fmt::Display for SpokenFailure {
@@ -160,6 +229,7 @@ pub fn egress_refusal(url: &str) -> Option<anyhow::Error> {
         anyhow::Error::new(SpokenFailure {
             phrase: crate::tr!(services::vpn_does_not).to_string(),
             detail: format!("{host}: the VPN connection does not answer («Выход в интернет»)"),
+            held: None,
         })
     })
 }
@@ -332,6 +402,8 @@ pub struct LlmRequest {
     /// them as any tool.
     pub deferred: Vec<String>,
     pub tool_search: bool,
+    /// What the call is for, where the service counts by it (DuoWave's): set at the router's door.
+    pub mark: Option<CallMark>,
 }
 
 impl LlmRequest {

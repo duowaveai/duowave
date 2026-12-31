@@ -15,9 +15,12 @@ const id: PartialTranslation<typeof ru> = {
     mind: {
         why: {
             parakeet: 'memahami 25 bahasa Eropa dan berjalan cepat di komputer ini',
+            parakeet__mac: 'memahami 25 bahasa Eropa dan berjalan cepat di Mac ini',
             whisperTurbo: 'memahami hampir semua bahasa dan berjalan baik di komputer ini',
+            whisperTurbo__mac: 'memahami hampir semua bahasa dan berjalan baik di Mac ini',
             gigaam: 'paling pintar memahami bahasa Rusia dan hemat RAM',
             whisperSmall: 'ringan: tidak membebani komputer lemah',
+            whisperSmall__mac: 'ringan: tidak membebani Mac lemah',
             piper: 'terdengar alami dan berjalan di prosesor',
             alba: 'bahasa ini belum punya suaranya sendiri, yang bicara suara bahasa Inggris',
         },

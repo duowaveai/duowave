@@ -69,7 +69,7 @@ const en: Translation<typeof ru> = {
         minimal: 'Minimal',
         light: 'Light',
         dark: 'Dark',
-        themeNote: 'These switches change the theme of the whole panel, as “Appearance” does.',
+        themeNote: 'These switches change the theme of the whole panel, as “Look and language” does.',
         tableTitle: 'The table of places',
         part: 'Part',
         places: {

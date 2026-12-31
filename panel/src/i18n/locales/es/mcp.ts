@@ -22,7 +22,8 @@ const es: PartialTranslation<typeof ru> = {
     presetsSection: 'Listas',
     ownSection: 'Tuyas',
     ownProgram: 'Programa propio',
-    ownProgramText: 'Un comando en este Mac: npx, uvx o tu propio archivo.',
+    ownProgramText: 'Un comando en este equipo: npx, uvx o tu propio archivo.',
+    ownProgramText__mac: 'Un comando en este Mac: npx, uvx o tu propio archivo.',
     ownAddress: 'Dirección propia',
     ownAddressText: 'Un servidor en una dirección: Streamable HTTP o el antiguo SSE.',
     pasteJson: 'Pegar JSON',
@@ -89,14 +90,17 @@ const es: PartialTranslation<typeof ru> = {
         music: 'Música',
         other: 'Otros',
     },
+    programAbout: 'Un servidor MCP que DuoWave iniciará en este equipo',
+    programAbout__mac: 'Un servidor MCP que DuoWave iniciará en este Mac',
 
-    programAbout: 'Un servidor MCP que DuoWave iniciará en este Mac',
     fieldName: 'Nombre',
     programNamePlaceholder: 'Por ejemplo, Archivos',
     fieldCommand: 'Comando',
     fieldArgs: 'Argumentos separados por espacios',
     fieldEnv: 'Variables, una por línea: NOMBRE=valor',
     programWarning:
+        'DuoWave ejecuta este comando en el equipo tal cual, sin shell, en su propia carpeta y solo con estas variables. Conecta únicamente programas de confianza.',
+    programWarning__mac:
         'DuoWave ejecuta este comando en el Mac tal cual, sin shell, en su propia carpeta y solo con estas variables. Conecta únicamente programas de confianza.',
 
     addressAbout: 'Un servidor MCP en la red',
@@ -126,6 +130,8 @@ const es: PartialTranslation<typeof ru> = {
     loginAgain: 'Iniciar sesión de nuevo',
     loginByYou: 'Tú inicias sesión por tu cuenta en la página del servicio.',
     loginPhoneNote:
+        'En este equipo el inicio de sesión termina solo. En un teléfono, después de iniciar sesión, el navegador muestra un error de dirección localhost. Copia la dirección de esa página y pégala aquí.',
+    loginPhoneNote__mac:
         'En este Mac el inicio de sesión termina solo. En un teléfono, después de iniciar sesión, el navegador muestra un error de dirección localhost. Copia la dirección de esa página y pégala aquí.',
     returnedLabel: 'Dirección de la página tras iniciar sesión',
     finishLogin: 'Terminar el inicio de sesión',
@@ -179,7 +185,7 @@ const es: PartialTranslation<typeof ru> = {
     voiceAllowed: 'Permitido por voz',
     voiceAllowedSpeaker: 'El altavoz escucha a cualquiera cerca. Apágalo para cosas personales.',
     voiceAllowedMic: 'El micrófono escucha a cualquiera cerca. Apágalo para cosas personales.',
-    adminOnly: 'Solo el administrador',
+    adminOnly: 'Solo el dueño',
     adminOnlySub: 'Los miembros del hogar no lo verán en el chat de prueba.',
     outsideAnswers: 'Respuestas de internet',
     outsideAnswersSub: 'Después de ellas, el modelo no cambia nada en esa respuesta.',

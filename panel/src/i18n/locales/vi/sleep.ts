@@ -92,6 +92,7 @@ const words: PartialTranslation<typeof ru> = {
     modelTitle: 'Mô hình cho Bộ nhớ',
     modelAbout: 'Suy nghĩ cho bộ nhớ vào ban đêm. Được chọn riêng với mô hình trả lời.',
     addHomeModel: 'Mô hình ở nhà được thêm trên trang “Suy nghĩ”: Ollama hoặc LM Studio trên máy tính này.',
+    addHomeModel__mac: 'Mô hình ở nhà được thêm trên trang “Suy nghĩ”: Ollama hoặc LM Studio trên máy Mac này.',
     optionHome: 'Của mình, ở nhà',
     optionHomeIs: (title: string, model: string) => `Của mình, ở nhà: ${title}, ${model}`,
     optionBrain: 'Giống Mô hình của câu trả lời',

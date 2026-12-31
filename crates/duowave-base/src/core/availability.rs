@@ -221,7 +221,7 @@ const ON_STATION: &[Placement] = &[Placement::Station, Placement::StationServer]
 /// takes «Своё» with a cloud hearing and voice (docs/plans/speaker-alone.md, stage 1): this is said when neither the
 /// computer nor the cloud gives them.
 pub const OWN_ON_STATION: &str = "«Ваш ИИ» на колонке без Яндекса: нужны облачный слух и облачный голос \
-(«Голос» и «Слух» в настройках колонки, хватит ключа OpenAI) или Турбо.";
+(страницы «Разговор» и «ДиВи» в настройках, хватит ключа OpenAI) или Турбо.";
 
 pub const FEATURES: &[Feature] = &[
     Feature {

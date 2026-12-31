@@ -179,7 +179,7 @@ const en: Translation<typeof ru> = {
     keepWho: 'Who knows',
     keepWhoAbout: 'The whole home for now. Each entry remembers who said it, and later memory is split by person.',
     voiceLock:
-        'Memory cannot be turned off or erased by voice. Only here, and only with the right “Change memory”. An administrator gives rights on the page “People and access”.',
+        'Memory cannot be turned off or erased by voice. Only here, and only with the right “Change memory”. The owner gives rights on the page “People and access”.',
 
     widgetOff: 'Off',
     widgetPausedUntil: (time: string) => `Paused until ${time}`,

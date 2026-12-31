@@ -1,6 +1,6 @@
 {
   "language": "es",
-  "version": 6,
+  "version": 7,
   "format": 1,
   "status": "draft",
   "fold": {
@@ -223,6 +223,20 @@
     "quiet": [
       "cállate", "cállate la boca", "quédate callado", "silencio", "guarda silencio", "deja de hablar", "no hables",
       "basta de hablar", "shh", "ya no hables", "chito", "chiss", "cierra la boca", "nada de hablar", "cortala"
+    ]
+  },
+  "call": {
+    "end": [
+      "cuelga", "cuelga ya", "cuelga la llamada", "cuelga el teléfono", "colgar", "cuelgue", "colgá", "puedes colgar",
+      "ya puedes colgar", "termina la llamada", "terminar la llamada", "terminar llamada", "finaliza la llamada",
+      "finalizar la llamada", "finalizar llamada", "acaba la llamada", "corta la llamada", "cortar la llamada",
+      "termina la conversación", "terminar la conversación", "finaliza la conversación", "acaba la conversación",
+      "fin de la llamada", "fin de la conversación", "desconéctate", "deja de escuchar", "deja de escucharme",
+      "no escuches más", "ya no escuches", "puedes dejar de escuchar"
+    ],
+    "bye": [
+      "adiós", "adiós adiós", "chao", "chau", "bye", "bye bye", "hasta luego", "hasta pronto", "hasta la próxima",
+      "nos vemos", "que te vaya bien", "que tengas un buen día"
     ]
   }
 }

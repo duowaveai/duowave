@@ -13,7 +13,7 @@ const vi: PartialTranslation<typeof ru> = {
     reconnecting: 'Loa đang kết nối lại ở chế độ mới…',
     collapse: 'thu gọn',
     more: 'chi tiết',
-    adminSwitches: ' Do quản trị viên chuyển.',
+    adminSwitches: ' Do chủ nhà chuyển.',
     yandexEar: 'Tai nghe đám mây của Loa',
     yandexEarNote: 'Khi không có tai nghe riêng, đám mây của Loa sẽ nhận diện câu hỏi và AI của bạn trả lời. Khi đó giọng nói sẽ được gửi lên đám mây của Loa.',
     autoNow: (mode, reason, since, from) => `Hiện là “${mode}”: ${reason} từ ${since}. Tôi sẽ quay lại “${from}” khi có lại.`,

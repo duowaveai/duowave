@@ -1,5 +1,4 @@
 // Portuguese: a draft by scripts/i18n/draft-panel.mjs from en/setFeatures.ts (a person who checked it writes «// checked» here).
-// (screens/set/features.tsx, screens/dictation.tsx, meetings.tsx, touch.tsx).
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/setFeatures';
 
@@ -8,14 +7,15 @@ const words: PartialTranslation<typeof ru> = {
     dictation: 'Fale, e o texto entra onde está o cursor.',
     meetings: 'Grava a chamada e escreve o que foi combinado.',
     touch: 'Clica e digita na tela conforme você fala.',
-    recordings: (n: number): string => (n > 0 ? `Gravações: ${n}` : 'Ainda não há gravações'),
     needsAccess: 'Precisa de permissão',
     unfit: 'Não serve para este computador',
-    apps: 'Apps com configurações próprias',
+    unfit__mac: 'Não serve para este Mac',
+    recordings: (n: number): string => (n > 0 ? `Gravações: ${n}` : 'Ainda não há gravações'),
 
     // What a feature hears with
     auto: 'Automático',
     thisComputer: 'Neste computador',
+    thisComputer__mac: 'Neste Mac',
     openPage: (page: string) => `Abrir “${page}”`,
 
     // Dictation
@@ -26,6 +26,7 @@ const words: PartialTranslation<typeof ru> = {
 
     // Meeting notes
     moreMeetings: 'Som do computador, idioma, microfone, tipo de notas',
+    moreMeetings__mac: 'Som do Mac, idioma, microfone, tipo de notas',
     recent: 'Recentes',
     all: (n: number) => `Todas as ${n}`,
     fewer: 'Mostrar menos',

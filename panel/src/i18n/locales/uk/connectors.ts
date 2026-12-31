@@ -56,6 +56,7 @@ const uk: PartialTranslation<typeof ru> = {
     weatherCity: 'Місто',
     weatherCityPlaceholderSpeaker: 'Порожньо: місто за часовим поясом колонки',
     weatherCityPlaceholderOwn: 'Порожньо: місто за часовим поясом комп’ютера',
+    weatherCityPlaceholderOwn__mac: 'Порожньо: місто за часовим поясом Mac',
     check: 'Перевірити',
     checkedOk: (ago: string, text: string) => `Перевірено ${ago}: ${text}`,
     checkedFail: (ago: string, text: string) => `Не працює: ${text}. Перевірено ${ago}.`,
@@ -157,6 +158,7 @@ const uk: PartialTranslation<typeof ru> = {
     systemReady: 'готова',
     systemNotReady: 'не готова',
     systemsAbout: 'Окрім DuoWave, роботи можуть робити інші системи на цьому комп’ютері, наприклад bb і T3 Code. DuoWave знаходить їх сам, якщо вони встановлені.',
+    systemsAbout__mac: 'Окрім DuoWave, роботи можуть робити інші системи на цьому Mac, наприклад bb і T3 Code. DuoWave знаходить їх сам, якщо вони встановлені.',
     systemCanTitle: 'Що вміє',
     systemCan: (list: string) => `Вміє ${list}.`,
     toolReady: 'готовий',
@@ -226,6 +228,13 @@ const uk: PartialTranslation<typeof ru> = {
     byHandInstall: 'Установити плагін',
     byHandRemove: 'Прибрати плагін',
     byHandElsewhere: (title: string, path: string) => `${title} уже знає інший плагін DuoWave із папки ${path}. Спочатку приберіть його командами «Прибрати плагін», потім установіть цей.`,
+    byHandElsewhereLine: 'Підключено до іншої DuoWave',
+    byHandElsewhereAbout: (title: string) =>
+        `На цьому комп’ютері є ще одна DuoWave, і ${title} зараз розповідає про свої сеанси їй. Тут їх не чути: доповнити завдання, відповісти на запитання чи зупинити не вийде.`,
+    byHandElsewhereAbout__mac: (title: string) =>
+        `На цьому Mac є ще одна DuoWave, і ${title} зараз розповідає про свої сеанси їй. Тут їх не чути: доповнити завдання, відповісти на запитання чи зупинити не вийде.`,
+    byHandMove: 'Підключити сюди',
+    byHandMoved: (title: string) => `Готово. DuoWave почує сеанси ${title}, початі після цього.`,
     byHandOldLine: 'Плагін DuoWave треба оновити',
     byHandOld: (title: string, heard: string, need: string) =>
         `Плагін DuoWave для ${title} застарів: стоїть версія ${heard}, потрібна ${need}. Поки він старий, DuoWave не бачить кроків у сесіях із термінала й не може зупинити небезпечний крок до того, як він виконається.`,

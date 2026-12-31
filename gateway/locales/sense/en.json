@@ -1,6 +1,6 @@
 {
   "language": "en",
-  "version": 7,
+  "version": 8,
   "format": 1,
   "status": "checked",
   "fold": { "’": "'" },
@@ -63,6 +63,19 @@
     "quiet": [
       "be quiet", "quiet", "shut up", "stop talking", "hush", "silence", "no talking", "enough talking", "don't talk",
       "dont talk", "stop speaking", "zip it", "shh", "shush", "pipe down"
+    ]
+  },
+  "call": {
+    "end": [
+      "hang up", "hang up the call", "hang up now", "hang up the phone", "end the call", "end this call", "end call",
+      "finish the call", "stop the call", "drop the call", "close the call", "disconnect the call",
+      "end the conversation", "end this conversation", "stop the conversation", "end the talk", "stop listening",
+      "stop listening to me", "you can stop listening", "you can hang up", "you can hang up now", "you can disconnect",
+      "call over", "over and out"
+    ],
+    "bye": [
+      "bye", "bye bye", "bye-bye", "bye for now", "goodbye", "good bye", "see you", "see you later",
+      "talk to you later", "talk later", "have a good one"
     ]
   }
 }

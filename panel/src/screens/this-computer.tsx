@@ -1,12 +1,10 @@
-// «Этот Mac» (docs/plans/simpler-hub.md, stage 4): the two switches of the DuoWave app, «Не давать засыпать» and
-// «Запускать при входе». One hook for each, read by «Дом», the hub's window, this computer's window and the desk widget;
-// in a browser outside the app there are none (`managed: false`), and an older gateway without the route shows none.
+// The two switches of the DuoWave app (docs/plans/simpler-hub.md, stage 4), «Не давать засыпать» and «Запускать при входе».
+// One hook for each, read by this computer's page and the desk widget; in a browser outside the app there are none
+// (`managed: false`), and an older gateway without the route shows none.
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { api, can, ownApi, problemOf } from '../api';
-import { tr } from '../i18n';
-import { Note, Row, Section, Toggle } from '../kit/parts';
+import { api, ownApi, problemOf } from '../api';
 
 export interface AppSwitch {
     /** The app manages it here: the row is shown. */
@@ -49,9 +47,9 @@ function useAppSwitch(read: () => Promise<{ managed: boolean } & Record<string, 
     };
 }
 
-/** «Не давать засыпать». `own` asks this computer's own gateway (a Turbo's window), not the home's. */
-export function useKeepAwake(own = false): AppSwitch {
-    const src = own ? ownApi : api;
+/** «Не давать засыпать» of this computer: asked of its own gateway in every window. `hub` asks the home's hub instead. */
+export function useKeepAwake(hub = false): AppSwitch {
+    const src = hub ? api : ownApi;
     return useAppSwitch(
         () => src.desktopAwake(),
         (on) => src.setDesktopAwake(on),
@@ -60,46 +58,13 @@ export function useKeepAwake(own = false): AppSwitch {
     );
 }
 
-/** «Запускать при входе»: the app's own login item. */
-export function useLaunchAtLogin(): AppSwitch {
+/** «Запускать при входе»: the login item of the app on this computer, `hub` for the one the hub runs in. */
+export function useLaunchAtLogin(hub = false): AppSwitch {
+    const src = hub ? api : ownApi;
     return useAppSwitch(
-        () => api.desktopAutostart(),
-        (on) => api.setDesktopAutostart(on),
+        () => src.desktopAutostart(),
+        (on) => src.setDesktopAutostart(on),
         'autostart',
         false,
-    );
-}
-
-/** «Этот Mac» or «Этот компьютер»: the name of the computer the panel is open on. */
-export function thisComputerTitle(): string {
-    const mac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);
-    return mac ? tr.hub.thisMac : tr.one.thisComputer;
-}
-
-/** The section of «Дом»: both switches, where the app runs the hub; nothing in a browser. */
-export function ThisComputerSection() {
-    const t = tr.setMain;
-    const awake = useKeepAwake();
-    const login = useLaunchAtLogin();
-    if (!awake.shown && !login.shown) return null;
-    const problem = awake.problem ?? login.problem;
-    return (
-        <Section title={thisComputerTitle()} group>
-            {awake.shown && (
-                <Row
-                    title={t.keepAwake}
-                    sub={t.keepAwakeSub}
-                    end={<Toggle checked={awake.on} label={t.keepAwake} busy={awake.busy} disabled={!can('settings.edit')} onChange={awake.set} />}
-                />
-            )}
-            {login.shown && (
-                <Row
-                    title={t.launchAtLogin}
-                    sub={t.launchAtLoginSub}
-                    end={<Toggle checked={login.on} label={t.launchAtLogin} busy={login.busy} disabled={!can('settings.edit')} onChange={login.set} />}
-                />
-            )}
-            {problem && <Note tone="danger">{problem}</Note>}
-        </Section>
     );
 }

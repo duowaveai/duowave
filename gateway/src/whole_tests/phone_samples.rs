@@ -304,6 +304,7 @@ fn choice(text: &str, options: [&str; 2]) -> Question {
         wait_ms: Some(300_000),
         step: None,
         aloud_after_ms: None,
+        home: false,
         about: None,
     }
 }
@@ -322,6 +323,7 @@ pub(super) fn before(id: &str, command: &str, why: &str) -> Question {
         wait_ms: Some(300_000),
         step: Some(command.into()),
         aloud_after_ms: None,
+        home: false,
         about: None,
     }
 }
@@ -909,11 +911,14 @@ fn told(value: &Value, text: &mut dyn FnMut(&str) -> String, moment: &dyn Fn(u64
 }
 
 /// An answer to a phone, with its code and the moment its home began.
+#[derive(Default)]
 pub(super) struct Sample {
     pub(super) name: &'static str,
     pub(super) began: u64,
     pub(super) code: u16,
     pub(super) answer: Value,
+    /// What a refusal says for the app, beside its words.
+    pub(super) errors: Value,
 }
 
 /// The samples of this folder are what the gateway answers now, or are written again. `known`: the ids that take the
@@ -935,14 +940,17 @@ pub(super) fn are_kept(folder: &str, known: &[String], samples: Vec<Sample>) {
         Some(id) => steady_asked(&mut asked, id),
         None => ids.steady(text),
     };
-    for Sample { name, began, code, answer } in samples {
+    for Sample { name, began, code, answer, errors } in samples {
         let file = folder.join(format!("{name}.json"));
         if write {
             let minutes = |at: u64| match at.saturating_sub(began) {
                 far @ 100_000.. => MORNING + far + 3_600_000,
                 ms => MORNING + (ms + 1) * 60_000,
             };
-            let whole = json!({ "message": told(&answer, &mut steady, &minutes), "code": code });
+            let mut whole = json!({ "message": told(&answer, &mut steady, &minutes), "code": code });
+            if !errors.is_null() {
+                whole["errors"] = told(&errors, &mut steady, &minutes);
+            }
             std::fs::create_dir_all(&folder).unwrap();
             std::fs::write(&file, serde_json::to_string_pretty(&whole).unwrap() + "\n").unwrap();
             continue;
@@ -950,9 +958,11 @@ pub(super) fn are_kept(folder: &str, known: &[String], samples: Vec<Sample>) {
         let kept = std::fs::read_to_string(&file).unwrap_or_else(|why| panic!("{}: {why}", file.display()));
         let kept: Value = serde_json::from_str(&kept).unwrap();
         assert_eq!(kept["code"], json!(code), "{name}");
-        let kept = told(&kept["message"], &mut |text| text.trim_start_matches(ASKED).to_string(), &|_| 0);
-        let now = told(&answer, &mut steady, &|_| 0);
-        assert_eq!(now, kept, "{name}: the answer changed. Tell the phones, then write the samples again");
+        for (what, now) in [("message", &answer), ("errors", &errors)] {
+            let kept = told(&kept[what], &mut |text| text.trim_start_matches(ASKED).to_string(), &|_| 0);
+            let now = told(now, &mut steady, &|_| 0);
+            assert_eq!(now, kept, "{name}: the answer changed. Tell the phones, then write the samples again");
+        }
     }
 }
 
@@ -983,6 +993,7 @@ async fn the_phones_samples_are_what_this_gateway_answers() {
     all.extend(marked(&Home::new()).await.map(|(name, answer)| (began, name, answer)));
     let began = now_ms();
     all.extend(attached(&Home::new()).await.map(|(name, answer)| (began, name, answer)));
-    let samples = all.into_iter().map(|(began, name, answer)| Sample { name, began, code: 200, answer });
+    let samples =
+        all.into_iter().map(|(began, name, answer)| Sample { name, began, code: 200, answer, ..Sample::default() });
     are_kept("phone-tasks/samples", &known, samples.collect());
 }

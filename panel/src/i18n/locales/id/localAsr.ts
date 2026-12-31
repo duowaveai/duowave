@@ -9,6 +9,7 @@ const id: PartialTranslation<typeof ru> = {
     backendRocm: 'GPU AMD',
     backendCpu: 'CPU',
     backendThis: 'komputer ini',
+    backendThis__mac: 'Mac ini',
 
     downloading: (done: number, total: number) => `mengunduh model · ${done} dari ${total} MB`,
     loadingWhile: (serving: string) => `memuat model baru sementara ${serving} tetap bekerja`,
@@ -22,6 +23,7 @@ const id: PartialTranslation<typeof ru> = {
     titleFailed: 'Pendengaran tidak bisa dimulai',
     titleSetup: 'Bersiap mendengarkan',
     downloadingNote: 'Model pengenalan ucapan diunduh satu kali. Setelah itu berjalan di komputer ini, luring.',
+    downloadingNote__mac: 'Model pengenalan ucapan diunduh satu kali. Setelah itu berjalan di Mac ini, luring.',
     progressLabel: 'Model pengenalan',
     notStarted: 'Pengenalan tidak bisa dimulai.',
     listening: (serving: string) => `Untuk sementara ${serving} yang mendengarkan.`,

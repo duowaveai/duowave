@@ -244,7 +244,7 @@
     .onb .os-ready + .os-ready { border-left: 0; }
     .onb .os-pop { right: -8px; width: min(304px, calc(100vw - 48px)); }
     .onb .os-done .om-pic { min-height: 0; }
-    .onb .os-done .om-pic .k-set-home-kind-art { height: 64px; }
+    .onb .os-done .om-pic .k-set-home-kind-art { height: 76px; }
     .os-plugin { margin-left: 14px; }
     .os-plugin-line { flex-wrap: wrap; }
 }

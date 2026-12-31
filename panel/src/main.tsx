@@ -57,8 +57,10 @@ applyTheme();
 const screen = /^#\/screen\/([^/?]+)/.exec(location.hash);
 // Полоса поверх окон (screens/voice-strip.tsx): своё окно приложения, пока идёт разговор с ухом приложения.
 const strip = /^#\/voice-strip/.test(location.hash);
-// The computer's own player (player/here.tsx): the app's hidden window that plays the radio, music and tales here.
-const herePlayer = /^#\/player\b/.test(location.hash);
+// The computer's own player (player/here.tsx): the app's hidden window that plays the radio, music and tales here. By
+// its path, not a hash: this address alone may take sound from the stations' own addresses (the gateway's
+// panel/controller.rs), so nothing but the player is ever drawn there.
+const herePlayer = location.pathname === '/panel/player';
 // The hidden window that draws a result for its small picture (results/shot.tsx): it is signed in as nobody.
 const shot = /^#\/shot\/([0-9a-f]{32})$/.exec(location.hash);
 // The dictation pill (voice/dictation-pill.tsx, docs/plans/dictation.md, Д7): the app's own small window over the

@@ -12,5 +12,7 @@ mod computer;
 mod dial;
 #[path = "helpers/link.rs"]
 mod link;
+#[path = "helpers/phone.rs"]
+mod phone;
 #[path = "helpers/stand.rs"]
 mod stand;

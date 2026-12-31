@@ -11,13 +11,16 @@ const es: PartialTranslation<typeof ru> = {
     reportSelect: 'No se pudo copiar: selecciona el texto de abajo y cópialo.',
     modelsLabel: 'Modelos en este equipo',
     hearingTitle: 'Audición en este equipo',
+    hearingTitle__mac: 'Audición en este Mac',
     hearingAbout: 'modelos de reconocimiento que el altavoz toma del equipo',
+    hearingAbout__mac: 'modelos de reconocimiento que el altavoz toma del Mac',
     voicesTitle: 'Voces en este equipo',
+    voicesTitle__mac: 'Voces en este Mac',
     voicesAbout: 'las listas y las tuyas, con las que el altavoz habla a través del equipo',
     sharesTitle: 'Lo que este equipo le da al hogar',
     sharesNothing: 'ahora no hay nada conectado',
     sharesSensitive: 'Desactivado por defecto: el hogar recibe una cámara, un micrófono y dispositivos tipo teclado solo si los activas aquí.',
-    sharesAdminOnly: 'Solo un administrador puede cambiar esto.',
+    sharesAdminOnly: 'Solo el dueño puede cambiar esto.',
 };
 
 export default es;

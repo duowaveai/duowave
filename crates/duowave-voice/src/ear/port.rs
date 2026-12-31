@@ -9,6 +9,7 @@
 //! station, a browser's panel) has no channel.
 
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use futures::future::BoxFuture;
 use serde::Serialize;
@@ -67,6 +68,34 @@ pub trait AudioPort: Send + Sync {
     fn stop_capture(&self);
     /// Plays the samples at their rate; true once played to the end, false — stopped or cut.
     fn play(&self, samples: Vec<i16>, rate: u32) -> BoxFuture<'static, bool>;
+    /// Plays a short sound of the talk («слушаю», «услышала»), which nobody waits for: what is said comes after it, so
+    /// where it may not come to its end, it must not hold that back.
+    fn tone(&self, samples: Vec<i16>, rate: u32) -> BoxFuture<'static, bool> {
+        self.play(samples, rate)
+    }
+    /// Plays the samples right after those given here before, with no gap between them: a voice that comes piece by
+    /// piece, a live model's. Each call answers for its own piece, as `play` does. A port whose sounds follow each
+    /// other by themselves has nothing to add.
+    fn play_on(&self, samples: Vec<i16>, rate: u32) -> BoxFuture<'static, bool> {
+        self.play(samples, rate)
+    }
+    /// Whether such a voice can be played here. A phone's app says it with its request (docs/plans/phone-live-voice.md).
+    fn plays_on(&self) -> bool {
+        true
+    }
+    /// How much of such a voice is gathered before it begins to sound: its pieces come over the network unevenly. None
+    /// for a device that gathers them itself.
+    fn gathers(&self) -> Duration {
+        Duration::from_millis(150)
+    }
+    /// How much of what `play_on` was given nobody has heard yet, where the device tells it; it tells the end of every
+    /// piece then. None: what plays here began at once, and the channel's own clock knows.
+    fn unheard(&self) -> Option<Duration> {
+        None
+    }
+    /// The person pressed the talk's button. A device that has fallen silent for it by itself waits for a word of ours
+    /// before it plays anything more.
+    fn pressed(&self) {}
     /// What plays waits where it is.
     fn pause(&self);
     /// What paused goes on from its place.
@@ -97,8 +126,8 @@ pub trait AudioPort: Send + Sync {
     fn notify(&self, title: &str, body: &str);
     /// How long past its own length a sound may still be playing before the channel takes it as lost: the computer's
     /// sound starts at once; a phone fetches it over the network first (docs/plans/phone-ear.md, stage 2).
-    fn play_grace(&self) -> std::time::Duration {
-        std::time::Duration::from_secs(3)
+    fn play_grace(&self) -> Duration {
+        Duration::from_secs(3)
     }
     /// The microphones of this computer, by name; empty — the port cannot tell.
     fn inputs(&self) -> Vec<String> {
@@ -131,7 +160,6 @@ pub fn port() -> Option<Arc<dyn AudioPort>> {
 #[cfg(any(test, feature = "testing"))]
 pub mod fake {
     use std::sync::Mutex;
-    use std::time::Duration;
 
     use tokio::sync::watch;
 
@@ -147,6 +175,8 @@ pub mod fake {
         notified: Vec<(String, String)>,
         paused: bool,
         stops: u64,
+        /// When the last piece of a voice that comes in pieces will have played.
+        piece_ends: Option<tokio::time::Instant>,
         busy: bool,
         echo: Option<Echo>,
         canceller: Option<Canceller>,
@@ -170,6 +200,11 @@ pub mod fake {
     impl FakePort {
         fn state(&self) -> std::sync::MutexGuard<'_, State> {
             self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        }
+
+        fn lasts(&self, samples: &[i16], rate: u32) -> Duration {
+            let seconds = samples.len() as f64 / f64::from(rate.max(1));
+            Duration::from_secs_f64(seconds * *self.speed.lock().unwrap_or_else(|p| p.into_inner()))
         }
 
         /// The person speaks (or the room is quiet): these samples come as frames of 20 ms. False — no capture.
@@ -228,6 +263,7 @@ pub mod fake {
             state.voice = Some(voice);
             // As the Mac's engine does: the voice processing switched under a sound ends it.
             if std::mem::replace(&mut state.processing, voice) != voice {
+                state.piece_ends = None;
                 state.stops += 1;
                 self.stopped.send_replace(state.stops);
             }
@@ -241,14 +277,33 @@ pub mod fake {
         }
 
         fn play(&self, samples: Vec<i16>, rate: u32) -> BoxFuture<'static, bool> {
-            let seconds = samples.len() as f64 / f64::from(rate.max(1));
+            let wait = self.lasts(&samples, rate);
             self.state().played.push((samples, rate));
-            let wait = Duration::from_secs_f64(seconds * *self.speed.lock().unwrap_or_else(|p| p.into_inner()));
             let mut stopped = self.stopped.subscribe();
             let at = *stopped.borrow_and_update();
             Box::pin(async move {
                 tokio::select! {
                     _ = tokio::time::sleep(wait) => true,
+                    _ = stopped.wait_for(|now| *now != at) => false,
+                }
+            })
+        }
+
+        fn play_on(&self, samples: Vec<i16>, rate: u32) -> BoxFuture<'static, bool> {
+            let wait = self.lasts(&samples, rate);
+            let ends = {
+                let mut state = self.state();
+                state.played.push((samples, rate));
+                let now = tokio::time::Instant::now();
+                let ends = state.piece_ends.map_or(now, |ends| ends.max(now)) + wait;
+                state.piece_ends = Some(ends);
+                ends
+            };
+            let mut stopped = self.stopped.subscribe();
+            let at = *stopped.borrow_and_update();
+            Box::pin(async move {
+                tokio::select! {
+                    _ = tokio::time::sleep_until(ends) => true,
                     _ = stopped.wait_for(|now| *now != at) => false,
                 }
             })
@@ -266,6 +321,7 @@ pub mod fake {
             let stops = {
                 let mut state = self.state();
                 state.paused = false;
+                state.piece_ends = None;
                 state.stops += 1;
                 state.stops
             };

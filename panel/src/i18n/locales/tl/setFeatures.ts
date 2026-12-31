@@ -1,5 +1,4 @@
 // Tagalog (Filipino): a draft by scripts/i18n/draft-panel.mjs from en/setFeatures.ts (a person who checked it writes «// checked» here).
-// (screens/set/features.tsx, screens/dictation.tsx, meetings.tsx, touch.tsx).
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/setFeatures';
 
@@ -8,14 +7,15 @@ const words: PartialTranslation<typeof ru> = {
     dictation: 'Magsalita, at lalabas ang text kung nasaan ang cursor.',
     meetings: 'Nire-record ang tawag at isinusulat ang napagkasunduan.',
     touch: 'Nagki-click at nagta-type sa screen ayon sa sinasabi mo.',
-    recordings: (n: number): string => (n > 0 ? `Mga recording: ${n}` : 'Wala pang recording'),
     needsAccess: 'Kailangan ng pahintulot',
     unfit: 'Hindi para sa computer na ito',
-    apps: 'Mga app na may sariling setting',
+    unfit__mac: 'Hindi para sa Mac na ito',
+    recordings: (n: number): string => (n > 0 ? `Mga recording: ${n}` : 'Wala pang recording'),
 
     // What a feature hears with
     auto: 'Awtomatiko',
     thisComputer: 'Sa computer na ito',
+    thisComputer__mac: 'Sa Mac na ito',
     openPage: (page: string) => `Buksan ang “${page}”`,
 
     // Dictation
@@ -26,6 +26,7 @@ const words: PartialTranslation<typeof ru> = {
 
     // Meeting notes
     moreMeetings: 'Tunog ng computer, wika, mikropono, uri ng notes',
+    moreMeetings__mac: 'Tunog ng Mac, wika, mikropono, uri ng notes',
     recent: 'Kamakailan',
     all: (n: number) => `Lahat ng ${n}`,
     fewer: 'Mas kaunti',

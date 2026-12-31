@@ -5,7 +5,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
 
 const ur: PartialTranslation<typeof ru> = {
-    rightsAdminOnly: 'ایپ کے لنکس ایڈمن ہی اجازت دیتا ہے',
+    rightsAdminOnly: 'ایپ کے کنکشنز کی اجازت مالک دیتا ہے',
     cannotAsk: 'پینل پوچھ نہیں سکتا',
     badSender: 'from: person یا app/<id>',
     cannotShare: 'پینل ”شیئر“ نہیں دکھا سکتا',
@@ -18,7 +18,7 @@ const ur: PartialTranslation<typeof ru> = {
     draftNoShare: 'ڈرافٹ بھیجتا نہیں',
     draftNoFolder: 'ڈرافٹ کا اپنا فولڈر نہیں ہوتا',
     draftSettings: 'ڈرافٹ کی ترتیبات ورکشاپ میں بدلی جاتی ہیں',
-    settingsAdminOnly: 'ایپ کی ترتیبات ایڈمن بدلتا ہے',
+    settingsAdminOnly: 'ایپ کی ترتیبات مالک بدلتا ہے',
     title: 'شیئر کریں',
     textOnly: 'متن',
     fileNotReady: (why: string) => `فائل تیار نہیں: ${why}`,

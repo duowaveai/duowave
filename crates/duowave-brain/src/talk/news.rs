@@ -41,6 +41,8 @@ pub enum NewsOut {
     Say { device: String, work: String, text: String, to: Box<Origin> },
     /// The device's news not said yet is not to be said: its work asks or ended.
     Withdraw { device: String },
+    /// Say `text`, with no work behind it, as the notice `id` by the ear that heard the words `to` (`unplayed.rs`).
+    Line { id: String, text: String, to: Box<Origin> },
 }
 
 /// The notice a device's news goes as: one id a device, so the ear keeps the newest only.
@@ -63,6 +65,23 @@ pub fn notice_of(device: &str, work: &str, text: &str, speaker: Option<String>) 
         until: Some(crate::utils::time::now_ms() + STALE_MS),
         expects: Expects::Free,
         waited: false,
+    }
+}
+
+/// A line with no work behind it as the door's notice, for a person who asked by voice and waits to hear (`WAITED`).
+pub fn line_notice(id: &str, device: &str, text: &str, speaker: Option<String>) -> Notice {
+    Notice {
+        notice: id.to_string(),
+        text: text.to_string(),
+        speaker,
+        why: NoticeWhy::App,
+        work: None,
+        question: None,
+        urgency: Urgency::Now,
+        to: Some(Hint { device: Some(device.to_string()), ..Hint::default() }),
+        until: Some(crate::utils::time::now_ms() + super::windows::WAITED),
+        expects: Expects::Free,
+        waited: true,
     }
 }
 
@@ -218,6 +237,11 @@ impl TalkLayer {
     /// The works' news from now on, for a door's Thinking to say.
     pub fn news_listen(&self) -> broadcast::Receiver<NewsOut> {
         self.news.sender.subscribe()
+    }
+
+    /// A line with no work behind it, for the ear that heard the words `to`: nobody says it when no ear did.
+    pub(super) fn tell_line(&self, id: String, text: String, to: &Origin) {
+        let _ = self.news.sender.send(NewsOut::Line { id, text, to: Box::new(to.clone()) });
     }
 
     /// Whether the person listens on a device for what its works tell (layer 5 of

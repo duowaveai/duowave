@@ -435,7 +435,7 @@ mod tests {
     async fn keeps_an_active_admin_who_can_sign_in() {
         let (service, users, _) = service();
         users.insert(&person("a", "admin", Role::Admin, Some("scrypt:x:y"))).unwrap();
-        let last = "Это последний администратор: сначала назначьте другого.";
+        let last = "Это последний владелец: сначала назначьте другого.";
         assert_eq!(service.update("a", &input(json!({"role": "member"})), None).await.unwrap_err().message, last);
         assert_eq!(service.update("a", &input(json!({"status": "disabled"})), None).await.unwrap_err().message, last);
         assert_eq!(

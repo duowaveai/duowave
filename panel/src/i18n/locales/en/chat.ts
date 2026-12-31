@@ -91,6 +91,7 @@ const en: Translation<typeof ru> = {
     stateFailed: 'did not work',
     stateStopped: 'stopped',
     statePaused: 'on hold',
+    stateUnchanged: 'no changes',
     stateUnfinished: 'not finished',
     progressLabel: (title: string) => `How «${title}» goes`,
     foldedWorking: 'handed over',
@@ -120,6 +121,7 @@ const en: Translation<typeof ru> = {
     keyPlaceholder: 'Paste the key',
     keySave: 'Save',
     keyNote: 'The key stays on this computer. It never goes into the talk or to the model.',
+    keyNote__mac: 'The key stays on this Mac. It never goes into the talk or to the model.',
     keySaved: (title: string) => `Key ${title} saved`,
     // The sentence that took back what the answer said was done (docs/plans/agent-first-decisions.md, stage 6).
     correction: 'Correction: this was not done',

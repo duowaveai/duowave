@@ -11,12 +11,12 @@ import { Banner, Button } from '../kit/parts';
  */
 export function MovedBanner({ moved, name, onReconnect }: { moved: MovedGateway; name?: Station; onReconnect: () => void }) {
     const drawing = drawingOf(name?.look, name?.deviceModel);
-    const { Glyph } = drawing;
+    const { Small } = drawing;
     return (
         <Banner
             label={tr.ui.movedLabel}
             tone="warn"
-            icon={<Glyph color={drawing.color} size={20} />}
+            icon={<Small color={drawing.color} />}
             title={tr.ui.movedTitle(name ? displayName(name, drawing) : moved.address)}
             text={tr.ui.movedAbout(moved.was, moved.now)}
             actions={

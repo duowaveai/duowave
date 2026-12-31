@@ -31,6 +31,7 @@ const de: PartialTranslation<typeof ru> = {
         always: 'Immer erlaubt',
         alwaysNote: 'Ein solcher Schritt fragt nicht noch einmal.',
         savedHere: 'Auf diesem Computer gespeichert',
+        savedHere__mac: 'Auf diesem Mac gespeichert',
         allowed: 'Erlaubt',
         declined: 'Abgelehnt',
         failed: 'Hat nicht geklappt',

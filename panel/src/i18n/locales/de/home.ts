@@ -13,7 +13,7 @@ const de: PartialTranslation<typeof ru> = {
     reconnecting: 'Der Lautsprecher verbindet sich im neuen Modus neu…',
     collapse: 'einklappen',
     more: 'mehr',
-    adminSwitches: ' Das schaltet ein Administrator um.',
+    adminSwitches: ' Das schaltet der Besitzer um.',
     yandexEar: 'Cloud-Hören des Lautsprechers',
     yandexEarNote: 'Ohne eigenes Hören erkennt die Cloud des Lautsprechers die Frage, und Ihre KI antwortet. Die Stimme geht dafür in die Cloud des Lautsprechers.',
     autoNow: (mode, reason, since, from) => `Jetzt „${mode}“: ${reason} seit ${since}. Ich gehe zurück zu „${from}“, sobald es wieder verfügbar ist.`,

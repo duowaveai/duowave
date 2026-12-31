@@ -9,6 +9,7 @@ const id: PartialTranslation<typeof ru> = {
     more: 'Karakter lain ada di katalog: pasang dengan satu ketukan, hapus dengan cara yang sama.',
     noteStation: 'Karakter yang dipilih menjawab apa yang Anda katakan ke speaker. Musik dan alarm tetap di speaker.',
     noteComputer: 'Karakter berbicara lewat komputer: speaker-nya atau headphone Anda.',
+    noteComputer__mac: 'Karakter berbicara lewat Mac: speaker-nya atau headphone Anda.',
     listen: 'Dengarkan',
     playing: 'Sedang diputar…',
     listenTo: (name: string) => `Dengarkan: ${name}`,
@@ -26,6 +27,7 @@ const id: PartialTranslation<typeof ru> = {
     stationMissed: (problem: string) => `Suara dipilih, tapi speaker tetap memakai karakter lamanya: ${problem}`,
 
     stationNotCentre: 'Speaker sudah terhubung, tapi DuoWave belum pindah ke sana — untuk sementara komputer ini adalah hub. Pilihan Anda di sini ikut pindah.',
+    stationNotCentre__mac: 'Speaker sudah terhubung, tapi DuoWave belum pindah ke sana — untuk sementara Mac ini adalah hub. Pilihan Anda di sini ikut pindah.',
     moveNow: 'Pindahkan sekarang',
     moveNoStation: 'Speaker tidak online — hubungkan di langkah “Speaker”. Sampai itu terjadi, komputer ini adalah hub; pilihan Anda ikut pindah.',
     moveLost: 'Pemindahan terputus dan tidak lanjut — tekan “Pindahkan sekarang” di langkah “Karakter”.',

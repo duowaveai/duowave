@@ -16,6 +16,7 @@ const words: PartialTranslation<typeof ru> = {
     hearing: 'pengenalan mikrofon mendengar model whisper',
     key: 'tombol pintasan keyboard option',
     sounds: 'volume dering nada sinyal',
+    liveTalk: 'panggilan model openai gemini suara cloud langsung',
     whoDoes: 'musik alarm lampu timer rute',
     agentMay: 'situs file perintah izin hak',
     people: 'pengguna tamu keluarga peran',
@@ -30,8 +31,9 @@ const words: PartialTranslation<typeof ru> = {
     background: 'warna wallpaper latar belakang',
     language: 'bahasa indonesia inggris terjemahan',
     login: 'mulai otomatis nyala startup',
-    updates: 'versi baru perbarui update',
+    updates: 'versi baru perbarui update periksa cek',
     themes: 'tema kaca warna gelap terang',
+    lightDark: 'terang gelap malam siang mode tampilan',
 };
 
 export default words;

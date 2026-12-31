@@ -44,7 +44,8 @@ const es: PartialTranslation<typeof ru> = {
     examples: {
         own: { t: 'Crea la tuya', s: 'Describe lo que necesitas: un widget, una habilidad o una ventana. El taller la crea y te la muestra.' },
         vEn: { t: 'Voces en inglés', s: 'Voces para inglés: el personaje responde en el idioma en el que preguntaste.' },
-        vOwn: { t: 'Tu propia voz', s: 'Una voz a partir de una muestra, creada en el laboratorio de voces de esta computadora.' },
+        vOwn: { t: 'Tu propia voz', s: 'Una voz a partir de una muestra, creada en el laboratorio de voces de esta computadora.',
+        s__mac: 'Una voz a partir de una muestra, creada en el laboratorio de voces de este Mac.' },
         mShort: { t: 'Corto y directo', s: 'Una o dos frases, sin rodeos. «¿Cuánto tardo en llegar al trabajo?» «22 minutos».' },
         mNanny: { t: 'Niñera', s: 'Suave, sencilla y cariñosa, para niños: cuentos, «¿por qué el cielo es azul?».' },
         mTeacher: { t: 'Profesor de inglés', s: 'Responde y corrige sobre la marcha: «es I went, no I goed».' },

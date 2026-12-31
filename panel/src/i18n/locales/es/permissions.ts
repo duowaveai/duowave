@@ -24,7 +24,7 @@ const es: PartialTranslation<typeof ru> = {
     screenRecording: 'Grabación de pantalla',
     screenRecordingWhy: 'Para controlar la pantalla con la voz: DuoWave ve dónde pulsar.',
     firewall: 'Firewall',
-    firewallWhy: 'El firewall de Windows impide que el altavoz llegue a este ordenador.',
+    firewallWhy: 'El firewall de Windows impide que otros dispositivos lleguen a este ordenador: el altavoz, el teléfono, un segundo ordenador.',
     firewallWhyLinux: 'El firewall (ufw o firewalld) impide que el altavoz, el teléfono y el hub lleguen a este ordenador y que se encuentren.',
     networkProfile: 'Red pública',
     networkProfileWhy: (names: string) =>
@@ -42,6 +42,7 @@ const es: PartialTranslation<typeof ru> = {
     stepsFirewall: 'Windows pedirá permiso de administrador.',
     stepsFirewallLinux: 'El sistema pedirá tu contraseña. DuoWave abre su puerto y la búsqueda de dispositivos solo para redes domésticas.',
     notHere: 'Los botones solo funcionan en la app de DuoWave de este ordenador.',
+    notHere__mac: 'Los botones solo funcionan en la app de DuoWave de este Mac.',
     failed: 'No funcionó. Inténtalo de nuevo.',
 
     pictureCaption: 'Así es la ventana de macOS. Pulsa «Permitir» en ella.',
@@ -64,6 +65,7 @@ const es: PartialTranslation<typeof ru> = {
     guideClose: 'Cerrar la pista',
 
     sectionTitle: 'Permisos de este ordenador',
+    sectionTitle__mac: 'Permisos de este Mac',
     sectionAbout: 'Lo que el sistema debe permitir a DuoWave. Las marcas se actualizan solas.',
     sectionEmpty: 'En este ordenador no hay nada que permitir.',
 

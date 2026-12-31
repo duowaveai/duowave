@@ -1,6 +1,6 @@
 {
   "language": "tl",
-  "version": 2,
+  "version": 3,
   "format": 1,
   "status": "draft",
   "commands": {
@@ -713,7 +713,10 @@
       "last": "Iyon ang huli.",
       "first": "Ito ang una.",
       "nothing_to_play": "Walang mapatugtog.",
-      "nothing_to_add": "Walang maidagdag sa pila."
+      "nothing_to_add": "Walang maidagdag sa pila.",
+      "radio_silent": "Hindi tumugtog ang radyo.",
+      "music_silent": "Hindi tumugtog ang musika.",
+      "silent": "Hindi tumugtog ang «{title}»."
     },
     "smart_home": {
       "not_connected": "Hindi nakakonekta ang smart home.",

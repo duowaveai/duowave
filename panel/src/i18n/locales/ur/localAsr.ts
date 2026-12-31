@@ -9,6 +9,7 @@ const ur: PartialTranslation<typeof ru> = {
     backendRocm: 'AMD GPU پر',
     backendCpu: 'CPU پر',
     backendThis: 'اس کمپیوٹر پر',
+    backendThis__mac: 'اس Mac پر',
 
     downloading: (done: number, total: number) => `ماڈل ڈاؤن لوڈ ہو رہا ہے · ${total} میں سے ${done} MB`,
     loadingWhile: (serving: string) => `نیا ماڈل لوڈ ہو رہا ہے، ${serving} کام کر رہا ہے`,
@@ -22,6 +23,7 @@ const ur: PartialTranslation<typeof ru> = {
     titleFailed: 'سننا شروع نہیں ہوا',
     titleSetup: 'سننے کی تیاری',
     downloadingNote: 'تقریر پہچان کا ماڈل ایک بار ڈاؤن لوڈ ہو رہا ہے۔ اس کے بعد یہ اسی کمپیوٹر پر، انٹرنیٹ کے بغیر چلے گا۔',
+    downloadingNote__mac: 'تقریر پہچان کا ماڈل ایک بار ڈاؤن لوڈ ہو رہا ہے۔ اس کے بعد یہ اسی Mac پر، انٹرنیٹ کے بغیر چلے گا۔',
     progressLabel: 'پہچان کا ماڈل',
     notStarted: 'پہچان شروع نہیں ہوئی۔',
     listening: (serving: string) => `فی الحال ${serving} سن رہا ہے۔`,

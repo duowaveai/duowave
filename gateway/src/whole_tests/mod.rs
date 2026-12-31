@@ -17,6 +17,7 @@ mod dangerous_yes;
 #[cfg(feature = "yandex-station")]
 mod debug_controller;
 mod ear_mode;
+mod helpers_computer;
 mod helpers_home_voice;
 pub(crate) mod helpers_link;
 mod helpers_models;
@@ -26,6 +27,7 @@ pub(crate) mod home_character;
 mod home_join_routes;
 mod home_server_messenger;
 mod home_status;
+mod home_updates;
 pub(crate) mod mcp_controller;
 mod memory_controller;
 mod oauth_controller;
@@ -37,9 +39,11 @@ mod plugins_routes;
 mod results_routes;
 #[cfg(feature = "yandex-station")]
 mod session_registry;
+pub(crate) mod speech_choices;
 #[cfg(feature = "yandex-station")]
 mod station_session;
 mod stations_routes;
+mod subscription;
 mod talk_layer;
 mod talk_listen;
 mod talk_ready;
@@ -51,6 +55,7 @@ mod tasks_routes;
 mod thinking;
 #[cfg(feature = "pc")]
 mod touch_routes;
+mod who_does;
 mod workshop;
 mod workshop_agent;
 mod workshop_routes;

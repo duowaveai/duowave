@@ -25,6 +25,13 @@ pub mod time {
     pub fn now_ms() -> u64 {
         Utc::now().timestamp_millis().max(0) as u64
     }
+
+    /// Whether a kept time is further back than this; one that does not read is.
+    pub fn older_than(at: &str, age: std::time::Duration) -> bool {
+        at.parse::<chrono::DateTime<Utc>>()
+            .map(|at| Utc::now().signed_duration_since(at).to_std().unwrap_or_default() > age)
+            .unwrap_or(true)
+    }
 }
 
 pub mod ids {

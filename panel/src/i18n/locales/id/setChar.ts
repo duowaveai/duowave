@@ -10,6 +10,7 @@ const id: PartialTranslation<typeof ru> = {
         jokes: 'Dengan candaan',
         stricter: 'Lebih tegas',
     },
+    mannersNote: 'Satu tombol mengatur tiga pengaturan di bawah sekaligus. Masing-masing juga bisa diubah sendiri.',
     path: 'Jalur',
     allTitle: 'Semua karakter',
     allLead: 'Siapa yang bisa menjawab. Yang dipilih menjawab mulai pertanyaan berikutnya.',

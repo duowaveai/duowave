@@ -8,7 +8,8 @@
 //! - `POST /api/v1/touch/check` — «Проверить снова»: the machine is read again;
 //! - `POST /api/v1/touch/install`, `/cancel`, `/retry` — «Скачать», «Отменить», «Повторить»;
 //! - `DELETE /api/v1/touch/model` — «Удалить модель»;
-//! - `POST /api/v1/touch/permission` — `{screen}`: the system's question, and System Settings' pane;
+//! - `POST /api/v1/touch/permission` — `{screen}`: the system's question, and System Settings' pane with the guide
+//!   window beside it (the panel asks by `/api/v1/permissions`, an older one by this);
 //! - `GET|PUT /api/v1/touch/rights` — «Что можно на экране»;
 //! - `GET|PUT /api/v1/touch/notes` — the person's notes for apps (docs/plans/touch-ux.md, item 10);
 //! - `POST /api/v1/touch/command` — `{text}`: a command typed on the page, as the key's;
@@ -25,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{notes, rights, RouteNeeds, TouchService, TouchView};
 use crate::core::identity::permissions::SETTINGS_EDIT;
+use crate::permissions::{self, Item};
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses, Zone};
 
 pub fn routes<S: RouteNeeds>() -> Router<S> {
@@ -111,7 +113,8 @@ async fn permission(
     Body(input): Body<PermissionInput>,
 ) -> ApiResult<TouchView> {
     here(&caller)?;
-    super::port::ask(input.screen).map_err(ApiError::conflict)?;
+    let item = if input.screen { Item::ScreenRecording } else { Item::Accessibility };
+    permissions::ask_and_open(item).map_err(ApiError::conflict)?;
     Ok(ok(service.view().await))
 }
 

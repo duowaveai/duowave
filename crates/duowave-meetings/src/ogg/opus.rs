@@ -1,5 +1,5 @@
 //! The Opus codec: safe wrappers over libopus, in the pattern of DuoWave's voice channel
-//! (crates/duowave-voice/src/speech/audio/opus.rs). unsafe-libopus is libopus 1.3.1 translated to Rust by c2rust and
+//! (crates/duowave-speech/src/audio/opus.rs). unsafe-libopus is libopus 1.3.1 translated to Rust by c2rust and
 //! checked against the C library on the IETF test vectors: the same codec with nothing to compile or link, so the core
 //! builds without a C toolchain. Every `unsafe` of this crate is in this file.
 

@@ -28,6 +28,39 @@ pub fn set_computer() {
 
 static COMPUTER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// The system of this computer as the panel names it, `mac`, `windows` or `linux`: a sentence about it says «Мак» or
+/// «компьютер» by it (docs/plans/hub-and-devices.md, «Words»). None in the station's build: a speaker is no computer.
+pub const fn own_os() -> Option<&'static str> {
+    if cfg!(feature = "station") {
+        None
+    } else if cfg!(target_os = "macos") {
+        Some("mac")
+    } else if cfg!(windows) {
+        Some("windows")
+    } else {
+        Some("linux")
+    }
+}
+
+/// What this computer looks like — `laptop`, `mini`, `imac`, `pc` — for its picture on the scheme of the home
+/// (docs/plans/home-scheme.md): the computer's floor reads it once at the start (crates/duowave-pc, machine.rs). None
+/// on a speaker, in a container, and until it is read.
+pub fn own_form() -> Option<&'static str> {
+    OWN_FORM.get().copied()
+}
+
+/// This computer's form, as its floor read it: kept once.
+pub fn set_own_form(form: &'static str) {
+    let _ = OWN_FORM.set(form);
+}
+
+static OWN_FORM: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// A computer's form by the name `own_form` gives it; anything else is as not said.
+pub fn known_form(name: &str) -> Option<&'static str> {
+    ["laptop", "mini", "imac", "pc"].into_iter().find(|form| *form == name)
+}
+
 /// The build as the gateway sees it. `station` comes from the cargo feature; tests build either.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Profile {

@@ -13,7 +13,7 @@ const words: PartialTranslation<typeof ru> = {
     reconnecting: 'Колонка перепідключається в новий режим…',
     collapse: 'згорнути',
     more: 'докладніше',
-    adminSwitches: ' Перемикає адміністратор.',
+    adminSwitches: ' Перемикає власник.',
     yandexEar: 'Слух Яндекса',
     yandexEarNote: 'Без власного слуху питання розпізнає Яндекс, а відповідає ваш ШІ. Голос при цьому йде в хмару Яндекса.',
     autoNow: (mode, reason, since, from) => `Зараз «${mode}»: ${reason} з ${since}. Вернуся до «${from}», коли він з'явиться.`,

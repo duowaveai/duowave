@@ -322,8 +322,21 @@ impl ModeGate for AvailabilityService {
         // Only a mode with no way at all in this placement: not one that waits for a helper — the ones the regulator
         // keeps out too —, nor for its hearing and voice: a stored «Свой» is kept, and the gateway leaves it by itself
         // while they are not given, and brings it back when they are.
-        let structural =
-            Context { helpers: context.helpers.all_up(), yandex: true, own_lacks: None, clouds: true, ..context };
+        // A hearing and a voice set up in the cloud are a way too, whether they serve at this moment or not: DuoWave's
+        // are closed while a budget is spent, and at a start the account has not answered yet
+        // (docs/plans/cloud-subscription.md, stage 2). The gateway leaves «Свой» by itself for those, saying why.
+        let set_up = |part: fn(&crate::speech::cloud_speech::CloudSpeech) -> bool| {
+            self.cloud.get().is_some_and(|cloud| part(cloud))
+        };
+        let structural = Context {
+            helpers: context.helpers.all_up(),
+            yandex: true,
+            own_lacks: None,
+            clouds: true,
+            cloud_asr: context.cloud_asr || set_up(crate::speech::cloud_speech::CloudSpeech::hearing_set_up),
+            cloud_tts: context.cloud_tts || set_up(crate::speech::cloud_speech::CloudSpeech::voice_set_up),
+            ..context
+        };
         let state = evaluate(feature(mode_feature(mode))?, &structural);
         (!state.on()).then_some(state.reason)
     }

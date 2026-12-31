@@ -61,7 +61,6 @@ import news from './news';
 import dashboard from './dashboard';
 import desk from './desk';
 import home from './home';
-import house from './house';
 import trip from './trip';
 import characters from './characters';
 import shell from './shell';
@@ -96,6 +95,9 @@ import setChar from './setChar';
 import setAgent from './setAgent';
 import setHome from './setHome';
 import device from './device';
+import updates from './updates';
+import where from './where';
+import scheme from './scheme';
 import dictation from './dictation';
 import meetings from './meetings';
 import touch from './touch';
@@ -171,7 +173,6 @@ const ru = {
     dashboard,
     desk,
     home,
-    house,
     trip,
     characters,
     shell,
@@ -206,6 +207,9 @@ const ru = {
     setAgent,
     setHome,
     device,
+    updates,
+    where,
+    scheme,
     dictation,
     meetings,
     touch,

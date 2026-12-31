@@ -5,7 +5,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
 
 const es: PartialTranslation<typeof ru> = {
-    rightsAdminOnly: 'los vínculos de una app los permite el administrador',
+    rightsAdminOnly: 'los vínculos de una app los permite el dueño',
     cannotAsk: 'el panel no puede preguntar',
     badSender: 'from: person o app/<id>',
     cannotShare: 'el panel no puede mostrar «Compartir»',
@@ -18,7 +18,7 @@ const es: PartialTranslation<typeof ru> = {
     draftNoShare: 'un borrador no envía',
     draftNoFolder: 'un borrador no tiene carpeta propia',
     draftSettings: 'los ajustes de un borrador se cambian en el taller',
-    settingsAdminOnly: 'los ajustes de una app los cambia el administrador',
+    settingsAdminOnly: 'los ajustes de una app los cambia el dueño',
     title: 'Compartir',
     textOnly: 'texto',
     fileNotReady: (why: string) => `El archivo no está listo: ${why}`,

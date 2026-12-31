@@ -11,6 +11,8 @@ pub use duowave_home::home_server::*;
 
 use crate::platform::http::{ok, ApiResult, Caller};
 
+/// `/home/v1/computer`: this computer led from the hub of its home (docs/plans/hub-and-devices.md, stage 4).
+pub mod computer;
 pub mod devices;
 /// `/home/v1/hub/*`: this computer takes the hub of its home (docs/plans/self-host.md, 2.3).
 pub mod hub_take;
@@ -44,10 +46,13 @@ crate::route_needs!(
     Arc<crate::helpers::Helpers>,
     Arc<crate::home::turbo_devices::HouseDevices>,
     Arc<crate::settings::SettingsService>,
+    Arc<crate::secrets::SecretsService>,
     Arc<crate::bus::Bus>,
     Arc<crate::midi::MidiService>,
     Arc<crate::talk::systems::Systems>,
     Arc<crate::home::hub_move::HubMove>,
+    Arc<crate::updates::UpdatesService>,
+    Arc<crate::placement::watch::StationGateways>,
     Option<Arc<crate::works::FolderWorks>>
 );
 
@@ -58,6 +63,7 @@ where
 {
     duowave_home::home_server::router::<S>()
         .merge(serve::router())
+        .merge(computer::router())
         .merge(systems::router())
         .merge(works::router())
         .route("/api/v1/home-server/served", get(served))

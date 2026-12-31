@@ -186,6 +186,8 @@ pub struct SessionSystem {
     /// The course: given at wiring (course.rs).
     course: OnceLock<Course>,
     of_sessions: Mutex<HashMap<String, course::OfSession>>,
+    /// Where this DuoWave keeps its plugin for the program: given at wiring (registry.rs).
+    plugin_dir: OnceLock<PathBuf>,
     /// The version of DuoWave's plugin the last hook came from (plugin.rs, its header): an old one is offered an
     /// update.
     plugin_heard: Mutex<Option<String>>,
@@ -296,6 +298,7 @@ impl SessionSystem {
             folders_heard: Mutex::new(HashMap::new()),
             course: OnceLock::new(),
             of_sessions: Mutex::new(HashMap::new()),
+            plugin_dir: OnceLock::new(),
             plugin_heard: Mutex::new(None),
             signin_refused: AtomicBool::new(false),
             waits_at_most: Mutex::new(None),
@@ -348,6 +351,30 @@ impl SessionSystem {
         let heard = locked(&self.plugin_heard).clone()?;
         let need = self.tongue.plugin();
         plugin::older(&heard, need).then(|| PluginOld { heard, need: need.to_string() })
+    }
+
+    /// This DuoWave's plugin for the program is kept here.
+    pub fn plugin_at(&self, dir: PathBuf) {
+        let _ = self.plugin_dir.set(dir);
+    }
+
+    /// Whose plugin the program has now, by its own records.
+    pub fn plugged(&self) -> plugin::Plugged {
+        self.plugin_dir.get().map_or(plugin::Plugged::Untold, |dir| self.tongue.plugged(dir))
+    }
+
+    /// The program's sessions tell another DuoWave on this computer: where that one's plugin is.
+    pub fn plugged_elsewhere(&self) -> Option<String> {
+        match self.plugged() {
+            plugin::Plugged::Elsewhere(path) => Some(path),
+            _ => None,
+        }
+    }
+
+    /// Why a session is not heard, as it is, and what helps: one word for every place that refuses because of it, for
+    /// the person and for the home's agent alike.
+    fn not_heard(&self) -> String {
+        why_not_heard(&self.plugged(), &self.title)
     }
 
     /// A turn of a session ended with the sign-in refused, and none has gone well since.
@@ -782,6 +809,15 @@ fn listed_of(list: &List, session: &Value) -> Option<Listed> {
     })
 }
 
+/// Why sessions of the program are not heard, by whose plugin it has.
+fn why_not_heard(plugged: &plugin::Plugged, title: &str) -> String {
+    match plugged {
+        plugin::Plugged::Elsewhere(_) => crate::tr!(works::session_heard_elsewhere, title = title),
+        plugin::Plugged::Here => crate::tr!(works::session_before_plugin, title = title),
+        plugin::Plugged::Nobody | plugin::Plugged::Untold => crate::tr!(works::session_not_heard, title = title),
+    }
+}
+
 #[async_trait]
 impl WorkSystem for SessionSystem {
     fn id(&self) -> String {
@@ -914,7 +950,7 @@ impl WorkSystem for SessionSystem {
             Some((true, false)) => Err(Refusal::because(crate::tr!(works::session_old_plugin))),
             Some(_) => self.tell_after_turn(work, text).await,
             None if self.may_go_on(work) => self.tell_after_turn(work, text).await,
-            None => Err(Refusal::because(crate::tr!(works::session_not_heard, title = self.title))),
+            None => Err(Refusal::because(self.not_heard())),
         }
     }
 
@@ -924,7 +960,7 @@ impl WorkSystem for SessionSystem {
         }
         let known = locked(&self.sessions).get(work).map(|heard| (heard.open, heard.full(&*self.tongue)));
         Some(match known {
-            None => crate::tr!(works::session_not_heard, title = self.title),
+            None => self.not_heard(),
             Some((true, false)) => crate::tr!(works::session_old_plugin),
             Some(_) => crate::tr!(works::claude_session_is_open),
         })
@@ -946,7 +982,7 @@ impl WorkSystem for SessionSystem {
         {
             let mut sessions = locked(&self.sessions);
             let Some(heard) = sessions.get_mut(work) else {
-                return Err(Refusal::because(crate::tr!(works::session_not_heard, title = self.title)));
+                return Err(Refusal::because(self.not_heard()));
             };
             if !heard.open || !heard.going() {
                 return Ok(());

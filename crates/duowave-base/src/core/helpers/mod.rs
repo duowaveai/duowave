@@ -171,6 +171,18 @@ pub struct HelperSetting {
     /// the same helper reached twice by it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub helper_id: Option<String>,
+    /// The computer's system as its status said it last — `mac`, `windows`, `linux`: a computer that sleeps is still
+    /// «Мак» after the hub's restart (docs/plans/hub-and-devices.md, «Words»). A phone's — `ios`, `android` — as its
+    /// app names itself in its own requests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub os: Option<String>,
+    /// What the computer looks like, as its status said it last: `laptop`, `mini`, `imac`, `pc`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<String>,
+    /// The version of DuoWave its status said last: the page of a computer that sleeps says it, and a new one seen
+    /// after it is an update (`device.updated`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
     /// The other addresses its link answers at, as the helper told them (its own home only, the home's networks
     /// only): tried in turn when `url` does not answer (docs/plans/self-host.md, stage 1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -217,6 +229,12 @@ pub fn sorted(abilities: impl IntoIterator<Item = Ability>) -> Vec<Ability> {
 /// Words of `/api/v1/helpers/<word>` beside `{id}`: never an id. `self` is the built-in helper's row (stage 6);
 /// `chosen` — «Где работает» (docs/plans/one-interface.md, stage 10).
 pub const RESERVED: [&str; 7] = ["order", "away", "key", "clients", "self", "chosen", "outside"];
+/// Who else a work can be given to, beside an entry's id and `self` («Кто распознаёт речь» and «Голос»:
+/// docs/plans/hub-and-devices.md, stage 5), as `HELPERS_CHOSEN` keeps it: the cloud set up in the panel of a speaker's
+/// hub, and Yandex, who recognises what is said to a speaker. The gateway makes an entry's id with a dash in it, so
+/// neither word is one.
+pub const BY_CLOUD: &str = "cloud";
+pub const BY_YANDEX: &str = "yandex";
 /// An entry's id: `[a-z0-9-]{1,40}`, not a route word.
 pub fn valid_id(id: &str) -> bool {
     (1..=40).contains(&id.len())
@@ -248,6 +266,15 @@ pub const GIVEN: &str = "Турбо снова даёт слух и голос";
 pub const HEARING_NOT_READY: &str = "слух Турбо ещё не готов";
 pub const VOICE_NOT_READY: &str = "голос Турбо ещё не готов";
 pub const SHUT: &str = "регулятор не пускает Турбо";
+/// «Свой» stood on DuoWave's hearing and voice and they closed (docs/plans/cloud-subscription.md, stage 2): why, and
+/// the word of its return.
+pub const DUOWAVE_SPENT: &str = "бюджет DuoWave закончился";
+pub const DUOWAVE_ENDED: &str = "подписка DuoWave закончилась";
+pub const DUOWAVE_LACKS: &str = "в тарифе DuoWave нет слуха или голоса";
+pub const DUOWAVE_OFF: &str = "DuoWave не подключён";
+pub const DUOWAVE_BACK: &str = "DuoWave снова слышит и говорит";
+/// The reasons of a switch out of «Свой» that DuoWave's return undoes.
+pub const FOR_DUOWAVE: [&str; 4] = [DUOWAVE_SPENT, DUOWAVE_ENDED, DUOWAVE_LACKS, DUOWAVE_OFF];
 
 /// The Turbo's voice failed lately: when, and why in its words.
 static VOICE_FAILED: std::sync::Mutex<Option<(std::time::Instant, String)>> = std::sync::Mutex::new(None);

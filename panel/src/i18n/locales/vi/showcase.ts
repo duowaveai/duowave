@@ -44,7 +44,7 @@ const vi: PartialTranslation<typeof ru> = {
     localSearching: 'Đang tìm Ollama và LM Studio…',
     localNone: 'Không tìm thấy Ollama hay LM Studio',
     checking: (title: string) => `Đang kiểm tra ${title}…`,
-    adminOnly: 'Quản trị viên Bảng điều khiển mới kết nối được AI.',
+    adminOnly: 'Chỉ chủ nhà mới kết nối được AI.',
 
     switchTitle: 'Để AI của bạn trả lời',
     cmpHow: '“Bạn khỏe không?”',

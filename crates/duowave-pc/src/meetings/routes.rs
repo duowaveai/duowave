@@ -150,7 +150,7 @@ fn view(service: &MeetingsService) -> View {
         settings: service.settings(),
         system_sound,
         home: HearingState::of(hearings.state(DictationHearing::Home)),
-        cloud: HearingState::of(hearings.state(DictationHearing::Cloud)),
+        cloud: HearingState::cloud(&hearings),
         microphones: port.map(|port| port.microphones()).unwrap_or_default(),
         recording: service.recorder(),
         writer: service.writer().map(|writer| {
@@ -178,6 +178,7 @@ fn deaf(deaf: Deaf) -> ApiError {
         Deaf::NoHome => crate::tr!(services::this_computer_does),
         Deaf::NotReady => crate::tr!(services::recognition_model_is),
         Deaf::NoCloud => crate::tr!(services::recognition_in_cloud),
+        Deaf::CloudClosed => crate::tr!(services::duowave_does_not_hear),
     })
 }
 
@@ -236,7 +237,13 @@ async fn write(
 
 async fn start(caller: Caller, Uses(service): Uses<Arc<MeetingsService>>) -> ApiResult<View> {
     here(&caller)?;
-    service.begin(owner(&caller).as_deref()).map_err(said)?;
+    service.begin(owner(&caller).as_deref()).map_err(|problem| match problem {
+        // DuoWave's hearing closed by its budget or its plan says so in its own words.
+        Problem::Deaf(Deaf::CloudClosed) => ApiError::conflict(
+            service.hearings().cloud_problem().unwrap_or_else(|| crate::tr!(services::duowave_does_not_hear)),
+        ),
+        other => said(other),
+    })?;
     Ok(ok(view(&service)))
 }
 

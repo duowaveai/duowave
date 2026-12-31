@@ -69,7 +69,7 @@ const hi: PartialTranslation<typeof ru> = {
         minimal: 'मिनिमल',
         light: 'लाइट',
         dark: 'डार्क',
-        themeNote: 'ये स्विच पूरे पैनल की थीम बदलते हैं, जैसे ‘दिखावट’ करती है।',
+        themeNote: 'ये स्विच पूरे पैनल की थीम बदलते हैं, जैसे “दिखावट और भाषा” करती है।',
         tableTitle: 'जगहों की टेबल',
         part: 'हिस्सा',
         places: {

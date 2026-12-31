@@ -29,6 +29,7 @@ import { cardRows } from '../cards/answers-model';
 import { useAsksShown } from '../chat/asks-shown';
 import { tr } from '../i18n';
 import { onAppVoice, useLive } from '../live';
+import { liveOver } from '../voice/live-over';
 import {
     type Notch,
     PILL_MORE_ROOM,
@@ -125,6 +126,7 @@ interface Voice {
     heard?: string;
     saying?: string;
     problem?: LiveVoice['problem'];
+    problemWhy?: string;
     language?: string;
     /** Таймеры компьютера: звенящие первыми. */
     timers?: TimerView[];
@@ -134,6 +136,8 @@ interface Voice {
     went?: LiveVoice['went'];
     /** The answer's lines shown and not said (А5). */
     shown?: string;
+    /** The service whose live model hears and speaks in this call. */
+    live?: string;
 }
 
 /** Только что прозвучавший ответ: его дочитывают. */
@@ -141,7 +145,8 @@ interface Answered {
     you: string;
     text: string;
     until: number;
-    voiceless: boolean;
+    /** No voice said it: why, in the hub's words. Without a word the computer has no voice at all. */
+    voiceless?: { why?: string };
     /** Запрос этого ответа: у ответа с окном инструмента — «Открыть». */
     request?: string;
 }
@@ -211,9 +216,9 @@ export function VoiceStripPage() {
     const [said, setSaid] = useState<{ text: string; agent?: PillAgent; wrong?: boolean; until: number } | null>(null);
     const [answered, setAnswered] = useState<Answered | null>(null);
     // Сбой уха приходит один раз, в момент сбоя: страница держит его сама.
-    const [problem, setProblem] = useState<{ code: NonNullable<Voice['problem']>; until: number } | null>(null);
+    const [problem, setProblem] = useState<{ code: NonNullable<Voice['problem']>; why?: string; until: number } | null>(null);
     // В этом разговоре у компьютера не было голоса: ответ только текстом.
-    const voiceless = useRef(false);
+    const voiceless = useRef<Answered['voiceless']>(undefined);
     const [cards, setCards] = useState<{ asking: ClientCardView[]; done: ClientCardView[] }>({ asking: [], done: [] });
     const [dotted, setDotted] = useState<Set<string>>(new Set());
     const [closed, setClosed] = useState<Set<string>>(new Set());
@@ -239,15 +244,16 @@ export function VoiceStripPage() {
 
     // Ухо: сначала как есть, потом по живому каналу.
     useEffect(() => {
-        const failed = (code: Voice['problem']) => {
-            if (code === 'voice') voiceless.current = true;
-            else if (code) setProblem({ code, until: Date.now() + PROBLEM_FOR_MS });
+        const failed = ({ problem: code, problemWhy: why }: Pick<Voice, 'problem' | 'problemWhy'>) => {
+            if (code === 'voice') voiceless.current = { why };
+            // A voice that was late is told of in a call as it goes (`liveOver`), else under the answer.
+            if (code && (code !== 'voice' || why)) setProblem({ code, why, until: Date.now() + PROBLEM_FOR_MS });
         };
         void api
             .talkVoice()
             .then((view) => {
                 setVoice((was) => ({ ...was, ...view.state, level: 0 }));
-                failed(view.state.problem);
+                failed(view.state);
             })
             .catch(() => undefined);
         return onAppVoice((message) => {
@@ -261,13 +267,15 @@ export function VoiceStripPage() {
                 heard: message.heard,
                 saying: message.saying,
                 problem: message.problem,
+                problemWhy: message.problemWhy,
                 language: message.language,
                 timers: message.timers,
                 session: message.session,
                 went: message.went,
                 shown: message.shown,
+                live: message.live,
             });
-            failed(message.problem);
+            failed(message);
         });
     }, []);
 
@@ -310,7 +318,7 @@ export function VoiceStripPage() {
         }
         if (voice.state === 'listening' && was !== 'listening') {
             spoken.current = [];
-            voiceless.current = false;
+            voiceless.current = undefined;
             setAnswered(null);
             setProblem(null);
         }
@@ -370,7 +378,7 @@ export function VoiceStripPage() {
         now,
         voice: voice.state,
         answeredUntil: answered?.until ?? 0,
-        problemUntil: problem?.until ?? 0,
+        problemUntil: problem && problem.code !== 'voice' ? problem.until : 0,
         readyUntil,
         parked: !!voice.parked,
         questions: cards.asking.map((card) => ({ id: card.id, seenAt: seen.current.get(card.id) ?? now, dotted: dotted.has(card.id) })),
@@ -505,6 +513,8 @@ export function VoiceStripPage() {
     };
 
     const tap = (card: ClientCardView, button: CardButton) => {
+        // A page of the account at DuoWave opens from DuoWave's window: this one is only a strip over the others.
+        if (button.tap === 'account') return openWindow('settings:thinking');
         setBusy(true);
         api.clientTapAs(STRIP_CLIENT, card.id, button.tap, button.with)
             .then((tapped) => {
@@ -585,6 +595,7 @@ export function VoiceStripPage() {
             open: openDuoWave,
             window: windowOf(voice.request),
             enough,
+            liveOver: problem && problem.until > now ? liveOver({ problem: problem.code, problemWhy: problem.why }) : undefined,
         });
         // It listens for the answer to a dangerous question: the question stands over the words heard.
         if (['listening', 'window', 'recognizing'].includes(talking.state)) {
@@ -612,13 +623,15 @@ export function VoiceStripPage() {
         const openThere = windowOf(answered.request);
         const buttons: PillButton[] = openThere ? [{ label: tr.voice.pillOpenWindow, tone: 'dark', act: openThere }] : [];
         if (answered.voiceless) {
-            rows.push({ t: 'sub', text: tr.voice.pillVoiceText });
-            buttons.push({ label: tr.voice.pillOpenSettings, act: openDuoWave });
+            // A voice that was only late this time needs no settings.
+            const { why } = answered.voiceless;
+            rows.push({ t: 'sub', text: why ?? tr.voice.pillVoiceText });
+            if (!why) buttons.push({ label: tr.voice.pillOpenSettings, act: openDuoWave });
         }
         if (buttons.length) rows.push({ t: 'buttons', items: buttons });
         view = { face: 'success', rows, open: openThere ?? openDuoWave };
     } else if (look.kind === 'problem' && problem) {
-        view = problemView(problem.code, () => setProblem(null));
+        view = problemView(problem.code, problem.why, () => setProblem(null));
     } else if (look.kind === 'ready') {
         const items: PillButton[] = [{ label: tr.voice.pillTalk, tone: 'lime', act: talk }];
         if (touchHas) items.push({ label: SCREEN_NAME, tone: 'screen', act: touchOn ? screen : screenSetup });
@@ -950,6 +963,8 @@ function voiceView(
         window?: () => void;
         /** «Хватит» сессии «Управления экраном». */
         enough: () => void;
+        /** The live model's line is over a moment ago, and the call goes on: what to say of it. */
+        liveOver?: string;
     },
 ): PillView {
     const openPanel = ctx.open;
@@ -969,6 +984,8 @@ function voiceView(
                     ? tr.voice.pillWentStopped
                     : '';
         const before: PillRow[] = [];
+        // The live model's line broke in the middle of the call, or never opened: another voice answers from now on.
+        if (ctx.liveOver) before.push({ t: 'sub', text: ctx.liveOver });
         if (went) before.push({ t: 'sub', text: went });
         if (voice.shown) before.push({ t: 'text', text: voice.shown });
         const view: PillView = listens
@@ -987,7 +1004,8 @@ function voiceView(
               }
             : voiceView({ ...voice, session: undefined }, you, answer, steps, ctx);
         // «Разговор» keeps the voice's own look; ScreenWave's session listens in its blue (screenwave-look.md, decision 2).
-        return { ...view, screen: talk ? undefined : 'listen', note: talk ? tr.voice.pillTalkNote : tr.voice.pillScreenNote };
+        const name = voice.live ? tr.voice.pillTalkLive(voice.live) : tr.voice.pillTalkNote;
+        return { ...view, screen: talk ? undefined : 'listen', note: talk ? name : tr.voice.pillScreenNote };
     }
     switch (voice.state) {
         case 'listening': {
@@ -1033,7 +1051,7 @@ function voiceView(
 }
 
 /** Сбой уха: что сломалось и кнопка, которая это чинит. */
-function problemView(problem: NonNullable<Voice['problem']>, dismiss: () => void): PillView {
+function problemView(problem: NonNullable<Voice['problem']>, why: string | undefined, dismiss: () => void): PillView {
     const later = { label: tr.voice.pillLater, tone: 'dark' as const, act: dismiss };
     const fix = (label: string, act: () => void) => ({ label, tone: 'lime' as const, act });
     const lines: Record<Exclude<typeof problem, 'voice'>, [string, string, ReturnType<typeof fix>]> = {
@@ -1045,6 +1063,8 @@ function problemView(problem: NonNullable<Voice['problem']>, dismiss: () => void
         hearing: [tr.voice.pillHearingTitle, tr.voice.pillHearingText, fix(tr.voice.pillOpenSettings, openPanel)],
         silent: [tr.voice.pillSilentTitle, tr.voice.pillSilentText, fix(tr.voice.pillOpenSettings, openPanel)],
         thinking: [tr.voice.pillThinkingTitle, tr.voice.pillThinkingText, fix(tr.voice.pillOpen, openPanel)],
+        live: [tr.voice.pillLiveTitle, why ?? tr.voice.pillLiveText, fix(tr.voice.pillOpenSettings, openPanel)],
+        no_live: [tr.voice.pillNoLiveTitle, why ?? tr.voice.pillLiveText, fix(tr.voice.pillOpenSettings, openPanel)],
     };
     const [title, text, button] = lines[problem === 'voice' ? 'thinking' : problem];
     return {

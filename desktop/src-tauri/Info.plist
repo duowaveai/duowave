@@ -11,7 +11,7 @@
     <key>NSMicrophoneUsageDescription</key>
     <string>DuoWave hears you when you press «Say», the talk key or the dictation key, and when you record a voice.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>DuoWave records the computer's sound only during a meeting you started yourself, so the others' words get into it.</string>
+    <string>DuoWave records the Mac's sound only during a meeting you started yourself, so the others' words get into it.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>DuoWave finds the devices of your home on the local network and talks to them: speakers and your other computers.</string>
 </dict>

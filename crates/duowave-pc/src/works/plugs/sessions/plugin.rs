@@ -242,7 +242,8 @@ pub fn claude(to: &PluginTo) -> std::io::Result<PluginView> {
     })
 }
 
-/// The arguments of Claude Code's commands that install, update or remove the plugin.
+/// The arguments of Claude Code's commands that install, update or remove the plugin, or move it here from another
+/// DuoWave (`move`: that one's goes, this one's comes).
 pub fn claude_commands(action: &str, dir: &str) -> Option<Vec<Vec<String>>> {
     let plugin = format!("{PLUGIN}@{MARKETPLACE}");
     let words = |args: &[&str]| args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
@@ -253,6 +254,7 @@ pub fn claude_commands(action: &str, dir: &str) -> Option<Vec<Vec<String>>> {
         "remove" => {
             vec![words(&["plugin", "uninstall", &plugin]), words(&["plugin", "marketplace", "remove", MARKETPLACE])]
         }
+        "move" => [claude_commands("remove", dir)?, claude_commands("install", dir)?].concat(),
         // The plugin's files were just written again: the marketplace reads them, the plugin takes the new version;
         // sessions begun after it have the new hooks.
         "update" => {
@@ -330,17 +332,41 @@ pub fn codex(to: &PluginTo) -> std::io::Result<PluginView> {
     })
 }
 
-/// Where Claude Code's marketplace `duowave-local` points, when it is not `ours`: read from its own list of
-/// marketplaces under `home`, never changed. None — not added, or ours.
-pub fn other_marketplace(home: &Path, ours: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(home.join(".claude/plugins/known_marketplaces.json")).ok()?;
-    let known: Value = serde_json::from_str(&text).ok()?;
-    let path = known.get(MARKETPLACE)?.get("source")?.get("path")?.as_str()?;
+/// Whose plugin of DuoWave a program has, by the program's own records.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Plugged {
+    /// This DuoWave's.
+    Here,
+    /// Another DuoWave's on this computer, from this folder: its sessions tell that one, never us.
+    Elsewhere(String),
+    Nobody,
+    /// The program keeps no records we can read.
+    Untold,
+}
+
+/// Whose plugin Claude Code has, read from its own records under `home`, never changed: where its marketplace
+/// `duowave-local` points, and whether the plugin was installed from it. `ours` is this DuoWave's folder of the plugin.
+pub fn claude_plugged(home: &Path, ours: &Path) -> Plugged {
+    let read = |name: &str| -> Option<Value> {
+        let text = std::fs::read_to_string(home.join(".claude/plugins").join(name)).ok()?;
+        serde_json::from_str(&text).ok()
+    };
+    let known = read("known_marketplaces.json");
+    let path = known.as_ref().and_then(|known| known.pointer(&format!("/{MARKETPLACE}/source/path"))?.as_str());
+    let Some(path) = path else { return Plugged::Nobody };
     let same = |a: &Path, b: &Path| {
         let canonical = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         canonical(a) == canonical(b)
     };
-    (!same(Path::new(path), ours)).then(|| path.to_string())
+    if !same(Path::new(path), ours) {
+        return Plugged::Elsewhere(path.to_string());
+    }
+    // The marketplace alone hears nothing. A list of the installed we cannot read says nothing against it.
+    let installed = read("installed_plugins.json").and_then(|list| list.get("plugins").cloned());
+    match installed.is_none_or(|list| list.get(format!("{PLUGIN}@{MARKETPLACE}")).is_some()) {
+        true => Plugged::Here,
+        false => Plugged::Nobody,
+    }
 }
 
 /// Where a system's plugin lives: beside the works' folder, in DuoWave's data.
@@ -457,15 +483,42 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let ours = home.path().join("data/claude-plugin");
         std::fs::create_dir_all(&ours).unwrap();
-        assert_eq!(other_marketplace(home.path(), &ours), None, "Claude Code knows none");
+        assert_eq!(claude_plugged(home.path(), &ours), Plugged::Nobody, "Claude Code knows none");
         let list = home.path().join(".claude/plugins/known_marketplaces.json");
         std::fs::create_dir_all(list.parent().unwrap()).unwrap();
         let known =
             |path: &str| json!({ MARKETPLACE: { "source": { "source": "directory", "path": path } } }).to_string();
         std::fs::write(&list, known("/gone/test/claude-plugin")).unwrap();
-        assert_eq!(other_marketplace(home.path(), &ours).as_deref(), Some("/gone/test/claude-plugin"));
+        assert_eq!(claude_plugged(home.path(), &ours), Plugged::Elsewhere("/gone/test/claude-plugin".into()));
         std::fs::write(&list, known(&ours.display().to_string())).unwrap();
-        assert_eq!(other_marketplace(home.path(), &ours), None, "ours");
+        assert_eq!(claude_plugged(home.path(), &ours), Plugged::Here, "ours");
+        let installed = |plugins: Value| {
+            let list = json!({ "version": 2, "plugins": plugins }).to_string();
+            std::fs::write(home.path().join(".claude/plugins/installed_plugins.json"), list).unwrap();
+        };
+        installed(json!({ "other@shop": [] }));
+        assert_eq!(
+            claude_plugged(home.path(), &ours),
+            Plugged::Nobody,
+            "the marketplace is ours, the plugin is not in"
+        );
+        installed(json!({ "duowave@duowave-local": [{ "version": "1.3.0" }] }));
+        assert_eq!(claude_plugged(home.path(), &ours), Plugged::Here);
+    }
+
+    /// «Подключить сюда»: the other DuoWave's plugin goes first, then this one's comes, from this folder.
+    #[test]
+    fn a_move_takes_the_other_one_out_and_puts_this_one_in() {
+        let lines: Vec<String> = claude_commands("move", "/here").unwrap().iter().map(|args| args.join(" ")).collect();
+        assert_eq!(
+            lines,
+            [
+                "plugin uninstall duowave@duowave-local",
+                "plugin marketplace remove duowave-local",
+                "plugin marketplace add /here",
+                "plugin install duowave@duowave-local"
+            ]
+        );
     }
 
     #[test]

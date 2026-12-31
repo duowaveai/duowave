@@ -561,20 +561,33 @@
     align-items: center;
     gap: 8px;
 }
-/* The manner in the character's card: its name, the chips beside it, or under it when they do not fit. */
+/* How the character answers, one block of a card: its name with a line, the ready manners, and right under them the
+   regulators a ready one sets, with no lines between them. */
 .k-set-char-manner {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 16px;
-    padding: 10px 12px 10px 16px;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 12px 12px 16px;
 }
 .k-set-char-manner > p {
-    flex: 1 1 100%;
+    margin: 0;
+}
+.k-set-char-manner-head {
+    display: flex;
+    flex-direction: column;
 }
 .k-set-char-manner .k-chips {
     gap: 6px;
+}
+.k-set-char-manner > .k-set-char-wrap {
+    min-height: 36px;
+    gap: 4px 12px;
+    padding: 0;
+}
+.k-set-char-manner > .k-set-char-wrap .k-row-t {
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 400;
 }
 .k-set-char-manner .k-chip-btn {
     height: 32px;

@@ -16,19 +16,25 @@ const vi: PartialTranslation<typeof ru> = {
     uninstallReboot: 'Loa khởi động lại',
     problemNoSsh: 'Loa có phản hồi, nhưng SSH chưa chạy trên Loa (cổng 2222 đang đóng). Trước hết hãy mở root và SSH theo wiki hackalice, đó là bước 2 của wiki.',
     problemStationOff: 'Loa không phản hồi ở địa chỉ này: Loa có bật không? Máy tính và Loa có cùng một Wi-Fi không, không phải mạng khách?',
+    problemStationOff__mac: 'Loa không phản hồi ở địa chỉ này: Loa có bật không? Máy Mac và Loa có cùng một Wi-Fi không, không phải mạng khách?',
     problemNoRoute:
         'Không có đường đi tới Loa từ máy tính này. Loa đang tắt hoặc ở mạng khác, hoặc máy tính chặn DuoWave khỏi mạng nhà: VPN, tường lửa hay phần mềm diệt virus gây cản trở. Trên Mac, kiểm tra “Quyền riêng tư & Bảo mật” → “Mạng cục bộ” → DuoWave.',
+    problemNoRoute__mac:
+        'Không có đường đi tới Loa từ máy Mac này. Loa đang tắt hoặc ở mạng khác, hoặc máy Mac chặn DuoWave khỏi mạng nhà: VPN, tường lửa hay phần mềm diệt virus gây cản trở. Trên Mac, kiểm tra “Quyền riêng tư & Bảo mật” → “Mạng cục bộ” → DuoWave.',
     problemSshSlow:
         'Loa có phản hồi và cổng SSH đang mở, nhưng SSH không trả lời trong 5 giây: Loa đang bận. Hãy đợi một phút rồi kiểm tra lại. Nếu không đỡ, hãy khởi động lại Loa.',
     problemSshClosed:
         'Loa có phản hồi và cổng SSH đang mở, nhưng kết nối bị đóng ngay lập tức. Hãy đợi vài phút rồi kiểm tra lại. Nếu không đỡ, hãy khởi động lại Loa.',
     problemNoConnect:
         'Máy tính này không thể mở kết nối tới Loa. Có thể tường lửa hay phần mềm diệt virus chặn DuoWave. Thông báo của hệ thống được ghi trong nhật ký DuoWave (gateway.log).',
+    problemNoConnect__mac:
+        'Máy Mac này không thể mở kết nối tới Loa. Có thể tường lửa hay phần mềm diệt virus chặn DuoWave. Thông báo của hệ thống được ghi trong nhật ký DuoWave (gateway.log).',
     problemNoConfig: 'Trên Loa không có quasar.cfg ở nơi DuoWave mong đợi: DuoWave chưa biết mẫu Loa này.',
     problemHostKeyChanged: 'Khóa SSH của Loa không phải là khóa đã thấy trước đây: đây là Loa khác ở cùng địa chỉ, hoặc Loa đã bị nạp lại firmware. DuoWave đã dừng mà không thay đổi gì.',
     problemAuthFailed: 'Loa từ chối SSH: DuoWave đăng nhập với quyền root, không mật khẩu, như cách wiki hướng dẫn. Nếu root trên Loa có mật khẩu riêng, hãy nhập mật khẩu đó.',
     rootPasswordLabel: 'Mật khẩu root của Loa',
     rootPasswordAbout: 'DuoWave lưu mật khẩu này ở dạng mã hóa trên máy tính và dùng nó để đăng nhập từ nay trở đi. Mật khẩu không đúng sẽ không được lưu.',
+    rootPasswordAbout__mac: 'DuoWave lưu mật khẩu này ở dạng mã hóa trên máy Mac và dùng nó để đăng nhập từ nay trở đi. Mật khẩu không đúng sẽ không được lưu.',
     rootPasswordCheck: 'Kiểm tra với mật khẩu',
     rootPasswordWrong: 'Mật khẩu không đúng.',
     problemUnreachable: 'Loa không phản hồi ở địa chỉ này: có cùng mạng không? Không phải mạng khách chứ? Router không bật cách ly thiết bị chứ?',
@@ -48,7 +54,7 @@ const vi: PartialTranslation<typeof ru> = {
     commandLabel: 'Lệnh cho Loa',
     copied: 'Đã sao chép',
     copy: 'Sao chép',
-    adminConnects: 'Quản trị viên mới kết nối được Loa.',
+    adminConnects: 'Chỉ chủ nhà mới kết nối được Loa.',
     phoneTitle: 'Bảng điều khiển trên điện thoại',
     phoneText: 'Mở địa chỉ này trên điện thoại cùng mạng Wi-Fi và đăng nhập bằng mật khẩu của Bảng điều khiển.',
     phonePrivate: (network: string) => `Qua ${network}: mở địa chỉ này trên điện thoại có bật ${network} và đăng nhập bằng mật khẩu của Bảng điều khiển.`,
@@ -57,6 +63,7 @@ const vi: PartialTranslation<typeof ru> = {
     findTitle: 'Xin chào! Cùng tìm Loa của bạn nhé',
     stepOf: (step: number, all: number) => `Bước ${step} trên ${all}`,
     findHint: 'Máy tính và Loa phải cùng mạng Wi-Fi nhà',
+    findHint__mac: 'Máy Mac và Loa phải cùng mạng Wi-Fi nhà',
     next: 'Tiếp',
     cancel: 'Hủy',
     searching: 'Đang tìm Loa trong mạng…',
@@ -101,8 +108,7 @@ const vi: PartialTranslation<typeof ru> = {
     planReboot: 'Mất khoảng một phút, sau đó Loa sẽ kết nối với Hub. Nếu sau 3 phút vẫn chưa kết nối, Hub sẽ đề nghị khôi phục trạng thái cũ.',
     otherGatewayBefore: 'Loa đang làm việc với Hub khác:',
     otherGatewayAfter: '. Sau khi chuyển, Hub đó sẽ mất Loa, và “Khôi phục” sẽ trả Loa về đó.',
-    voiceGoes: (where: string) =>
-        `Hiện giọng nói đi ${where}. Sau khi kết nối, Loa hoạt động như trước, ở chế độ “Loa”. Hãy bật tính năng của bạn từng cái một: “Cài đặt” → “Thiết bị” → Loa → “Ai trả lời”.`,
+    voiceGoes: (where: string) => `Hiện giọng nói đi ${where}. Sau khi kết nối, Loa hoạt động như trước, ở chế độ “Loa”. Hãy bật tính năng của bạn từng cái một: “Cài đặt”, chọn Loa trong danh sách, rồi “Ai trả lời”.`,
     updatesBefore: 'Cập nhật firmware chưa bị tắt. Một bản cập nhật sẽ đưa Loa về trạng thái ban đầu và có thể đóng root.',
     updatesLink: 'Tắt chúng theo wiki',
     firmwareChanged: 'Loa đã cập nhật: firmware đã thay quasar.cfg của nó, và bản sao của chúng tôi không được gắn lúc khởi động. Giờ Loa ở trạng thái ban đầu. “Kết nối” sẽ tạo lại bản sao.',

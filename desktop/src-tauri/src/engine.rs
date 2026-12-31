@@ -39,7 +39,9 @@ use duowave::config::DEFAULT_PORT;
 pub const MANAGED_ENV: &str = "DUOWAVE_MANAGED";
 
 /// What the engine takes from the app's environment: the system's basics, proxies and certificates, and what the
-/// model servers and engine installers it starts read. Its own configuration comes from DATA_DIR/.env only.
+/// model servers and engine installers it starts read. Its own configuration comes from DATA_DIR/.env only, but for a
+/// trial app's program for a speaker (scripts/dev/trial-station.sh): the file and the key it is signed with come with the
+/// app that is tried and leave nothing in the home.
 const PASS_ENV: &[&str] = &[
     "PATH",
     "PATHEXT",
@@ -78,6 +80,8 @@ const PASS_ENV: &[&str] = &[
     "NODE_EXTRA_CA_CERTS",
     "__CF_USER_TEXT_ENCODING",
     "RUST_LOG",
+    "STATION_PAYLOAD_FILE",
+    "UPDATE_PUBKEY",
 ];
 const PASS_PREFIXES: &[&str] = &[
     "LC_",

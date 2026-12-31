@@ -10,8 +10,9 @@
 //! («Подключить шлюз», to an admin signed in with a password only) and who it helps («Помогаю»).
 //!
 //! «Где работает» (docs/plans/one-interface.md, stage 10): `PUT /api/v1/helpers/chosen {ability, device}` — a device for
-//! hearing, voice or the model (an entry's id, `self` for this computer, null for the list's order); the page's
-//! `chosen` says each ability's device.
+//! hearing, voice or the model (an entry's id, `self` for this computer, null for the list's order); hearing and voice
+//! also go to `cloud` and `yandex` (docs/plans/hub-and-devices.md, stage 5). The page's `chosen` says each ability's
+//! device.
 
 use std::sync::Arc;
 
@@ -22,11 +23,12 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use super::contract::Ability;
+use super::home_voice::HomeVoice;
 use super::now::NowRow;
 pub use super::{AddInput, Away, Change, HelperKind, HelperView, Parts};
 use crate::core::events::Actor;
 use crate::core::identity::home::{GatewayHealth, Identity};
-use crate::core::identity::permissions::{CONNECTORS_MANAGE, CONNECTORS_VIEW};
+use crate::core::identity::permissions::{CONNECTORS_MANAGE, CONNECTORS_VIEW, MODELS_MANAGE};
 use crate::helpers::Helpers;
 use crate::platform::http::{created, ok, ApiError, ApiResult, Body, Caller, Uses};
 use crate::secrets::SecretsService;
@@ -41,7 +43,9 @@ pub fn router<S: crate::helpers::RouteNeeds>() -> Router<S> {
         .route("/api/v1/helpers/outside/key", post(outside_key))
         .route("/api/v1/helpers/chosen", put(set_chosen))
         .route("/api/v1/helpers/{id}", put(update).delete(remove))
-        .route("/api/v1/helpers/{id}/check", post(check));
+        .route("/api/v1/helpers/{id}/check", post(check))
+        .merge(super::computer::router())
+        .merge(super::choices::router());
     // A computer that helps adds its key and its clients (crates/duowave-pc, helpers::routes).
     router
 }
@@ -56,6 +60,9 @@ pub struct HelpersView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gateway: Option<GatewayHealth>,
     pub chosen: std::collections::BTreeMap<String, String>,
+    /// The contract this hub speaks: with 5 it leads the computers that help it, and gives hearing and voice to the
+    /// cloud and to Yandex (docs/plans/hub-and-devices.md). A panel newer than its hub asks here first.
+    pub contract: u32,
 }
 
 pub fn view(parts: &Parts) -> HelpersView {
@@ -65,6 +72,7 @@ pub fn view(parts: &Parts) -> HelpersView {
         away: parts.helpers.away(),
         gateway: parts.identity.gateway(),
         chosen: parts.helpers.chosen_all(),
+        contract: super::contract::VERSION,
     }
 }
 
@@ -389,9 +397,16 @@ async fn outside_key(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<
     Ok(ok(json!({ "relay": parts.helpers.outside_view() })))
 }
 
-/// `{ability: "hearing" | "voice" | "model", device: <entry id> | "self" | null}`: «Где работает» — the home takes that
-/// device for the ability while it gives it, the list's order otherwise; null forgets the choice.
-async fn set_chosen(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Value>) -> ApiResult<HelpersView> {
+/// `{ability: "hearing" | "voice" | "model", device: <entry id> | "self" | "cloud" | "yandex" | null}`: «Где работает»,
+/// «Кто распознаёт речь», «Голос» — the home takes that device for the ability while it gives it, the list's order
+/// otherwise; null forgets the choice. Hearing and voice also go to the cloud set up in the panel and to Yandex; who
+/// does them is a choice of the models too (charge.rs).
+async fn set_chosen(
+    Uses(parts): Uses<Parts>,
+    Uses(home): Uses<HomeVoice>,
+    caller: Caller,
+    Body(body): Body<Value>,
+) -> ApiResult<HelpersView> {
     caller.permitted(CONNECTORS_MANAGE)?;
     let ability = body
         .get("ability")
@@ -399,7 +414,13 @@ async fn set_chosen(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<V
         .and_then(Ability::parse)
         .ok_or_else(|| ApiError::bad_request(crate::tr!(placement::ability_hearing_voice)))?;
     let device = text(&body, "device")?;
-    parts.helpers.choose_device(ability, device.as_deref().map(str::trim), caller.actor())?;
+    match device.as_deref().map(str::trim) {
+        Some(who) if ability != Ability::Model => {
+            caller.permitted(MODELS_MANAGE)?;
+            parts.helpers.put_in_charge(&home, ability, who, caller.actor())?;
+        }
+        device => parts.helpers.choose_device(ability, device, caller.actor())?,
+    }
     Ok(ok(view(&parts)))
 }
 

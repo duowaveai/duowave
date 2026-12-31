@@ -16,6 +16,10 @@
 //! picture says nothing is open. An offer does not hold the device's window: phrases without the wake word are not
 //! read as its answer. A phrase that cut the answer closes what was asked or offered before that answer
 //! (`close_before`): it answers nothing said before the cut.
+//!
+//! A question raised on an agent's call (docs/plans/home-questions.md) is no device's: nobody said anything there, and
+//! nobody would hear it. It is kept with the call (`begin_call`, `ask_from`), and whoever runs the call sees it
+//! through: the person's own words answer it, or the person is asked (mcp/home_asks.rs).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -135,6 +139,10 @@ pub enum Kind {
     /// `work` is empty; `pending.text` is the phrase, `pending.thing` the program and `pending.act` the task it was said
     /// in. «Да» gives the phrase to the home's agent, «нет» leaves it.
     Off,
+    /// «Бюджет задач DuoWave закончился. Он обновится 24 января. Докупить токены, работать на своём ключе OpenRouter
+    /// или подождать?»: the home's account at DuoWave holds a work (docs/plans/cloud-subscription.md, stage 3). What
+    /// the person can do is the question's offers: the cabinet's page, their own key, waiting. Silence waits.
+    Account,
 }
 
 /// How a question of a kind is answered on a screen (the stage's hand check of 11.12, finding 9). It is the one place
@@ -232,6 +240,7 @@ impl Kind {
         Kind::Signin,
         Kind::Meant,
         Kind::Off,
+        Kind::Account,
     ];
 
     /// How a question of this kind is answered on a screen, in the reader's language. `thing` is what the work makes,
@@ -313,6 +322,9 @@ impl Kind {
             Kind::Question => {
                 taps(vec![own(Answer::Yes, crate::tr!(works::yes)), own(Answer::No, crate::tr!(works::no))], Held::Open)
             }
+            // The account at DuoWave holds the work: what it offers (the cabinet's page, the person's own key,
+            // waiting), then «Остановить».
+            Kind::Account => taps(vec![ByTap::Offers, own(Answer::No, crate::tr!(works::stop_2))], Held::Going),
             // «Передать bb?»: the systems offered are its yes; «Подробнее» reads the agent's last words.
             Kind::Hand => taps(
                 vec![
@@ -347,12 +359,27 @@ impl Kind {
 }
 
 /// A button for one thing a question offers beyond its own answers: a cheaper set (`switch`), another system
-/// (`hand`). None for an offer of a kind no tap gives.
+/// (`hand`), and at a budget's end the person's own key (`own`) and waiting (`wait`). None for an offer of a kind no
+/// tap answers: a page of DuoWave's cabinet is opened by the screen itself (`account_page`).
 pub fn offer_tap(offer: &super::works::Offer) -> Option<(super::ready::Answer, String)> {
     use super::ready::Answer;
     match offer.kind.as_str() {
         "switch" => Some((Answer::Switch, crate::tr!(works::switch_to_title, title = offer.title))),
         "hand" => Some((Answer::HandTo { to: offer.id.clone() }, crate::tr!(works::hand_it_to, title = offer.title))),
+        "own" => Some((Answer::OwnKey, crate::tr!(works::on_own_key))),
+        "wait" => Some((Answer::Wait, crate::tr!(works::wait))),
+        _ => None,
+    }
+}
+
+/// An offer that is a place of the home's account at DuoWave, not an answer to the hub (stage 3 of
+/// docs/plans/cloud-subscription.md): `topup` and `plans` are pages of the cabinet, `key` is where a key of the
+/// person's own is chosen in «Мышление». The screen that can open it shows the offer's own words on its button.
+pub fn account_page(offer: &super::works::Offer) -> Option<&'static str> {
+    match offer.kind.as_str() {
+        "topup" => Some("topup"),
+        "plans" => Some("plans"),
+        "key" => Some("key"),
         _ => None,
     }
 }
@@ -369,6 +396,8 @@ pub struct Pending {
     /// from, in the order they were named.
     pub act: Option<String>,
     pub choices: Vec<String>,
+    /// The names of `choices` as the question said them, in the same order.
+    pub names: Vec<String>,
     /// The question as it was said, for the reader.
     pub question: Option<String>,
     /// «Добавить туда или начать новую?» of a work system: where the new work begins.
@@ -420,6 +449,10 @@ pub struct Asked {
     offers: Arc<Mutex<HashMap<String, Offered>>>,
     /// What each device's phrase being answered now is to what was said before it.
     marks: Arc<Mutex<HashMap<String, Mark>>>,
+    /// The agents' calls that run now, each with the question the home raised on it and whose words it was raised on.
+    calls: Mutex<HashMap<String, Option<(super::Origin, Question)>>>,
+    /// The next call's number.
+    next_call: std::sync::atomic::AtomicU64,
 }
 
 /// What a device's phrase being answered now is to what was said before it (stage 5 of
@@ -522,6 +555,51 @@ impl Asked {
             device,
             Question { work: work.to_string(), kind, again: false, pending: Some(pending), asked: Instant::now() },
         );
+    }
+
+    fn calls(&self) -> std::sync::MutexGuard<'_, HashMap<String, Option<(super::Origin, Question)>>> {
+        self.calls.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// An agent's call begins: what `Origin::call` carries while it runs. Whoever began it ends it (`end_call`).
+    pub fn begin_call(&self) -> String {
+        let id = format!("call-{}", self.next_call.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        self.calls().insert(id.clone(), None);
+        id
+    }
+
+    /// The call is over: a question asked from here on in its name is the device's, as any other.
+    pub fn end_call(&self, call: &str) {
+        self.calls().remove(call);
+    }
+
+    /// The question the home raised on this call, and whose words it was raised on.
+    pub fn of_call(&self, call: &str) -> Option<(super::Origin, Question)> {
+        self.calls().get(call).cloned().flatten()
+    }
+
+    /// The home has a question about what `origin` asked for: whose it is depends on who asked. A person's phrase — its
+    /// device's, which hears the answer. An agent's call that runs now — the call's.
+    pub fn ask_from(&self, origin: &super::Origin, work: &str, kind: Kind, pending: Pending) {
+        if let Some(call) = &origin.call {
+            if let Some(asked) = self.calls().get_mut(call) {
+                let question =
+                    Question { work: work.into(), kind, again: false, pending: Some(pending), asked: Instant::now() };
+                *asked = Some((origin.clone(), question));
+                return;
+            }
+        }
+        self.ask_with(&origin.device, work, kind, pending);
+    }
+
+    /// Takes the question of `origin` about this work, wherever it was raised: its call's, else its device's.
+    pub fn take_from(&self, origin: &super::Origin, work: &str) -> Option<Question> {
+        if let Some(call) = &origin.call {
+            if let Some(asked) = self.calls().get_mut(call) {
+                return asked.take_if(|(_, question)| question.work == work).map(|(_, question)| question);
+            }
+        }
+        self.take_of(&origin.device, work)
     }
 
     /// The question said with a work's beginning («Что-то ещё добавить?»). The work goes on by itself meanwhile, and a

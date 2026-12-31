@@ -44,7 +44,7 @@ const tr: PartialTranslation<typeof ru> = {
     localSearching: 'Ollama ve LM Studio aranıyor…',
     localNone: 'Ollama veya LM Studio bulunamadı',
     checking: (title: string) => `${title} kontrol ediliyor…`,
-    adminOnly: 'Yapay zekâyı Panel yöneticisi bağlar.',
+    adminOnly: 'Yapay zekâyı evin sahibi bağlar.',
 
     switchTitle: 'Yapay zekânız yanıtlasın',
     cmpHow: '“Nasılsın?”',

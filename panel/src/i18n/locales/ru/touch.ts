@@ -33,6 +33,7 @@ export default {
     cancel: 'Отменить',
     retry: 'Повторить',
     stepChecking: 'Проверяю компьютер',
+    stepChecking__mac: 'Проверяю Мак',
     stepServer: 'Собираю среду сервера Dexter',
     stepClient: 'Собираю среду клиента Dexter',
     stepModel: (got: string, total: string) => `Скачиваю модель: ${got} из ${total}`,
@@ -43,14 +44,15 @@ export default {
     downloadCardNote: (model: string, size: string) =>
         `Качаю только ${model} и среду для него, ${size}. Слух, голос и мышление — те, что уже выбраны в DuoWave. Модель работает на видеокарте и занимает её память, а без команд засыпает. Через сколько, потом выбирается в «Дополнительно».`,
     machine: (chip: string, memory: number) => `${chip}, ${memory} ГБ ОЗУ`,
-    machineChip: 'Mac',
+    machineChip: 'Мак',
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} ГБ видеопамяти, ${memory} ГБ ОЗУ`,
     machineNoCard: (chip: string, memory: number) => `${chip}, без видеокарты NVIDIA, ${memory} ГБ ОЗУ`,
     machineOther: 'Этот компьютер',
+    machineOther__mac: 'Этот Мак',
     checkAgain: 'Проверить снова',
     // Чего не хватает этому компьютеру (docs/plans/touch-windows-linux.md, «What the others are told»)
     lack: {
-        appleSilicon: (model: string) => `Нужен Mac с Apple silicon. На Mac с процессором Intel модель ${model} не работает.`,
+        appleSilicon: (model: string) => `Нужен Мак с Apple silicon. На Маке с процессором Intel модель ${model} не работает.`,
         macOs: 'Нужна macOS 14 или новее. Обновите систему и нажмите «Проверить снова».',
         card: (model: string) => `Нужна видеокарта NVIDIA. ScreenWave находит кнопки на экране моделью ${model}, а она работает только на видеокартах NVIDIA.`,
         oldCard: 'Видеокарта слишком старая. Нужна GeForce GTX 16, RTX 20 или новее.',
@@ -70,13 +72,9 @@ export default {
 
     // Разрешения
     permissionsSection: 'Разрешения macOS',
-    accessibility: 'Универсальный доступ',
     accessibilitySub: 'Нажимать и печатать в других программах.',
-    screen: 'Запись экрана',
     screenSub: 'Видеть экран, чтобы понять, куда нажать.',
-    allowed: 'Разрешено',
-    allow: 'Разрешить',
-    permissionHint: 'Если система не спросила, включите DuoWave в открывшихся «Системных настройках». Запись экрана может заработать только после перезапуска DuoWave.',
+    permissionHint: 'Запись экрана может заработать только после перезапуска DuoWave.',
 
     // Берёт из DuoWave
     thinkingTitle: 'Мышление для экрана',
@@ -119,10 +117,13 @@ export default {
     whoValue: 'Только вы',
     whoStations: 'Вы и колонки дома',
     whoSub: 'С этого компьютера: своей клавишей, кнопкой и словами «На компьютере …» или «ScreenWave …». С колонок — нет.',
+    whoSub__mac: 'С этого Мака: своей клавишей, кнопкой и словами «На компьютере …» или «ScreenWave …». С колонок — нет.',
     whoStationsSub: 'С этого компьютера и с колонок дома: «Алиса, на компьютере …».',
+    whoStationsSub__mac: 'С этого Мака и с колонок дома: «Алиса, на компьютере …».',
     whoStationsWarn: 'Голоса пока не различаются: команду экрану сможет дать любой рядом с колонкой.',
     phonesTitle: 'Телефоны',
     phonesSub: 'Команды экрану голосом с телефонов дома, дома и вне дома. Отправить, купить или удалить можно только на этом компьютере.',
+    phonesSub__mac: 'Команды экрану голосом с телефонов дома, дома и вне дома. Отправить, купить или удалить можно только на этом Маке.',
 
     // Идёт работа
     actingTitle: 'DuoWave управляет экраном',
@@ -141,6 +142,7 @@ export default {
     rightDangerousSub: 'С вашего разрешения. Кто может его дать, выбирают в «Настройки» → «Люди и доступ».',
     rightOnline: 'Показывать экран модели через интернет',
     rightOnlineSub: 'Когда мышление думает не на этом компьютере, снимки экрана уходят туда.',
+    rightOnlineSub__mac: 'Когда мышление думает не на этом Маке, снимки экрана уходят туда.',
     passwords: 'Пароли и данные карт',
     passwordsSub: 'Их вводите только вы.',
     never: 'Никогда',
@@ -183,6 +185,7 @@ export default {
     setupStepOf: (step: number, of: number) => `Шаг ${step} из ${of}`,
     setupModelTitle: (model: string) => `Скачать модель ${model}`,
     setupModelSub: 'Она смотрит на экран и находит, куда нажать. Работает на этом компьютере.',
+    setupModelSub__mac: 'Она смотрит на экран и находит, куда нажать. Работает на этом Маке.',
     setupModelGoOn: 'Пока модель скачивается, можно идти дальше.',
     // Linux с Wayland: экран и мышь даёт сама система, по ответу человека.
     setupShareNote: 'При первой команде Linux спросит, показать ли экран и разрешить ли управление. Выберите экран и разрешите и то и другое.',

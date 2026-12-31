@@ -33,7 +33,7 @@
 //! A phrase is said into a chat by `POST /api/v1/talk` with `thread` (src/talk/routes.rs). The live channel's
 //! `talk.changed` says a chat changed. The right is the talk's (`use:chat`); a key is the admin's (`plugins.manage`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -245,6 +245,9 @@ pub struct LineView {
     /// A program turned off that the answer told of, while it is off: «Открыть настройки».
     #[serde(skip_serializing_if = "Option::is_none")]
     pub off: Option<OffProgram>,
+    /// The line says its run's last end (`last_end`): what the run came to stands here.
+    #[serde(skip)]
+    pub last_end: bool,
 }
 
 /// A program turned off in «Программы с ИИ», by its system's id.
@@ -657,7 +660,7 @@ async fn update(
 
 async fn remove(Uses(chat): Uses<Arc<Chat>>, caller: Caller, Path(id): Path<String>) -> ApiResult<Value> {
     let principal = signed_in(&caller)?;
-    chat.delete_project(&principal, &super::origin_of(&caller), &id).await?;
+    chat.delete_project(&principal, &caller.typed(), &id).await?;
     Ok(ok(json!({ "deleted": true })))
 }
 
@@ -855,15 +858,20 @@ impl Drawer<'_> {
             .filter(|line| kind_of(line) == Some("work"))
             .filter_map(|line| work_of_line(line).map(|(work, _)| (work, line.id)))
             .collect();
-        // A work whose later line is past this page is folded here too.
-        let later = |work: &str, id: i64| -> bool {
-            threads::work_lines(chat.db(), work).map(|lines| lines.iter().any(|line| line.id > id)).unwrap_or(false)
-        };
+        // A work's lines past this page count too: only its latest one is drawn whole, and what a run came to stands at
+        // its last end.
+        let of_works: HashMap<&str, Vec<Message>> = latest
+            .keys()
+            .map(|work| (work.as_str(), threads::work_lines(chat.db(), work).unwrap_or_default()))
+            .collect();
+        let later = |work: &str, id: i64| of_works.get(work).is_some_and(|lines| lines.iter().any(|line| line.id > id));
+        let last_ends: HashSet<i64> =
+            of_works.iter().filter_map(|(work, lines)| last_end(lines, talk.works().get(work).as_ref())).collect();
         let me = principal.name.clone();
         let titled = |app: &str| app_title(workshop.host(), app);
         let rooms = talk.settings().and_then(|settings| settings.get(&ROOMS, None)).unwrap_or_default();
         // What became of the person's words said into a work (docs/plans/continuous-talk-b9.md, step 5), by request.
-        let requests: std::collections::HashSet<String> =
+        let requests: HashSet<String> =
             found.iter().filter(|line| line.who == Who::Person).filter_map(|line| line.request.clone()).collect();
         let went = talk.went_of(&requests);
         let answers: Vec<i64> = found.iter().filter(|line| line.who == Who::Character).map(|line| line.id).collect();
@@ -883,8 +891,7 @@ impl Drawer<'_> {
                             .and_then(Value::as_str)
                             .unwrap_or("working")
                             .to_string();
-                        let asked =
-                            line.card.as_ref().and_then(|card| card.get("asks")).and_then(Value::as_bool) == Some(true);
+                        let asked = asks(line);
                         let title = work.as_ref().map(|work| talk.works().name_of_task(work)).unwrap_or_default();
                         let drawn = work.as_ref().filter(|_| !folded).map(|work| {
                             let handed = talk.handover_of(&work.id).is_some();
@@ -1001,8 +1008,9 @@ impl Drawer<'_> {
                     results: self.shown_on(line),
                     unshown: self.unshown_on(line),
                     off: self.off_on(line),
+                    last_end: last_ends.contains(&line.id),
                 };
-                view.marked = run_ended(&view)
+                view.marked = run_over(&view)
                     .and_then(|work| talk.works().get(work))
                     .and_then(|work| talk.marks()?.of_run(&work));
                 view
@@ -1033,17 +1041,16 @@ impl Drawer<'_> {
     }
 
     /// The tasks among a chat's lines (docs/plans/task-threads.md, section 3): the row on the line that holds it, and
-    /// at a run's end what it made, as each thing is now.
+    /// at a run's last end what it made, as each thing is now.
     fn tasks_in(&self, found: &[Message], drawn: &mut [LineView]) {
         let Some(mut tasks) = Tasks::new(self.talk, self.principal) else { return };
-        let ended: Vec<String> = drawn.iter().filter_map(|line| run_ended(line).map(str::to_string)).collect();
-        let mut made = tasks.made_by(&ended, true);
+        let mut made = tasks.made_by(&runs_over(drawn), true);
         for (line, view) in found.iter().zip(drawn) {
-            let over = run_ended(view).is_some();
-            let Some(LineCard::Work { work, asked, row, results, .. }) = view.card.as_mut() else { continue };
-            if over {
+            let last_end = view.last_end;
+            let Some(LineCard::Work { work, row, results, .. }) = view.card.as_mut() else { continue };
+            if last_end {
                 *results = made.remove(work.as_str()).unwrap_or_default();
-            } else if let Some(task) = line.task.as_deref().filter(|_| !*asked) {
+            } else if let Some(task) = line.task.as_deref().filter(|_| !says_end(line) && !asks(line)) {
                 let holds = threads::row_line(self.chat.db(), task).ok().flatten() == Some(line.id);
                 *row = holds.then(|| tasks.of(task)).flatten().map(Box::new);
             }
@@ -1051,11 +1058,39 @@ impl Drawer<'_> {
     }
 }
 
-/// The run whose end a line says; none: the line is no work's, or the run went on after it.
-pub(super) fn run_ended(line: &LineView) -> Option<&str> {
-    let Some(LineCard::Work { work, then, asked: false, .. }) = &line.card else { return None };
-    let state = WorkState::parse(then)?;
-    (!state.going() && !state.queued() && !state.paused()).then_some(work)
+/// The runs whose last ends are among these lines.
+pub(super) fn runs_over(lines: &[LineView]) -> Vec<String> {
+    lines.iter().filter_map(|line| run_over(line).map(str::to_string)).collect()
+}
+
+/// The run whose last end a line says.
+fn run_over(line: &LineView) -> Option<&str> {
+    match &line.card {
+        Some(LineCard::Work { work, .. }) if line.last_end => Some(work),
+        _ => None,
+    }
+}
+
+/// The line of a run's last end, of all the run's lines in their order: one that asked, and went on with the answer, has
+/// ended before that too. A stop of a run that had ended, and only waited for the person, is no end of its own: what it
+/// came to stays at the end before it.
+fn last_end(lines: &[Message], work: Option<&Work>) -> Option<i64> {
+    let mut ends = lines.iter().rev().filter(|line| says_end(line)).map(|line| line.id);
+    let last = ends.next();
+    let before = ends.next().filter(|_| work.is_some_and(Work::let_go));
+    before.or(last)
+}
+
+/// Whether a work's line says that its run ended: it is not its question, and the run did not go, wait or stand then.
+fn says_end(line: &Message) -> bool {
+    let state = line.card.as_ref().and_then(|card| card.get("state")).and_then(Value::as_str);
+    let ended = |state: WorkState| !state.going() && !state.queued() && !state.paused();
+    !asks(line) && state.and_then(WorkState::parse).is_some_and(ended)
+}
+
+/// Whether a work's line is its question to the person.
+fn asks(line: &Message) -> bool {
+    line.card.as_ref().and_then(|card| card.get("asks")).and_then(Value::as_bool) == Some(true)
 }
 
 /// An app's name for people, in the reader's language; none when it is not installed.

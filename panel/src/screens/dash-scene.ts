@@ -22,8 +22,6 @@ const LABEL_HALF = 61;
 /** Карточка ответа под колонкой: две строки в полях — кто работает и что услышал или ответил. */
 const CAPTION_H = 54;
 const CAPTION_W = 196;
-/** Кольцо колонки — на крышке: у Лайт 2 на высоте 52 из 200 рисунка. Туда влетает персонаж «Минимала». */
-const RING_AT = 0.26;
 /** Капсула «Подключено» внизу. */
 const LINKS_H = 40;
 const MIN_W = 390;
@@ -63,8 +61,6 @@ export interface Scene {
     track: string;
     toBrain: string;
     toVoice: string;
-    /** Кольцо на крышке колонки: туда влетает персонаж «Минимала». */
-    ring: Point;
 }
 
 const r = (value: number): number => Math.round(value * 10) / 10;
@@ -131,7 +127,6 @@ function sceneAt(width: number, scale: number, tall: number): Scene {
     }
     const captionTop = groupTop + size * ART_RATIO + 2;
     const linksTop = Math.max(onOrbit, captionTop + CAPTION_H + 6);
-    const ring = { x: r(cx), y: r(groupTop + size * ART_RATIO * RING_AT) };
     return {
         width,
         height: Math.ceil(linksTop + LINKS_H),
@@ -143,7 +138,6 @@ function sceneAt(width: number, scale: number, tall: number): Scene {
         track: `M${r(cx)} ${TOP}A${r(rx)} ${r(ry)} 0 1 1 ${r(cx)} ${r(bottom)}A${r(rx)} ${r(ry)} 0 1 1 ${r(cx)} ${TOP}Z`,
         toBrain: `M${r(nodes.ear.x)} ${r(cy)}A${r(rx)} ${r(ry)} 0 0 1 ${r(cx)} ${TOP}`,
         toVoice: `M${r(cx)} ${TOP}A${r(rx)} ${r(ry)} 0 0 1 ${r(nodes.voice.x)} ${r(cy)}`,
-        ring,
     };
 }
 

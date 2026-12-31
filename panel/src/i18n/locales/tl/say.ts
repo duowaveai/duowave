@@ -18,9 +18,11 @@ const tl: PartialTranslation<typeof ru> = {
     voiceAlice: 'Speaker',
     onStation: 'Ito po-play sa Speaker.',
     onComputer: 'Ito po-play sa computer na ito.',
+    onComputer__mac: 'Ito po-play sa Mac na ito.',
     saying: 'Sinasabi…',
     saidHere: 'Nasabi na.',
     noOwnVoiceHere: 'Walang sariling boses ang computer na ito. Pumili sa “Mga Setting” → “Deevi”.',
+    noOwnVoiceHere__mac: 'Walang sariling boses ang Mac na ito. Pumili sa “Mga Setting” → “Deevi”.',
     rowTitle: 'Magsabi ng text',
     rowSub: 'Sasabihin ng DuoWave ang isusulat mo',
 };

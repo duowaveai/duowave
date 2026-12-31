@@ -30,15 +30,20 @@ pub fn program_size(archive: &[u8], name: &str) -> Result<u64, String> {
 
 /// What updates left beside the program that nothing uses: the version the station's safety net put aside
 /// (`<name>.failed`, station-client/gateway.sh — 20 MB nobody ever removed), a new program a failure did not get to
-/// remove (`duowave.new`), the temporary file of a copy by hand (`.<name>.new`). Never `.previous`: while it is kept
-/// it is the way back.
+/// remove (`duowave.new`), the temporary file of a copy by hand (`.<name>.new`), the packed copy of a move to the disk
+/// (`kept_of`) once the program itself is there. Never `.previous`: while it is kept it is the way back.
 pub fn leftovers(program: &Path) -> Vec<PathBuf> {
     let name = program.file_name().and_then(|name| name.to_str()).unwrap_or("duowave");
-    vec![
+    let mut left = vec![
         program.with_file_name(format!("{name}.failed")),
         incoming_of(program),
         program.with_file_name(format!(".{name}.new")),
-    ]
+        packing_of(program),
+    ];
+    if program.exists() {
+        left.push(kept_of(program));
+    }
+    left
 }
 
 /// The leftovers removed: the bytes freed.
@@ -265,6 +270,19 @@ fn incoming_of(current: &Path) -> PathBuf {
     current.with_file_name(format!("{}.new", program_name()))
 }
 
+/// The new program packed (gzip), whole and checked, while it takes the old one's place on a disk with no room for
+/// both: what the station's service puts back after a cut (`bring_back` in station-client/gateway.sh, the same name).
+pub fn kept_of(program: &Path) -> PathBuf {
+    let name = program.file_name().and_then(|name| name.to_str()).unwrap_or("duowave");
+    program.with_file_name(format!("{name}.kept.gz"))
+}
+
+/// The packed copy while it is written: it takes `kept_of`'s name only once it is whole.
+fn packing_of(program: &Path) -> PathBuf {
+    let name = program.file_name().and_then(|name| name.to_str()).unwrap_or("duowave");
+    program.with_file_name(format!(".{name}.kept.new"))
+}
+
 /// `incoming` made executable and renamed over `current`, the old one kept as `<name>.previous`.
 fn swap_in(current: &Path, incoming: &Path) -> std::io::Result<PathBuf> {
     #[cfg(unix)]
@@ -360,60 +378,163 @@ pub fn answers_version(program: &Path, version: &str, wait: Duration) -> Result<
 /// How the program from memory took its place on the disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Moved {
-    /// There was no room for both: the old one went before the new one was written — the seconds when a power cut
-    /// leaves no program on the disk.
+    /// There was no room for both: the old one went before the new one was written.
     pub tight: bool,
+    /// While neither was whole on the disk, the new one lay there packed (`kept_of`): a cut then loses nothing. False
+    /// with `tight` — there was no room for the packed copy either, and those seconds had only the one in memory.
+    pub kept: bool,
 }
+
+/// What stays free on the disk while the packed copy lies beside the old program: the database and the journal are
+/// written meanwhile.
+const KEPT_SPARE_KB: u64 = 2 * 1024;
 
 /// The program tried from memory (`source`) put in the place of the one on the disk (`program`), checked against
 /// `sha256` there — read back from the disk — before it takes that place. With room for both (`free_kb`, the disk's
 /// free room now, and the floor) it is written beside the old one, which goes only by the rename that puts the new
-/// one whole in its place. Without, the old one goes first — it does not run now, so its room is free at once — and
-/// a power cut in those seconds leaves no program on the disk: the station then boots as the usual Alice (voice.sh)
-/// and the computer puts the gateway back. Whatever fails, nothing half-written keeps the program's name.
+/// one whole in its place. Without, the new one goes there packed first (some 16 MB for 28), is read back, and only
+/// then the old one goes — it does not run now, so its room is free at once. A power cut or a fall in the seconds
+/// before the new one is whole leaves the packed copy, and the station's service unpacks it at its next start. On
+/// 29.12.2026 a person's speaker (0.46.0) was cut in those seconds with nothing on its disk, and was gone from the
+/// home until the program was put there by hand. Whatever fails, nothing half-written keeps the program's name.
 pub fn move_to_disk(source: &Path, program: &Path, sha256: &str, free_kb: Option<u64>) -> Result<Moved, String> {
     let size = std::fs::metadata(source).map_err(|error| format!("{}: {error}", source.display()))?.len();
     let need_kb = size.div_ceil(1024) + STATION_FLOOR_KB;
-    let old_kb = std::fs::metadata(program).map(|meta| meta.len().div_ceil(1024)).unwrap_or(0);
+    // None: a move before this one failed once the old one had gone. There is nothing to spare on the disk then, only
+    // a program to bring back: no room is asked for, and the packed copy stays until the new one is whole.
+    let old_kb = std::fs::metadata(program).map(|meta| meta.len().div_ceil(1024)).ok();
     let free_kb = free_kb.unwrap_or(u64::MAX);
     let tight = free_kb < need_kb;
-    if tight && free_kb.saturating_add(old_kb) < need_kb {
-        return Err(crate::tr!(
-            services::speaker_lacks_room,
-            need = need_kb / 1024,
-            free = free_kb.saturating_add(old_kb) / 1024
-        ));
+    let with_old_kb = free_kb.saturating_add(old_kb.unwrap_or(0));
+    if tight && old_kb.is_some() && with_old_kb < need_kb {
+        return Err(crate::tr!(services::speaker_lacks_room, need = need_kb / 1024, free = with_old_kb / 1024));
     }
     let incoming = incoming_of(program);
+    let kept = kept_of(program);
     let _ = std::fs::remove_file(&incoming);
-    if tight {
+    if tight && old_kb.is_some() {
+        // The old one goes only for a program that is whole: one damaged in memory would leave the station with none.
+        if sha256_of(source).map_err(|error| format!("{}: {error}", source.display()))? != sha256 {
+            return Err(crate::tr!(services::new_version_was));
+        }
+        // Beside the old one now, and beside the new one until that is whole.
+        let size_kb = size.div_ceil(1024);
+        let room_kb = with_old_kb.saturating_sub(size_kb).min(free_kb).saturating_sub(KEPT_SPARE_KB);
+        if let Err(error) = keep_packed(source, program, sha256, room_kb.saturating_mul(1024)) {
+            tracing::warn!("update: no packed copy of the new program on the disk while it is written: {error}");
+        }
         match std::fs::remove_file(program) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("{}: {error}", program.display())),
+            Err(error) => {
+                let _ = std::fs::remove_file(&kept);
+                return Err(format!("{}: {error}", program.display()));
+            }
         }
     }
     let put = || -> Result<(), String> {
         let on_disk = |error: std::io::Error| format!("{}: {error}", incoming.display());
         let mut from = std::fs::File::open(source).map_err(|error| format!("{}: {error}", source.display()))?;
-        let mut to = std::fs::File::create(&incoming).map_err(on_disk)?;
+        let mut to = Portions::create(&incoming, u64::MAX).map_err(on_disk)?;
         let (_, written) = copy_hashed(&mut from, &mut to).map_err(on_disk)?;
-        to.sync_all().map_err(on_disk)?;
-        drop(to);
+        to.finish().map_err(on_disk)?;
         let on_flash = sha256_of(&incoming).map_err(on_disk)?;
         if written != sha256 || on_flash != sha256 {
             return Err(crate::tr!(services::new_version_was));
         }
         make_executable(&incoming).map_err(on_disk)?;
-        std::fs::rename(&incoming, program).map_err(|error| format!("{}: {error}", program.display()))
+        std::fs::rename(&incoming, program).map_err(|error| format!("{}: {error}", program.display()))?;
+        sync_folder(program);
+        Ok(())
     };
     match put() {
-        Ok(()) => Ok(Moved { tight }),
+        // The new one is whole and in its place, and the disk knows it: the packed copy has done its work.
+        Ok(()) => {
+            let kept = std::fs::remove_file(&kept).is_ok();
+            Ok(Moved { tight, kept })
+        }
         Err(error) => {
             let _ = std::fs::remove_file(&incoming);
             Err(error)
         }
     }
+}
+
+/// `source` packed beside `program` (`kept_of`), at most `room` bytes of it: read back from the disk and unpacked
+/// against `sha256` before it takes its name. A failure leaves nothing.
+fn keep_packed(source: &Path, program: &Path, sha256: &str, room: u64) -> Result<(), String> {
+    let (packing, kept) = (packing_of(program), kept_of(program));
+    let _ = std::fs::remove_file(&kept);
+    let on_disk = |error: std::io::Error| format!("{}: {error}", packing.display());
+    let pack = || -> Result<(), String> {
+        let mut from = std::fs::File::open(source).map_err(|error| format!("{}: {error}", source.display()))?;
+        let to = Portions::create(&packing, room).map_err(on_disk)?;
+        let mut packer = flate2::write::GzEncoder::new(to, flate2::Compression::default());
+        std::io::copy(&mut from, &mut packer).map_err(on_disk)?;
+        packer.finish().and_then(Portions::finish).map_err(on_disk)?;
+        let mut unpacked = flate2::read::GzDecoder::new(std::fs::File::open(&packing).map_err(on_disk)?);
+        if copy_hashed(&mut unpacked, &mut std::io::sink()).map_err(on_disk)?.1 != sha256 {
+            return Err(crate::tr!(services::new_version_was));
+        }
+        std::fs::rename(&packing, &kept).map_err(on_disk)?;
+        sync_folder(program);
+        Ok(())
+    };
+    pack().inspect_err(|_| {
+        let _ = std::fs::remove_file(&packing);
+    })
+}
+
+/// How much of a big file waits in the system's memory for the disk at most.
+const PORTION: u64 = 1024 * 1024;
+
+/// A file written to the disk a portion at a time, at most `left` bytes of it: the station has some 40 MB of memory
+/// to spare during a trial, and a program written in one go lies in it whole until the disk has taken it.
+struct Portions {
+    to: std::fs::File,
+    left: u64,
+    waiting: u64,
+}
+
+impl Portions {
+    fn create(path: &Path, left: u64) -> std::io::Result<Portions> {
+        Ok(Portions { to: std::fs::File::create(path)?, left, waiting: 0 })
+    }
+
+    fn finish(self) -> std::io::Result<()> {
+        self.to.sync_all()
+    }
+}
+
+impl std::io::Write for Portions {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() as u64 > self.left {
+            return Err(std::io::Error::new(std::io::ErrorKind::StorageFull, "no room for a packed copy"));
+        }
+        let written = self.to.write(bytes)?;
+        self.left -= written as u64;
+        self.waiting += written as u64;
+        if self.waiting >= PORTION {
+            self.to.sync_data()?;
+            self.waiting = 0;
+        }
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.to.flush()
+    }
+}
+
+/// The names in the folder of `file` on the disk itself, not only in the system's memory: what was renamed or removed
+/// there is so after a power cut too. Best effort: Windows has no such call, and no station.
+fn sync_folder(file: &Path) {
+    #[cfg(unix)]
+    if let Some(folder) = file.parent().and_then(|folder| std::fs::File::open(folder).ok()) {
+        let _ = folder.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = file;
 }
 
 /// The SHA-256 of a file, lower-case hex, read as it streams.
@@ -679,13 +800,17 @@ mod tests {
         let sha = hex::encode(Sha256::digest(&new));
         // Room for both: written beside, the old one goes by the rename.
         std::fs::write(&program, b"old").unwrap();
-        assert_eq!(move_to_disk(&source, &program, &sha, Some(100 * 1024)).unwrap(), Moved { tight: false });
+        assert_eq!(
+            move_to_disk(&source, &program, &sha, Some(100 * 1024)).unwrap(),
+            Moved { tight: false, kept: false }
+        );
         assert_eq!(std::fs::read(&program).unwrap(), new);
-        // Room for the new one only once the old one goes: it goes first.
+        // Room for the new one only once the old one goes: it goes first, and the new one lies there packed meanwhile.
         std::fs::write(&program, vec![0u8; 400_000]).unwrap();
         let free = STATION_FLOOR_KB + 100;
-        assert_eq!(move_to_disk(&source, &program, &sha, Some(free)).unwrap(), Moved { tight: true });
+        assert_eq!(move_to_disk(&source, &program, &sha, Some(free)).unwrap(), Moved { tight: true, kept: true });
         assert_eq!(std::fs::read(&program).unwrap(), new);
+        assert!(!kept_of(&program).exists() && !packing_of(&program).exists(), "it goes once the program is there");
         // No room even then: nothing is touched.
         std::fs::write(&program, b"old").unwrap();
         assert!(move_to_disk(&source, &program, &sha, Some(10)).is_err());
@@ -694,6 +819,69 @@ mod tests {
         assert!(move_to_disk(&source, &program, "0000", Some(100 * 1024)).is_err());
         assert_eq!(std::fs::read(&program).unwrap(), b"old");
         assert!(!incoming_of(&program).exists());
+        // The same with room for one only: a program damaged in memory never takes the old one away.
+        std::fs::write(&program, vec![0u8; 400_000]).unwrap();
+        assert!(move_to_disk(&source, &program, "0000", Some(free)).is_err());
+        assert_eq!(std::fs::read(&program).unwrap(), vec![0u8; 400_000]);
+        assert!(!kept_of(&program).exists());
+    }
+
+    /// 29.12.2026: a speaker's hub was cut between the old program's end and the new one's last byte, and the speaker
+    /// had no program at all. The packed copy is whole on the disk before the old one goes.
+    #[test]
+    fn a_packed_copy_waits_on_the_disk_while_the_new_program_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("in-memory");
+        let program = dir.path().join("duowave");
+        let new: Vec<u8> = (0..300_000u32).map(|n| (n % 13) as u8).collect();
+        std::fs::write(&source, &new).unwrap();
+        let sha = hex::encode(Sha256::digest(&new));
+        keep_packed(&source, &program, &sha, 100_000).unwrap();
+        let unpacked = |path: &Path| {
+            let mut bytes = Vec::new();
+            flate2::read::GzDecoder::new(std::fs::File::open(path).unwrap()).read_to_end(&mut bytes).unwrap();
+            bytes
+        };
+        assert_eq!(unpacked(&kept_of(&program)), new);
+        assert!(!packing_of(&program).exists());
+        // No program beside it: it is the way back, not a leftover.
+        assert!(!leftovers(&program).contains(&kept_of(&program)));
+        // A move again after one that lost the old program: the copy stays until the new one is whole, whatever room
+        // the disk says it has.
+        assert!(move_to_disk(&source, &program, "0000", Some(10)).is_err());
+        assert_eq!(unpacked(&kept_of(&program)), new);
+        assert_eq!(move_to_disk(&source, &program, &sha, Some(10)).unwrap(), Moved { tight: true, kept: true });
+        assert_eq!(std::fs::read(&program).unwrap(), new);
+        assert!(!kept_of(&program).exists());
+        assert!(leftovers(&program).contains(&kept_of(&program)));
+        // No room for it, or not the program it should be: nothing is left of it.
+        assert!(keep_packed(&source, &program, &sha, 100).is_err());
+        assert!(keep_packed(&source, &program, "0000", 100_000).is_err());
+        assert!(!kept_of(&program).exists() && !packing_of(&program).exists());
+    }
+
+    /// A program that does not pack and a disk without room for it: the move goes on as before, and says so.
+    #[test]
+    fn a_move_without_room_for_the_packed_copy_goes_on_without_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("in-memory");
+        let program = dir.path().join("duowave");
+        let mut seed = 1u32;
+        let new: Vec<u8> = (0..4_000_000u32)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                seed as u8
+            })
+            .collect();
+        std::fs::write(&source, &new).unwrap();
+        std::fs::write(&program, vec![0u8; 4_000_000]).unwrap();
+        let sha = hex::encode(Sha256::digest(&new));
+        let moved = move_to_disk(&source, &program, &sha, Some(STATION_FLOOR_KB + 100)).unwrap();
+        assert_eq!(moved, Moved { tight: true, kept: false });
+        assert_eq!(std::fs::read(&program).unwrap(), new);
+        assert!(!kept_of(&program).exists() && !packing_of(&program).exists());
     }
 
     #[test]

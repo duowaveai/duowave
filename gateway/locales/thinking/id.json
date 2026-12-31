@@ -1,6 +1,6 @@
 {
   "language": "id",
-  "version": 3,
+  "version": 4,
   "format": 1,
   "status": "draft",
   "not_that": [
@@ -19,7 +19,19 @@
     "done": "Selesai.",
     "refused": "Baiklah, tidak jadi.",
     "no_answer": "Perangkat tidak menjawab.",
-    "no_device": "Tidak ada perangkat seperti itu di sini."
+    "no_device": "Tidak ada perangkat seperti itu di sini.",
+    "stopped": "Dimatikan {place}.",
+    "paused": "Dijeda {place}.",
+    "resumed": "Diputar lagi {place}.",
+    "next": "Memutar yang berikutnya {place}.",
+    "previous": "Memutar yang sebelumnya {place}.",
+    "volume": "Volume {level} {place}.",
+    "muted": "Suara dimatikan {place}.",
+    "unmuted": "Suara dinyalakan {place}.",
+    "done_there": "Selesai {place}.",
+    "on_named": "di speaker «{name}»",
+    "on_speaker": "di speaker",
+    "on_computer": "di komputer"
   },
   "told": {
     "remembered": "Sudah diingat.",

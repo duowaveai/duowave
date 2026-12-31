@@ -18,9 +18,11 @@ const uk: PartialTranslation<typeof ru> = {
     voiceAlice: 'Колонкою',
     onStation: 'Пролунає на колонці.',
     onComputer: 'Пролунає на цьому комп’ютері.',
+    onComputer__mac: 'Пролунає на цьому Mac.',
     saying: 'Кажу…',
     saidHere: 'Сказано.',
     noOwnVoiceHere: 'Власного голосу на цьому комп’ютері немає. Виберіть голос у «Налаштування» → «ДіВі».',
+    noOwnVoiceHere__mac: 'Власного голосу на цьому Mac немає. Виберіть голос у «Налаштування» → «ДіВі».',
     rowTitle: 'Сказати текст',
     rowSub: 'DuoWave промовить те, що ви напишете',
 };

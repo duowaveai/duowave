@@ -99,7 +99,7 @@ const bn: PartialTranslation<typeof ru> = {
     worksWith: (titles: string) => `${titles}-এর সাথে কাজ করে`,
     setOpen: 'সেটিংসে খুলুন',
     languagesTitle: 'কথার ভাষা',
-    languagesNote: 'এই ভাষাগুলোতে DuoWave শোনে ও উত্তর দেয়। বাড়ির কথার ভাষা «চেহারা»-য় বেছে নেওয়া হয়।',
+    languagesNote: 'এই ভাষাগুলোতে DuoWave শোনে ও উত্তর দেয়। বাড়ির কথার ভাষা “চেহারা ও ভাষা”-য় বেছে নেওয়া হয়।',
     languagesChoose: 'কথার ভাষা বেছে নিন',
     languagesDraftNote: 'ফ্রেমের ভাষাগুলো এখনো কোনো মাতৃভাষী যাচাই করেননি।',
     languagesNone: 'এই হাব কোনো ভাষার তালিকা পাঠায়নি।',

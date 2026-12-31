@@ -91,6 +91,7 @@ const tl: PartialTranslation<typeof ru> = {
     stateFailed: 'hindi naging',
     stateStopped: 'hininto',
     statePaused: 'naka-pause',
+    stateUnchanged: 'walang pagbabago',
     stateUnfinished: 'hindi natapos',
     progressLabel: (title: string) => `Takbo ng «${title}»`,
     foldedWorking: 'ipinasa na',
@@ -120,6 +121,7 @@ const tl: PartialTranslation<typeof ru> = {
     keyPlaceholder: 'I-paste ang Key',
     keySave: 'I-save',
     keyNote: 'Sa computer na ito lang mananatili ang Key. Hindi ito pupunta sa usapan o sa Model.',
+    keyNote__mac: 'Sa Mac na ito lang mananatili ang Key. Hindi ito pupunta sa usapan o sa Model.',
     keySaved: (title: string) => `Na-save ang Key ${title}`,
     // The sentence that took back what the answer said was done (docs/plans/agent-first-decisions.md, stage 6).
     correction: 'Pagwawasto: hindi ito nagawa',

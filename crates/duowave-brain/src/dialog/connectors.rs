@@ -166,6 +166,8 @@ pub struct Told {
     /// A talk of ours runs the tool: it keeps private words out of all it writes down, and it can hear the answer to
     /// an app's question. Anybody else's run (an agent's, a check) has neither, and the app is told so.
     talk: bool,
+    /// The agent's call it runs in (`Origin::call`): a question the home has goes back to it. None — no agent's.
+    call: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -199,6 +201,16 @@ impl Told {
 
     pub fn is_talk(&self) -> bool {
         self.talk
+    }
+
+    /// Inside an agent's call.
+    pub fn in_call(call: &str) -> Told {
+        Told { call: Some(call.to_string()), ..Told::default() }
+    }
+
+    /// The agent's call it runs in.
+    pub fn call(&self) -> Option<&str> {
+        self.call.as_deref()
     }
 
     fn left(&self) -> std::sync::MutexGuard<'_, Left> {
@@ -272,6 +284,10 @@ pub struct ToolContribution {
     pub run: ToolRun,
     /// It changes nothing: it stays offered after a text from outside the house.
     pub read_only: bool,
+    /// An app's tool that plays, a station or a track, and asks for nothing dangerous: what it does is heard at once and
+    /// undone with a word, so it stays offered after such a text too, as our own `control_playback` does. The radio's
+    /// search goes outside, and its «включи» must not go with it.
+    pub plays: bool,
     /// Its answer comes from outside the house (a service on the internet): what follows it is tainted.
     pub outside: bool,
     /// Its answer is a ready phrase (the talk's works: «Делаю: …», and their refusals too): said as it is, and the
@@ -406,9 +422,9 @@ impl ContributedOffer {
         self.index.get(name).and_then(|contribution| contribution.app.as_deref())
     }
 
-    /// Whether a tool changes nothing (still offered after a text from outside the house).
+    /// Whether a tool is still offered after a text from outside the house: it changes nothing, or only what plays.
     pub fn safe(&self, name: &str) -> bool {
-        self.index.get(name).is_some_and(|contribution| contribution.read_only)
+        self.index.get(name).is_some_and(|contribution| contribution.read_only || contribution.plays)
     }
 
     /// Runs the model's call; a failure is an answer the model reads.
@@ -625,6 +641,7 @@ mod tests {
                     permission: permission.into(),
                     run: Arc::new(|_, _| async { Ok(String::new()) }.boxed()),
                     read_only: false,
+                    plays: false,
                     outside: false,
                     spoken: false,
                     kept: None,
@@ -698,6 +715,7 @@ mod tests {
                 async move { answer.map(str::to_string).map_err(|error| anyhow::anyhow!(error)) }.boxed()
             }),
             read_only,
+            plays: false,
             outside,
             spoken: false,
             kept: None,
@@ -718,14 +736,17 @@ mod tests {
                 contribution("radio_search", true, true, Ok("[\"Джаз\"]")),
                 contribution("radio_search", false, false, Ok("второй")),
                 contribution("broken", false, false, Err("упал")),
+                ToolContribution { plays: true, ..contribution("radio_play", false, true, Ok("играет")) },
             ],
             &taken,
         )
         .unwrap();
         let names: Vec<&str> = offer.tools.iter().map(|tool| tool.name.as_str()).collect();
-        assert_eq!(names, ["radio_search", "broken"]);
+        assert_eq!(names, ["radio_search", "broken", "radio_play"]);
         assert!(!offer.owns("set_timer"), "a station's tool keeps its owner");
         assert!(offer.safe("radio_search") && !offer.safe("broken"));
+        // A search of the radio's own took its own play away till 31.12: the station it found could not be turned on.
+        assert!(offer.safe("radio_play"), "all it changes is what plays");
         let found = offer.run(&call("radio_search"), &system(), CancellationToken::new()).await;
         assert_eq!(found, ToolOutcome::tainted("[\"Джаз\"]"));
         let failed = offer.run(&call("broken"), &system(), CancellationToken::new()).await;

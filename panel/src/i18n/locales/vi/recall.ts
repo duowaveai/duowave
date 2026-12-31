@@ -179,7 +179,7 @@ const words: PartialTranslation<typeof ru> = {
     keepWho: 'Ai biết',
     keepWhoAbout: 'Hiện là cả Ngôi nhà. Mỗi mục nhớ ai đã nói nó, và sau này Bộ nhớ sẽ chia theo từng người.',
     voiceLock:
-        'Không thể tắt hay xóa Bộ nhớ bằng giọng nói. Chỉ ở đây, và chỉ với quyền “Thay đổi Bộ nhớ”. Quản trị viên cấp quyền ở trang “Con người và quyền truy cập”.',
+        'Không thể tắt hay xóa Bộ nhớ bằng giọng nói. Chỉ ở đây, và chỉ với quyền “Thay đổi Bộ nhớ”. Chủ nhà cấp quyền ở trang “Con người và quyền truy cập”.',
 
     widgetOff: 'Tắt',
     widgetPausedUntil: (time: string) => `Tạm dừng đến ${time}`,

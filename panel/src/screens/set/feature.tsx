@@ -77,6 +77,8 @@ export function hearsLine(state: DictationHearingState, where: 'home' | 'cloud')
     }
     if (state.why === 'noHome') return t.whyNoHome;
     if (state.why === 'notReady') return t.whyNotReady;
+    // DuoWave's hearing closed by its budget or its plan says so in the gateway's own words.
+    if (state.problem) return state.problem;
     return t.whyNoCloud;
 }
 

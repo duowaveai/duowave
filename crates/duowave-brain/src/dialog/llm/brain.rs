@@ -12,6 +12,7 @@ use serde::{Serialize, Serializer};
 use super::llm_client::{create_llm, LlmClient, LlmSettings};
 use super::openai_chat::OPENAI_BASE_URL;
 use crate::config::{DialogProvider, ModelProfile};
+use crate::core::account::Use;
 use crate::operations::networks::is_local_url;
 
 /// The provider id of the model .env describes.
@@ -179,6 +180,20 @@ pub trait BrainSource: Send + Sync {
     /// provider — the caller falls back to a profile.
     fn slot_of(&self, _provider: &str, _model: &str) -> Option<ModelSlot> {
         None
+    }
+    /// The profile's model for a call counted as one use of a plan (`Seat::usage`): as `slot`, with a provider that
+    /// holds one use judged by this use (docs/plans/cloud-subscription.md, stage 1). `slot` is the conversation's.
+    fn slot_as(&self, profile: ModelProfile, _usage: Use) -> Option<ModelSlot> {
+        self.slot(profile)
+    }
+    /// The same for a given provider's model.
+    fn slot_of_as(&self, provider: &str, model: &str, _usage: Use) -> Option<ModelSlot> {
+        self.slot_of(provider, model)
+    }
+    /// Whether a call of this use to this provider now would be refused by a budget the person is asked about first
+    /// (limits.rs, `asks_first`): until they answer, no other model takes the call in its place.
+    fn asks_first(&self, _provider: &str, _usage: Use) -> bool {
+        false
     }
     /// Whether this model of this provider is one of its decision models: asked with closed questions, never as a
     /// chat (docs/plans/sense-decision-models.md, stage А1).

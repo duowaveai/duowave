@@ -128,6 +128,7 @@ const en: Translation<typeof ru> = {
     cloudAsks: 'Questions in words via the cloud',
     cloudAsksNote:
         'An app can ask another one in words (“what do I have tomorrow?”). A model answers, and if it is a cloud model, what the apps know may go to the cloud. When it is off, questions in words go only to your own model on this computer.',
+    cloudAsksNote__mac: 'An app can ask another one in words (“what do I have tomorrow?”). A model answers, and if it is a cloud model, what the apps know may go to the cloud. When it is off, questions in words go only to your own model on this Mac.',
     waitingYes: (n: number) => `Waiting for your “yes”: ${n}.`,
 };
 

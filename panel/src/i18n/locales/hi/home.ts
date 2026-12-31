@@ -13,7 +13,7 @@ const hi: PartialTranslation<typeof ru> = {
     reconnecting: 'स्पीकर नए मोड में दोबारा कनेक्ट हो रहा है…',
     collapse: 'छोटा करें',
     more: 'और देखें',
-    adminSwitches: ' इसे एडमिन बदलता है।',
+    adminSwitches: ' इसे मालिक बदलता है।',
     yandexEar: 'स्पीकर का क्लाउड सुनना',
     yandexEarNote: 'अपनी सुनने की सुविधा न होने पर सवाल स्पीकर का क्लाउड पहचानता है और जवाब आपका AI देता है। इसके लिए आवाज़ स्पीकर के क्लाउड पर जाती है।',
     autoNow: (mode, reason, since, from) => `अभी “${mode}”: ${since} से ${reason}। जब “${from}” फिर उपलब्ध होगा तो मैं उस पर लौट आऊँगा।`,

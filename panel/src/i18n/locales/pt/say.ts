@@ -18,9 +18,11 @@ const pt: PartialTranslation<typeof ru> = {
     voiceAlice: 'Alto-falante',
     onStation: 'Toca no alto-falante.',
     onComputer: 'Toca neste computador.',
+    onComputer__mac: 'Toca neste Mac.',
     saying: 'Falando…',
     saidHere: 'Falado.',
     noOwnVoiceHere: 'Este computador não tem voz própria. Escolha uma em “Configurações” → “Deevi”.',
+    noOwnVoiceHere__mac: 'Este Mac não tem voz própria. Escolha uma em “Configurações” → “Deevi”.',
     rowTitle: 'Falar um texto',
     rowSub: 'DuoWave fala o que você escrever',
 };

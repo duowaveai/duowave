@@ -16,6 +16,7 @@ use crate::settings::SettingsService;
 use crate::speech::asr::speech_recognizer::SpeechRecognizer;
 use crate::speech::asr::Heard;
 use crate::speech::cloud_speech::{CloudHearing, CloudSpeech, ComputerSpeech};
+use crate::speech::line::Line;
 
 /// The .env's recognizer when it is a cloud: one at a local address is the computer's own server, not a cloud.
 fn env_cloud(config: &crate::config::AsrConfig) -> Option<Arc<dyn SpeechRecognizer>> {
@@ -65,6 +66,12 @@ impl CloudHearing for ComputerCloud {
             self.env.clone()
         }
     }
+
+    fn went(&self, error: Option<&anyhow::Error>) {
+        if ComputerSpeech::read(&self.settings).cloud_may_hear() {
+            self.panel.went(error);
+        }
+    }
 }
 
 pub struct HelpersFirst {
@@ -90,9 +97,21 @@ impl HelpersFirst {
         self.cloud.recognizer().filter(|_| self.helpers.lets(Reach::Foreign))
     }
 
-    /// The cloud that hears before this computer: a computer whose person chose the cloud for the hearing.
+    /// The cloud knows how the phrase it was given ended: the settings show a refusal.
+    fn told(&self, heard: Result<Heard>, cancel: &CancellationToken) -> Result<Heard> {
+        if !cancel.is_cancelled() {
+            self.cloud.went(heard.as_ref().err());
+        }
+        heard
+    }
+
+    /// The cloud that hears before the computers of the home: the person chose it for the hearing, on a computer by its
+    /// side (`computer_speech`), on a speaker by who does it (`Helpers::cloud_chosen`).
     fn cloud_first(&self) -> Option<Arc<dyn SpeechRecognizer>> {
-        let chosen = self.computer.as_ref().is_some_and(|settings| ComputerSpeech::read(settings).cloud_hears_first());
+        let chosen = match &self.computer {
+            Some(settings) => ComputerSpeech::read(settings).cloud_hears_first(),
+            None => self.helpers.cloud_chosen(Ability::Hearing),
+        };
         if chosen {
             self.cloud()
         } else {
@@ -180,11 +199,11 @@ impl SpeechRecognizer for HelpersFirst {
         async move {
             let mut last = None;
             if let Some(cloud) = self.cloud_first() {
-                match cloud.recognize_spoken(pcm, sample_rate, cancel).await {
+                match self.told(cloud.recognize_spoken(pcm, sample_rate, cancel).await, cancel) {
                     Ok(heard) => return Ok(heard),
                     Err(error) if cancel.is_cancelled() => return Err(error),
                     Err(error) => {
-                        tracing::warn!(target: "speech", "the chosen cloud did not hear, this computer instead: {error:#}");
+                        tracing::warn!(target: "speech", "the chosen cloud did not hear, the home's own instead: {error:#}");
                         last = Some(error);
                     }
                 }
@@ -200,7 +219,7 @@ impl SpeechRecognizer for HelpersFirst {
                 }
             }
             match (self.cloud().filter(|_| self.cloud_first().is_none()), last) {
-                (Some(cloud), _) => cloud.recognize_spoken(pcm, sample_rate, cancel).await,
+                (Some(cloud), _) => self.told(cloud.recognize_spoken(pcm, sample_rate, cancel).await, cancel),
                 (None, Some(error)) => Err(error),
                 (None, None) => anyhow::bail!("recognition: no helper hears and no cloud is allowed"),
             }
@@ -219,11 +238,11 @@ impl SpeechRecognizer for HelpersFirst {
         async move {
             let mut last = None;
             if let Some(cloud) = self.cloud_first() {
-                match cloud.recognize_heard(pcm, sample_rate, language, cancel).await {
+                match self.told(cloud.recognize_heard(pcm, sample_rate, language, cancel).await, cancel) {
                     Ok(heard) => return Ok(heard),
                     Err(error) if cancel.is_cancelled() => return Err(error),
                     Err(error) => {
-                        tracing::warn!(target: "speech", "the chosen cloud did not hear, this computer instead: {error:#}");
+                        tracing::warn!(target: "speech", "the chosen cloud did not hear, the home's own instead: {error:#}");
                         last = Some(error);
                     }
                 }
@@ -239,12 +258,16 @@ impl SpeechRecognizer for HelpersFirst {
                 }
             }
             match (self.cloud().filter(|_| self.cloud_first().is_none()), last) {
-                (Some(cloud), _) => cloud.recognize_heard(pcm, sample_rate, language, cancel).await,
+                (Some(cloud), _) => self.told(cloud.recognize_heard(pcm, sample_rate, language, cancel).await, cancel),
                 (None, Some(error)) => Err(error),
                 (None, None) => anyhow::bail!("recognition: no helper hears and no cloud is allowed"),
             }
         }
         .boxed()
+    }
+
+    fn line(&self) -> Option<Line> {
+        self.current()?.line()
     }
 
     fn probe(&self) -> BoxFuture<'_, String> {
@@ -338,6 +361,36 @@ mod tests {
         assert!(!chain.available());
         assert!(chain.recognize(&[0; 1600], 16000, &cancel).await.is_err());
         assert_eq!(chain.description(), "off");
+    }
+
+    /// docs/plans/hub-and-devices.md, stage 5: the cloud chosen on a speaker's hub hears first, and gives way to the
+    /// home's own when it cannot.
+    #[tokio::test]
+    async fn on_a_speaker_the_chosen_cloud_hears_before_the_computers_of_the_home() {
+        let a = stand(contract("a", ALL)).await;
+        *a.heard.lock().unwrap() = "раз".into();
+        let station = station(&[]);
+        station.put("home-a", &a.url, HelperKind::Home);
+        station.helpers.check_all().await;
+        let chain = HelpersFirst::new(station.helpers.clone(), Some(Arc::new(Cloud)));
+        let cancel = CancellationToken::new();
+        assert_eq!(chain.recognize(&[0; 1600], 16000, &cancel).await.unwrap(), "раз", "nobody chose: the computer");
+        station.helpers.choose_device(Ability::Hearing, Some(crate::helpers::BY_CLOUD), None).unwrap();
+        assert_eq!(chain.recognize(&[0; 1600], 16000, &cancel).await.unwrap(), "облако");
+        assert_eq!(chain.at_home(), Some(false));
+        assert!(chain.description().ends_with("(chosen first)"), "{}", chain.description());
+        // The regulator keeps the clouds in: the computer hears.
+        station.helpers.set_away(Away::Home, None).unwrap();
+        assert_eq!(chain.recognize(&[0; 1600], 16000, &cancel).await.unwrap(), "раз");
+        station.helpers.set_away(Away::Any, None).unwrap();
+        // Back to the computer by the person's word.
+        station.helpers.choose_device(Ability::Hearing, Some("home-a"), None).unwrap();
+        assert_eq!(chain.recognize(&[0; 1600], 16000, &cancel).await.unwrap(), "раз");
+        // Neither is a device, and neither does everything: the voice of Yandex is her provider, the model has its own list.
+        for (ability, who) in [(Ability::Voice, crate::helpers::BY_YANDEX), (Ability::Model, crate::helpers::BY_CLOUD)]
+        {
+            assert!(station.helpers.choose_device(ability, Some(who), None).is_err(), "{ability:?}");
+        }
     }
 
     #[tokio::test]

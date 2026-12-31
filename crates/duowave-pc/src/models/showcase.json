@@ -261,11 +261,11 @@
             "file": "model.safetensors",
             "locale": "ru",
             "voices": [
-                { "name": "ru-f", "short": "Женский" },
-                { "name": "ru", "short": "Мужской" },
-                { "name": "en-us-f", "short": "Женский, английский (США)" },
-                { "name": "en-us-m2", "short": "Мужской, английский (США)" },
-                { "name": "en-gb-m3", "short": "Мужской, английский (Британия)" }
+                { "name": "ru-f", "short": "Женский", "sex": "female", "language": "ru" },
+                { "name": "ru", "short": "Мужской", "sex": "male", "language": "ru" },
+                { "name": "en-us-f", "short": "Женский, английский (США)", "sex": "female", "language": "en" },
+                { "name": "en-us-m2", "short": "Мужской, английский (США)", "sex": "male", "language": "en" },
+                { "name": "en-gb-m3", "short": "Мужской, английский (Британия)", "sex": "male", "language": "en" }
             ],
             "beside": [
                 {
@@ -303,7 +303,7 @@
             "url": "https://huggingface.co/amx-community/GigaEdge-TTS-GGUF/resolve/dd803565303cc04039d1d35c599b16e125a43db0/gigaedge-tts-f32.gguf",
             "file": "gigaedge-tts-f32.gguf",
             "locale": "ru",
-            "voices": [{ "name": "voice_1", "short": "Женский" }, { "name": "voice_2", "short": "Мужской" }],
+            "voices": [{ "name": "voice_1", "short": "Женский", "sex": "female" }, { "name": "voice_2", "short": "Мужской", "sex": "male" }],
             "beside": [
                 {
                     "base": "https://huggingface.co/ai-sage/GigaEdge-Models/resolve/d73a095e41605a0c943b3058d37b63e62c77fb5f/tts/model/text/ru/",
@@ -326,10 +326,10 @@
             "file": "vector_estimator.bin",
             "locale": "uk",
             "voices": [
-                { "name": "uk-f5", "short": "Женский" },
-                { "name": "uk-m1", "short": "Мужской 1" },
-                { "name": "uk-m4", "short": "Мужской 2" },
-                { "name": "uk-m5", "short": "Мужской 3" }
+                { "name": "uk-f5", "short": "Женский", "sex": "female" },
+                { "name": "uk-m1", "short": "Мужской 1", "sex": "male" },
+                { "name": "uk-m4", "short": "Мужской 2", "sex": "male" },
+                { "name": "uk-m5", "short": "Мужской 3", "sex": "male" }
             ],
             "beside": [
                 {
@@ -346,6 +346,7 @@
             "id": "piper-denis",
             "engine": "piper",
             "voice": "denis",
+            "sex": "male",
             "title": "Денис",
             "description": "Спокойный мужской голос. Работает и без видеокарты.",
             "size": "60 МБ",
@@ -359,6 +360,7 @@
             "id": "piper-dmitri",
             "engine": "piper",
             "voice": "dmitri",
+            "sex": "male",
             "title": "Дмитрий",
             "description": "Мужской голос, чуть ниже. Работает и без видеокарты.",
             "size": "60 МБ",
@@ -372,6 +374,7 @@
             "id": "piper-irina",
             "engine": "piper",
             "voice": "irina",
+            "sex": "female",
             "title": "Ирина",
             "description": "Женский голос. Работает и без видеокарты.",
             "size": "60 МБ",
@@ -385,6 +388,7 @@
             "id": "piper-ruslan",
             "engine": "piper",
             "voice": "ruslan",
+            "sex": "male",
             "title": "Руслан",
             "description": "Мягкий мужской голос. Работает и без видеокарты.",
             "size": "60 МБ",

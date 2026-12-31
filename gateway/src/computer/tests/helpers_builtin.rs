@@ -175,13 +175,13 @@ async fn told(events: &mut tokio::sync::broadcast::Receiver<Arc<GatewayEvent>>) 
     tokio::time::timeout(Duration::from_secs(5), wait).await.unwrap_or(false)
 }
 
-/// The fields a station of 0.11 reads: the answer without its contract.
-/// The fields a station of 0.11 and before reads: without the contract and the computer's state
-/// (`system/device`, operations/device_state.rs), which the station's own home is told besides.
+/// The fields a station of 0.11 and before reads: without the contract, and without the computer's state
+/// (`system/device`, operations/device_state.rs) and its system, which the station's own home is told besides.
 fn old_fields(status: &Value) -> Value {
     let mut old = status.clone();
-    old.as_object_mut().unwrap().remove("contract");
-    old.as_object_mut().unwrap().remove("device");
+    for later in ["contract", "device", "os"] {
+        old.as_object_mut().unwrap().remove(later);
+    }
     old
 }
 
@@ -260,6 +260,7 @@ async fn the_status_answers_as_before_and_adds_the_contract() {
     let body = status(&app).await;
     assert_eq!(old_fields(&body), old(true, true, json!("piper/ru_RU-irina-medium"), true));
     assert_eq!(body["device"]["kind"], "computer", "its own home's centre reads the computer's state with it");
+    assert_eq!(body["os"], json!(crate::core::build::own_os()), "and its system, which names it «Мак» or «компьютер»");
     assert_eq!(body["contract"]["version"], crate::helpers::contract::VERSION);
     // The status says besides that this computer speaks the link while it helps (stage 7).
     let mut said = body["contract"].clone();
@@ -464,6 +465,9 @@ async fn an_entry_pointing_at_this_computer_is_itself() {
         enabled: true,
         without: Vec::new(),
         helper_id: None,
+        os: None,
+        form: None,
+        program: None,
         also: Vec::new(),
         dial: None,
     };

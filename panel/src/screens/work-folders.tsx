@@ -3,6 +3,8 @@
 // with two answers, the ready ones are rows that open a window, and how much to spend is a choice of a few cards. In a
 // folder's window what a person decides stands first; the branch, the commands and the checks are folded «Для
 // разработчика». The agents and the works' systems themselves stand in «Подключения» (screens/set/connections.tsx).
+// Not «Папки» (screens/folders.tsx): those are the files of the home. Each of the two pages leads to the other, and so does
+// «Агент»: `?from=` names the page it was opened from, for «Назад».
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
@@ -26,7 +28,7 @@ import { tr } from '../i18n';
 import { KBackIcon, KCheck, KChevron, KFolder, KPlus } from '../kit/icons';
 import { Button, ChoiceCard, Choices, Empty, Field, Input, Note, PageHead, Row, RowGroup, Section, Select, SkeletonRows, TextArea, Tile } from '../kit/parts';
 import { usePoll } from '../poll';
-import { usePanel } from '../shell/context';
+import { type PanelState, usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
 import { SaveBar, Sheet, WinSection } from '../ui/sheet';
 import '../kit/areas/work-page.css';
@@ -206,9 +208,22 @@ function Fold({ title, children }: { title: string; children: ComponentChildren 
     );
 }
 
+/** Where «Назад» leads: the page it was opened from, else «Задачи». */
+function cameFrom(panel: PanelState): { title: string; back: () => void } {
+    switch (panel.link.query.from) {
+        case 'agent':
+            return { title: tr.one.pages.agent.title, back: () => panel.go('settings', 'agent') };
+        case 'files':
+            return { title: tr.folders.back, back: () => panel.go('folders') };
+        default:
+            return { title: tr.hub.tasks, back: () => panel.openItem('tasks', '', null) };
+    }
+}
+
 export function WorkFoldersPage() {
     const t = tr.router;
     const panel = usePanel();
+    const from = cameFrom(panel);
     const { folders, problem, reread } = useWorkFolders();
     const { harnesses } = useHarnesses();
     const systems = useWorkSystems();
@@ -233,9 +248,9 @@ export function WorkFoldersPage() {
     };
     return (
         <div class="k-page k-wf">
-            <button type="button" class="k-work-back" onClick={() => panel.openItem('tasks', '', null)}>
+            <button type="button" class="k-work-back" onClick={from.back}>
                 <KBackIcon size={16} />
-                {tr.hub.tasks}
+                {from.title}
             </button>
             <PageHead
                 title={t.foldersTitle}

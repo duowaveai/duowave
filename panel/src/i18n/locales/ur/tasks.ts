@@ -107,6 +107,7 @@ const words: PartialTranslation<typeof ru> = {
     addFolder: 'کام کا فولڈر',
     addNoFolder: 'کوئی فولڈر نہیں',
     addFolderNote: 'اس کمپیوٹر پر کوڈ والا فولڈر۔ ایجنٹ اپنی کاپی میں کام کرتا ہے، آپ کی فائلیں نہیں بدلتیں۔',
+    addFolderNote__mac: 'اس Mac پر کوڈ والا فولڈر۔ ایجنٹ اپنی کاپی میں کام کرتا ہے، آپ کی فائلیں نہیں بدلتیں۔',
     addFolders: 'فولڈر سیٹ کریں',
     addNoFiles: 'کام کے فولڈر میں کام فائلوں کے بغیر جاتا ہے۔',
     addAtOnceNote: 'ایجنٹ فوراً شروع کرتا ہے',

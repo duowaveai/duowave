@@ -5,11 +5,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
+use duowave_hearing::line::Line;
 use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 
 use super::asr::speech_recognizer::{create_recognizer, SpeechRecognizer};
 use super::asr::transcript::{read_transcript, Transcript};
+use super::asr::Heard;
 use super::audio::opus_pcm_decoder::SPEECH_SAMPLE_RATE;
 use super::audio::pcm::js_round;
 use super::speech_pipeline::{SpeechPipeline, SpeechPipelineOptions, UtteranceAudio};
@@ -225,6 +227,18 @@ impl SpeechService {
         let started = Instant::now();
         self.asked_at.store(now_ms(), Ordering::Relaxed);
         let heard = recognizer.recognize_spoken(&audio.pcm, SPEECH_SAMPLE_RATE, cancel).await?;
+        Ok(self.read(heard, extra_wake_words, started.elapsed()))
+    }
+
+    /// A line to who hears now, for one ear: a phrase is heard while it is said, and `read` as any other. None: whole
+    /// phrases only, as at home.
+    pub fn line(&self) -> Option<Line> {
+        self.recognizer.as_ref()?.line()
+    }
+
+    /// What was heard, as a request takes it: without the wake word, its language held in this home. `took`: how long
+    /// the words were waited for.
+    pub fn read(&self, heard: Heard, extra_wake_words: &[String], took: Duration) -> Recognition {
         let wake_words: Vec<String> = self.config.asr.wake_words.iter().chain(extra_wake_words).cloned().collect();
         let Transcript { text, restarted } = read_transcript(&heard.text, &wake_words);
         let language = heard.detected().and_then(crate::locale::normalize);
@@ -232,14 +246,8 @@ impl SpeechService {
         if let Some(language) = language.as_ref().or(model_language.as_ref()) {
             crate::locale::packs::hold(language);
         }
-        Ok(Recognition {
-            raw: heard.text,
-            text,
-            restarted,
-            latency_ms: js_round(started.elapsed().as_secs_f64() * 1000.0) as u64,
-            language,
-            model_language,
-        })
+        let latency_ms = js_round(took.as_secs_f64() * 1000.0) as u64;
+        Recognition { raw: heard.text, text, restarted, latency_ms, language, model_language }
     }
 
     /// Whether anything recognises now: the panel's voice says «Слух» is off when nothing does.

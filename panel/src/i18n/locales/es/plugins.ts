@@ -9,6 +9,7 @@ const es: PartialTranslation<typeof ru> = {
     midiUnavailable: (why: string) => `Teclado MIDI: ${why}`,
     midiNone: 'esta compilación de DuoWave no lo tiene',
     zoneLocal: 'este equipo',
+    zoneLocal__mac: 'este Mac',
     zoneHome: 'hogar',
     zoneAway: 'fuera de casa',
     midiListening: (devices: string, zones: string) => `Ahora escucha el teclado: ${devices} · ${zones}`,
@@ -78,7 +79,7 @@ const es: PartialTranslation<typeof ru> = {
     toolsAbout: 'la IA las usa sola cuando las necesita',
     sourcesTitle: 'Fuentes',
     eventsTitle: 'Eventos',
-    adminOnly: 'Solo un administrador puede encender, configurar y cambiar las apps.',
+    adminOnly: 'Solo el dueño puede encender, configurar y cambiar las apps.',
 };
 
 export default es;

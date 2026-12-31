@@ -9,6 +9,7 @@ const tl: PartialTranslation<typeof ru> = {
     backendRocm: 'AMD GPU',
     backendCpu: 'CPU',
     backendThis: 'computer na ito',
+    backendThis__mac: 'Mac na ito',
 
     downloading: (done: number, total: number) => `ina-download ang Model · ${done} sa ${total} MB`,
     loadingWhile: (serving: string) => `naglo-load ng bagong Model habang gumagana pa rin ang ${serving}`,
@@ -22,6 +23,7 @@ const tl: PartialTranslation<typeof ru> = {
     titleFailed: 'Hindi nagsimula ang pandinig',
     titleSetup: 'Inihahanda na makinig',
     downloadingNote: 'Isang beses lang i-download ang speech recognition Model. Pagkatapos, tumatakbo ito sa computer na ito, offline.',
+    downloadingNote__mac: 'Isang beses lang i-download ang speech recognition Model. Pagkatapos, tumatakbo ito sa Mac na ito, offline.',
     progressLabel: 'Recognition Model',
     notStarted: 'Hindi nagsimula ang recognition.',
     listening: (serving: string) => `Makinig muna ang ${serving}.`,

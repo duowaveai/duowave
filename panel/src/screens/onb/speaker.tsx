@@ -232,7 +232,7 @@ async function tick(at: number) {
             }
             update(at, { move: job });
             if (job.status === 'running') return schedule(at, 1500);
-            if (job.status === 'failed') return update(at, { phase: 'done', moveError: job.error ?? '' });
+            if (job.status === 'failed') return update(at, { phase: 'done', moveError: problemText(job.error) });
             const view = await api.placement().catch(() => null);
             const record = view?.station?.record;
             return update(at, { phase: 'done', panelUrl: panelUrlOf(record?.address ?? now.address, record?.port) });
@@ -1300,7 +1300,7 @@ function Connecting({
                                 <span class="mark mark-warn onb-cx-mark-sm">
                                     <IconWarn />
                                 </span>
-                                {t.moveFailed(live.moveError)}
+                                {[t.moveFailed(''), live.moveError].filter(Boolean).join(' ')}
                             </p>
                         )}
                     </div>

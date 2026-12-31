@@ -1,6 +1,6 @@
 {
   "language": "id",
-  "version": 2,
+  "version": 3,
   "format": 1,
   "status": "draft",
   "commands": {
@@ -729,7 +729,10 @@
       "last": "Itu yang terakhir.",
       "first": "Ini yang pertama.",
       "nothing_to_play": "Tidak ada yang bisa diputar.",
-      "nothing_to_add": "Tidak ada yang bisa ditambah ke antrean."
+      "nothing_to_add": "Tidak ada yang bisa ditambah ke antrean.",
+      "radio_silent": "Radionya tidak mau berbunyi.",
+      "music_silent": "Musiknya tidak mau berbunyi.",
+      "silent": "“{title}” tidak bisa diputar."
     },
     "smart_home": {
       "not_connected": "Rumah pintar belum terhubung.",

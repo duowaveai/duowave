@@ -319,6 +319,7 @@ impl Connector for LookAtConnector {
             run: run(self),
             // It changes nothing; what it may name after a text from outside is judged before the call.
             read_only: true,
+            plays: false,
             outside: false,
             spoken: false,
             kept: None,

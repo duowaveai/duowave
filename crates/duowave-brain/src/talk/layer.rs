@@ -183,6 +183,8 @@ pub struct TalkLayer {
     systems: OnceLock<Weak<super::systems::SystemExecutor>>,
     /// The chat (chat.rs): projects by voice, once it stands.
     chat: OnceLock<Weak<super::chat::Chat>>,
+    /// The home's account at DuoWave, for the works a spent budget holds (talk/account.rs).
+    pub(super) account: OnceLock<Weak<dyn super::account::AccountDesk>>,
     /// What tasks made and a person kept, with its versions (talk/results.rs).
     results: OnceLock<Arc<super::results::Results>>,
     /// The marks sent with messages (marks.rs).
@@ -306,6 +308,15 @@ fn cut_by_the_stop(state: WorkState) -> bool {
     matches!(state, WorkState::Failed | WorkState::Unfinished | WorkState::Interrupted)
 }
 
+/// The places only the systems' sessions were in: a folder of the home by any of its names is not one of them.
+pub(super) fn places_beside(
+    systems: &super::systems::SystemExecutor,
+    folders: &[(String, Vec<String>)],
+) -> Vec<String> {
+    let named: Vec<String> = folders.iter().flat_map(|(_, names)| names).map(|name| name.to_lowercase()).collect();
+    systems.places().into_iter().filter(|place| !named.contains(&place.to_lowercase())).collect()
+}
+
 impl TalkLayer {
     /// The layer over the works the table keeps: what went on when the gateway stopped is interrupted.
     pub fn new(db: Option<Arc<Db>>, events: EventBus) -> Arc<TalkLayer> {
@@ -356,6 +367,7 @@ impl TalkLayer {
             folders: OnceLock::new(),
             systems: OnceLock::new(),
             chat: OnceLock::new(),
+            account: OnceLock::new(),
             results: OnceLock::new(),
             marks: OnceLock::new(),
             outbox: OnceLock::new(),
@@ -1081,7 +1093,10 @@ impl TalkLayer {
         let work = self
             .works
             .update(&work.id, |work| {
-                work.target = Some(started.target.clone());
+                // A work system's start wrote the address itself, and the run's own may be there already (systems.rs).
+                if work.executor != super::systems::SYSTEM_EXECUTOR {
+                    work.target = Some(started.target.clone());
+                }
                 work.title = started.title.clone();
             })
             .unwrap_or(work);
@@ -1770,7 +1785,8 @@ impl TalkLayer {
             "note" => Event::new(course::NONE, kinds::WORK_ANSWER, person(), How::Said)
                 .text(work.notes.last().map(|note| note.text.clone()).unwrap_or_default()),
             "ready" | "unfinished" | "failed" | "stopped" | "interrupted" | "done" if !work.going() => {
-                let result = work.result.as_ref();
+                // The end before this stop has written its words already.
+                let result = work.result.as_ref().filter(|_| !work.let_go());
                 Event::new(course::NONE, kinds::WORK_END, doer(), How::Told)
                     .text(
                         result
@@ -2184,6 +2200,9 @@ impl TalkLayer {
             if let Some(place) = place {
                 marks.push(fill(words.system.now_place, &[("place", &place)]));
             }
+            if self.unheard(work) {
+                marks.push(words.system.now_unheard.to_string());
+            }
             return Some(if marks.is_empty() { system } else { format!("{system} ({})", marks.join(", ")) });
         }
         if work.kind == super::works::FOLDER {
@@ -2195,39 +2214,43 @@ impl TalkLayer {
         None
     }
 
-    /// The projects for the block «Сейчас»: the work folders and the places of the systems' works, each once, at most
-    /// `PROJECTS`.
-    fn projects(&self, systems: Option<&super::systems::SystemExecutor>) -> Vec<String> {
-        const PROJECTS: usize = 10;
-        let port = self.folders().and_then(|folders| folders.giving());
-        let others = port.as_ref().map(|port| port.other_names()).unwrap_or_default();
-        // A project card's line (step 2 of docs/plans/works-context.md): its name and the other names it is called by.
-        let mut names: Vec<String> = port
-            .map(|port| port.folders())
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(id, name)| {
-                let other: Vec<&str> =
-                    others.iter().filter(|(of, _)| of == &id).map(|(_, other)| other.as_str()).collect();
-                if other.is_empty() {
-                    name
-                } else {
-                    format!("{name} ({})", other.join(", "))
-                }
-            })
-            .collect();
-        for place in systems.map(|systems| systems.places()).unwrap_or_default() {
-            let lower = place.to_lowercase();
-            let named = |name: &String| {
-                let name = name.to_lowercase();
-                name == lower || name.starts_with(&format!("{lower} ("))
-            };
-            if !names.iter().any(named) {
-                names.push(place);
-            }
+    /// The folders a work can begin in now, by id and name: this computer's, or a Турбо's for a hub with none of its
+    /// own (`start_on_turbo`). What «Сейчас», the home's passport and a refused work name is read from here, so none of
+    /// them offers a folder a work is then refused in (29.12: the agent was told of a project, tried it and was told
+    /// there is none).
+    pub fn work_folders(&self) -> Vec<(String, String)> {
+        if let Some(port) = self.folders().and_then(|folders| folders.giving()) {
+            return port.folders();
         }
+        let remote = self.systems().map(|systems| systems.remote_folders()).unwrap_or_default();
+        remote.into_iter().map(|kept| (kept.folder, kept.name)).collect()
+    }
+
+    /// The folders a work can begin in, each by its id with every name it is called by: its own first.
+    pub(super) fn folders_called(&self) -> Vec<(String, Vec<String>)> {
+        let port = self.folders().and_then(|folders| folders.giving());
+        let others = port.map(|port| port.other_names()).unwrap_or_default();
+        let folders = self.work_folders().into_iter();
+        folders
+            .map(|(id, name)| {
+                let more = others.iter().filter(|(of, _)| *of == id).map(|(_, other)| other.clone());
+                let names = std::iter::once(name).chain(more).collect();
+                (id, names)
+            })
+            .collect()
+    }
+
+    /// The projects for the block «Сейчас», each once: the folders a work can begin in, and beside them the places only
+    /// the sessions of the systems were in. At most `PROJECTS` in all.
+    fn projects(&self, systems: Option<&super::systems::SystemExecutor>) -> (Vec<String>, Vec<String>) {
+        const PROJECTS: usize = 10;
+        // A project card's line (step 2 of docs/plans/works-context.md): its name and the other names it is called by.
+        let folders = self.folders_called();
+        let mut names: Vec<String> = folders.iter().map(|(_, names)| super::home_asks::called(names)).collect();
+        let mut seen = systems.map(|systems| places_beside(systems, &folders)).unwrap_or_default();
         names.truncate(PROJECTS);
-        names
+        seen.truncate(PROJECTS - names.len());
+        (names, seen)
     }
 
     /// The block «Сейчас» for a device, in the language given (the character's).
@@ -2252,7 +2275,7 @@ impl TalkLayer {
         // one or several (docs/plans/works-context.md, the index).
         let systems = self.systems();
         let about = |work: &Work| self.about_work(systems.as_deref(), work, words);
-        let projects = self.projects(systems.as_deref());
+        let (projects, seen) = self.projects(systems.as_deref());
         let sources = Sources {
             works: &works,
             doing: &doing,
@@ -2260,6 +2283,7 @@ impl TalkLayer {
             written: &written,
             about: &about,
             projects: &projects,
+            seen: &seen,
             now,
         };
         let block = now::block(pack::of(lang), &sources);
@@ -2311,15 +2335,17 @@ impl TalkLayer {
             let line = pack::fill(pack.work.system.quick, &[("label", &format!("[{label}{work}]"))]);
             (work, line)
         });
-        // Only the computer's line names a speaker: what it cannot do, a speaker of the home can; and what it can of
-        // the speaker's own (its timers).
-        let home = self.devices.get().filter(|_| device == super::origin::COMPUTER).map(|devices| devices.devices());
-        let speaker = home.as_deref().and_then(|devices| super::recent::speaker_of(devices, device, None));
-        let own = home.as_deref().map(|devices| super::recent::own_of(devices, device)).unwrap_or_default();
+        // Only a computer's and a phone's lines name the home's speakers: what the device cannot do, a speaker of the
+        // home can; what it can of the speaker's own (its timers); and what plays there, which is told from here.
+        let far = device == super::origin::COMPUTER || crate::core::origin::is_phone(device);
+        let home = if far { self.home_devices() } else { Vec::new() };
+        let speaker = super::recent::speaker_of(&home, device, None);
+        let own = super::recent::own_of(&home, device);
         let sources = super::recent::Sources {
             device,
             works: &works,
             step: &step,
+            unheard: &|work| self.unheard(work),
             question,
             offer: self.offered_now(device),
             cut: self.mark_now(device).cut,
@@ -2328,6 +2354,7 @@ impl TalkLayer {
             now: now_ms(),
             speaker,
             own,
+            home,
             judged: self.judged_now(device, said),
             read: self.read_now(device, said),
             quick,
@@ -2364,6 +2391,7 @@ impl TalkLayer {
             device,
             works: &works,
             step: &|_| None,
+            unheard: &|_| false,
             question,
             offer: None,
             cut: false,
@@ -2372,6 +2400,7 @@ impl TalkLayer {
             now: now_ms(),
             speaker: None,
             own: Vec::new(),
+            home: Vec::new(),
             judged: None,
             read: None,
             quick: None,

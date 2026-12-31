@@ -24,7 +24,7 @@ const hi: PartialTranslation<typeof ru> = {
     screenRecording: 'स्क्रीन रिकॉर्डिंग',
     screenRecordingWhy: 'आवाज़ से स्क्रीन चलाने के लिए: DuoWave देख पाता है कहां क्लिक करना है।',
     firewall: 'फ़ायरवॉल',
-    firewallWhy: 'Windows फ़ायरवॉल स्पीकर को इस कंप्यूटर तक नहीं पहुंचने देता।',
+    firewallWhy: 'Windows फ़ायरवॉल दूसरे डिवाइस को इस कंप्यूटर तक नहीं पहुंचने देता: स्पीकर, फ़ोन, दूसरा कंप्यूटर।',
     firewallWhyLinux: 'फ़ायरवॉल (ufw या firewalld) स्पीकर, फ़ोन और हब को इस कंप्यूटर तक नहीं पहुंचने देता और उन्हें ढूंढने से भी रोकता है।',
     networkProfile: 'पब्लिक नेटवर्क',
     networkProfileWhy: (names: string) =>
@@ -42,6 +42,7 @@ const hi: PartialTranslation<typeof ru> = {
     stepsFirewall: 'Windows एडमिनिस्ट्रेटर की इजाज़त मांगेगा।',
     stepsFirewallLinux: 'सिस्टम आपसे पासवर्ड पूछेगा। DuoWave अपना पोर्ट और डिवाइस सर्च सिर्फ़ होम नेटवर्क के लिए खोलेगा।',
     notHere: 'ये बटन सिर्फ़ इस कंप्यूटर पर DuoWave ऐप में काम करते हैं।',
+    notHere__mac: 'ये बटन सिर्फ़ इस Mac पर DuoWave ऐप में काम करते हैं।',
     failed: 'काम नहीं बना। फिर से कोशिश करें।',
 
     pictureCaption: 'macOS की विंडो ऐसी दिखती है। इसमें “इजाज़त दें” दबाएं।',
@@ -64,6 +65,7 @@ const hi: PartialTranslation<typeof ru> = {
     guideClose: 'हिंट बंद करें',
 
     sectionTitle: 'इस कंप्यूटर की इजाज़तें',
+    sectionTitle__mac: 'इस Mac की इजाज़तें',
     sectionAbout: 'सिस्टम को DuoWave के लिए क्या इजाज़त देना है। टिक खुद अपडेट होते हैं।',
     sectionEmpty: 'इस कंप्यूटर पर कुछ भी इजाज़त देने की ज़रूरत नहीं है।',
 

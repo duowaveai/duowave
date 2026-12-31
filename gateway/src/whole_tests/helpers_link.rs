@@ -1031,6 +1031,9 @@ async fn the_bridge_takes_only_its_token_from_this_computer() {
         enabled: true,
         without: Vec::new(),
         helper_id: Some("helper-1".into()),
+        os: None,
+        form: None,
+        program: None,
         also: Vec::new(),
         dial: None,
     };
@@ -1127,6 +1130,9 @@ async fn a_link_never_goes_plain() {
         enabled: true,
         without: Vec::new(),
         helper_id: Some("helper-1".into()),
+        os: None,
+        form: None,
+        program: None,
         also: Vec::new(),
         dial: None,
     };

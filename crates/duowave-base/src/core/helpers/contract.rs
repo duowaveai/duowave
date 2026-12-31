@@ -25,9 +25,13 @@ use crate::core::identity::home::clean_name;
 /// (docs/plans/turbo-devices.md): the computer's devices for its home (`devices`, `/home/v1/devices/*`) and its
 /// folders (`files`, `/home/v1/files/*`). 4 (docs/plans/self-host.md, stage 2): works over the link with their face
 /// (`/home/v1/works/*`), the things at hand for a hub in the computer's «Сети дома», the link's other addresses
-/// (`links` in the status), the hub's move (`/home/v1/hub/*`). A helper of an older version still gives its abilities;
-/// what came later waits for it: «Турбо другой версии — обновите оба».
-pub const VERSION: u32 = 4;
+/// (`links` in the status), the hub's move (`/home/v1/hub/*`). 5 (docs/plans/hub-and-devices.md, stage 4): the
+/// computer's system (`os` in the status), and its models, its voice and its update led from the hub
+/// (`/home/v1/computer`). A helper of an older version still gives its abilities; what came later waits for it: «Турбо
+/// другой версии — обновите оба».
+pub const VERSION: u32 = 5;
+/// The first contract with `/home/v1/computer`: a helper of an older one is changed on itself only.
+pub const COMPUTER_SINCE: u32 = 5;
 /// The longest helper id a contract may name: a gateway's id is a UUID.
 const ID_MAX: usize = 64;
 
@@ -416,6 +420,11 @@ pub struct HelperStatus {
     pub device: Option<Value>,
     /// Whether it takes this home's hub; an older helper, or one not asked over its link yet, says nothing.
     pub hub_take: Option<HubTake>,
+    /// The system of the computer it runs on — `mac`, `windows`, `linux` (`os` of the status, `core::build::own_os`):
+    /// its own home only, since contract 5.
+    pub os: Option<String>,
+    /// What it looks like — `laptop`, `mini`, `imac`, `pc` (`form` of the status, `core::build::own_form`).
+    pub form: Option<String>,
 }
 
 impl HelperStatus {
@@ -434,8 +443,21 @@ impl HelperStatus {
         };
         let device = fields.get("device").filter(|device| device.is_object()).cloned();
         let hub_take = fields.get("hubTake").and_then(|take| serde_json::from_value(take.clone()).ok());
-        Some(HelperStatus { contract, program, device, hub_take })
+        let os = fields.get("os").and_then(Value::as_str).and_then(known_os).map(str::to_string);
+        let form = fields.get("form").and_then(Value::as_str).and_then(crate::core::build::known_form);
+        Some(HelperStatus { contract, program, device, hub_take, os, form: form.map(str::to_string) })
     }
+}
+
+/// A computer's system by the name `core::build::own_os` gives it; anything else is as not said.
+pub fn known_os(name: &str) -> Option<&'static str> {
+    ["mac", "windows", "linux"].into_iter().find(|os| *os == name)
+}
+
+/// A phone's system by the name its app gives itself in its own requests (`x-duowave-client: ios/1.4; parts=…`).
+pub fn phone_os(client: &str) -> Option<&'static str> {
+    let name = client.split(['/', ';']).next().unwrap_or_default().trim();
+    ["ios", "android"].into_iter().find(|os| name.eq_ignore_ascii_case(os))
 }
 
 /// A contract as a helper wrote it: each ability on its own — an unknown id is passed by, a repeated one keeps the
@@ -524,6 +546,23 @@ mod tests {
     /// What a computer of 0.11.1 answers at `/home/v1/status`, as it is (home_server/serve.rs before the contract).
     fn status_0_11_1() -> Value {
         json!({ "version": "0.11.1", "peerApi": 2, "asr": true, "tts": true, "voice": "silero/baya", "llm": false })
+    }
+
+    /// How a computer looks and what a phone is, for their pictures: a name this version knows, else as not said.
+    #[test]
+    fn a_computer_says_how_it_looks_and_a_phone_app_names_its_system() {
+        let mut status = status_0_11_1();
+        assert_eq!(HelperStatus::read(&status).unwrap().form, None, "an older version says nothing");
+        status["form"] = json!("mini");
+        assert_eq!(HelperStatus::read(&status).unwrap().form.as_deref(), Some("mini"));
+        for other in [json!("toaster"), json!(4), Value::Null] {
+            status["form"] = other;
+            assert_eq!(HelperStatus::read(&status).unwrap().form, None);
+        }
+        assert_eq!(phone_os("ios/1.4; parts=big,cap,rows"), Some("ios"));
+        assert_eq!(phone_os("Android/2.0"), Some("android"));
+        assert_eq!(phone_os("panel/0.46"), None);
+        assert_eq!(phone_os(""), None);
     }
 
     fn ids(contract: &Contract) -> Vec<Ability> {

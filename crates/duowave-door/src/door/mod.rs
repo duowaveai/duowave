@@ -518,6 +518,10 @@ pub enum Told {
     /// A talk session began (`on`) or ended on a device (docs/plans/continuous-talk-b.md, Б3): while it stands, a
     /// work's question is said there when it comes, as a notice. Thinking from before passes it by.
     Talk { device: String, on: bool },
+    /// A live model and the person said this to each other without Thinking (docs/plans/audio-thinking-contract.md,
+    /// «Live voice»): `phrase` as the ear heard it, `said` the model's answer. Nothing is asked: it is for the memory of
+    /// the talk. Thinking from before passes it by.
+    Aside { phrase: Box<Phrase>, said: String },
     /// What became of a notice (or a `show`).
     Delivered {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -696,6 +700,21 @@ pub struct Device {
     /// Someone talks with it, or it rings.
     #[serde(default)]
     pub busy: bool,
+    /// What its player holds now; none: nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plays: Option<Plays>,
+    /// How loud it is, 0–10, as last known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<f64>,
+}
+
+/// What a device's player holds.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Plays {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// It sounds; false: it stands paused.
+    pub on: bool,
 }
 
 /// An answer's events, in the order they are to be said; the last one is `end`.

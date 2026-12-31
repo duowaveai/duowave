@@ -23,6 +23,9 @@ from pathlib import Path
 import numpy as np
 
 THREADS = max(1, min(4, (os.cpu_count() or 4) // 2))
+# Pokka's own runtime takes every core and waits for the slowest: on a busy computer a phrase took it three times as long
+# as with four, and on a calm one twice (31.12).
+os.environ.setdefault("RAYON_NUM_THREADS", str(THREADS))
 
 
 class Pokka:

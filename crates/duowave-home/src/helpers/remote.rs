@@ -120,6 +120,8 @@ pub struct RemoteHelper {
     also: Arc<Mutex<Vec<String>>>,
     /// A device that dials this hub through the relay (`HelperSetting::dial`): its link waits for its call.
     dials: bool,
+    /// Where it was at its last news (`outside`): a device that left the home or came back is news of its own.
+    was: Mutex<Option<&'static str>>,
 }
 
 /// A helper's hearing and voice, as this gateway's clients ask them.
@@ -171,6 +173,7 @@ impl RemoteHelper {
             last_link: Mutex::new(None),
             also: Arc::new(Mutex::new(entry.also.clone())),
             dials: entry.dial.is_some(),
+            was: Mutex::new(None),
         }
     }
 
@@ -281,7 +284,14 @@ impl RemoteHelper {
             pipes,
             also: self.also.clone(),
         };
-        *link = Some(if self.dials { Link::waiting(setup, timing, news) } else { Link::start(setup, timing, news) });
+        let started = if self.dials { Link::idle(setup, timing, news) } else { Link::start(setup, timing, news) };
+        *link = Some(started.clone());
+        drop(link);
+        // A device that calls this hub itself is away until it does. The word goes out with nothing held: whoever hears
+        // it asks this entry of its link (`moved`).
+        if self.dials {
+            started.set_down(super::AWAY);
+        }
     }
 
     /// The link stopped (1000) — switched off, kept out, replaced; `bye` when the helper is removed.
@@ -294,6 +304,17 @@ impl RemoteHelper {
                 link.stop();
             }
         }
+    }
+
+    /// The way the device came by when it is not at home (`Link::outside`).
+    pub fn outside(&self) -> Option<&'static str> {
+        self.link().and_then(|link| link.outside())
+    }
+
+    /// Whether it left the home, came back, or came by another way since it was last asked.
+    pub(crate) fn moved(&self) -> bool {
+        let now = self.outside();
+        std::mem::replace(&mut *locked(&self.was), now) != now
     }
 
     /// The link's state now, or its last one.

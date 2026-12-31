@@ -18,9 +18,11 @@ const ur: PartialTranslation<typeof ru> = {
     voiceAlice: 'اسپیکر',
     onStation: 'یہ اسپیکر پر بجے گا۔',
     onComputer: 'یہ اس کمپیوٹر پر بجے گا۔',
+    onComputer__mac: 'یہ اس Mac پر بجے گا۔',
     saying: 'بول رہا ہے…',
     saidHere: 'کہہ دیا۔',
     noOwnVoiceHere: 'اس کمپیوٹر کی اپنی کوئی آواز نہیں۔ ”ترتیبات“ ← ”Deevi“ میں ایک چنیں۔',
+    noOwnVoiceHere__mac: 'اس Mac کی اپنی کوئی آواز نہیں۔ ”ترتیبات“ ← ”Deevi“ میں ایک چنیں۔',
     rowTitle: 'متن بولیں',
     rowSub: 'DuoWave وہ بولتا ہے جو آپ لکھیں',
 };

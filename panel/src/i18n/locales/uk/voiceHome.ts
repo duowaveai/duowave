@@ -16,6 +16,7 @@ const uk: PartialTranslation<typeof ru> = {
     waitPillAnyModel: (name: string) => `${name}: встановлюю модель голосу`,
     waitPillBackup: (name: string) => `${name}: встановлюю запасний голос`,
     backupCant: (name: string) => `Голос ${name} на цьому комп'ютері не запуститься.`,
+    backupCant__mac: (name: string) => `Голос ${name} на цьому Mac не запуститься.`,
     backupInstall: (name: string, voice: string) => `Встановлюю запасний голос ${voice}. Тут ${name} говоритиме ним.`,
     backupChip: (name: string) => `${name} · запасний голос`,
     waitPillFile: (name: string) => `${name}: завантажую голос`,
@@ -25,7 +26,7 @@ const uk: PartialTranslation<typeof ru> = {
     waitOn: (computer: string) => `на «${computer}»`,
     waitMeanwhile: 'Поки ви не відповісте, говорить попередній голос.',
     waitLater: 'Вирішити пізніше',
-    waitAdminOnly: 'Відповісти може адміністратор.',
+    waitAdminOnly: 'Відповісти може власник.',
 
     modelTitle: (name: string) => `Модель голосу «${name}»`,
     modelSub: (computer: string) => `Звучить на «${computer}»`,

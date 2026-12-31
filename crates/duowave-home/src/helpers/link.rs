@@ -998,6 +998,8 @@ pub trait UpDoor: Send + Sync {
     fn leave(&self) -> bool {
         false
     }
+    /// How the device's own app names itself in its requests (`UP_CLIENT`): said once for a call.
+    fn client(&self, _name: &str) {}
 }
 
 /// A path that stays where it says, before a whitelist reads it (`rest`: without its leading slash): no empty segment,
@@ -1498,6 +1500,8 @@ pub struct Link {
     bye: AtomicBool,
     /// The address that answered last: tried first next time.
     good: Mutex<Option<String>>,
+    /// The way of the device's last call, when it was not from the home (`outside`).
+    outside: Mutex<Option<&'static str>>,
 }
 
 /// How long a link waits before its next try: the pauses in turn after each failed try or drop, from the first again
@@ -1526,7 +1530,8 @@ impl Link {
         link
     }
 
-    /// A link that does not dial: its sessions are run by hand (tests).
+    /// A link that does not dial: a device's that calls this hub itself (2.7), each call it takes served on it
+    /// (`serve_call`), and one whose sessions a test runs by hand.
     pub fn idle(setup: LinkSetup, timing: LinkTiming, news: NewsSink) -> Arc<Link> {
         Arc::new(Link {
             setup,
@@ -1539,25 +1544,27 @@ impl Link {
             stop: CancellationToken::new(),
             bye: AtomicBool::new(false),
             good: Mutex::new(None),
+            outside: Mutex::new(None),
         })
-    }
-
-    /// The link of a device that dials this hub (2.7): it never dials; away until the device calls, then each call it
-    /// takes is served on it (`serve_call`).
-    pub fn waiting(setup: LinkSetup, timing: LinkTiming, news: NewsSink) -> Arc<Link> {
-        let link = Link::idle(setup, timing, news);
-        link.set_down(super::AWAY);
-        link
     }
 
     /// A device's call the hub took (2.7), its proof checked and its status read: served here — the hub this link's
     /// gateway side, the device its helper side — until it ends. A newer call of the same device takes the link from an
     /// older one; a drop stays «on the line» for `silence`, while the device calls again. `near`: the call came straight
-    /// from the home (docs/plans/self-host-phone-spec.md, 10.3), and the device's own requests on it are at home.
-    pub async fn serve_call(self: &Arc<Self>, sink: WireSink, stream: WireStream, status: Value, near: bool) -> End {
+    /// from the home (docs/plans/self-host-phone-spec.md, 10.3), and the device's own requests on it are at home; `path`:
+    /// the way it came by, `lan`, `private` or `relay`.
+    pub async fn serve_call(
+        self: &Arc<Self>,
+        sink: WireSink,
+        stream: WireStream,
+        status: Value,
+        near: bool,
+        path: &'static str,
+    ) -> End {
         if self.stop.is_cancelled() {
             return End::Stopped;
         }
+        *locked(&self.outside) = Some(path).filter(|path| !near && *path != "lan");
         let session = Session::start_call(sink, near);
         if let Some(older) = locked(&self.session).replace(session.clone()) {
             older.fail_all("the device called again");
@@ -1594,6 +1601,12 @@ impl Link {
             End::Going | End::Protocol | End::Silent => self.set_down(super::AWAY),
         }
         end
+    }
+
+    /// The way the device's last call came by when it was not from the home: `relay`, or `private` — a network of its
+    /// owner's. None of a call from the home's own network, and for a helper this hub dials.
+    pub fn outside(&self) -> Option<&'static str> {
+        *locked(&self.outside)
     }
 
     /// The setup's helper id: what a dialing device's status must name.
@@ -2638,6 +2651,8 @@ struct Up {
     done: mpsc::UnboundedSender<u32>,
     /// The socket's call came straight from the home: its requests are at home, whatever the door says of its entry.
     near: bool,
+    /// The device's app named itself on this socket (`UpDoor::client`).
+    named: bool,
 }
 
 impl Drop for Up {
@@ -2658,7 +2673,7 @@ impl Up {
     }
 
     fn new(out: Out, door: Option<Arc<dyn UpDoor>>, done: mpsc::UnboundedSender<u32>, near: bool) -> Up {
-        Up { out, door, router: None, running: HashMap::new(), held: 0, done, near }
+        Up { out, door, router: None, running: HashMap::new(), held: 0, done, near, named: false }
     }
 
     /// An `up` frame: run through this gateway's routes as the person it names — unless it is a flood or not of the
@@ -2730,6 +2745,12 @@ impl Up {
         *request.method_mut() = method;
         *request.uri_mut() = uri;
         *request.headers_mut() = headers_from(&value["headers"], |name| Way::Up.carried(name));
+        // The phone app's own requests name it, the panel's page inside it names nothing: the first name is told.
+        if let Some(name) = request.headers().get(UP_CLIENT).filter(|_| !self.named).and_then(|name| name.to_str().ok())
+        {
+            self.named = true;
+            door.client(name);
+        }
         // No socket of its own here: an address that is neither this computer nor the home, for the routes that read
         // the socket's; the caller is the origin's (`Caller`: at home, the person, whatever the request carries).
         request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([0, 0, 0, 0], 0))));

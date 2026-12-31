@@ -464,7 +464,7 @@ async fn the_samples_of_a_yes_are_what_a_phone_gets() {
     let mut samples = Vec::new();
     let mut keep = |name: &'static str, began: u64, got: Got| {
         let answer = serde_json::from_str::<Value>(&got.text()).unwrap()["message"].clone();
-        samples.push(Sample { name, began, code: got.status.as_u16(), answer });
+        samples.push(Sample { name, began, code: got.status.as_u16(), answer, ..Sample::default() });
     };
     let phone = |home: &'static Home, method: &'static str, path: String, body: Value| async move {
         home.from(At::PhoneAway, BOSS.principal(), method, &path, body).await

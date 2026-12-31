@@ -1,5 +1,4 @@
 // Turkish: a draft by scripts/i18n/draft-panel.mjs from en/setFeatures.ts (a person who checked it writes «// checked» here).
-// (screens/set/features.tsx, screens/dictation.tsx, meetings.tsx, touch.tsx).
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/setFeatures';
 
@@ -8,14 +7,15 @@ const words: PartialTranslation<typeof ru> = {
     dictation: 'Konuşun, metin imlecin olduğu yere yazılır.',
     meetings: 'Aramayı kaydeder ve neyin kararlaştırıldığını yazar.',
     touch: 'Siz söyledikçe ekranda tıklar ve yazar.',
-    recordings: (n: number): string => (n > 0 ? `Kayıtlar: ${n}` : 'Henüz kayıt yok'),
     needsAccess: 'İzin gerekiyor',
     unfit: 'Bu bilgisayara uygun değil',
-    apps: 'Kendi ayarları olan uygulamalar',
+    unfit__mac: 'Bu Mac’e uygun değil',
+    recordings: (n: number): string => (n > 0 ? `Kayıtlar: ${n}` : 'Henüz kayıt yok'),
 
     // What a feature hears with
     auto: 'Otomatik',
     thisComputer: 'Bu bilgisayarda',
+    thisComputer__mac: 'Bu Mac’te',
     openPage: (page: string) => `“${page}” sayfasını aç`,
 
     // Dictation
@@ -26,6 +26,7 @@ const words: PartialTranslation<typeof ru> = {
 
     // Meeting notes
     moreMeetings: 'Bilgisayarın sesi, dil, mikrofon, not türü',
+    moreMeetings__mac: 'Mac’in sesi, dil, mikrofon, not türü',
     recent: 'Son kayıtlar',
     all: (n: number) => `Tümü: ${n}`,
     fewer: 'Daha az göster',

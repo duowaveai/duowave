@@ -51,7 +51,7 @@ const tl: PartialTranslation<typeof ru> = {
     ruleOffPublish: 'Sa Proyektong ito, magpu-push ng code ang Agent nang walang tanong.',
     ruleOff: 'I-off',
     ruleKeep: 'Panatilihin',
-    ruleAdminOnly: 'Admin lang ang makaka-off ng tanong.',
+    ruleAdminOnly: 'Ang may-ari lang ang makakapag-off ng tanong.',
     results: 'Mga Resulta',
     soFar: 'Tapos na hanggang ngayon',
     week: 'Ngayong linggo',

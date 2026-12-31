@@ -309,6 +309,8 @@ impl TalkLayer {
         let Some(ended) = self.works.update(&work.id, |work| {
             work.state = WorkState::Stopped;
             work.paused_from = None;
+            // What its doer said as it was held is not what it came to.
+            work.result = None;
         }) else {
             return;
         };
@@ -327,6 +329,9 @@ impl TalkLayer {
             work.state = WorkState::Stopped;
             // Its end is this one: the screens hear it (`first_end`).
             work.ended_at = None;
+            if let Some(result) = work.result.as_mut() {
+                result.before_stop = true;
+            }
         });
         let Some(ended) = ended else { return };
         if let Some(executor) = self.executor(&work.executor) {

@@ -43,6 +43,7 @@ const tl: PartialTranslation<typeof ru> = {
     byAddressOpen: 'Isang Hub sa server o sa ibang network',
     byAddressLabel: 'Address ng Hub',
     byAddressNote: 'Halimbawa 100.101.102.103 o isang pangalan sa pribadong network. Hindi kailangan ang port maliban kung pinalitan ito. Dapat nasa iisang network ang computer na ito at ang Hub: ang home network o isang pribado.',
+    byAddressNote__mac: 'Halimbawa 100.101.102.103 o isang pangalan sa pribadong network. Hindi kailangan ang port maliban kung pinalitan ito. Dapat nasa iisang network ang Mac na ito at ang Hub: ang home network o isang pribado.',
     byAddressWrong: 'Hindi iyan address. Halimbawa: 100.101.102.103:7780',
     byAddressGo: 'I-connect',
     whereComputer: 'hub: ang computer na ito',
@@ -91,6 +92,7 @@ const tl: PartialTranslation<typeof ru> = {
 
     helperTitle: (name: string) => `May Home na: ang Hub ay ang Speaker na “${name}”`,
     helperAbout: 'Magiging Turbo ang computer na ito: tutulungan nito ang Hub habang naka-on. Hindi ito magkakaroon ng sariling Home. Sa Hub mananatili ang mga character, ang alaala at ang mga tao.',
+    helperAbout__mac: 'Magiging Turbo ang Mac na ito: tutulungan nito ang Hub habang naka-on. Hindi ito magkakaroon ng sariling Home. Sa Hub mananatili ang mga character, ang alaala at ang mga tao.',
     helperVoice: 'Binibigkas ang mga sagot',
     helperVoiceSub: 'maririnig ang mga sagot sa Boses ng character',
     helperEar: 'Kumikilala ng pananalita',
@@ -98,6 +100,7 @@ const tl: PartialTranslation<typeof ru> = {
     helperHeavy: 'Kumukuha ng mabibigat na gawain',
     helperHeavySub: 'isang Model sa computer, mga Widget at laro kapag hiniling',
     helperStays: 'Sa Hub mananatili ang alaala, mga character, app at mga setting, pag-aari ng buong Home. Kung matulog ang computer na ito, patuloy na gagana ang Hub.',
+    helperStays__mac: 'Sa Hub mananatili ang alaala, mga character, app at mga setting, pag-aari ng buong Home. Kung matulog ang Mac na ito, patuloy na gagana ang Hub.',
     helperPassword: (name: string) => `Password ng Panel ng Hub na “${name}”`,
     helperPasswordHint: 'ang itinakda mo sa Hub',
     helperLinkNote: 'Nag-uusap ang computer at ang Hub sa loob lamang ng network mo. Para mag-disconnect, pumunta sa “Mga Setting” → “Mga Device”.',
@@ -131,8 +134,11 @@ const tl: PartialTranslation<typeof ru> = {
     helperByCode: 'Gamit ang code',
     // “What this computer gives” (onb/turbo.tsx)
     turboTitle: (name: string) => `Ano ang ibinibigay ng computer na ito sa Home na “${name}”`,
+    turboTitle__mac: (name: string) => `Ano ang ibinibigay ng Mac na ito sa Home na “${name}”`,
     turboAbout:
         'Habang naka-on ang computer, kumikilala ito ng pananalita para sa Speaker, nagsasalita sa Boses ng character at pinapatakbo ang Model. I-off ang hindi mo kailangan. Gagamitin na lang ng Speaker ang cloud o ang sarili nitong Boses.',
+    turboAbout__mac:
+        'Habang naka-on ang Mac, kumikilala ito ng pananalita para sa Speaker, nagsasalita sa Boses ng character at pinapatakbo ang Model. I-off ang hindi mo kailangan. Gagamitin na lang ng Speaker ang cloud o ang sarili nitong Boses.',
     turboLink: (name: string) => `Link sa Speaker na “${name}”`,
     turboLinkUp: 'Nakikita ng Speaker ang computer, gumagana ang pagtulong.',
     turboLinkDown: 'Hindi nakikita ng Speaker ang computer. Payagan ang DuoWave sa firewall at siguraduhing nasa iisang network sila.',
@@ -195,7 +201,6 @@ const tl: PartialTranslation<typeof ru> = {
     moveAlready: 'Tapos na: tumatakbo ang DuoWave ayon sa pinili mo.',
     moveNoStation: 'I-connect muna ang Speaker: bumalik isang hakbang.',
     moveRoom: 'Kung kulang ang memorya ng Speaker, mananatili sa computer ang DuoWave at kokonekta rito ang Speaker. Gumagana rin iyon.',
-    moveLater: 'Pwede mo itong gawin mamaya sa “Mga Setting” → “Home” → “Hub”.',
 
     characterTitle: 'Sino ang makikipag-usap sa iyo?',
     characterAbout: 'Ang character ay istilo at Boses. Pareho pa rin ang Model. Palitan anumang oras: “Character” sa dock.',

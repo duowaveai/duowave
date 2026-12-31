@@ -27,7 +27,6 @@ use serde_json::{json, Value};
 use super::board_routes::{self, may_lead, reader_of, signed_in};
 use super::chat::{owner_of, who_did, Chat};
 use super::result_view::ResultView;
-use super::routes::typed;
 use super::tasks::{Asked, Page, Run, TaskRow, Tasks, Whole};
 use super::threads::ThreadKind;
 use super::work_tools::Refusal;
@@ -209,7 +208,7 @@ async fn begin(
 ) -> ApiResult<Said> {
     let principal = signed_in(&caller)?;
     if let Some(line) = body.line {
-        let begun = talk.task_of_line(typed(&caller), &principal, line);
+        let begun = talk.task_of_line(caller.typed(), &principal, line);
         let (said, work) = begun.map_err(|refusal| refused(&talk, &refusal))?;
         return Ok(ok(Said { said, work }));
     }
@@ -218,7 +217,7 @@ async fn begin(
         return Err(ApiError::field("text", crate::tr!(works::write_what_to)));
     }
     let thread = chat.thread_for(&principal, body.thread.as_deref())?;
-    let origin = typed(&caller).in_thread(Some(thread.id.clone()));
+    let origin = caller.typed().in_thread(Some(thread.id.clone()));
     // Before a file goes to the chat's folder: whoever may not give a task leaves nothing there.
     if let Some(words) = talk.may_not_give(&origin) {
         return Err(ApiError::forbidden(words));
@@ -255,7 +254,7 @@ async fn give(
     if !whole(&talk, &principal, &task)?.row.talk {
         return Err(no_such_task());
     }
-    let given = talk.give_answered(typed(&caller), &task, body.line).await;
+    let given = talk.give_answered(caller.typed(), &task, body.line).await;
     let (said, work) = given.map_err(|refusal| refused(&talk, &refusal))?;
     Ok(ok(Said { said, work }))
 }
@@ -263,7 +262,7 @@ async fn give(
 async fn again(Uses(talk): Uses<Arc<TalkLayer>>, caller: Caller, Path(task): Path<String>) -> ApiResult<Said> {
     let principal = signed_in(&caller)?;
     led(&talk, &principal, &task)?;
-    let begun = talk.task_again(typed(&caller), &task).await;
+    let begun = talk.task_again(caller.typed(), &task).await;
     let (said, work) = begun.map_err(|refusal| refused(&talk, &refusal))?;
     Ok(ok(Said { said, work }))
 }
@@ -326,7 +325,7 @@ async fn rename(
 async fn remove(Uses(talk): Uses<Arc<TalkLayer>>, caller: Caller, Path(task): Path<String>) -> ApiResult<Value> {
     let principal = signed_in(&caller)?;
     led(&talk, &principal, &task)?;
-    let gone = talk.delete_task(&typed(&caller), &task, &who_did(&principal)).await;
+    let gone = talk.delete_task(&caller.typed(), &task, &who_did(&principal)).await;
     let results = gone.map_err(|refusal| refused(&talk, &refusal))?;
     Ok(ok(json!({ "deleted": true, "results": results })))
 }

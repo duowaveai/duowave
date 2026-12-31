@@ -206,8 +206,9 @@ async fn a_computer_whose_own_engine_still_loads_its_model_declares_hearing_not_
     assert!(!hearing.ready);
     let model = app.pc.local_asr.as_ref().unwrap().model();
     let known = crate::speech::asr::local::catalog::find(&model).unwrap();
-    let details = [("model".to_string(), json!(model)), ("languages".to_string(), json!(known.languages))];
-    assert_eq!(hearing.details, Map::from_iter(details));
+    let title = crate::models::asr_title(&model).expect("a model of the showcase");
+    let details = json!({ "model": model, "title": title, "languages": known.languages });
+    assert_eq!(json!(hearing.details), details);
     reads_the_same_without_the_contract(&body);
 }
 
@@ -421,7 +422,7 @@ async fn the_turbo_shows_its_waiting_voice_to_its_own_home_and_takes_the_owners_
     assert_eq!(pending["memory"], json!({ "kind": "short", "freeMb": 2048, "needMb": 5120 }));
     assert_eq!(
         pending["reason"],
-        "ОЗУ мало: свободно 2,0 ГБ, а нужно около 5,0 ГБ — Мак начнёт подкачку с диска, колонка будет подтормаживать."
+        "ОЗУ мало: свободно 2,0 ГБ, а нужно около 5,0 ГБ. Компьютер начнёт подкачку с диска, и колонка будет подтормаживать."
     );
     // Asked in English (a panel in English at the centre): the same numbers in its words.
     let (_, body) = over_link_in(&app, "GET", PENDING, &own, true, Value::Null, Some("en")).await;

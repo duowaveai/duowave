@@ -30,7 +30,7 @@ import { Choice, OnboardingContext, StepNav, StepNavContext } from './onb/nav';
 import { avoidStations, resumeLink } from './onb/speaker';
 import { TurboStep } from './onb/turbo';
 import { StatusStep } from './onb/status';
-import { actionable, usePermissions } from '../ui/permissions';
+import { actionable, askAtOnce, usePermissions } from '../ui/permissions';
 import { ONBOARDING, TOP_VIA, VIA } from '../via';
 import { InstallPill } from '../magicplace/pill';
 import '../ui/onboarding-canvas.css';
@@ -594,6 +594,7 @@ function useScan(enabled: boolean): Scan {
         setFound(null);
         void (async () => {
             try {
+                await askAtOnce('localNetwork');
                 const { stations, homes = [], whyNone: why } = await api.discoverStations(true);
                 if (!alive) return;
                 setFound(stations);

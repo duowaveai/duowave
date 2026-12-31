@@ -267,6 +267,27 @@ async fn a_provider_without_a_sign_in_and_people_without_the_right_get_none() {
     );
 }
 
+/// DuoWave's subscription is a developer's option: whoever may change the settings turns it on and off, and the panel
+/// hears of it only while it is on.
+#[tokio::test]
+async fn the_subscription_is_turned_on_and_off_by_who_may_change_the_settings() {
+    let app = app();
+    let asked = |caller: Caller, what: Value| {
+        let app = app.clone();
+        async move { body(subscription_switch(Uses::of(&app), caller, Body(serde_json::from_value(what).unwrap())).await) }
+    };
+    let turned = |caller: Caller, on: bool| asked(caller, json!({ "enabled": on }));
+    assert_eq!(turned(member(&app), true).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(asked(admin(&app), json!({})).await.0, StatusCode::BAD_REQUEST, "it says neither on nor off");
+    let (_, seen) = body(view(Uses::of(&app), admin(&app)).await);
+    assert!(seen.get("subscriptionOn").is_none() && !app.brain.board().on(), "off until it is turned on");
+    let (status, on) = turned(admin(&app), true).await;
+    assert_eq!((status, &on["subscriptionOn"]), (StatusCode::OK, &json!(true)));
+    assert!(app.brain.board().on());
+    let (status, off) = turned(admin(&app), false).await;
+    assert!(status == StatusCode::OK && off.get("subscriptionOn").is_none() && !app.brain.board().on());
+}
+
 #[tokio::test]
 async fn the_routes_are_there_and_closed_without_signing_in() {
     let app = app();
@@ -279,6 +300,7 @@ async fn the_routes_are_there_and_closed_without_signing_in() {
         ("POST", "/api/v1/brain/providers/x/models"),
         ("POST", "/api/v1/brain/providers/x/signin"),
         ("PUT", "/api/v1/brain/choice"),
+        ("PUT", "/api/v1/brain/subscription"),
         ("GET", "/api/v1/persona"),
         ("PUT", "/api/v1/persona"),
         ("POST", "/api/v1/persona"),

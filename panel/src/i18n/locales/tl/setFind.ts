@@ -16,6 +16,7 @@ const words: PartialTranslation<typeof ru> = {
     hearing: 'recognition mikropono mic nakakarinig model whisper',
     key: 'hotkey button pindutan option shortcut',
     sounds: 'volume lakas ring signal',
+    liveTalk: 'tawag model openai gemini boses cloud',
     whoDoes: 'musika kanta alarm ilaw timer route',
     agentMay: 'site website file utos command pahintulot',
     people: 'user bisita pamilya role',
@@ -30,8 +31,9 @@ const words: PartialTranslation<typeof ru> = {
     background: 'kulay wallpaper larawan',
     language: 'filipino tagalog ingles english salin',
     login: 'autostart startup simula pagbukas',
-    updates: 'version bago update i-update',
+    updates: 'version bago update i-update i-check check',
     themes: 'tema theme salamin glass kulay madilim',
+    lightDark: 'maliwanag madilim gabi araw itsura light dark mode',
 };
 
 export default words;

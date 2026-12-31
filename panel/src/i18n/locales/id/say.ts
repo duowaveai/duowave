@@ -18,9 +18,11 @@ const id: PartialTranslation<typeof ru> = {
     voiceAlice: 'Speaker',
     onStation: 'Diputar di speaker.',
     onComputer: 'Diputar di komputer ini.',
+    onComputer__mac: 'Diputar di Mac ini.',
     saying: 'Mengucapkan…',
     saidHere: 'Sudah diucapkan.',
     noOwnVoiceHere: 'Komputer ini tidak punya suara sendiri. Pilih suara di “Pengaturan” → “Deevi”.',
+    noOwnVoiceHere__mac: 'Mac ini tidak punya suara sendiri. Pilih suara di “Pengaturan” → “Deevi”.',
     rowTitle: 'Ucapkan teks',
     rowSub: 'DuoWave mengucapkan apa yang Anda tulis',
 };

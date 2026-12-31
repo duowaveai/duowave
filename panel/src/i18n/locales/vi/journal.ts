@@ -39,9 +39,9 @@ const words: PartialTranslation<typeof ru> = {
     emptyComputer: 'Chưa có gì. Nhấn “Nói” và hỏi, yêu cầu sẽ hiện ở đây khi DuoWave trả lời.',
     loading: 'Đang tải…',
     more: 'Thêm',
+    noRightStation: 'Những gì nói với Loa chỉ hiển thị với người được chủ nhà cấp quyền xem nhật ký.',
+    noRightComputer: 'Những gì nói với DuoWave chỉ hiển thị với người được chủ nhà cấp quyền xem nhật ký.',
 
-    noRightStation: 'Những gì nói với Loa chỉ hiển thị với người được quản trị viên cấp quyền xem nhật ký.',
-    noRightComputer: 'Những gì nói với DuoWave chỉ hiển thị với người được quản trị viên cấp quyền xem nhật ký.',
     unsupported: 'Chưa hỗ trợ',
     unsupportedEmpty: 'Trống: mọi yêu cầu đều đã được ai đó xử lý.',
     opened: (activator: 'word' | 'button' | 'answer' | 'text', name?: string) =>

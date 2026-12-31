@@ -1,26 +1,14 @@
-//! DuoWave's floor «Уши» (docs/ARCHITECTURE.md, «Этажи»; docs/plans/modular-gateway.md): the ears' adapters to the
-//! ear contract — the Station's (Yandex's protocol, the uniproxy server and sessions, the relay to Yandex, the
-//! Station's commands: `gateway`, behind the feature `yandex-station`) —, the stations and their connection
-//! (`stations`), Alice's listener (`activator`), the panel's live channel (`live`) and the requests' journal
-//! (`requests`), the journal a source of the home's search. It stands on the base floor, «Права», «Поиск», «Голос»
-//! and «Мозг»; the gateway (`duowave`) passes its modules on under their own names.
+//! DuoWave's floor «Уши» (docs/ARCHITECTURE.md, «Этажи»; docs/plans/voice-engine.md): the voice channel, the computer's
+//! own and a phone's on every hub. It hears and speaks through «Голос», talks to Thinking through the door, and is
+//! given the rest at its start (`channel::Deps`): nothing of the floors above is named here, and the crate builds
+//! without them. The Yandex station's ear is an adapter of its own, above Thinking (crates/duowave-yandex-station).
 
-// The floors below under their own names, as the gateway passes them: `crate::core`, `crate::talk` read as they did.
-pub use duowave_base::{config, core, course, locale, operations, platform, secrets, settings, storage, utils};
-pub use duowave_base::{route_needs, tr, ApiError, VERSION};
-pub use duowave_brain::{characters, clock, dialog, inbox, memory, oauth, outbox, router, skills, sleep, talk, tasks};
-pub use duowave_rights::{access, rights};
-pub use duowave_search::search;
-pub use duowave_voice::{ear, models, speech, voice_lab};
-
+// The floors below under their own names, as the gateway passes them: `crate::core`, `crate::speech` read as they did.
+pub use duowave_base::{core, course, locale, platform, settings, storage, utils};
+pub use duowave_base::{route_needs, tr};
 pub use duowave_door::door;
 pub use duowave_sense::sense;
-#[cfg(feature = "yandex-station")]
-pub mod activator;
-/// The computer's own voice channel (docs/plans/audio-interface-3.md, part К).
-#[cfg(feature = "computer-ear")]
+pub use duowave_voice::{ear, speech};
+
+/// The voice channel (docs/plans/audio-interface-3.md, part К): the computer's own, and a phone's on every hub.
 pub mod channel;
-pub mod gateway;
-pub mod live;
-pub mod requests;
-pub mod stations;

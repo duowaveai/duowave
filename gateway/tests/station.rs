@@ -776,6 +776,31 @@ async fn with_yandexs_ear_yandex_recognizes_and_our_brain_answers_yandex_drops_t
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn yandex_chosen_to_recognise_speech_hears_though_the_home_could_itself() {
+    // docs/plans/hub-and-devices.md, stage 5: «Яндекс» chosen in «Кто распознаёт речь» changed nothing while something
+    // here could hear. Our router still decides who answers.
+    let env = env().await;
+    env.yandex.hear("привет как дела");
+    env.llm.set_reply("Всё хорошо, спасибо!");
+    let chosen =
+        env.put("/api/v1/helpers/chosen", json!({ "ability": "hearing", "device": "yandex" }), StatusCode::OK).await;
+    let hearing = chosen["now"].as_array().unwrap().iter().find(|row| row["ability"] == "hearing").unwrap();
+    assert_eq!((&hearing["by"], &hearing["first"]), (&json!("yandex"), &json!(true)), "{hearing}");
+    let (station, _) = env.connected_station("sync-chosen").await;
+    speak_to_yandex_whole(&station, "voice-chosen", 21, "req-chosen").await;
+
+    let heard = station.wait_for(is_final_asr("voice-chosen"), 4000).await;
+    assert_eq!(normalized(&heard), "привет как дела");
+    assert_eq!(decided(&env, "voice-chosen").await, "cancel");
+    station.wait_for(speak_of("voice-chosen"), 8000).await;
+    // Once, with silence, at the gateway's start: that keeps it warm (speech_service.rs, `keep_warm`).
+    assert!(env.asr.transcriptions().len() <= 1, "the home's own recognition is not asked");
+    let trip = finished_trip(&env, "привет как дела").await;
+    assert_eq!((&trip["executor"], &trip["status"]), (&json!("model"), &json!("answered")), "{trip}");
+    station.close();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn with_yandexs_ear_what_the_routes_give_yandex_yandex_answers_itself() {
     // Music is Yandex's here: «включи кино» goes on at Yandex, which answers as it would have.
     let env = env_with(&[("ASR_PROVIDER", "none"), ("ROUTES", "do_not_disturb=off;music=yandex;playback=own")]).await;
@@ -2099,6 +2124,166 @@ async fn sends_what_we_cannot_do_to_yandex_as_our_text_and_relays_its_answer_und
     station.close();
 }
 
+/// Yandex plays whatever it is asked for in words.
+fn yandex_plays(env: &Env) {
+    env.yandex.answer(Some(Box::new(|input| {
+        (input.r#type == "text_input").then(|| FakeAnswer {
+            speech: Some("Включаю.".into()),
+            directives: vec![client_directive(
+                "audio_play",
+                json!({ "stream": { "url": "https://music.example/1.mp3" } }),
+            )],
+            ..FakeAnswer::default()
+        })
+    })));
+}
+
+/// «Свой + Яндекс» (29.12.2026, a person's «включи расслабляющую музыку»): what is not in the home's own music goes on
+/// to Yandex, whoever took the phrase: a quick rule or the model, behind Thinking and in the station's own chain. The
+/// station gets Yandex's track in the one response to its request, and none of our words before it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn music_that_is_not_ours_goes_on_to_yandex_by_a_rule_and_by_the_model_alike() {
+    let env = env_with(&[("ROUTES", "music=own,yandex;playback=own")]).await;
+    yandex_plays(&env);
+    let (station, _upstream) = env.connected_station("sync-next").await;
+    for (at_, implementation) in ["ours", "talk"].into_iter().enumerate() {
+        env.put(
+            "/api/v1/thinking/settings",
+            json!({ "implementation": { "station": implementation } }),
+            StatusCode::OK,
+        )
+        .await;
+        // Ours first: a track of the home's folder.
+        let (own, ruled, asked) = (format!("own-{at_}"), format!("rule-{at_}"), format!("model-{at_}"));
+        let before = env.yandex.text_inputs().len();
+        station.text_input(&own, &own, json!({ "type": "text_input", "text": "включи музыку кино" }));
+        let response = station.wait_for(response_to(&own), 8000).await;
+        assert!(directive_names(&response).contains(&"audio_play".to_string()), "{implementation}: {response}");
+        assert_eq!(env.yandex.text_inputs().len(), before, "{implementation}: ours was enough");
+
+        // A quick rule takes it.
+        station.text_input(&ruled, &ruled, json!({ "type": "text_input", "text": "включи музыку для сна" }));
+        let response = station.wait_for(response_to(&ruled), 8000).await;
+        assert_eq!(directive_names(&response), ["audio_play"], "{implementation}: {response}");
+        assert_eq!(at(&response, "event.header.refMessageId"), ruled.as_str());
+        assert_eq!(env.yandex.text_inputs().last().unwrap().text.as_deref(), Some("включи музыку для сна"));
+
+        // No rule knows it: the model picks the tool.
+        env.llm.set_tool_call(Some(("play_music", json!({ "query": "расслабляющая" }))));
+        let text = "включи что-нибудь расслабляющее";
+        station.text_input(&asked, &asked, json!({ "type": "text_input", "text": text }));
+        let response = station.wait_for(response_to(&asked), 8000).await;
+        env.llm.set_tool_call(None);
+        assert_eq!(directive_names(&response), ["audio_play"], "{implementation}: {response}");
+        assert_eq!(env.yandex.text_inputs().last().unwrap().text.as_deref(), Some(text), "{implementation}");
+        let responses = station.received().iter().filter(|m| response_to(&asked)(m)).count();
+        assert_eq!(responses, 1, "{implementation}: one response to a request");
+    }
+    station.close();
+}
+
+/// A hub on a speaker with no music of its own, and the home's computer with some (29.12.2026): «включи …» finds the
+/// song in the computer's folder «Музыка» and gives the speaker a link of the hub's, which passes the computer's file
+/// through, a part of it too. What neither has goes on to Yandex; once the computer is gone, everything does.
+#[cfg(feature = "pc")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plays_the_music_that_is_on_the_homes_computer() {
+    let kept = tempfile::tempdir().unwrap();
+    let album = kept.path().join("content/music/Альбом");
+    std::fs::create_dir_all(&album).unwrap();
+    let mut song = b"ID3\x04\x00\x00\x00\x00\x00\x00".to_vec();
+    song.extend((0..200_000u32).map(|n| n as u8));
+    std::fs::write(album.join("Сплин - Выхода нет.mp3"), &song).unwrap();
+    let content = kept.path().join("content").to_string_lossy().into_owned();
+    let folder = kept.path().join("DuoWave").to_string_lossy().into_owned();
+    let pc = Gateway::start(&[("CONTENT_DIR", &content), ("HOME_FILES", &folder)]).await;
+    let setup = pc.post("/api/v1/auth/setup").json(&json!({"password": "e2e-admin-password"}));
+    let (name, admin) = bearer(message(setup, StatusCode::CREATED).await["token"].as_str().unwrap());
+    let key = json!({"name": "Колонка", "grants": ["home.models"]});
+    let key = message(pc.post("/api/v1/api-keys").header(name, admin).json(&key), StatusCode::CREATED).await;
+
+    let env = env_with(&[("ROUTES", "music=own,yandex;playback=own"), ("PLUGINS_BUNDLED", "true")]).await;
+    yandex_plays(&env);
+    for own in std::fs::read_dir(env._dir.path().join("content/music")).unwrap() {
+        std::fs::remove_file(own.unwrap().path()).unwrap();
+    }
+    let (name, admin) = bearer(&env.token);
+    let turbo = json!({"url": pc.base, "key": key["secret"], "kind": "home"});
+    let added = env.gateway.post("/api/v1/helpers").header(name, admin).json(&turbo);
+    message(added, StatusCode::CREATED).await;
+    let gives = || !env.gateway.app.house.folder_places().is_empty();
+    until(5000, "the folders of the computer", gives).await;
+
+    let (station, _upstream) = env.connected_station("sync-turbo").await;
+    station.text_input("there-1", "there-1", json!({ "type": "text_input", "text": "включи музыку сплин" }));
+    let response = station.wait_for(response_to("there-1"), 8000).await;
+    assert!(directive_names(&response).contains(&"audio_play".to_string()), "{response}");
+    assert!(env.yandex.text_inputs().is_empty(), "ours was enough");
+    let response = response.to_string();
+    let link =
+        response.split('"').find(|part| part.contains("/media/music/")).expect("a link of the hub's").to_string();
+    assert!(!link.contains(&pc.base), "{link}");
+    let path = link.split_once("/media/").unwrap().1;
+    let fetch = || env.gateway.get(&format!("/media/{path}"));
+    let whole = fetch().send().await.unwrap();
+    assert_eq!((whole.status(), whole.content_length()), (StatusCode::OK, Some(song.len() as u64)));
+    assert_eq!(whole.headers()["content-type"], "audio/mpeg");
+    assert_eq!(whole.bytes().await.unwrap(), song);
+    let part = fetch().header("range", "bytes=1000-1999").send().await.unwrap();
+    assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(part.bytes().await.unwrap(), song[1000..2000]);
+
+    station.text_input("there-2", "there-2", json!({ "type": "text_input", "text": "включи музыку для сна" }));
+    let response = station.wait_for(response_to("there-2"), 8000).await;
+    assert_eq!(directive_names(&response), ["audio_play"], "{response}");
+    assert_eq!(env.yandex.text_inputs().last().unwrap().text.as_deref(), Some("включи музыку для сна"));
+
+    pc.stop().await;
+    station.text_input("there-3", "there-3", json!({ "type": "text_input", "text": "включи музыку сплин" }));
+    let response = station.wait_for(response_to("there-3"), 8000).await;
+    assert_eq!(directive_names(&response), ["audio_play"], "{response}");
+    assert_eq!(env.yandex.text_inputs().last().unwrap().text.as_deref(), Some("включи музыку сплин"));
+    station.close();
+}
+
+/// Our response is out when the model finds the phrase is Yandex's (a conversation answers with the jingle at once): the
+/// station takes one response for a request, so it is asked by a push, and Yandex answers the request it makes — in
+/// the call's own words, the phrase being no command.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hands_on_to_yandex_by_a_push_once_our_response_is_out() {
+    let env = env_with(&[("ROUTES", "music=own,yandex;playback=own")]).await;
+    yandex_plays(&env);
+    let (station, _upstream) = env.connected_station("sync-late").await;
+    env.llm.set_tool_call(Some(("play_music", json!({ "query": "Miles Davis" }))));
+    station.text_input("late-1", "late-1", json!({ "type": "text_input", "text": "а я ведь так люблю Miles Davis" }));
+    let ours = station.wait_for(response_to("late-1"), 8000).await;
+    assert!(!directive_names(&ours).contains(&"audio_play".to_string()), "{ours}");
+    let played = |m: &Value| directive_names(m) == ["audio_play"];
+    let response = station.wait_for(played, 8000).await;
+    let push = lock(&station.pushes).last().cloned().expect("our push");
+    assert_eq!(
+        at(&response, "event.header.refMessageId"),
+        format!("callback-{}", push["id"].as_str().unwrap()).as_str()
+    );
+    assert_eq!(env.yandex.text_inputs().last().unwrap().text.as_deref(), Some("Включи Miles Davis"));
+    station.close();
+}
+
+/// With «свой» alone nothing goes to Yandex, found or not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn music_routed_to_ours_alone_never_goes_to_yandex() {
+    let env = env().await;
+    yandex_plays(&env);
+    let (station, _upstream) = env.connected_station("sync-alone").await;
+    let before = env.yandex.text_inputs().len();
+    station.text_input("alone-1", "alone-1", json!({ "type": "text_input", "text": "включи музыку для сна" }));
+    let response = station.wait_for(response_to("alone-1"), 8000).await;
+    let said = at(&response, "event.aliceResponse.voiceResponse.outputSpeech.text").as_str().unwrap_or("").to_string();
+    assert!(said.contains("ничего не нашлось"), "{response}");
+    assert_eq!(env.yandex.text_inputs().len(), before);
+    station.close();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn waits_for_our_session_with_yandex_when_a_request_comes_before_it_is_up() {
     let env = env().await;
@@ -2238,6 +2423,65 @@ async fn plays_our_music_from_media_audio_play_with_our_callbacks_the_next_track
     station.close();
 }
 
+/// 31.12: a phone began music on the speaker and answered that it could not turn it off. Typed on the computer, «выключи
+/// музыку» goes to the speaker that plays, and the answer names it (docs/plans/control-from-anywhere.md).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn music_on_the_speaker_is_turned_off_from_the_computer() {
+    let env = env().await;
+    if !duowave::core::build::computer() {
+        return;
+    }
+    env.asr.set_reply("Алиса, включи музыку кино.");
+    let station = env.station(STATION_HEADERS).await;
+    station.synchronize("sync-61").await;
+    env.speak(&station, "voice-61", 43, "req-61", None, None);
+    let response = station.wait_for(response_to("req-61"), 8000).await;
+    assert_eq!(directive_names(&response)[1], "audio_play");
+
+    let typed = |text: &'static str| env.post("/api/v1/talk", json!({ "text": text }), StatusCode::OK);
+    let told = || -> Vec<String> {
+        lock(&station.told).iter().map(|told| told["name"].as_str().unwrap_or_default().to_string()).collect()
+    };
+    let louder = typed("Сделай погромче").await;
+    until(4000, &format!("the volume goes to the speaker: {louder}"), || !told().is_empty()).await;
+    assert!(["sound_louder", "sound_set_level"].contains(&told()[0].as_str()), "{:?}", told());
+
+    let stopped = typed("Выключи музыку").await;
+    let quiet = || told().iter().any(|name| name == "player_pause");
+    until(4000, &format!("the stop goes to the speaker: {stopped}"), quiet).await;
+    assert!(env.llm.requests().is_empty(), "no model is asked for it: {louder} {stopped}");
+    station.close();
+}
+
+/// 31.12: the radio asked for from a phone stayed silent on the speaker. Nothing had been said to that speaker since the
+/// start, so the home did not know where it fetches its sound: it knows from the connection. And music that a speaker
+/// was asked for and could not begin is told there.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn music_the_speaker_could_not_begin_is_told_there() {
+    let env = env().await;
+    env.asr.set_reply("Алиса, включи музыку кино.");
+    let (station, _) = env.connected_station("sync-62").await;
+    let tag = device_tag(&env).await;
+    let base = format!("http://127.0.0.1:{}/media", env.gateway.port);
+    assert_eq!(env.gateway.app.skills.device_context(&tag).media_base_url, Some(base), "no phrase of its own yet");
+
+    env.speak(&station, "voice-62", 45, "req-62", None, None);
+    let response = station.wait_for(response_to("req-62"), 8000).await;
+    let play = "event.aliceResponse.response.directives.1.payload.fields.callbacks.structValue.fields.on_failed";
+    let failed = at(&response, play)["structValue"]["fields"].clone();
+    assert_eq!(failed["name"]["stringValue"], "vgw_media_on_failed", "{response}");
+    let fields = json!({ "play_id": failed["payload"]["structValue"]["fields"]["play_id"] });
+    station.text_input(
+        "failed-1",
+        "req-63",
+        json!({ "type": "server_action", "name": "vgw_media_on_failed", "payload": { "fields": fields } }),
+    );
+    until(8000, "the speaker says it", || env.yandex.tts().iter().any(|text| text == "Музыка не заиграла.")).await;
+    let kept = env.get("/api/v1/outbox?source=player").await;
+    assert_eq!((&kept[0]["text"], kept.as_array().map(Vec::len)), (&json!("Музыка не заиграла."), Some(1)), "{kept}");
+    station.close();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn answers_for_yandex_when_it_does_not_answer_in_time() {
     let env = env().await;
@@ -2246,6 +2490,37 @@ async fn answers_for_yandex_when_it_does_not_answer_in_time() {
     env.speak(&station, "voice-21", 35, "req-21", None, None);
     station.wait_for(speak_of("voice-21"), 8000).await;
     assert_eq!(env.yandex.tts().last().unwrap(), "Яндекс не ответил.");
+    station.close();
+}
+
+/// Yandex silent on one phrase is not told of in the middle of what the station says since: the answer to a newer phrase,
+/// or a text it was asked to speak.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_silent_yandex_does_not_cut_what_is_said_since() {
+    let env = env().await;
+    let (station, _) = env.connected_station("sync-22").await;
+    let ask = |id: &str, request: &str, text: &str| {
+        station.text_input(id, request, json!({ "type": "text_input", "text": text }));
+    };
+    let told = || env.yandex.tts().iter().any(|text| text == "Яндекс не ответил.");
+
+    // A newer phrase: nobody waits for the one before it.
+    ask("silent-1", "req-silent-1", "Найди мой телефон");
+    until(2000, "Yandex has the phrase", || env.yandex.text_inputs().len() == 1).await;
+    env.yandex.set_tts_delay(2500);
+    ask("newer-1", "req-newer-1", "Который час?");
+    station.wait_for(speak_of("newer-1"), 8000).await;
+    assert!(!told(), "{:?}", env.yandex.tts());
+
+    // Words of another kind, still on their way when the time runs out: they are said, the old phrase ends in silence.
+    ask("silent-2", "req-silent-2", "Найди мой телефон");
+    until(2000, "Yandex has the phrase", || env.yandex.text_inputs().len() == 2).await;
+    station.send(json!({ "event": { "header": { "messageId": "said-2" },
+        "ttsGenerate": { "text": "Чайник вскипел.", "lang": "ru-RU", "format": "audio/opus" } } }));
+    station.wait_for(speak_of("said-2"), 8000).await;
+    let ended = station.wait_for(response_to("req-silent-2"), 4000).await;
+    assert!(directive_names(&ended).is_empty(), "{ended}");
+    assert!(!told(), "{:?}", env.yandex.tts());
     station.close();
 }
 

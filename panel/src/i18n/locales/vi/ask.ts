@@ -31,6 +31,7 @@ const vi: PartialTranslation<typeof ru> = {
         always: 'Luôn cho phép',
         alwaysNote: 'Bước như vậy sẽ không hỏi lại nữa.',
         savedHere: 'Đã lưu trên máy tính này',
+        savedHere__mac: 'Đã lưu trên máy Mac này',
         allowed: 'Đã cho phép',
         declined: 'Đã từ chối',
         failed: 'Không thành công',

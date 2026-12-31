@@ -10,6 +10,7 @@ const tl: PartialTranslation<typeof ru> = {
         jokes: 'May biro',
         stricter: 'Mas strikto',
     },
+    mannersNote: 'Sabay-sabay na itinatakda ng isang button ang tatlong setting sa ibaba. Puwede ring baguhin nang hiwalay ang bawat isa.',
     path: 'Path',
     allTitle: 'Lahat ng character',
     allLead: 'Sino ang pwedeng sumagot. Ang napili ang sasagot simula sa susunod na tanong.',

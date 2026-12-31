@@ -35,6 +35,7 @@ const words: PartialTranslation<typeof ru> = {
     cancel: 'منسوخ کریں',
     retry: 'دوبارہ کوشش کریں',
     stepChecking: 'کمپیوٹر جانچ رہا ہے',
+    stepChecking__mac: 'Mac جانچ رہا ہے',
     stepServer: "Dexter سرور کا ماحول بنایا جا رہا ہے",
     stepClient: "Dexter کلائنٹ کا ماحول بنایا جا رہا ہے",
     stepModel: (got: string, total: string) => `ماڈل ڈاؤن لوڈ ہو رہا ہے: ${total} میں سے ${got}`,
@@ -49,6 +50,7 @@ const words: PartialTranslation<typeof ru> = {
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}، ${cardMemory} GB گرافکس میموری، ${memory} GB RAM`,
     machineNoCard: (chip: string, memory: number) => `${chip}، NVIDIA کارڈ نہیں، ${memory} GB RAM`,
     machineOther: 'یہ کمپیوٹر',
+    machineOther__mac: 'یہ Mac',
     checkAgain: 'دوبارہ جانچیں',
     // What this computer lacks (docs/plans/touch-windows-linux.md, «What the others are told»)
     lack: {
@@ -72,13 +74,9 @@ const words: PartialTranslation<typeof ru> = {
 
     // Permissions
     permissionsSection: 'macOS اجازتیں',
-    accessibility: 'Accessibility',
     accessibilitySub: 'دوسرے پروگراموں میں کلک اور ٹائپ کریں۔',
-    screen: 'Screen Recording',
     screenSub: 'اسکرین دیکھ کر سمجھیں کہ کہاں کلک کرنا ہے۔',
-    allowed: 'اجازت ہے',
-    allow: 'اجازت دیں',
-    permissionHint: 'اگر سسٹم نے نہیں پوچھا تو کھلنے والی System Settings میں DuoWave آن کریں۔ Screen Recording شاید DuoWave دوبارہ شروع ہونے کے بعد ہی کام کرے۔',
+    permissionHint: 'Screen Recording شاید DuoWave دوبارہ شروع ہونے کے بعد ہی کام کرے۔',
 
     // Shared with DuoWave
     thinkingTitle: 'اسکرین کے لیے سوچ',
@@ -120,10 +118,13 @@ const words: PartialTranslation<typeof ru> = {
     whoValue: 'صرف آپ',
     whoStations: 'آپ اور گھر کے اسپیکر',
     whoSub: 'اس کمپیوٹر سے: اس کی اپنی کلید، بٹن اور الفاظ «کمپیوٹر پر …» یا «ScreenWave …»۔ اسپیکر سے نہیں۔',
+    whoSub__mac: 'اس Mac سے: اس کی اپنی کلید، بٹن اور الفاظ «Mac پر …» یا «ScreenWave …»۔ اسپیکر سے نہیں۔',
     whoStationsSub: 'اس کمپیوٹر اور گھر کے اسپیکر سے: «Alice، کمپیوٹر پر …»۔',
+    whoStationsSub__mac: 'اس Mac اور گھر کے اسپیکر سے: «Alice، Mac پر …»۔',
     whoStationsWarn: 'آوازیں ابھی الگ نہیں پہچانی جاتیں: اسپیکر کے پاس کوئی بھی اسکرین کو کمانڈ دے سکتا ہے۔',
     phonesTitle: 'فونز',
     phonesSub: 'گھر کے فونز سے اسکرین کو آوازی کمانڈیں، گھر میں اور باہر سے۔ بھیجنا، خریدنا یا مٹانا صرف اس کمپیوٹر پر۔',
+    phonesSub__mac: 'گھر کے فونز سے اسکرین کو آوازی کمانڈیں، گھر میں اور باہر سے۔ بھیجنا، خریدنا یا مٹانا صرف اس Mac پر۔',
 
     // A work acts
     actingTitle: 'DuoWave اسکرین کنٹرول کر رہا ہے',
@@ -141,6 +142,7 @@ const words: PartialTranslation<typeof ru> = {
     rightDangerousSub: 'صرف اجازت سے۔ اجازت کون دے سکتا ہے، یہ ”ترتیبات“ ← ”لوگ اور رسائی“ میں چنا جاتا ہے۔',
     rightOnline: 'انٹرنیٹ پر ماڈل کو اسکرین دکھانا',
     rightOnlineSub: 'جب سوچ اس کمپیوٹر سے باہر چلے تو اسکرین کی تصویریں وہاں جاتی ہیں۔',
+    rightOnlineSub__mac: 'جب سوچ اس Mac سے باہر چلے تو اسکرین کی تصویریں وہاں جاتی ہیں۔',
     passwords: 'پاس ورڈ اور کارڈ کی تفصیلات',
     passwordsSub: 'صرف آپ ہی ٹائپ کریں۔',
     never: 'کبھی نہیں',
@@ -183,6 +185,7 @@ const words: PartialTranslation<typeof ru> = {
     setupStepOf: (step: number, of: number) => `قدم ${step} of ${of} میں سے`,
     setupModelTitle: (model: string) => `${model} ماڈل ڈاؤن لوڈ کریں`,
     setupModelSub: 'یہ اسکرین دیکھ کر سمجھتی ہے کہ کہاں دبانا ہے۔ اسی کمپیوٹر پر چلتی ہے۔',
+    setupModelSub__mac: 'یہ اسکرین دیکھ کر سمجھتی ہے کہ کہاں دبانا ہے۔ اسی Mac پر چلتی ہے۔',
     setupModelGoOn: 'ماڈل ڈاؤن لوڈ ہوتے ہوئے بھی آپ آگے جا سکتے ہیں۔',
     setupShareNote: 'پہلی کمانڈ پر Linux پوچھے گا کہ اسکرین شیئر کرنی ہے یا نہیں اور کنٹرول کی اجازت دینی ہے یا نہیں۔ اسکرین چنیں اور دونوں کی اجازت دیں۔',
     setupScreenTitle: 'Screen Recording کی اجازت دیں',

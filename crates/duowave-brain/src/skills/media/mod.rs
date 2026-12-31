@@ -9,5 +9,6 @@ pub mod media_skills;
 pub mod media_types;
 pub mod playback;
 pub mod player;
+pub mod players;
 pub mod recording;
 pub mod sources;

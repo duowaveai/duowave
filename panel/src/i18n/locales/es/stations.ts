@@ -24,6 +24,7 @@ const es: PartialTranslation<typeof ru> = {
         sand: 'arena',
         copper: 'cobre',
         white: 'blanco',
+        grey: 'gris',
     },
     colorLabel: {
         azure: 'Azul',
@@ -39,6 +40,7 @@ const es: PartialTranslation<typeof ru> = {
         sand: 'Arena',
         copper: 'Cobre',
         white: 'Blanco',
+        grey: 'Gris',
     },
     modelTitle: {
         lite2: 'Station Lite 2',

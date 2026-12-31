@@ -11,13 +11,16 @@ const id: PartialTranslation<typeof ru> = {
     reportSelect: 'Tidak bisa menyalin otomatis: pilih teks di bawah dan salin.',
     modelsLabel: 'Model di komputer ini',
     hearingTitle: 'Pendengaran di komputer ini',
+    hearingTitle__mac: 'Pendengaran di Mac ini',
     hearingAbout: 'model pengenalan yang dipinjam speaker dari komputer',
+    hearingAbout__mac: 'model pengenalan yang dipinjam speaker dari Mac',
     voicesTitle: 'Suara di komputer ini',
+    voicesTitle__mac: 'Suara di Mac ini',
     voicesAbout: 'bawaan dan buatan Anda sendiri, yang dipakai speaker lewat komputer',
     sharesTitle: 'Yang diberikan komputer ini ke rumah',
     sharesNothing: 'sekarang tidak ada yang tersambung',
     sharesSensitive: 'Nonaktif secara bawaan: rumah mendapatkan kamera, mikrofon, dan perangkat semacam “keyboard” hanya jika Anda menyalakannya di sini.',
-    sharesAdminOnly: 'Hanya admin yang bisa mengubah ini.',
+    sharesAdminOnly: 'Hanya pemilik yang bisa mengubah ini.',
 };
 
 export default id;

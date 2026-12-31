@@ -39,9 +39,12 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use crate::config::{DialogProvider, ModelProfile};
+use crate::core::account::Use;
 use crate::core::events::{EventBus, GatewayEvent};
-use crate::dialog::brain::presets::HELPER_PRESET;
-use crate::dialog::llm::brain::ModelSlot;
+use crate::dialog::brain::presets::{DUOWAVE_PRESET, HELPER_PRESET};
+use crate::dialog::llm::brain::{Backup, ModelSlot};
+use crate::dialog::llm::limits::LimitReason;
+use crate::dialog::llm::llm_client::{CallMark, LlmClient, LlmRequest, LlmStream};
 use crate::dialog::llm::LlmUsage;
 use crate::settings::SettingsService;
 use crate::storage::Db;
@@ -127,6 +130,17 @@ impl Seat {
             ModelProfile::Smart => Seat::Smart,
         }
     }
+
+    /// The use of DuoWave's plan a call on this seat is counted as (docs/plans/cloud-subscription-contract.md,
+    /// section 4): the seats of a work are the agent's, every other is the conversation's. The one place that says so.
+    pub fn usage(self) -> Use {
+        match self {
+            Seat::Agent | Seat::Worker | Seat::Workshop | Seat::Touch => Use::Agent,
+            Seat::Fast | Seat::Smart | Seat::Backup | Seat::Memory | Seat::App | Seat::Background | Seat::Sense => {
+                Use::Talk
+            }
+        }
+    }
 }
 
 /// Why this model: the conversation's rule by the phrase (`skills/quick_commands.rs`, `choose_profile`) — a command, a
@@ -160,13 +174,16 @@ impl Reason {
 }
 
 /// How a deal is paid: by a key; by a plan's sign-in (ChatGPT's, Claude Code's: the dollars are what a key would have
-/// cost); at home; by an agent's own account (an agent of a card, stage 3б — how it pays is its business).
+/// cost); at home; by an agent's own account (an agent of a card, stage 3б — how it pays is its business); by the
+/// account at DuoWave (its plan's budget or bought tokens: the dollars are what the cloud hub counted off, at its own
+/// price — docs/plans/cloud-subscription.md, stage 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Billing {
     Key,
     Plan,
     Local,
     Agent,
+    Duowave,
 }
 
 impl Billing {
@@ -176,6 +193,7 @@ impl Billing {
             Billing::Plan => "plan",
             Billing::Local => "local",
             Billing::Agent => "agent",
+            Billing::Duowave => "duowave",
         }
     }
 
@@ -185,6 +203,7 @@ impl Billing {
             "plan" => Some(Billing::Plan),
             "local" => Some(Billing::Local),
             "agent" => Some(Billing::Agent),
+            "duowave" => Some(Billing::Duowave),
             _ => None,
         }
     }
@@ -247,6 +266,15 @@ impl Outcome {
 
     /// A failure's outcome: a limit when the provider said so (ChatGPT's plan, HTTP 429), else a failure.
     pub fn of_error(error: &anyhow::Error) -> Outcome {
+        // A limit as its provider's cell read it (limits.rs): a budget's or a plan's end, a use the plan does not
+        // hold, and the pause after any of them, whatever the status and the words were. A key switched off is no
+        // limit: nothing renews.
+        if let Some(refused) = crate::dialog::llm::limits::refused_of(error) {
+            return match refused.limit.reason {
+                LimitReason::Revoked => Outcome::Failed,
+                _ => Outcome::Limit,
+            };
+        }
         let text = format!("{error:#}").to_lowercase();
         let limit = ["usage_limit", "rate_limit", "rate limit", "http 429", "status 429", "429 too many"]
             .iter()
@@ -334,19 +362,34 @@ pub struct Spent {
     pub rounds: u32,
     pub ms: u64,
     pub outcome: Outcome,
-    /// A run of an agent (a work in a folder): how it went and paid, and the dollars it said itself — the gateway
-    /// does not count them by its prices. None — the gateway called the model itself.
+    /// The dollars as someone else said them — the gateway does not count them by its prices: a run of an agent (a
+    /// work in a folder), with how it went and paid; an answer of DuoWave's model, with what the cloud hub counted
+    /// off for it (`Bill::charged`). None — the gateway called the model itself and prices the tokens.
     pub bill: Option<Bill>,
 }
 
-/// What an agent's run says of its own paying: the way of the call (`harness:claude-code`, `agent:<card>`), how it
-/// paid, its own estimate of the dollars and whose estimate it is; none — the price is unknown.
+/// Whose dollars a deal keeps when they are not counted here: the way of the call (`harness:claude-code`,
+/// `agent:<card>`, `brain` for DuoWave's model), how it was paid, the dollars and whose word they are; none — the
+/// price is unknown.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bill {
     pub via: String,
     pub billing: Billing,
     pub usd_micro: Option<u64>,
     pub from: pool::PriceSource,
+}
+
+impl Bill {
+    /// What DuoWave's cloud hub counted off for an answer (`usage.charged_tokens`, in millionths of a dollar at its
+    /// own price: docs/plans/cloud-subscription-contract.md, section 6).
+    pub fn charged(usd_micro: u64) -> Bill {
+        Bill {
+            via: deals::VIA_BRAIN.to_string(),
+            billing: Billing::Duowave,
+            usd_micro: Some(usd_micro),
+            from: pool::PriceSource::Service,
+        }
+    }
 }
 
 /// What the model spent, as the dialog's sink hears it: each round as it ends, with the provider and the seat; and
@@ -387,6 +430,16 @@ struct Part {
     by: Answerer,
     tokens: Tokens,
     rounds: u32,
+    /// What the service itself said its rounds cost (DuoWave's `charged_tokens`), summed; None — it said none.
+    charged: Option<u64>,
+    /// A round told its tokens and no cost: the sum above is not the whole answer's, the tokens are priced here.
+    unsaid: bool,
+}
+
+impl Part {
+    fn bill(&self) -> Option<Bill> {
+        self.charged.filter(|_| !self.unsaid).map(Bill::charged)
+    }
 }
 
 impl Tally {
@@ -427,12 +480,21 @@ impl Tally {
             let mut state = self.lock();
             state.going = false;
             let tokens = usage.map(|usage| Tokens::of(usage, by.kind)).unwrap_or_default();
+            // A round that told nothing at all (it failed) cost nothing that is known; one that told its tokens and
+            // no cost is priced here.
+            let charged = usage.and_then(|usage| usage.charged);
+            let unsaid = usage.is_some_and(|usage| usage.charged.is_none());
             match state.parts.iter_mut().find(|part| part.by == *by) {
                 Some(part) => {
                     part.tokens.add(tokens);
                     part.rounds += 1;
+                    part.charged = match (part.charged, charged) {
+                        (None, None) => None,
+                        (sum, cost) => Some(sum.unwrap_or(0) + cost.unwrap_or(0)),
+                    };
+                    part.unsaid |= unsaid;
                 }
-                None => state.parts.push(Part { by: by.clone(), tokens, rounds: 1 }),
+                None => state.parts.push(Part { by: by.clone(), tokens, rounds: 1, charged, unsaid }),
             }
         }
         if let (Some(sink), Some(usage)) = (&self.sink, usage) {
@@ -477,19 +539,19 @@ impl Tally {
             Outcome::Ok
         });
         let ms = self.began.elapsed().as_millis() as u64;
-        let spent = |by: &Answerer, tokens: Tokens, rounds: u32| Spent {
+        let spent = |by: &Answerer, tokens: Tokens, rounds: u32, bill: Option<Bill>| Spent {
             key: self.key.clone(),
             by: by.clone(),
             tokens,
             rounds,
             ms,
             outcome: ended,
-            bill: None,
+            bill,
         };
         if state.parts.is_empty() {
-            return vec![spent(&self.asked, Tokens::default(), 0)];
+            return vec![spent(&self.asked, Tokens::default(), 0, None)];
         }
-        state.parts.iter().map(|part| spent(&part.by, part.tokens, part.rounds)).collect()
+        state.parts.iter().map(|part| spent(&part.by, part.tokens, part.rounds, part.bill())).collect()
     }
 }
 
@@ -537,7 +599,15 @@ pub struct Router {
     heard: Mutex<HashMap<String, (Answered, u64)>>,
     /// The table and the regulator as the door reads them: from the settings once, again after they change.
     view: RwLock<Option<Arc<View>>>,
+    /// The work a conversation's key belongs to, as the works know it (app.rs): the door names it on the calls.
+    works: std::sync::OnceLock<WorkOf>,
+    /// The home's account at DuoWave («Мозг»'s): whether its subscription is turned on, for the word of who pays.
+    account: std::sync::OnceLock<Arc<crate::core::account::AccountBoard>>,
 }
+
+/// The work of a conversation by its key (`workshop:make:<draft>`, `work:<executor>:<target>`, `agent:<key id>`);
+/// none — the conversation is no work's.
+pub type WorkOf = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 /// What the door reads on every ask, kept in memory.
 struct View {
@@ -563,6 +633,50 @@ pub struct WorkerAsk {
     pub folder: Option<Budget>,
     pub work: Option<Budget>,
     pub spent: Spending,
+}
+
+/// A model's client behind the door: every call through it carries the mark of who asks — the use of DuoWave's plan
+/// the call is counted as, the seat, the work (docs/plans/cloud-subscription-contract.md, section 2). DuoWave's client
+/// sends it as headers; the limits of a provider keep a refusal by budget on the call's use, not on the provider.
+struct Marked {
+    client: Arc<dyn LlmClient>,
+    mark: CallMark,
+}
+
+impl LlmClient for Marked {
+    fn description(&self) -> String {
+        self.client.description()
+    }
+
+    fn tools(&self) -> bool {
+        self.client.tools()
+    }
+
+    fn stream(&self, request: LlmRequest, cancel: CancellationToken) -> LlmStream {
+        let mark = request.mark.clone().or_else(|| Some(self.mark.clone()));
+        self.client.stream(LlmRequest { mark, ..request }, cancel)
+    }
+
+    fn output_cap(&self, model: &str) -> Option<u32> {
+        self.client.output_cap(model)
+    }
+}
+
+/// A slot with its calls marked as the ask's: its own model's, and those of the backup that may take the answer over
+/// — the use is the asked seat's, whoever answers.
+fn marked(slot: ModelSlot, ask: &Ask) -> ModelSlot {
+    let mark = CallMark { usage: ask.seat.usage(), seat: ask.seat.as_str(), work: ask.work.clone() };
+    let wrap = |client: &Arc<dyn LlmClient>| -> Arc<dyn LlmClient> {
+        Arc::new(Marked { client: client.clone(), mark: mark.clone() })
+    };
+    let backup = slot.backup.as_deref().map(|backup| {
+        let behind = Backup::new(ModelSlot { client: wrap(&backup.slot.client), ..backup.slot.clone() });
+        if backup.taken() {
+            behind.take();
+        }
+        Arc::new(behind)
+    });
+    ModelSlot { client: wrap(&slot.client), backup, ..slot }
 }
 
 /// The same model of «Мозг»: its provider and its name.
@@ -615,7 +729,32 @@ impl Router {
             cancel: CancellationToken::new(),
             heard: Mutex::new(HashMap::new()),
             view: RwLock::new(None),
+            works: std::sync::OnceLock::new(),
+            account: std::sync::OnceLock::new(),
         })
+    }
+
+    /// The home's account at DuoWave, from now on (app.rs: «Мозг»'s board).
+    pub fn attach_account(&self, board: Arc<crate::core::account::AccountBoard>) {
+        let _ = self.account.set(board);
+    }
+
+    /// The home has DuoWave's subscription turned on: its models are paid by the account there, not by a key's owner.
+    fn subscribed(&self) -> bool {
+        self.account.get().is_some_and(|board| board.on())
+    }
+
+    /// Who knows the work of a conversation, from now on (app.rs: the works of the talk layer).
+    pub fn attach_works(&self, works: WorkOf) {
+        let _ = self.works.set(works);
+    }
+
+    /// The work a conversation belongs to, as its deals will name it; none — no work, or nobody to ask yet.
+    pub fn work_of(&self, key: &str) -> Option<String> {
+        if key.is_empty() {
+            return None;
+        }
+        (self.works.get()?)(key)
     }
 
     // ───────── The door ─────────
@@ -685,6 +824,17 @@ impl Router {
     /// taken, with its seat and reason for the deal. With the default table — nothing named — it is the seat's slot,
     /// as before the door.
     pub fn slot(
+        &self,
+        ask: &Ask,
+        slot: ModelSlot,
+        resolve: &dyn Fn(&str, &str) -> Option<ModelSlot>,
+    ) -> (ModelSlot, Answerer) {
+        let (slot, answerer) = self.pick(ask, slot, resolve);
+        (marked(slot, ask), answerer)
+    }
+
+    /// The door's choice, the slot as «Мозг» built it.
+    fn pick(
         &self,
         ask: &Ask,
         slot: ModelSlot,
@@ -864,7 +1014,7 @@ impl Router {
     pub fn price(&self, spent: &Spent, links: Links, at: u64) -> Deal {
         let by = &spent.by;
         if let Some(bill) = &spent.bill {
-            // An agent's run: its own dollars, its way and its paying; away from home.
+            // An agent's run, or DuoWave's own count: their dollars, their way and their paying; away from home.
             let price = bill.usd_micro.map(|_| Price::estimate(bill.from));
             return Deal {
                 id: 0,
@@ -892,7 +1042,14 @@ impl Router {
         }
         let (place, billing, price) = if by.cloud {
             let book = self.pool.book(&by.provider);
-            let billing = if book.plan { Billing::Plan } else { Billing::Key };
+            let billing = if book.plan {
+                Billing::Plan
+            } else if book.preset.as_deref() == Some(DUOWAVE_PRESET) && self.subscribed() {
+                // DuoWave's model with no word of the cost (a cloud hub of contract 1): priced here, paid there.
+                Billing::Duowave
+            } else {
+                Billing::Key
+            };
             // A helper's model away from home is the household's own cloud (a helper is never a cloud by keys).
             let place = if book.preset.as_deref() == Some(HELPER_PRESET) { Place::Mine } else { Place::Cloud };
             (place, billing, self.pool.price(&by.provider, book.preset.as_deref(), &by.model))
@@ -989,7 +1146,7 @@ mod tests {
     }
 
     fn usage(input: u64, output: u64, cache_read: Option<u64>) -> LlmUsage {
-        LlmUsage { input, output, cache_read, cache_write: None }
+        LlmUsage { input, output, cache_read, cache_write: None, charged: None }
     }
 
     /// What a sink keeps.
@@ -1012,7 +1169,7 @@ mod tests {
     fn counts_the_fresh_input_whatever_the_provider_counted() {
         let openai = Tokens::of(&usage(100, 20, Some(80)), DialogProvider::OpenAi);
         assert_eq!(openai, Tokens { input: 20, output: 20, cache_read: 80, cache_write: 0 });
-        let claude = LlmUsage { input: 12, output: 3, cache_read: Some(2000), cache_write: Some(500) };
+        let claude = LlmUsage { input: 12, output: 3, cache_read: Some(2000), cache_write: Some(500), charged: None };
         assert_eq!(
             Tokens::of(&claude, DialogProvider::Anthropic),
             Tokens { input: 12, output: 3, cache_read: 2000, cache_write: 500 }
@@ -1158,6 +1315,49 @@ mod tests {
         tally.failed(&anyhow::anyhow!("Компьютер дома не на связи, а запасной модели нет."), None);
         drop(tally);
         assert!(rounds.lock().unwrap().is_empty() && answers.lock().unwrap().is_empty());
+    }
+
+    /// A call DuoWave stopped by a budget or the plan, and a call not sent because DuoWave is paused, end on a limit
+    /// (docs/plans/cloud-subscription.md, «What is there today», point 7): the day's deals tell them from failures.
+    #[test]
+    fn a_stop_by_duowaves_budget_or_pause_ends_on_a_limit() {
+        use crate::dialog::llm::limits::{failure_for, limit_of, ProviderCell, Use};
+        use crate::dialog::llm::llm_client::ErrorWords;
+        use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+        let headers = |pairs: &[(&'static str, &'static str)]| {
+            let mut map = HeaderMap::new();
+            for (name, value) in pairs {
+                map.insert(HeaderName::from_static(name), HeaderValue::from_static(value));
+            }
+            map
+        };
+        let cell = ProviderCell::new("DuoWave", ErrorWords::DuoWave);
+        cell.set_board(Some(crate::core::account::testing::turned_on()));
+        let now = chrono::Utc::now();
+        let refusals = [
+            (402, r#"{"error":{"code":"quota_exhausted"}}"#, headers(&[])),
+            (
+                402,
+                r#"{"error":{"code":"quota_exhausted"}}"#,
+                headers(&[("x-budget-pocket", "agent"), ("x-budget-used", "12"), ("x-budget-limit", "12")]),
+            ),
+            (402, r#"{"error":{"code":"no_access"}}"#, headers(&[])),
+            (429, r#"{"error":{"code":"day_limit"}}"#, headers(&[])),
+            (403, "", headers(&[("x-duowave-code", "service_not_in_plan")])),
+        ];
+        for (status, body, headers) in refusals {
+            let limit = limit_of(ErrorWords::DuoWave, status, &headers, body, now).expect("a limit");
+            let refused = failure_for(&cell, Use::Agent, &limit, Some(status), "");
+            assert_eq!(Outcome::of_error(&refused), Outcome::Limit, "{status} {body}");
+            // The pause that follows: nothing is sent, and it ends the same way.
+            let paused = failure_for(&cell, Use::Agent, &limit, None, "");
+            assert_eq!(Outcome::of_error(&paused), Outcome::Limit, "paused after {status} {body}");
+        }
+        // A key switched off is no limit, and neither is a failure of another kind.
+        let revoked = limit_of(ErrorWords::DuoWave, 401, &HeaderMap::new(), "", now).expect("a limit");
+        assert_eq!(Outcome::of_error(&failure_for(&cell, Use::Talk, &revoked, Some(401), "")), Outcome::Failed);
+        assert_eq!(Outcome::of_error(&anyhow::anyhow!("HTTP 500: boom")), Outcome::Failed);
+        assert_eq!(Outcome::of_error(&anyhow::anyhow!("HTTP 429: slow down")), Outcome::Limit);
     }
 
     fn door() -> (Arc<Router>, Arc<SettingsService>) {
@@ -1344,5 +1544,152 @@ mod tests {
         let home = deal("helper-own-a", false);
         assert_eq!((home.place.as_str(), home.billing.as_str(), home.usd_micro), ("home", "local", Some(0)));
         assert_eq!(deal("openrouter", true).place, "cloud");
+    }
+
+    /// The seats of a work are counted as the agent's use of DuoWave's plan, every other as the conversation's: the
+    /// contract's list (docs/plans/cloud-subscription-contract.md, section 2).
+    #[test]
+    fn a_works_seats_are_the_agents_use_and_the_others_the_conversations() {
+        let agent: Vec<&str> =
+            Seat::ALL.into_iter().filter(|seat| seat.usage() == Use::Agent).map(Seat::as_str).collect();
+        assert_eq!(agent, ["workshop", "worker", "agent", "touch"]);
+        let talk: Vec<&str> =
+            Seat::ALL.into_iter().filter(|seat| seat.usage() == Use::Talk).map(Seat::as_str).collect();
+        assert_eq!(talk, ["fast", "smart", "backup", "memory", "app", "background", "sense"]);
+    }
+
+    /// A model that keeps the mark of each call it gets.
+    struct Marks(Arc<StdMutex<Vec<Option<CallMark>>>>);
+
+    impl LlmClient for Marks {
+        fn description(&self) -> String {
+            "marks".into()
+        }
+
+        fn tools(&self) -> bool {
+            true
+        }
+
+        fn stream(&self, request: LlmRequest, _cancel: CancellationToken) -> LlmStream {
+            self.0.lock().unwrap().push(request.mark.clone());
+            Box::pin(futures::stream::empty())
+        }
+    }
+
+    fn request() -> LlmRequest {
+        LlmRequest {
+            system: String::new(),
+            system_tail: None,
+            messages: Vec::new(),
+            model: None,
+            tools: Vec::new(),
+            tool_choice: Default::default(),
+            max_tokens: None,
+            think_less: false,
+            cache_history: false,
+            deferred: Vec::new(),
+            tool_search: false,
+            mark: None,
+        }
+    }
+
+    /// Every call that leaves the door says who asks: the use by the asked seat, the seat and the work — from the
+    /// seat's own model and from the backup that takes the answer over alike.
+    #[test]
+    fn the_door_marks_every_call_with_the_use_the_seat_and_the_work() {
+        let (router, _) = door();
+        let (own, behind) = (Arc::new(StdMutex::new(Vec::new())), Arc::new(StdMutex::new(Vec::new())));
+        let backup = ModelSlot { client: Arc::new(Marks(behind.clone())), ..model("openrouter", "spare", true) };
+        let slot = ModelSlot {
+            client: Arc::new(Marks(own.clone())),
+            backup: Some(Arc::new(Backup::new(backup))),
+            ..model("duowave", "m", true)
+        };
+        let ask = policy::Ask { work: Some("w-1".into()), ..policy::Ask::of(Seat::Agent, Reason::Seat) };
+        let (slot, answerer) = router.slot(&ask, slot, &|_, _| None);
+        assert_eq!((answerer.provider.as_str(), answerer.seat), ("duowave", Seat::Agent));
+        let cancel = CancellationToken::new();
+        drop(slot.client.stream(request(), cancel.clone()));
+        let spare = slot.backup.as_deref().expect("the backup stays behind");
+        assert!(!spare.taken());
+        drop(spare.slot.client.stream(request(), cancel.clone()));
+        let mark = CallMark { usage: Use::Agent, seat: "agent", work: Some("w-1".into()) };
+        assert_eq!(*own.lock().unwrap(), [Some(mark.clone())]);
+        assert_eq!(*behind.lock().unwrap(), [Some(mark)], "the backup's call is the same work's");
+        // The conversation's call, with no work.
+        let slot = ModelSlot { client: Arc::new(Marks(own.clone())), ..model("duowave", "m", true) };
+        let (slot, _) = router.slot(&policy::Ask::of(Seat::Fast, Reason::RuleShort), slot, &|_, _| None);
+        drop(slot.client.stream(request(), cancel));
+        let talk = CallMark { usage: Use::Talk, seat: "fast", work: None };
+        assert_eq!(own.lock().unwrap().last().cloned(), Some(Some(talk)));
+    }
+
+    /// What DuoWave's cloud hub counted off for an answer is the deal's dollars, paid by the account there; an answer
+    /// one of whose rounds told no cost is priced here, as before.
+    #[test]
+    fn the_cost_the_cloud_hub_counted_is_the_deals_dollars() {
+        let charged =
+            |cost: Option<u64>| LlmUsage { input: 100, output: 20, cache_read: None, cache_write: None, charged: cost };
+        let (sink, _, answers) = sink();
+        let asked = Answerer { provider: "duowave".into(), ..answerer("m", Seat::Agent, Reason::Seat) };
+        let tally = Tally::new(Some(sink.clone()), "agent:k1", asked.clone());
+        for cost in [412, 88] {
+            tally.asking();
+            tally.round(&asked, Some(&charged(Some(cost))));
+        }
+        // A round that failed told nothing: it changes nothing.
+        tally.asking();
+        tally.round(&asked, None);
+        tally.end(Outcome::Ok);
+        drop(tally);
+        let mixed = Tally::new(Some(sink.clone()), "agent:k1", asked.clone());
+        mixed.asking();
+        mixed.round(&asked, Some(&charged(Some(412))));
+        mixed.asking();
+        mixed.round(&asked, Some(&charged(None)));
+        mixed.end(Outcome::Ok);
+        drop(mixed);
+        // A service that never tells a cost, and an answer whose only round failed: nobody's word, no bill.
+        let other = answerer("m", Seat::Fast, Reason::Seat);
+        for usage in [Some(charged(None)), None] {
+            let tally = Tally::new(Some(sink.clone()), "kitchen", other.clone());
+            tally.asking();
+            tally.round(&other, usage.as_ref());
+            tally.end(Outcome::Ok);
+        }
+        let answers = answers.lock().unwrap();
+        assert_eq!(answers[0].bill, Some(Bill::charged(500)));
+        assert_eq!((answers[0].rounds, answers[0].tokens.input), (3, 200));
+        assert_eq!(answers[1].bill, None, "one round told no cost");
+        assert_eq!((answers[2].bill.clone(), answers[3].bill.clone()), (None, None));
+
+        let db = Arc::new(Db::memory());
+        db.with(|c| {
+            c.execute(
+                "INSERT INTO llm_providers (id, preset, kind, title, base_url, options, models, last_check,
+                    created_at, updated_at)
+                 VALUES ('duowave', 'duowave', 'openai', 'DuoWave', NULL, '{}', '[]', NULL, '2026-12-24',
+                    '2026-12-24')",
+                [],
+            )
+        })
+        .unwrap();
+        let settings = Arc::new(SettingsService::new(db.clone(), EventBus::new()));
+        let router =
+            Router::new(db, settings, EventBus::new(), pool::EnvModel { kind: DialogProvider::None, base_url: None });
+        // Without the subscription a deal with no word of its cost is paid by a key, as every key's.
+        let plain = router.price(&answers[1], Links::default(), 0);
+        assert_eq!((plain.billing.as_str(), plain.usd_micro), ("key", None));
+        let board = crate::core::account::AccountBoard::new();
+        router.attach_account(board.clone());
+        assert_eq!(router.price(&answers[1], Links::default(), 0).billing, "key", "turned off");
+        board.turn(true);
+        let deal = router.price(&answers[0], Links::default(), 0);
+        assert_eq!((deal.billing.as_str(), deal.via.as_str(), deal.usd_micro), ("duowave", "brain", Some(500)));
+        assert_eq!((deal.place.as_str(), deal.seat.as_str()), ("cloud", "agent"));
+        assert_eq!(deal.price.as_ref().map(|price| price.from), Some(pool::PriceSource::Service));
+        // With no word of the cost the deal is still DuoWave's to pay, at the price known here (none in this test).
+        let unsaid = router.price(&answers[1], Links::default(), 0);
+        assert_eq!((unsaid.billing.as_str(), unsaid.usd_micro), ("duowave", None));
     }
 }

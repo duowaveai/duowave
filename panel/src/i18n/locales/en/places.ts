@@ -23,7 +23,8 @@ const en: Translation<typeof ru> = {
     backBusy: 'Giving back…',
 
     copiesTitle: 'Backups and safety net',
-    stationUpdatesLead: 'This computer updates the speaker: its new version is installed here, with “Update to …”. Its settings copy is taken here too.',
+    stationUpdatesLead: 'This computer gives the speaker its new version. A copy of its settings is made here too.',
+    stationUpdatesLead__mac: 'This Mac gives the speaker its new version. A copy of its settings is made here too.',
 
     devTitle: 'For developers',
     workshop: 'Workshop',
@@ -49,6 +50,8 @@ const en: Translation<typeof ru> = {
     showHiddenPackagesAbout: 'packages the feeds keep hidden: in the catalog, in the choice of characters and by voice, from every source',
     hiddenPackagesNow: (titles: string) => `Hidden ones shown now: ${titles}.`,
     hiddenPackagesNone: 'The feeds keep no packages hidden right now.',
+    duowaveSubscription: 'DuoWave subscription',
+    duowaveSubscriptionAbout: 'the plan and its budgets, DuoWave’s hearing and voice. While it is off, the home works as before and shows none of it',
     hiddenClose: 'Hide the hidden options',
     thinkingTitle: 'Thinking',
     thinkingAbout: 'All variants and numbers of Thinking in one setting. It holds from the next phrase.',
@@ -111,6 +114,7 @@ const en: Translation<typeof ru> = {
     firstSmall: (model: string) => `Small model: ${model}`,
     firstSmallPick: 'Small model',
     firstSmallPickAbout: 'A fast model, best one on this computer. It decides only after passing the check.',
+    firstSmallPickAbout__mac: 'A fast model, best one on this Mac. It decides only after passing the check.',
     firstSmallOff: 'No small model',
     firstSmallNone: 'No small model is chosen: the main one answers',
     firstPassed: (right: number, total: number) => `Passed the check: ${right} of ${total}`,
@@ -120,7 +124,7 @@ const en: Translation<typeof ru> = {
     firstCheck: 'Check',
     firstAim: 'Phrases while tasks run',
     firstAimAbout:
-        'While tasks run, the small model decides which task a phrase is for and what to do with it. Each such phrase is one call to the model. The phrase and the task titles go to its provider. A local model on a Mac or a Turbo keeps them at home. In shadow, the model only writes its answers down to compare. It can be turned on after a check.',
+        'While tasks run, the small model decides which task a phrase is for and what to do with it. Each such phrase is one call to the model. The phrase and the task titles go to its provider. A local model on the hub or a Turbo keeps them at home. In shadow, the model only writes its answers down to compare. It can be turned on after a check.',
     firstAimOff: 'Off',
     firstAimShadow: 'In shadow',
     firstAimOn: 'On',
@@ -181,6 +185,7 @@ const en: Translation<typeof ru> = {
     exportTitle: 'Event export',
     exportAbout:
         'Sends the event log of works to your OpenTelemetry collector. Off by default. It sends from this computer, a little at a time, every few seconds. The past is not sent, only what happens after you switch it on.',
+    exportAbout__mac: 'Sends the event log of works to your OpenTelemetry collector. Off by default. It sends from this Mac, a little at a time, every few seconds. The past is not sent, only what happens after you switch it on.',
     exportOn: 'Export events',
     exportUrl: 'Collector address',
     exportUrlNote: 'An OTLP over HTTP address. /v1/logs is added when it is not at the end.',

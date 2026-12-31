@@ -51,7 +51,7 @@ const id: PartialTranslation<typeof ru> = {
     appOffTitle: 'VPN mati',
     appOffAbout: 'Langganan dan pengaturan Anda masih ada. Nyalakan VPN dan semuanya bekerja seperti biasa.',
     appOffTurnOn: 'Nyalakan VPN',
-    appOffAdmin: 'Hanya admin rumah yang bisa menyalakan VPN.',
+    appOffAdmin: 'Hanya pemilik rumah yang bisa menyalakan VPN.',
 
     placesSearch: 'Cari negara atau kota',
     sortLabel: 'Urutan server',
@@ -106,6 +106,7 @@ const id: PartialTranslation<typeof ru> = {
     customRemoveOf: (host: string) => `Hapus ${host}`,
     customEmpty: 'Belum ada alamat sendiri.',
     always: 'Rumah, komputer ini, dan speaker selalu dibuka langsung.',
+    always__mac: 'Rumah, Mac ini, dan speaker selalu dibuka langsung.',
 
     subscriptions: 'Langganan',
     aboutTitle: 'Apa yang bisa disambungkan',

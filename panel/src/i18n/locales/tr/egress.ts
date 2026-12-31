@@ -51,7 +51,7 @@ const tr: PartialTranslation<typeof ru> = {
     appOffTitle: 'VPN kapalı',
     appOffAbout: 'Abonelikleriniz ve ayarlarınız yerinde duruyor. VPN’i açın, her şey eskisi gibi çalışır.',
     appOffTurnOn: 'VPN’i aç',
-    appOffAdmin: 'VPN’i ev yöneticisi açabilir.',
+    appOffAdmin: 'VPN’i evin sahibi açabilir.',
 
     placesSearch: 'Ülke veya şehir bulun',
     sortLabel: 'Sunucu sırası',
@@ -106,6 +106,7 @@ const tr: PartialTranslation<typeof ru> = {
     customRemoveOf: (host: string) => `${host} adresini kaldır`,
     customEmpty: 'Kendi adres yok.',
     always: 'Ev, bu bilgisayar ve hoparlörler her zaman doğrudan açılır.',
+    always__mac: 'Ev, bu Mac ve hoparlörler her zaman doğrudan açılır.',
 
     subscriptions: 'Abonelikler',
     aboutTitle: 'Neleri bağlayabilirsiniz',

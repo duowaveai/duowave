@@ -7,11 +7,13 @@ import { useEffect, useState } from 'preact/hooks';
 import { ApiError, api, problemOf } from './api';
 import type { Health, HomeDevice, HomeDevices } from './api';
 import { tr } from './i18n';
+import { lower } from './i18n/format';
 import { LOCAL_HOST } from './local-host';
 import { usePoll } from './poll';
 import { usePanel } from './shell/context';
 import { VIA } from './via';
-import { dotOf, thisDeviceOf } from './home-model';
+import { type DeviceWord, ownOs, wordOf } from './device-word';
+import { dotOf, severalDevices, thisDeviceOf } from './home-model';
 import { drawingOf } from './stations';
 
 /** Последний ответ; null — шлюз постарше (404), undefined — ещё не читали. */
@@ -171,6 +173,31 @@ export function useThisDevice(view: HomeDevices | undefined, health: Health | nu
     return thisDeviceOf(view, ownGatewayId(health), !!VIA, LOCAL_HOST);
 }
 
+/** The panel is open on a computer of the home: in DuoWave's own window there, or in a browser at its own address. */
+export const ON_A_COMPUTER = !!VIA || LOCAL_HOST;
+
+/** The home for a page about its devices: the list, the device the person sits at, and whether there is more than one. */
+export function useHome(): { view?: HomeDevices; older: boolean; error: string | null; mine?: HomeDevice; several: boolean } {
+    const panel = usePanel();
+    const list = useHomeDevices();
+    const own = useOwnHealth();
+    const mine = useThisDevice(list.view, own ?? panel.health);
+    return { ...list, mine, several: severalDevices(list.view) };
+}
+
+/** Whether the home has more than one device, by the last list read: for the search of the settings, which is no component. */
+export const severalNow = (): boolean => severalDevices(cache ?? undefined);
+
+/**
+ * What a device is called, «Мак», «компьютер», «колонка» or «телефон»: by the system its record names. The gateway that
+ * gave this page told its own computer's (device-word.ts), so this computer, and a hub opened by its own address, are
+ * known before their record says it.
+ */
+export function deviceWord(device: HomeDevice, mine: boolean): DeviceWord {
+    const told = mine || (device.itself && !VIA) ? ownOs() : undefined;
+    return wordOf({ kind: device.kind, os: device.os ?? told });
+}
+
 /**
  * Id шлюза, на котором открыт этот пульт: в окне дома и в окне приложения на этом компьютере — по его /health напрямую,
  * мимо прохода и мимо того, что пульт знает о центре; в браузере — по /health пульта.
@@ -221,12 +248,25 @@ export function deviceDot(device: HomeDevice): string {
 /** Имя устройства для людей: «Колонка «Кухня»», «MacBook»; марка — только в подписи. */
 export function deviceTitle(device: HomeDevice): string {
     if (device.kind !== 'station') return device.name;
-    // A speaker that kept its factory name is named by its model, as its window names it (`displayName` in
-    // screens/stations.tsx): «Колонка «Мини 2»», not «Колонка «Колонка»».
+    const name = speakerName(device);
+    return name === null ? tr.stations.speaker : tr.devices.stationNamed(name);
+}
+
+/** The same beside the speaker's picture, where both words have no room: «Кухня». */
+export const shortTitle = (device: HomeDevice): string => (device.kind === 'station' && speakerName(device)) || deviceTitle(device);
+
+/**
+ * What a speaker is called: «Кухня». One that kept its factory name is named by its model, as its window names it
+ * (`displayName` in screens/stations.tsx): «Мини 2», not «Колонка». Null: nothing but «Колонка» is known.
+ */
+function speakerName(device: HomeDevice): string | null {
     const factory = (name: string): boolean => name === FACTORY_NAME || name === tr.stations.speaker;
     const name = factory(device.name) ? drawingOf(null, device.model).title : device.name;
-    return factory(name) ? tr.stations.speaker : tr.devices.stationNamed(name);
+    return factory(name) ? null : name;
 }
+
+/** A device's name inside a sentence: «на хабе, сейчас это колонка «Кухня»». Another device's own name stays as it is. */
+export const nameInside = (device: HomeDevice): string => (device.kind === 'station' ? lower(deviceTitle(device)) : device.name);
 
 /** The name a speaker comes with (the gateway's default). */
 const FACTORY_NAME = 'Колонка';

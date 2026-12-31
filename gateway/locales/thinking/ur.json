@@ -1,6 +1,6 @@
 {
   "language": "ur",
-  "version": 3,
+  "version": 4,
   "format": 1,
   "status": "draft",
   "not_that": [
@@ -19,7 +19,19 @@
     "done": "ہو گیا۔",
     "refused": "ٹھیک ہے، نہیں کروں گا۔",
     "no_answer": "آلے نے جواب نہیں دیا۔",
-    "no_device": "یہاں ایسا کوئی آلہ نہیں ہے۔"
+    "no_device": "یہاں ایسا کوئی آلہ نہیں ہے۔",
+    "stopped": "{place} بند کر دیا۔",
+    "paused": "{place} روک دیا۔",
+    "resumed": "{place} پھر سے چل رہا ہے۔",
+    "next": "{place} اگلا چل رہا ہے۔",
+    "previous": "{place} پچھلا چل رہا ہے۔",
+    "volume": "{place} آواز {level}۔",
+    "muted": "{place} آواز بند۔",
+    "unmuted": "{place} آواز چالو۔",
+    "done_there": "{place} ہو گیا۔",
+    "on_named": "اسپیکر «{name}» پر",
+    "on_speaker": "اسپیکر پر",
+    "on_computer": "کمپیوٹر پر"
   },
   "told": {
     "remembered": "یاد رکھ لیا۔",

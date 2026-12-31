@@ -56,6 +56,7 @@ const bn: PartialTranslation<typeof ru> = {
     weatherCity: 'শহর',
     weatherCityPlaceholderSpeaker: 'খালি: স্পিকারের টাইম জোনের শহর',
     weatherCityPlaceholderOwn: 'খালি: কম্পিউটারের টাইম জোনের শহর',
+    weatherCityPlaceholderOwn__mac: 'খালি: Mac-এর টাইম জোনের শহর',
     check: 'পরীক্ষা করুন',
     checkedOk: (ago: string, text: string) => `${ago} পরীক্ষা করা: ${text}`,
     checkedFail: (ago: string, text: string) => `কাজ করছে না: ${text}. ${ago} পরীক্ষা করা।`,
@@ -157,6 +158,7 @@ const bn: PartialTranslation<typeof ru> = {
     systemReady: 'প্রস্তুত',
     systemNotReady: 'প্রস্তুত নয়',
     systemsAbout: 'DuoWave ছাড়াও এই কম্পিউটারের অন্য সিস্টেমও কাজ করতে পারে, যেমন bb আর T3 Code। ইনস্টল থাকলে DuoWave নিজেই সেগুলো খুঁজে পায়।',
+    systemsAbout__mac: 'DuoWave ছাড়াও এই Mac-এর অন্য সিস্টেমও কাজ করতে পারে, যেমন bb আর T3 Code। ইনস্টল থাকলে DuoWave নিজেই সেগুলো খুঁজে পায়।',
     systemCanTitle: 'কী পারে',
     systemCan: (list: string) => `পারে ${list}।`,
     toolReady: 'প্রস্তুত',
@@ -226,6 +228,13 @@ const bn: PartialTranslation<typeof ru> = {
     byHandInstall: 'প্লাগইন ইনস্টল করুন',
     byHandRemove: 'প্লাগইন সরান',
     byHandElsewhere: (title: string, path: string) => `${title} আগে থেকেই ${path} ফোল্ডারের আরেকটি DuoWave প্লাগইন চেনে। আগে “প্লাগইন সরান” কমান্ড দিয়ে সেটি সরান, তারপর এটি ইনস্টল করুন।`,
+    byHandElsewhereLine: 'আরেকটি DuoWave-এর সঙ্গে যুক্ত',
+    byHandElsewhereAbout: (title: string) =>
+        `এই কম্পিউটারে আরও একটি DuoWave আছে, আর ${title} এখন তার সেশনের খবর সেটিকেই দেয়। এখানে সেগুলো শোনা যায় না: কাজে কিছু যোগ করা, প্রশ্নের উত্তর দেওয়া বা সেশন থামানো যাবে না।`,
+    byHandElsewhereAbout__mac: (title: string) =>
+        `এই Mac-এ আরও একটি DuoWave আছে, আর ${title} এখন তার সেশনের খবর সেটিকেই দেয়। এখানে সেগুলো শোনা যায় না: কাজে কিছু যোগ করা, প্রশ্নের উত্তর দেওয়া বা সেশন থামানো যাবে না।`,
+    byHandMove: 'এখানে যুক্ত করুন',
+    byHandMoved: (title: string) => `হয়ে গেছে। এর পরে শুরু হওয়া ${title} সেশন DuoWave শুনতে পাবে।`,
     byHandOldLine: 'DuoWave প্লাগইন আপডেট করা দরকার',
     byHandOld: (title: string, heard: string, need: string) =>
         `${title}-এর DuoWave প্লাগইন পুরনো: ${heard} সংস্করণ আছে, ${need} লাগবে। আপডেট না হওয়া পর্যন্ত DuoWave টার্মিনাল সেশনের ধাপগুলো দেখে না আর বিপজ্জনক ধাপ চলার আগে থামাতে পারে না।`,

@@ -333,10 +333,14 @@ export function Conversation({
     const sight = useInSight(() => {
         const box = scroller.current;
         if (!box || ends.current.size === 0) return [];
+        // The talk goes on under the bar and under the line (chat.css): what is only there is not in sight.
+        const under = getComputedStyle(box);
         const seen = box.getBoundingClientRect();
+        const top = seen.top + parseFloat(under.paddingTop);
+        const bottom = seen.bottom - parseFloat(under.paddingBottom);
         return [...ends.current.keys()].filter((line) => {
             const at = box.querySelector(`[data-line="${line}"]`)?.getBoundingClientRect();
-            return !!at && at.bottom > seen.top && at.top < seen.bottom;
+            return !!at && at.bottom > top && at.top < bottom;
         });
     });
     const lookAtEnds = () => {
@@ -1681,6 +1685,8 @@ function saidWords(said: WorkSaid): string {
             return t.stateQueued;
         case 'paused':
             return t.statePaused;
+        case 'unchanged':
+            return t.stateUnchanged;
         case 'unfinished':
             return t.stateUnfinished;
         case 'failed':

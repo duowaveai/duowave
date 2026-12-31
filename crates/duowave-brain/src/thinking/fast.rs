@@ -9,6 +9,7 @@
 //! | `quick` | a quick rule: our skill, or a hand of the place (hands.rs) | `skills/router.rs`, `skills/quick_commands.rs` |
 //! | `door` | everything, while the workshop's door is open on the device | `talk/rules.rs` (`through_door`) |
 //! | `works` | «как там», «и ещё…», «на стол», «подробнее», «отмени» | `talk/rules.rs` (`hear`) |
+//! | `player` | «выключи музыку», «погромче» said to a computer or into a phone, while one device of the home plays | `hands.rs` (`player`), `skills/media/players.rs` |
 //! | `assistant` | what is the device's own assistant's, when the device has one (the group `assistant`) | `skills/router.rs` |
 //! | `reader` | a phrase about works, read into an act by one call of a model | `talk/reader.rs` |
 //!
@@ -58,24 +59,36 @@ pub enum Taken {
     Window,
 }
 
-/// «Разговор» asked for in its common words (docs/plans/continuous-talk-b.md, Б2): the whole phrase is one of the talk
-/// pack's `talk.begin`, the fillers around it let go («ну, давай поговорим»), said by voice where a voice talk of ours
-/// is — the computer, a phone. Its line («Слушаю.»), and the turn's end asks the device to listen on (`want_talk`).
-/// Before every step, whatever steps the device runs, as the ringing timer's stop: with no model. A phrase with more in
-/// it («давай поговорим о погоде») goes on to the face, whose `talk_mode` reads any words.
-pub fn talk_begins(ctx: &Ctx<'_>) -> Option<String> {
+/// «Разговор» asked for in its common words, or its end: whether it begins, and its line («Слушаю.»). The turn's end
+/// tells the device (`want_talk`). Said by voice where a voice talk of ours is — the computer, a phone. Before every
+/// step, whatever steps the device runs, as the ringing timer's stop: with no model.
+///
+/// It begins (docs/plans/continuous-talk-b.md, Б2) with a phrase that is one of the talk pack's `talk.begin`, the
+/// fillers around it let go («ну, давай поговорим»). One with more in it («давай поговорим о погоде») goes on to the
+/// face, whose `talk_mode` reads any words.
+///
+/// While it stands, it ends with a phrase that asks to end a call («сбрось звонок», «положи трубку»): to a person it is
+/// one. The face looked for a telephone (29.12, the owner's call: «звонками управлять я пока не умею»).
+pub fn talk_asked(ctx: &Ctx<'_>) -> Option<(bool, String)> {
     if !matches!(ctx.phrase.place.kind, Kind::Computer | Kind::Phone)
         || ctx.turn.origin.via != crate::core::origin::Via::Voice
     {
         return None;
     }
+    let (talk, text) = (&ctx.parts.talk, &ctx.turn.text);
     let device = &ctx.turn.origin.device;
-    let pack = crate::talk::pack::of(ctx.parts.talk.lang(device));
-    if !crate::sense::words::of(pack.language).says_one_of(pack.talk.begin, &ctx.turn.text) {
-        return None;
-    }
-    ctx.parts.talk.want_talk(device, true);
-    Some(pack.talk.on.to_string())
+    let pack = crate::talk::pack::of(talk.lang(device));
+    let on = if crate::sense::words::of(pack.language).says_one_of(pack.talk.begin, text) {
+        true
+    } else {
+        let ends = crate::sense::home().ends_call(text, Some(pack.language), &[pack.name.to_string()]);
+        if ends != Some(crate::sense::EndsCall::Asked) || !talk.talks_on(device) {
+            return None;
+        }
+        false
+    };
+    talk.want_talk(device, on);
+    Some((on, if on { pack.talk.on } else { pack.talk.off }.to_string()))
 }
 
 /// One step of the fast route.
@@ -205,6 +218,19 @@ impl FastStep for QuickRules {
     }
 }
 
+/// What plays in the home, stopped or made louder from a computer or a phone (hands.rs, `player`).
+pub struct Player;
+
+impl FastStep for Player {
+    fn name(&self) -> &'static str {
+        "player"
+    }
+
+    fn take(&self, ctx: &Ctx<'_>) -> Option<Taken> {
+        super::hands::player(ctx).map(Taken::Skill)
+    }
+}
+
 /// What belongs to the device's own assistant: only a device that says it has one (the group `assistant`).
 pub struct Assistant;
 
@@ -231,6 +257,7 @@ pub fn steps(settings: &Settings, kind: Kind) -> Vec<Arc<dyn FastStep>> {
                 "answer" => Some(Arc::new(Answer)),
                 "quick" => Some(Arc::new(QuickRules)),
                 "works" => Some(Arc::new(Works)),
+                "player" => Some(Arc::new(Player)),
                 "assistant" => Some(Arc::new(Assistant)),
                 _ => None,
             }
@@ -246,7 +273,8 @@ mod tests {
     fn the_steps_follow_the_setting_s_order_and_devices() {
         let settings = Settings::default();
         let names = |kind| steps(&settings, kind).iter().map(|step| step.name()).collect::<Vec<_>>();
-        assert_eq!(names(Kind::Computer), ["answer", "works", "assistant"]);
+        assert_eq!(names(Kind::Computer), ["answer", "works", "player", "assistant"]);
+        assert_eq!(names(Kind::Phone), ["answer", "works", "player", "assistant"]);
         assert_eq!(names(Kind::Station), ["answer", "quick", "works", "assistant"]);
         let mut other = Settings::default();
         other.fast.steps = vec!["works".into(), "answer".into(), "nonsense".into()];

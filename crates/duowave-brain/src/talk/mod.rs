@@ -9,6 +9,8 @@
 //! (layer.rs) keeps the records of works (works.rs) its executors report to (executor.rs; the workshop —
 //! workshop.rs) and tells the brain what goes on (now.rs).
 
+/// A work the home's account at DuoWave holds (docs/plans/cloud-subscription.md, stage 3).
+pub mod account;
 pub mod actions;
 // The one path of an act on a work (docs/plans/continuous-talk-b9.md, step 1).
 pub mod acts;
@@ -62,6 +64,8 @@ pub mod given;
 /// Handoff: a work goes on with another system, or with its own in its session (docs/plans/course-and-lessons.md).
 pub mod handoff;
 pub mod handover;
+/// A question the home has about what an agent asked for (docs/plans/home-questions.md).
+pub mod home_asks;
 pub mod home_tools;
 /// A project on time: its rhythm, its week, a task's own timer (docs/plans/projects-board.md, §9).
 pub mod on_time;
@@ -82,6 +86,7 @@ pub mod place;
 pub mod places;
 /// The plan of a work: the agent's entries and their states (docs/plans/projects-board.md, §1).
 pub mod plans;
+pub mod player_tools;
 /// Sending a folder work's branch after the yes (docs/plans/projects-board.md, §5).
 pub mod publish;
 /// The rule line of a project or a task (docs/plans/projects-board.md, §5).
@@ -128,6 +133,8 @@ mod results_tests;
 mod retold;
 pub mod routes;
 pub mod rules;
+/// A question of a choice said with its options, for the voice.
+mod said_options;
 /// A program's step in a few words, for the voice.
 mod said_step;
 /// The works and the chat in the home's search, and the model's `find` and `open` (docs/architecture/search.md).
@@ -163,6 +170,8 @@ pub mod tools;
 pub mod touch;
 /// A program turned off in «Программы с ИИ», asked to do a task: said so, never done by another in silence.
 pub mod turned_off;
+/// What a person put on did not begin to sound: said where they asked.
+pub mod unplayed;
 pub mod window;
 /// How far the home listens: every window of the talk in one table (docs/plans/continuous-talk-b9-fixes.md, layer 2).
 pub mod windows;
@@ -498,6 +507,28 @@ pub fn begin(parts: &Parts, principal: &Principal, mut turn: Turn) -> Result<Tal
         return Ok(talk);
     }
     answer(parts, principal, turn, true)
+}
+
+/// A person and a live model said this to each other, and nobody asked Thinking (`Told::Aside`): a line of the chat it
+/// was said in, with the model named under it, and the short memory of `key`.
+pub(crate) fn keep_aside(parts: &Parts, principal: &Principal, turn: &Turn, key: crate::dialog::TalkKey, said: &str) {
+    let trip = (parts.journal)(RequestStart {
+        device: turn.origin.device.clone(),
+        session: None,
+        kind: RequestKind::Voice,
+        text: Some(turn.text.clone()),
+        parent: None,
+    });
+    if let Some(heard) = &turn.heard {
+        trip.heard_before(heard.by, heard.what.as_deref(), heard.ms.unwrap_or(0));
+    }
+    trip.set_origin(turn.origin.clone().of(principal).for_journal());
+    trip.routed(Some("chat"), "model");
+    // The model that heard it is the one that answered.
+    trip.step(RequestPhase::Think, Some(Place::Cloud), turn.heard.as_ref().and_then(|heard| heard.what.as_deref()));
+    trip.answered(said);
+    trip.finish_unclaimed(RequestStatus::Answered, None);
+    parts.dialog.remember(key, &turn.text, said, crate::dialog::AnsweredBy::Model, None);
 }
 
 /// The brain answers a phrase the rules did not take: read first when it is about the works (`read`; the window has

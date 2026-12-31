@@ -51,7 +51,7 @@ const hi: PartialTranslation<typeof ru> = {
     appOffTitle: 'VPN बंद है',
     appOffAbout: 'आपके सब्सक्रिप्शन और सेटिंग्स जगह पर हैं. VPN चालू करें और यह पहले जैसा चलेगा।',
     appOffTurnOn: 'VPN चालू करें',
-    appOffAdmin: 'VPN घर का एडमिन चालू कर सकता है।',
+    appOffAdmin: 'VPN घर का मालिक चालू कर सकता है।',
 
     placesSearch: 'देश या शहर खोजें',
     sortLabel: 'सर्वर का क्रम',
@@ -106,6 +106,7 @@ const hi: PartialTranslation<typeof ru> = {
     customRemoveOf: (host: string) => `${host} हटाएँ`,
     customEmpty: 'कोई अपना पता नहीं।',
     always: 'घर, यह कंप्यूटर और स्पीकर हमेशा सीधे खुलते हैं।',
+    always__mac: 'घर, यह Mac और स्पीकर हमेशा सीधे खुलते हैं।',
 
     subscriptions: 'सब्सक्रिप्शन',
     aboutTitle: 'क्या कनेक्ट कर सकते हैं',

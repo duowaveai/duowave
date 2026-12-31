@@ -92,6 +92,7 @@ const words: PartialTranslation<typeof ru> = {
     modelTitle: 'Hafıza modeli',
     modelAbout: 'Geceleri hafıza için düşünür. Yanıtların modelinden ayrı seçilir.',
     addHomeModel: 'Evdeki model “Düşünme” sayfasında eklenir: bu bilgisayardaki Ollama veya LM Studio.',
+    addHomeModel__mac: 'Evdeki model “Düşünme” sayfasında eklenir: bu Mac’teki Ollama veya LM Studio.',
     optionHome: 'Kendi, evde',
     optionHomeIs: (title: string, model: string) => `Kendi, evde: ${title}, ${model}`,
     optionBrain: 'Cevaplarla aynı',

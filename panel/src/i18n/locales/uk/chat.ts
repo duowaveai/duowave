@@ -97,6 +97,7 @@ const words: PartialTranslation<typeof ru> = {
     stateFailed: 'не вийшло',
     stateStopped: 'зупинено',
     statePaused: 'на паузі',
+    stateUnchanged: 'без змін',
     stateUnfinished: 'не доведено до кінця',
     progressLabel: (title: string) => `Як іде «${title}»`,
     foldedWorking: 'передано',
@@ -126,6 +127,7 @@ const words: PartialTranslation<typeof ru> = {
     keyPlaceholder: 'Вставте ключ',
     keySave: 'Зберегти',
     keyNote: 'Ключ зберігається на цьому комп’ютері. У розмову й у модель він не потрапляє.',
+    keyNote__mac: 'Ключ зберігається на цьому Mac. У розмову й у модель він не потрапляє.',
     keySaved: (title: string) => `Ключ ${title} збережено`,
     // The sentence that took back what the answer said was done (docs/plans/agent-first-decisions.md, stage 6).
     correction: 'Поправка: цього не було зроблено',

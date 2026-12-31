@@ -35,6 +35,7 @@ const words: PartialTranslation<typeof ru> = {
     cancel: 'Hủy',
     retry: 'Thử lại',
     stepChecking: 'Đang kiểm tra máy tính',
+    stepChecking__mac: 'Đang kiểm tra máy Mac',
     stepServer: "Đang dựng môi trường cho máy chủ Dexter",
     stepClient: "Đang dựng môi trường cho ứng dụng khách Dexter",
     stepModel: (got: string, total: string) => `Đang tải mô hình: ${got} / ${total}`,
@@ -49,6 +50,7 @@ const words: PartialTranslation<typeof ru> = {
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB bộ nhớ đồ họa, ${memory} GB bộ nhớ`,
     machineNoCard: (chip: string, memory: number) => `${chip}, không có card NVIDIA, ${memory} GB bộ nhớ`,
     machineOther: 'Máy tính này',
+    machineOther__mac: 'Máy Mac này',
     checkAgain: 'Kiểm tra lại',
     // What this computer lacks (docs/plans/touch-windows-linux.md, «What the others are told»)
     lack: {
@@ -72,13 +74,9 @@ const words: PartialTranslation<typeof ru> = {
 
     // Permissions
     permissionsSection: 'Quyền macOS',
-    accessibility: 'Trợ năng',
     accessibilitySub: 'Nhấp và gõ trong các chương trình khác.',
-    screen: 'Quay màn hình',
     screenSub: 'Xem màn hình để biết chỗ cần nhấp.',
-    allowed: 'Đã cho phép',
-    allow: 'Cho phép',
-    permissionHint: 'Nếu hệ thống không hỏi, bạn bật DuoWave trong «Cài đặt hệ thống» vừa mở. Quay màn hình có thể chỉ chạy sau khi DuoWave khởi động lại.',
+    permissionHint: 'Quay màn hình có thể chỉ chạy sau khi DuoWave khởi động lại.',
 
     // Shared with DuoWave
     thinkingTitle: 'Suy nghĩ cho màn hình',
@@ -120,10 +118,13 @@ const words: PartialTranslation<typeof ru> = {
     whoValue: 'Chỉ mình bạn',
     whoStations: 'Bạn và Loa của Ngôi nhà',
     whoSub: 'Từ máy tính này: bằng phím riêng, nút và các từ «Trên máy tính …» hoặc «ScreenWave …». Không từ Loa.',
+    whoSub__mac: 'Từ máy Mac này: bằng phím riêng, nút và các từ «Trên máy tính …» hoặc «ScreenWave …». Không từ Loa.',
     whoStationsSub: 'Từ máy tính này và từ Loa của Ngôi nhà: «Alice, trên máy tính …».',
+    whoStationsSub__mac: 'Từ máy Mac này và từ Loa của Ngôi nhà: «Alice, trên máy tính …».',
     whoStationsWarn: 'Giọng nói chưa được phân biệt: bất kỳ ai gần Loa đều có thể ra lệnh cho màn hình.',
     phonesTitle: 'Điện thoại',
     phonesSub: 'Lệnh bằng giọng nói cho màn hình từ điện thoại của Ngôi nhà, ở nhà và đi vắng. Gửi, mua hoặc xóa chỉ trên máy tính này.',
+    phonesSub__mac: 'Lệnh bằng giọng nói cho màn hình từ điện thoại của Ngôi nhà, ở nhà và đi vắng. Gửi, mua hoặc xóa chỉ trên máy Mac này.',
 
     // A work acts
     actingTitle: 'DuoWave đang điều khiển màn hình',
@@ -141,6 +142,7 @@ const words: PartialTranslation<typeof ru> = {
     rightDangerousSub: 'Chỉ khi được cho phép. Ai được cho phép thì chọn trong “Cài đặt” → “Con người và quyền truy cập”.',
     rightOnline: 'Cho mô hình xem màn hình qua internet',
     rightOnlineSub: 'Khi việc suy nghĩ chạy ngoài máy tính này, ảnh chụp màn hình sẽ được gửi đến đó.',
+    rightOnlineSub__mac: 'Khi việc suy nghĩ chạy ngoài máy Mac này, ảnh chụp màn hình sẽ được gửi đến đó.',
     passwords: 'Mật khẩu và thông tin thẻ',
     passwordsSub: 'Chỉ bạn được nhập chúng.',
     never: 'Không bao giờ',
@@ -183,6 +185,7 @@ const words: PartialTranslation<typeof ru> = {
     setupStepOf: (step: number, of: number) => `Bước ${step} trên ${of}`,
     setupModelTitle: (model: string) => `Tải mô hình ${model}`,
     setupModelSub: 'Nó nhìn màn hình và tìm chỗ cần nhấn. Nó chạy trên máy tính này.',
+    setupModelSub__mac: 'Nó nhìn màn hình và tìm chỗ cần nhấn. Nó chạy trên máy Mac này.',
     setupModelGoOn: 'Bạn có thể đi tiếp trong lúc mô hình tải xuống.',
     setupShareNote: 'Ở lệnh đầu tiên, Linux sẽ hỏi có chia sẻ màn hình và cho phép điều khiển không. Hãy chọn màn hình và cho phép cả hai.',
     setupScreenTitle: 'Cho phép Quay màn hình',

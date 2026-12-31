@@ -215,9 +215,11 @@ fn failure(settings: &LlmSettings, status: Option<u16>, error: &Value) -> anyhow
                     return super::limits::failure(cell, &limit, code_status, code);
                 }
             }
-            anyhow::Error::new(SpokenFailure { phrase: limit_phrase(), detail })
+            anyhow::Error::new(SpokenFailure { phrase: limit_phrase(), detail, held: None })
         }
-        "subscription_sharing_invalid_user" => anyhow::Error::new(SpokenFailure { phrase: sign_in_phrase(), detail }),
+        "subscription_sharing_invalid_user" => {
+            anyhow::Error::new(SpokenFailure { phrase: sign_in_phrase(), detail, held: None })
+        }
         _ => anyhow!(detail),
     }
 }
@@ -235,6 +237,7 @@ fn refused(settings: &LlmSettings, status: u16, text: &str) -> anyhow::Error {
         return anyhow::Error::new(SpokenFailure {
             phrase: sign_in_phrase(),
             detail: format!("ChatGPT: HTTP 401: {}", head(text, 200)),
+            held: None,
         });
     }
     failure(settings, Some(status), &error)
@@ -250,6 +253,7 @@ fn usage_of(usage: &Value) -> Option<LlmUsage> {
             .and_then(|details| details.get("cached_tokens"))
             .and_then(Value::as_u64),
         cache_write: None,
+        charged: None,
     })
 }
 
@@ -579,6 +583,7 @@ mod tests {
             cache_history: false,
             deferred: Vec::new(),
             tool_search: false,
+            mark: None,
         };
         let got = events(&llm, request).await.unwrap();
         assert_eq!(got[0], LlmEvent::Text("Сейчас ".into()));
@@ -590,7 +595,10 @@ mod tests {
         assert_eq!(got[2], LlmEvent::Tool(call.clone()));
         let LlmEvent::Turn(turn) = &got[3] else { panic!("{got:?}") };
         assert_eq!((turn.content.as_str(), turn.tool_calls.clone()), ("Сейчас сделаю.", vec![call]));
-        assert_eq!(turn.usage, Some(LlmUsage { input: 120, output: 9, cache_read: Some(100), cache_write: None }));
+        assert_eq!(
+            turn.usage,
+            Some(LlmUsage { input: 120, output: 9, cache_read: Some(100), cache_write: None, charged: None })
+        );
         assert_eq!((access.asked.load(Ordering::SeqCst), access.ok.load(Ordering::SeqCst)), (1, 1));
 
         let (body, headers) = stub.requests.lock().unwrap()[0].clone();

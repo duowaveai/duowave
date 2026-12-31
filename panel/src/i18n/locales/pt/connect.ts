@@ -16,19 +16,25 @@ const words: PartialTranslation<typeof ru> = {
     uninstallReboot: 'O alto-falante reinicia',
     problemNoSsh: 'O alto-falante responde, mas o SSH não está rodando nele (a porta 2222 está fechada). Primeiro abra o root e o SSH com a wiki hackalice, é o passo 2 da wiki.',
     problemStationOff: 'O alto-falante não responde neste endereço: ele está ligado? O computador e o alto-falante estão no mesmo Wi-Fi, não no de convidados?',
+    problemStationOff__mac: 'O alto-falante não responde neste endereço: ele está ligado? O Mac e o alto-falante estão no mesmo Wi-Fi, não no de convidados?',
     problemNoRoute:
         'Não há caminho até o alto-falante a partir deste computador. Ele está desligado ou em outra rede, ou o computador impede o DuoWave de acessar a rede doméstica: uma VPN, firewall ou antivírus está no caminho. No Mac, verifique “Privacidade e Segurança” → “Rede Local” → DuoWave.',
+    problemNoRoute__mac:
+        'Não há caminho até o alto-falante a partir deste Mac. Ele está desligado ou em outra rede, ou o Mac impede o DuoWave de acessar a rede doméstica: uma VPN, firewall ou antivírus está no caminho. No Mac, verifique “Privacidade e Segurança” → “Rede Local” → DuoWave.',
     problemSshSlow:
         'O alto-falante responde e sua porta SSH está aberta, mas o SSH não respondeu em 5 segundos: o alto-falante está ocupado. Espere um minuto e verifique de novo. Se não resolver, reinicie o alto-falante.',
     problemSshClosed:
         'O alto-falante responde e sua porta SSH está aberta, mas a conexão fechou na hora. Espere uns minutos e verifique de novo. Se não resolver, reinicie o alto-falante.',
     problemNoConnect:
         'Este computador não conseguiu abrir uma conexão com o alto-falante. Talvez um firewall ou antivírus impeça o DuoWave. O que o sistema respondeu está no log do DuoWave (gateway.log).',
+    problemNoConnect__mac:
+        'Este Mac não conseguiu abrir uma conexão com o alto-falante. Talvez um firewall ou antivírus impeça o DuoWave. O que o sistema respondeu está no log do DuoWave (gateway.log).',
     problemNoConfig: 'O alto-falante não tem quasar.cfg onde o DuoWave espera: ele ainda não conhece esse modelo.',
     problemHostKeyChanged: 'A chave SSH do alto-falante não é a mesma de antes: é outro alto-falante no mesmo endereço, ou ele foi reflashado. O DuoWave parou sem mudar nada.',
     problemAuthFailed: 'O alto-falante recusou o SSH: o DuoWave entra como root sem senha, como a wiki configura. Se o root no alto-falante tem a própria senha, digite-a.',
     rootPasswordLabel: 'Senha de root do alto-falante',
     rootPasswordAbout: 'O DuoWave a guarda criptografada neste computador e passa a entrar com ela. Uma senha que não funciona não é guardada.',
+    rootPasswordAbout__mac: 'O DuoWave a guarda criptografada neste Mac e passa a entrar com ela. Uma senha que não funciona não é guardada.',
     rootPasswordCheck: 'Verificar com a senha',
     rootPasswordWrong: 'Senha incorreta.',
     problemUnreachable: 'O alto-falante não responde neste endereço: mesma rede? Não é a de convidados? Sem isolamento de clientes no roteador?',
@@ -48,7 +54,7 @@ const words: PartialTranslation<typeof ru> = {
     commandLabel: 'Comando para o alto-falante',
     copied: 'Copiado',
     copy: 'Copiar',
-    adminConnects: 'Um administrador conecta o alto-falante.',
+    adminConnects: 'O dono conecta o alto-falante.',
     phoneTitle: 'Painel no seu telefone',
     phoneText: 'Abra este endereço no seu telefone, na mesma rede Wi-Fi, e entre com a senha do painel.',
     phonePrivate: (network: string) => `Por ${network}: abra este endereço em um telefone com ${network} ligado e entre com a senha do painel.`,
@@ -57,6 +63,7 @@ const words: PartialTranslation<typeof ru> = {
     findTitle: 'Olá! Vamos encontrar seu alto-falante',
     stepOf: (step: number, all: number) => `Passo ${step} de ${all}`,
     findHint: 'O computador e o alto-falante precisam estar na mesma rede Wi-Fi doméstica',
+    findHint__mac: 'O Mac e o alto-falante precisam estar na mesma rede Wi-Fi doméstica',
     next: 'Avançar',
     cancel: 'Cancelar',
     searching: 'Procurando alto-falantes na rede…',
@@ -102,7 +109,7 @@ const words: PartialTranslation<typeof ru> = {
     otherGatewayBefore: 'O alto-falante já trabalha com outro hub:',
     otherGatewayAfter: '. Depois da troca, aquele hub o perde, e “Restaurar” o devolve para lá.',
     voiceGoes: (where: string) =>
-        `Agora a voz vai ${where}. Depois de conectar, o alto-falante funciona como antes, no modo “Alto-falante”. Ative suas funções uma a uma: “Configurações” → “Dispositivos” → o alto-falante → “Quem responde”.`,
+        `Agora a voz vai ${where}. Depois de conectar, o alto-falante funciona como antes, no modo “Alto-falante”. Ative suas funções uma a uma: “Configurações”, o alto-falante na lista, “Quem responde”.`,
     updatesBefore: 'As atualizações de firmware não estão desativadas. Uma atualização devolveria o alto-falante ao original e pode fechar o root.',
     updatesLink: 'Desative-as como a wiki descreve',
     firmwareChanged: 'O alto-falante foi atualizado: o firmware substituiu seu quasar.cfg, e nossa cópia não foi montada na inicialização. Agora ele é o alto-falante original. “Conectar” reconstrói a cópia.',

@@ -16,8 +16,8 @@ data; the search itself is a floor of its own.
 - It uses only «Основание»: the SQLite `storage`, and the people and roles of `core::identity` for who may see what.
   Nothing from above.
 - Every floor above may bring a source. The search knows a source only by its contract, the way the brain knows an
-  ear only by `ear`. «Мозг» brings the works, the chat and the results (`talk/search_sources.rs`), «Уши» the journal
-  (`requests/search_source.rs`).
+  ear only by `ear`. «Мозг» brings the works, the chat and the results (`talk/search_sources.rs`), «Журнал запросов» its
+  requests (`requests/search_source.rs`).
 - The program (`app.rs`) builds the registry (`search::Search`), adds each floor's source, registers the model's tools
   (`SearchConnector`, a connector of kind `Lookup`, as the memory gives `recall`) and fills the index in the background
   at the start. A build without some source has fewer sources, nothing else.

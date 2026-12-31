@@ -56,6 +56,21 @@ export const answerOf = (button: CardButton): string | undefined => {
     return typeof given === 'string' ? given : undefined;
 };
 
+/**
+ * The hub's feed without the buttons that lead to a page of the cabinet where one pays (`account`): the panel inside a
+ * phone's app shows none (docs/plans/cloud-subscription.md, stage 5; the stores let such a link stand in some countries
+ * only). Choosing a key of one's own is no payment and stays.
+ */
+export function withoutPages(now: ClientNowView): ClientNowView {
+    const pays = (button: CardButton) => button.tap === 'account' && isObject(button.with) && button.with.page !== 'key';
+    const of = (card: ClientCardView): ClientCardView => {
+        const parts = card.card as CardData;
+        if (!Array.isArray(parts.buttons) || !parts.buttons.some(pays)) return card;
+        return { ...card, card: { ...card.card, buttons: parts.buttons.filter((button) => !pays(button)) } };
+    };
+    return { ...now, sections: now.sections.map((section) => ({ ...section, cards: section.cards.map(of) })) };
+}
+
 /** The hub's card of a work in its feed: `work:<id>`, in whatever section it stands. */
 export function cardOfWork(now: ClientNowView | null, work: string): ClientCardView | null {
     const id = `work:${work}`;

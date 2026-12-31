@@ -713,6 +713,7 @@ impl TalkLayer {
         let why = || error.map(str::to_string).or_else(|| work.result.as_ref().map(|result| result.line.clone()));
         match work.state {
             _ if work.going() && question == Some(Kind::Wait) => words.why_limit.to_string(),
+            _ if work.going() && question == Some(Kind::Account) => words.why_limit.to_string(),
             _ if work.going() && question == Some(Kind::Budget) => words.why_budget.to_string(),
             _ if work.going() && limited => words.why_limit.to_string(),
             _ if work.going() || work.state.queued() => words.why_handed.to_string(),
@@ -920,7 +921,7 @@ impl TalkLayer {
                     let question = fill(words.cloud_q, &[("system", &title)]);
                     let pending =
                         Pending { text: system.clone(), question: Some(question.clone()), ..Pending::default() };
-                    self.asked.ask_with(&origin.device, &work.id, Kind::Cloud, pending);
+                    self.asked.ask_from(&origin, &work.id, Kind::Cloud, pending);
                     return Ok(question);
                 }
             }
@@ -940,13 +941,16 @@ impl TalkLayer {
             self.act(&origin, "stop", Some(&label)).await?;
         }
         let folder_name = self.folder_name_of(&folder);
+        // The same task: a name somebody gave it goes on with it.
+        let name = (!super::folder::titled_by_words(&work)).then(|| work.title.clone());
         let next = match &taker {
             Taker::System(system) => {
-                self.begin_in_system(origin.clone(), system, &folder, &folder_name, &task, Some(&carry))?.1
+                let task = super::folder::NamedTask { words: &task, title: name.as_deref() };
+                self.begin_in_system(origin.clone(), system, &folder, &folder_name, task, Some(&carry))?.1
             }
             Taker::Ours(agent) => {
-                let ask =
-                    FolderAsk { folder: folder.clone(), task, agent: agent.clone(), model: None, set: None, way: None };
+                let (folder, agent) = (folder.clone(), agent.clone());
+                let ask = FolderAsk { folder, task, title: name, agent, model: None, set: None, way: None };
                 self.start_folder_with(origin.clone(), ask, Some(&carry))?.1
             }
         };

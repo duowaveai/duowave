@@ -363,8 +363,12 @@ impl door::Thinking for Switch {
             .boxed()
     }
 
-    fn tell(&self, news: News) {
+    fn tell(&self, mut news: News) {
+        if let (Told::Aside { phrase, .. }, Some(places)) = (&mut news.what, &self.places) {
+            places(phrase);
+        }
         let whose = match &news.what {
+            Told::Aside { phrase, .. } => Some(self.whose(phrase)),
             Told::Stop { turn, .. } => lock(&self.turns).get(turn).cloned(),
             Told::Said { turn, .. } => lock(&self.ended)
                 .iter()

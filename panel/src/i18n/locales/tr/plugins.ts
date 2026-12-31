@@ -9,6 +9,7 @@ const tr: PartialTranslation<typeof ru> = {
     midiUnavailable: (why: string) => `MIDI klavye: ${why}`,
     midiNone: 'bu DuoWave derlemesinde yok',
     zoneLocal: 'bu bilgisayar',
+    zoneLocal__mac: 'bu Mac',
     zoneHome: 'ev',
     zoneAway: 'evden uzakta',
     midiListening: (devices: string, zones: string) => `Şu an klavyeyi dinliyor: ${devices} · ${zones}`,
@@ -78,7 +79,7 @@ const tr: PartialTranslation<typeof ru> = {
     toolsAbout: 'yapay zeka gerektiğinde bunları kendisi çağırır',
     sourcesTitle: 'Kaynaklar',
     eventsTitle: 'Olaylar',
-    adminOnly: 'Uygulamaları yalnızca bir yönetici açabilir, yapılandırabilir ve değiştirebilir.',
+    adminOnly: 'Uygulamaları yalnızca evin sahibi açabilir, yapılandırabilir ve değiştirebilir.',
 };
 
 export default tr;

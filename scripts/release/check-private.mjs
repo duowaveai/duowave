@@ -23,7 +23,7 @@ const GENERAL = [
     ['a GitHub token', /\bgh[pousr]_[A-Za-z0-9]{30,}/],
     ['a Slack token', /\bxox[abprs]-[A-Za-z0-9-]{10,}/],
     ['an AWS key', /\bAKIA[0-9A-Z]{16}\b/],
-    ['a Google key', /\bAIza[0-9A-Za-z_-]{35}\b/],
+    ['a Google key', /\bAIza[0-9A-Za-z_-]{35}\b|\bAQ\.[0-9A-Za-z_-]{40,}/],
     ['a Telegram bot token', /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/],
     // A home folder names its person; the usual placeholders and CI's are fine, and so is the home server's API
     // (/home/v1, gateway/src/home_server) and the gateway's own `/api/v1/home/…` (the home's voice waiting, 19.11).

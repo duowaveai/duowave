@@ -7,11 +7,12 @@
 // panel comes back to the same place (return-to.ts) and the same window (onb/record.ts, `window`), at its next step.
 
 import type { ComponentChildren } from 'preact';
-import { useEffect, useId, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 import { api, problemOf, sessionStore } from '../api';
 import { Button, Field, Input } from '../kit/parts';
 import { tr } from '../i18n';
+import { useUid } from '../kit/uid';
 import '../kit/areas/windows.css';
 import { forgetPlace, forgetPlaceSoon, rememberPlaceForRestart } from '../return-to';
 import { Sheet } from './sheet';
@@ -47,7 +48,7 @@ interface PasswordForm {
 
 function usePasswordForm(onDone: () => void): PasswordForm {
     const t = tr.auth;
-    const id = useId();
+    const id = useUid();
     const [password, setPassword] = useState('');
     const [repeat, setRepeat] = useState('');
     const [stage, setStage] = useState<PasswordForm['stage']>('form');

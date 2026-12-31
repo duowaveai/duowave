@@ -95,6 +95,7 @@ const es: PartialTranslation<typeof ru> = {
     sourceHome: 'hogar',
     sourceHistory: 'historial',
     sourceThisComputer: 'esta computadora',
+    sourceThisComputer__mac: 'este Mac',
 
     // app.tsx
     reachWordsOnline: 'en línea',
@@ -107,6 +108,7 @@ const es: PartialTranslation<typeof ru> = {
     tabStation: (name: string) => `Altavoz «${name}»`,
     tabStationNoName: 'Altavoz',
     tabThisComputer: 'Esta computadora',
+    tabThisComputer__mac: 'Este Mac',
     workshop: 'Taller',
     statusNoAnswer: 'no responde',
     statusNoStation: 'altavoz no conectado',
@@ -183,7 +185,7 @@ const es: PartialTranslation<typeof ru> = {
     whyPcAsleep: 'la computadora está dormida',
     notePcAsleep: 'La computadora está dormida o apagada — el altavoz no tiene a quién enviar la voz. El altavoz se queda en silencio hasta que la computadora despierte.',
     titleSilent: 'El altavoz está en silencio',
-    noteOwnNeedsPc: '«Tu IA» en un altavoz solo necesita oído y voz de la nube («Voz» y «Oído» en los ajustes del altavoz) o un Turbo. Hasta entonces, el altavoz trabaja en el modo «Altavoz + tu IA».',
+    noteOwnNeedsPc: '«Tu IA» en un altavoz solo necesita oído y voz de la nube (las páginas «Conversación» y «Deevi» en los ajustes) o un Turbo. Hasta entonces, el altavoz trabaja en el modo «Altavoz + tu IA».',
     notePcOfflineSwitched: 'El Turbo está sin conexión y no hay oído ni voz de la nube — el altavoz pasó solo de «Tu IA» a «Altavoz + tu IA». Volverá cuando el Turbo despierte.',
     hopVoiceToYandex: 'La voz va a la nube del altavoz, el altavoz responde',
     titleAliceAnswers: 'El altavoz responde ahora',

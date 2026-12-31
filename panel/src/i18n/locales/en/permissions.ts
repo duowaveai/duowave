@@ -24,7 +24,7 @@ const en: Translation<typeof ru> = {
     screenRecording: 'Screen recording',
     screenRecordingWhy: 'To control the screen by voice: DuoWave sees where to click.',
     firewall: 'Firewall',
-    firewallWhy: 'Windows Firewall keeps the speaker from reaching this computer.',
+    firewallWhy: 'Windows Firewall keeps other devices from reaching this computer: the speaker, the phone, a second computer.',
     firewallWhyLinux: 'The firewall (ufw or firewalld) keeps the speaker, the phone and the hub from reaching this computer and from being found.',
     networkProfile: 'Public network',
     networkProfileWhy: (names: string) =>
@@ -42,6 +42,7 @@ const en: Translation<typeof ru> = {
     stepsFirewall: 'Windows will ask for administrator permission.',
     stepsFirewallLinux: 'The system will ask for your password. DuoWave opens its port and device search for home networks only.',
     notHere: 'The buttons work only in the DuoWave app on this computer.',
+    notHere__mac: 'The buttons work only in the DuoWave app on this Mac.',
     failed: 'That did not work. Try again.',
 
     pictureCaption: 'This is what the macOS window looks like. Press “Allow” in it.',
@@ -64,6 +65,7 @@ const en: Translation<typeof ru> = {
     guideClose: 'Close the hint',
 
     sectionTitle: 'Permissions on this computer',
+    sectionTitle__mac: 'Permissions on this Mac',
     sectionAbout: 'What the system has to allow DuoWave. The ticks update by themselves.',
     sectionEmpty: 'Nothing needs to be allowed on this computer.',
 

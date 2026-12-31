@@ -69,7 +69,7 @@ const tr: PartialTranslation<typeof ru> = {
         minimal: 'Minimal',
         light: 'Açık',
         dark: 'Koyu',
-        themeNote: 'Bu anahtarlar, “Görünüm” gibi tüm Panelin temasını değiştirir.',
+        themeNote: 'Bu anahtarlar, “Görünüm ve dil” gibi tüm Panelin temasını değiştirir.',
         tableTitle: 'Yerler tablosu',
         part: 'Parça',
         places: {

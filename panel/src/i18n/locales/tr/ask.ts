@@ -31,6 +31,7 @@ const tr: PartialTranslation<typeof ru> = {
         always: 'Her zaman izinli',
         alwaysNote: 'Böyle bir adım bir daha sormayacak.',
         savedHere: 'Bu bilgisayara kaydedildi',
+        savedHere__mac: 'Bu Mac’e kaydedildi',
         allowed: 'İzin verildi',
         declined: 'Reddedildi',
         failed: 'Olmadı',

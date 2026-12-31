@@ -379,6 +379,7 @@ impl Connector for ThinkingCardConnector {
             permission: use_of(CapabilityName::Chat),
             run: run(self),
             read_only: true,
+            plays: false,
             outside: false,
             spoken: false,
             kept: None,

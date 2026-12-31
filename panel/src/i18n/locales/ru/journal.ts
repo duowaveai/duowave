@@ -38,8 +38,8 @@ export default {
     loading: 'Загружаю…',
     more: 'Ещё',
 
-    noRightStation: 'Что говорили колонке, видит тот, кому администратор дал право на журнал.',
-    noRightComputer: 'Что говорили DuoWave, видит тот, кому администратор дал право на журнал.',
+    noRightStation: 'Что говорили колонке, видит тот, кому владелец дал право на журнал.',
+    noRightComputer: 'Что говорили DuoWave, видит тот, кому владелец дал право на журнал.',
     unsupported: 'Пока не умеем',
     unsupportedEmpty: 'Пусто: всё, что просили, кто-то обслужил.',
     opened: (activator: 'word' | 'button' | 'answer' | 'text', name?: string) =>

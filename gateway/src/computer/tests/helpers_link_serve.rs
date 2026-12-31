@@ -1521,7 +1521,7 @@ async fn an_up_request_over_a_real_link_reaches_the_centres_api_as_the_person_si
     let (status, body) = ask(&turbo, home, "PUT", &pass("api/v1/brain"), &anya).await;
     assert_eq!(
         (status, body["message"].as_str()),
-        (StatusCode::FORBIDDEN, Some("Править настройки дома отсюда может администратор."))
+        (StatusCode::FORBIDDEN, Some("Править настройки дома отсюда может владелец."))
     );
     // Refused at the Turbo, nothing sent: from outside the home, a key's script, what is not the panel's API.
     assert_eq!(ask(&turbo, "8.8.8.8", "GET", &pass("api/v1/auth/me"), &mama).await.0, StatusCode::FORBIDDEN);

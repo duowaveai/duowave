@@ -1,0 +1,213 @@
+// The scheme of the home on «Home» (docs/plans/home-scheme.md), “Map” to people: the devices, the links and who does what.
+// A phrase about a computer known by its record is a pair, `mac` and `computer`: the word goes by that device's own system
+// (device-word.ts). Alice is the speaker's own assistant here, as in the other languages but Russian.
+
+import { plural } from '../../format';
+import type { Translation } from '../../types';
+import type ru from '../ru/scheme';
+
+const words: Translation<typeof ru> = {
+    title: 'Devices and links',
+    view: 'How to show the devices',
+    scheme: 'Map',
+    list: 'List',
+    picture: 'Map of the home',
+    whole: 'The whole map',
+    inside: 'At home',
+    yours: 'Your devices',
+    internet: 'Internet',
+    add: 'Add',
+
+    // Under the circles. `short` stands in a row: «Hears, speaks and does tasks»
+    short: { hearing: 'recognizes speech', model: 'thinks', voice: 'speaks', works: 'does tasks' },
+    allWorks: 'Does everything',
+    inCalls: 'Answers in calls',
+    helpsLater: 'Helps when needed',
+    answers: (who: string) => `${who} answers`,
+    spare: 'Backup',
+    waitsHub: 'Waits for the hub',
+    away: 'Away from home now',
+    yourServer: 'Your server',
+    allOnline: 'All online',
+    someAsleep: (n: number) => (n === 1 ? 'One is asleep' : `${n} are asleep`),
+    computersOffline: (n: number) => (n === 1 ? 'One is offline' : `${n} are offline`),
+    speakersOffline: (n: number) => (n === 1 ? 'One is offline' : `${n} are offline`),
+    speakers: (n: number) => `${n} ${plural(n, { one: 'speaker', other: 'speakers' })}`,
+    computers: (n: number) => `${n} ${plural(n, { one: 'computer', other: 'computers' })}`,
+    phones: (n: number) => `${n} ${plural(n, { one: 'phone', other: 'phones' })}`,
+    devices: (n: number) => `${n} ${plural(n, { one: 'device', other: 'devices' })}`,
+
+    // On the wall between the home and the internet, shorter on a phone, and on a line at home
+    leaves: { text: 'text goes out', sound: 'sound goes out', both: 'sound and text go out', requests: 'requests go out', none: 'nothing now' },
+    goes: { text: 'text', sound: 'sound', both: 'sound and text', requests: 'requests', voice: 'voice', tasks: 'tasks' },
+
+    legendNow: 'works now',
+    legendSpare: 'comes in when needed',
+    legendWorks: 'works',
+    legendWaits: { mac: 'waits for the Mac to wake up', computer: 'waits for the computer to wake up' },
+    example: { mac: 'If the Mac falls asleep', computer: 'If the computer falls asleep' },
+
+    // «Who does what» beside the picture: a row opens with one sentence about what goes where
+    lead: 'Press a row or a device, and the map shows the link.',
+    how: {
+        hearing: {
+            speaker: 'The speaker sends the sound to the hub, and the hub turns it into text. Nothing leaves the home.',
+            hub: 'The hub itself turns the sound into text. Nothing leaves the home.',
+            device: {
+                mac: 'The hub sends the sound to the Mac, and text comes back. Nothing leaves the home.',
+                computer: 'The hub sends the sound to the computer, and text comes back. Nothing leaves the home.',
+            },
+            cloud: 'The sound of your voice leaves the home, and text comes back.',
+            yandex: 'The sound of your voice goes to Yandex, and text comes back.',
+        },
+        model: {
+            hub: 'The model runs on the hub itself. Nothing leaves the home.',
+            device: {
+                mac: 'The hub sends the text of your question to the Mac, and the text of the answer comes back. Nothing leaves the home.',
+                computer: 'The hub sends the text of your question to the computer, and the text of the answer comes back. Nothing leaves the home.',
+            },
+            cloud: 'The text of your question leaves the home, and the text of the answer comes back.',
+            cloudOnly: 'The text of your question leaves the home, and the text of the answer comes back. The sound stays at home.',
+            both: 'A model at home answers some questions, others go to a cloud as text.',
+            yandex: 'The speaker’s own assistant answers, your questions go to Yandex.',
+        },
+        voice: {
+            speaker: 'The hub turns the text of the answer into a voice and sends it to the speaker. Nothing leaves the home.',
+            hub: 'The hub itself turns the text of the answer into a voice. Nothing leaves the home.',
+            device: {
+                mac: 'The hub sends the text of the answer to the Mac, and a ready voice comes back. Nothing leaves the home.',
+                computer: 'The hub sends the text of the answer to the computer, and a ready voice comes back. Nothing leaves the home.',
+            },
+            cloud: 'The text of the answer leaves the home, and a ready voice comes back.',
+            yandex: 'The speaker’s own voice says the answers, their text goes to Yandex.',
+        },
+        works: {
+            hub: 'The agent works on the hub. The tasks and their results are kept there too.',
+            device: {
+                mac: 'The agent works on the Mac. The hub keeps the tasks and their results.',
+                computer: 'The agent works on the computer. The hub keeps the tasks and their results.',
+            },
+        },
+    },
+    agentSettings: 'Agent settings',
+    talks: 'Talks to you',
+    talksSub: 'Each room has its own character',
+    talksAt: (place: string, who: string) => `${place}: ${who}`,
+    talksWhere: 'Who answers in a room is chosen on the page of its speaker.',
+    characters: 'Open characters',
+
+    // The way of the last phrase
+    showWay: 'Show the way of the last phrase',
+    way: 'The way of the last phrase',
+    wayAgain: 'Show again',
+    said: (words: string, time: string) => `${words}, ${time}`,
+    began: (time: string) => `The answer began after ${time}.`,
+    heard: { speaker: (name: string) => `${name} heard you`, other: (name: string) => `${name} heard you`, typed: 'You wrote' },
+    recognized: { speaker: (name: string) => `${name} recognized the speech`, other: (name: string) => `${name} recognized the speech` },
+    thought: { speaker: (name: string) => `${name} understood the question`, other: (name: string) => `${name} understood the question` },
+    helped: (what: string) => `Helped: ${what}`,
+    appHelped: (app: string) => `The app “${app}” helped`,
+    voiced: { speaker: (name: string) => `${name} voiced the answer`, other: (name: string) => `${name} voiced the answer` },
+    answered: { speaker: (name: string) => `${name} answered`, other: (name: string) => `${name} answered`, typed: 'The answer came as text' },
+    gone: { nothing: 'Nothing left the home', sound: 'Sound left the home', text: 'Only text left the home', request: 'A request left the home' },
+
+    // A device's card
+    open: {
+        mac: 'Open the Mac’s settings',
+        computer: 'Open the computer’s settings',
+        speaker: 'Open the speaker’s settings',
+        phone: 'Open the phone’s settings',
+        server: 'Open the server’s settings',
+    },
+    whatIfSleeps: { mac: 'What if the Mac falls asleep', computer: 'What if the computer falls asleep' },
+    roomCharacter: 'The character of this room',
+    hears: 'Hears you and answers',
+    afterWord: (word: string) => `After the word “${word}”`,
+    alone: 'Can answer without the hub too',
+    aloneCopy: 'It has a copy of the home',
+    aloneAlice: 'Then its own assistant answers, and the sound goes to Yandex',
+    wakes: 'Helps once it wakes up',
+    helpsLaterSub: 'The hub turns to it when the others are busy or asleep',
+    linkRelay: 'Linked with the hub through the relay. At home it connects directly.',
+    linkPrivate: 'Linked with the hub through a private network.',
+    atHome: 'Over the home network',
+    online: 'Over the internet',
+    look: 'Model',
+
+    // The cards of what is behind the wall
+    chipServer: 'your server',
+    stateWorks: 'works',
+    stateAllWork: 'work',
+    stateNotNeeded: 'not needed now',
+    thinks: 'Thinks over the answers',
+    textLeaves: 'Text leaves the home',
+    textQuestion: 'Your question and what the answer needs',
+    textAnswer: 'The text of the answer',
+    soundLeaves: 'Sound leaves the home',
+    soundVoice: 'Your voice while you speak',
+    soundStays: 'The sound stays at home',
+    soundStaysSub: 'Speech is recognized at your home',
+    requestsLeave: 'Requests leave the home',
+    requestsSub: 'Only about what you asked for',
+    more: (n: number) => `And ${n} more`,
+    openConnections: 'Open connections',
+    yandexHub: 'Answers when the hub is offline',
+    yandexHubSub: 'Then the speaker’s own assistant answers, and the sound goes to Yandex',
+    yandexInstead: { mac: 'Stands in for the Mac when it sleeps', computer: 'Stands in for the computer when it sleeps' },
+    yandexInsteadSub: 'Then the sound and the answers go to Yandex',
+    showIt: 'Show it on the map',
+    relayJoins: 'Links the hub with devices away from home',
+    relayNow: (names: string) => `Connected through it now: ${names}`,
+    relayKeeps: 'Keeps nothing',
+    relayKeepsSub: 'Settings and talks stay on the hub',
+    openRelay: 'Open the relay',
+
+    // Several devices in one circle
+    speakersDo: 'Hear you and answer',
+    computersDo: 'Help the hub',
+    modelAnswers: (model: string, who: string) => `${model}, ${who} answers`,
+    ifHubAway: 'If the hub is offline',
+    answersAlice: 'their own assistant answers',
+    addComputer: 'Add a computer',
+    addPhone: 'Add a phone',
+
+    // «What if the Mac falls asleep»: an example, it changes nothing
+    sleep: {
+        lead: 'It will be so until it wakes up. Everything works now, this is only an example.',
+        hub: {
+            mac: 'The Mac is the hub, so Deevi does not answer without it. Everything works now, this is only an example.',
+            computer: 'The computer is the hub, so Deevi does not answer without it. Everything works now, this is only an example.',
+        },
+        hearing: (name: string) => `${name} will recognize speech`,
+        hearingNone: 'Nobody will recognize speech',
+        hearingNoneSub: 'You can still write in the chat',
+        model: (name: string) => `${name} will think`,
+        modelSame: (name: string) => `${name} will think as now`,
+        modelSameSub: 'It does not need this device',
+        modelNone: 'Nobody will think',
+        modelNoneSub: 'Deevi answers once it wakes up',
+        alice: 'The speaker’s own assistant will answer',
+        aliceSub: 'Your questions will go to Yandex',
+        voice: (name: string) => `${name} will voice the answers`,
+        voiceAlice: 'The speaker’s own voice will answer',
+        voiceText: 'The answers will come as text',
+        voiceNone: 'Nobody will voice the answers',
+        works: (name: string) => `${name} will do the tasks`,
+        worksWait: 'The tasks will wait',
+        worksWaitSub: 'And go on once it wakes up',
+        soundOut: 'Sound will leave the home',
+        textOut: 'Text will leave the home',
+        nothingOut: 'Nothing will leave the home',
+        speakersAlice: 'The speaker will answer with its own assistant',
+        speakersAliceSub: 'The sound will go to Yandex',
+        speakersCopy: 'The speaker will answer by itself',
+        phones: 'The phone will get no answers',
+        phonesSub: 'Until the hub wakes up',
+        kept: 'Settings and memory will not be lost',
+        keptSub: { mac: 'They are kept on the Mac', computer: 'They are kept on the computer' },
+        back: 'Back to now',
+        pick: { mac: 'Choose who stands in for the Mac', computer: 'Choose who stands in for the computer' },
+    },
+};
+
+export default words;

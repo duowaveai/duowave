@@ -22,7 +22,8 @@ const words: PartialTranslation<typeof ru> = {
     presetsSection: 'Có sẵn',
     ownSection: 'Của bạn',
     ownProgram: 'Chương trình riêng',
-    ownProgramText: 'Một lệnh trên máy Mac này: npx, uvx hoặc tệp của bạn.',
+    ownProgramText: 'Một lệnh trên máy tính này: npx, uvx hoặc tệp của bạn.',
+    ownProgramText__mac: 'Một lệnh trên máy Mac này: npx, uvx hoặc tệp của bạn.',
     ownAddress: 'Địa chỉ riêng',
     ownAddressText: 'Máy chủ tại một địa chỉ: Streamable HTTP hoặc SSE cũ.',
     pasteJson: 'Dán JSON',
@@ -89,15 +90,18 @@ const words: PartialTranslation<typeof ru> = {
         music: 'Nhạc',
         other: 'Khác',
     },
+    programAbout: 'Một máy chủ MCP mà DuoWave sẽ khởi chạy trên máy tính này',
+    programAbout__mac: 'Một máy chủ MCP mà DuoWave sẽ khởi chạy trên máy Mac này',
 
-    programAbout: 'Một máy chủ MCP mà DuoWave sẽ khởi chạy trên máy Mac này',
     fieldName: 'Tên',
     programNamePlaceholder: 'Ví dụ: Tệp',
     fieldCommand: 'Lệnh',
     fieldArgs: 'Tham số cách nhau bằng dấu cách',
     fieldEnv: 'Biến, mỗi dòng một biến: TÊN=giá trị',
     programWarning:
-        'DuoWave chạy lệnh này trên Mac nguyên trạng, không qua shell, trong thư mục riêng và chỉ với các biến này. Chỉ kết nối những chương trình bạn tin tưởng.',
+        'DuoWave chạy lệnh này trên máy tính nguyên trạng, không qua shell, trong thư mục riêng và chỉ với các biến này. Chỉ kết nối những chương trình bạn tin tưởng.',
+    programWarning__mac:
+        'DuoWave chạy lệnh này trên máy Mac nguyên trạng, không qua shell, trong thư mục riêng và chỉ với các biến này. Chỉ kết nối những chương trình bạn tin tưởng.',
 
     addressAbout: 'Một máy chủ MCP trên mạng',
     addressNamePlaceholder: 'Ví dụ: Máy chủ của tôi',
@@ -126,6 +130,8 @@ const words: PartialTranslation<typeof ru> = {
     loginAgain: 'Đăng nhập lại',
     loginByYou: 'Bạn tự đăng nhập trên trang của dịch vụ.',
     loginPhoneNote:
+        'Trên máy tính này, việc đăng nhập tự hoàn tất. Trên điện thoại, sau khi đăng nhập, trình duyệt hiện lỗi địa chỉ localhost. Hãy sao chép địa chỉ trang đó và dán vào đây.',
+    loginPhoneNote__mac:
         'Trên máy Mac này, việc đăng nhập tự hoàn tất. Trên điện thoại, sau khi đăng nhập, trình duyệt hiện lỗi địa chỉ localhost. Hãy sao chép địa chỉ trang đó và dán vào đây.',
     returnedLabel: 'Địa chỉ trang sau khi đăng nhập',
     finishLogin: 'Hoàn tất đăng nhập',
@@ -179,7 +185,7 @@ const words: PartialTranslation<typeof ru> = {
     voiceAllowed: 'Cho phép bằng giọng nói',
     voiceAllowedSpeaker: 'Mọi người ở gần đều nói chuyện được với Loa. Hãy tắt cho những việc cá nhân.',
     voiceAllowedMic: 'Mọi người ở gần đều nói chuyện được với micrô. Hãy tắt cho những việc cá nhân.',
-    adminOnly: 'Chỉ quản trị viên',
+    adminOnly: 'Chỉ chủ nhà',
     adminOnlySub: 'Các thành viên trong nhà sẽ không thấy nó trong đoạn chat thử nghiệm.',
     outsideAnswers: 'Câu trả lời từ internet',
     outsideAnswersSub: 'Sau đó mô hình không thay đổi gì trong câu trả lời đó.',

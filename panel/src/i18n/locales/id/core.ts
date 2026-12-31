@@ -95,6 +95,7 @@ const id: PartialTranslation<typeof ru> = {
     sourceHome: 'rumah',
     sourceHistory: 'riwayat',
     sourceThisComputer: 'komputer ini',
+    sourceThisComputer__mac: 'Mac ini',
 
     // app.tsx
     reachWordsOnline: 'daring',
@@ -107,6 +108,7 @@ const id: PartialTranslation<typeof ru> = {
     tabStation: (name: string) => `Speaker “${name}”`,
     tabStationNoName: 'Speaker',
     tabThisComputer: 'Komputer ini',
+    tabThisComputer__mac: 'Mac ini',
     workshop: 'Bengkel',
     statusNoAnswer: 'tidak merespons',
     statusNoStation: 'speaker tidak terhubung',
@@ -183,7 +185,7 @@ const id: PartialTranslation<typeof ru> = {
     whyPcAsleep: 'komputer sedang tidur',
     notePcAsleep: 'Komputer sedang tidur atau mati — speaker tak punya tempat mengirim suara. Speaker diam sampai komputer bangun.',
     titleSilent: 'Speaker diam',
-    noteOwnNeedsPc: '“AI Anda” di speaker saja membutuhkan pendengaran cloud dan suara cloud (“Suara” dan “Pendengaran” di pengaturan speaker) atau Turbo. Sampai itu ada, speaker bekerja di mode “Speaker + AI Anda”.',
+    noteOwnNeedsPc: '“AI Anda” di speaker saja membutuhkan pendengaran cloud dan suara cloud (halaman “Percakapan” dan “Deevi” di pengaturan) atau Turbo. Sampai itu ada, speaker bekerja di mode “Speaker + AI Anda”.',
     notePcOfflineSwitched: 'Turbo luring dan tidak ada pendengaran serta suara cloud — speaker sendiri beralih dari “AI Anda” ke “Speaker + AI Anda”. Ia akan kembali saat Turbo bangun.',
     hopVoiceToYandex: 'Suara dikirim ke cloud speaker, speaker menjawab',
     titleAliceAnswers: 'Speaker sedang menjawab',

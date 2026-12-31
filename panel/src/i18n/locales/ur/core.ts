@@ -95,6 +95,7 @@ const ur: PartialTranslation<typeof ru> = {
     sourceHome: 'گھر',
     sourceHistory: 'تاریخ',
     sourceThisComputer: 'یہ کمپیوٹر',
+    sourceThisComputer__mac: 'یہ Mac',
 
     // app.tsx
     reachWordsOnline: 'آن لائن',
@@ -107,6 +108,7 @@ const ur: PartialTranslation<typeof ru> = {
     tabStation: (name: string) => `اسپیکر ”${name}“`,
     tabStationNoName: 'اسپیکر',
     tabThisComputer: 'یہ کمپیوٹر',
+    tabThisComputer__mac: 'یہ Mac',
     workshop: 'ورکشاپ',
     statusNoAnswer: 'جواب نہیں دے رہا',
     statusNoStation: 'اسپیکر منسلک نہیں',
@@ -183,7 +185,7 @@ const ur: PartialTranslation<typeof ru> = {
     whyPcAsleep: 'کمپیوٹر سو رہا ہے',
     notePcAsleep: 'کمپیوٹر سو رہا ہے یا بند ہے — اسپیکر کے پاس آواز بھیجنے کی جگہ نہیں۔ جب تک کمپیوٹر جاگ نہیں جاتا، اسپیکر خاموش رہتا ہے۔',
     titleSilent: 'اسپیکر خاموش ہے',
-    noteOwnNeedsPc: 'اکیلے اسپیکر پر ”آپ کا AI“ صرف کلاؤڈ سننے اور کلاؤڈ آواز کے ساتھ (اسپیکر کی ترتیبات میں ”آواز“ اور ”سننا“) یا Turbo کے ساتھ چلتا ہے۔ اس سے پہلے اسپیکر ”اسپیکر + آپ کا AI“ موڈ میں کام کرتا ہے۔',
+    noteOwnNeedsPc: 'اکیلے اسپیکر پر ”آپ کا AI“ صرف کلاؤڈ سننے اور کلاؤڈ آواز کے ساتھ (ترتیبات میں ”بات چیت“ اور ”Deevi“ کے صفحے) یا Turbo کے ساتھ چلتا ہے۔ اس سے پہلے اسپیکر ”اسپیکر + آپ کا AI“ موڈ میں کام کرتا ہے۔',
     notePcOfflineSwitched: 'Turbo آف لائن ہے اور کلاؤڈ سننا اور آواز نہیں — اسپیکر خود ہی ”آپ کے AI“ سے ”اسپیکر + آپ کے AI“ پر چلا گیا۔ Turbo کے جاگتے ہی واپس آ جائے گا۔',
     hopVoiceToYandex: 'آواز اسپیکر کے کلاؤڈ کو جاتی ہے، اسپیکر جواب دیتا ہے',
     titleAliceAnswers: 'اب اسپیکر جواب دے رہا ہے',

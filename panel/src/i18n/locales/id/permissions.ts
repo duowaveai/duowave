@@ -24,8 +24,8 @@ const id: PartialTranslation<typeof ru> = {
     screenRecording: 'Rekaman layar',
     screenRecordingWhy: 'Untuk mengendalikan layar dengan suara: DuoWave melihat ke mana harus mengeklik.',
     firewall: 'Firewall',
-    firewallWhy: 'Windows Firewall menghalangi speaker menghubungi komputer ini.',
-    firewallWhyLinux: 'Firewall (ufw atau firewalld) menghalangi speaker, ponsel, dan hub menghubungi komputer ini dan menghalangi penemukannya.',
+    firewallWhy: 'Windows Firewall menghalangi perangkat lain menghubungi komputer ini: speaker, ponsel, komputer kedua.',
+    firewallWhyLinux: 'Firewall (ufw atau firewalld) menghalangi speaker, ponsel, dan hub menghubungi komputer ini dan membuatnya tidak bisa ditemukan.',
     networkProfile: 'Jaringan publik',
     networkProfileWhy: (names: string) =>
         `Windows menandai jaringan “${names}” sebagai publik. Di jaringan seperti itu, Windows tidak membiarkan siapa pun menghubungi komputer.`,
@@ -42,6 +42,7 @@ const id: PartialTranslation<typeof ru> = {
     stepsFirewall: 'Windows akan meminta izin administrator.',
     stepsFirewallLinux: 'Sistem akan meminta kata sandi Anda. DuoWave membuka port dan pencarian perangkatnya hanya untuk jaringan rumah.',
     notHere: 'Tombolnya hanya berfungsi di aplikasi DuoWave di komputer ini.',
+    notHere__mac: 'Tombolnya hanya berfungsi di aplikasi DuoWave di Mac ini.',
     failed: 'Itu tidak berhasil. Coba lagi.',
 
     pictureCaption: 'Beginilah tampilan jendela macOS. Tekan “Izinkan” di dalamnya.',
@@ -64,6 +65,7 @@ const id: PartialTranslation<typeof ru> = {
     guideClose: 'Tutup petunjuk',
 
     sectionTitle: 'Izin di komputer ini',
+    sectionTitle__mac: 'Izin di Mac ini',
     sectionAbout: 'Yang harus diizinkan sistem untuk DuoWave. Centangnya memperbarui diri sendiri.',
     sectionEmpty: 'Tidak ada yang perlu diizinkan di komputer ini.',
 

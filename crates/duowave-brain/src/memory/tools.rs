@@ -83,6 +83,7 @@ fn contribution(tool: LlmTool, read_only: bool, run: ToolRun) -> ToolContributio
         permission: use_of(CapabilityName::Memory),
         run,
         read_only,
+        plays: false,
         outside: false,
         spoken: false,
         kept: None,

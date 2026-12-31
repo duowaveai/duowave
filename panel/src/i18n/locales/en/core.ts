@@ -95,6 +95,7 @@ const en: Translation<typeof ru> = {
     sourceHome: 'home',
     sourceHistory: 'history',
     sourceThisComputer: 'this computer',
+    sourceThisComputer__mac: 'this Mac',
 
     // app.tsx
     reachWordsOnline: 'online',
@@ -107,6 +108,7 @@ const en: Translation<typeof ru> = {
     tabStation: (name: string) => `Speaker “${name}”`,
     tabStationNoName: 'Speaker',
     tabThisComputer: 'This computer',
+    tabThisComputer__mac: 'This Mac',
     workshop: 'Workshop',
     statusNoAnswer: 'not responding',
     statusNoStation: 'speaker not connected',
@@ -183,7 +185,7 @@ const en: Translation<typeof ru> = {
     whyPcAsleep: 'the computer is asleep',
     notePcAsleep: 'The computer is asleep or off — the speaker has nowhere to send the voice. The speaker stays silent until the computer wakes up.',
     titleSilent: 'The speaker is silent',
-    noteOwnNeedsPc: '“Your AI” on a speaker alone needs cloud hearing and a cloud voice (“Voice” and “Hearing” in the speaker’s settings) or a Turbo. Until then the speaker works in “Speaker + your AI” mode.',
+    noteOwnNeedsPc: '“Your AI” on a speaker alone needs cloud hearing and a cloud voice (the pages “Talk” and “Deevi” in the settings) or a Turbo. Until then the speaker works in “Speaker + your AI” mode.',
     notePcOfflineSwitched: 'The Turbo is offline and there is no cloud hearing and voice — the speaker switched from “Your AI” to “Speaker + your AI” by itself. It will switch back when the Turbo wakes up.',
     hopVoiceToYandex: 'The voice goes to the speaker’s cloud, the speaker answers',
     titleAliceAnswers: 'The speaker is answering now',

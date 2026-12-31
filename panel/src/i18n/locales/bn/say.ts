@@ -18,9 +18,11 @@ const bn: PartialTranslation<typeof ru> = {
     voiceAlice: 'স্পিকারের ভয়েসে',
     onStation: 'স্পিকারে বাজবে।',
     onComputer: 'এই কম্পিউটারে বাজবে।',
+    onComputer__mac: 'এই Mac-এ বাজবে।',
     saying: 'বলছি…',
     saidHere: 'বলা হয়েছে।',
     noOwnVoiceHere: 'এই কম্পিউটারের নিজের কোনো ভয়েস নেই। “সেটিংস” → “Deevi”-তে একটি বেছে নিন।',
+    noOwnVoiceHere__mac: 'এই Mac-এর নিজের কোনো ভয়েস নেই। “সেটিংস” → “Deevi”-তে একটি বেছে নিন।',
     rowTitle: 'টেক্সট বলুন',
     rowSub: 'আপনি যা লিখবেন, DuoWave তাই বলবে',
 };

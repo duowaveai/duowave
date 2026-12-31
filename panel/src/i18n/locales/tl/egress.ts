@@ -51,7 +51,7 @@ const tl: PartialTranslation<typeof ru> = {
     appOffTitle: 'Naka-off ang VPN',
     appOffAbout: 'Nandito pa rin ang iyong mga subscription at setting. I-on ang VPN at gagana ito gaya ng dati.',
     appOffTurnOn: 'I-on ang VPN',
-    appOffAdmin: 'Ang admin ng Home lang ang makaka-on ng VPN.',
+    appOffAdmin: 'Ang may-ari ng Home lang ang makakapag-on ng VPN.',
 
     placesSearch: 'Maghanap ng bansa o lungsod',
     sortLabel: 'Ayos ng mga server',
@@ -106,6 +106,7 @@ const tl: PartialTranslation<typeof ru> = {
     customRemoveOf: (host: string) => `Alisin ang ${host}`,
     customEmpty: 'Walang sariling mga address.',
     always: 'Ang Home, ang computer na ito at ang mga Speaker ay laging bubuksan nang direkta.',
+    always__mac: 'Ang Home, ang Mac na ito at ang mga Speaker ay laging bubuksan nang direkta.',
 
     subscriptions: 'Mga Subscription',
     aboutTitle: 'Ano ang pwedeng ikonekta',

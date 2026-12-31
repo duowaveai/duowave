@@ -11,13 +11,16 @@ const pt: PartialTranslation<typeof ru> = {
     reportSelect: 'Não deu para copiar: selecione o texto abaixo e copie.',
     modelsLabel: 'Modelos neste computador',
     hearingTitle: 'Audição neste computador',
+    hearingTitle__mac: 'Audição neste Mac',
     hearingAbout: 'modelos de reconhecimento que o alto-falante pega do computador',
+    hearingAbout__mac: 'modelos de reconhecimento que o alto-falante pega do Mac',
     voicesTitle: 'Vozes neste computador',
+    voicesTitle__mac: 'Vozes neste Mac',
     voicesAbout: 'prontas e as suas, que o alto-falante usa pelo computador',
     sharesTitle: 'O que este computador dá para a casa',
     sharesNothing: 'nada conectado agora',
     sharesSensitive: 'Desligado por padrão: a casa só recebe câmera, microfone e dispositivos de teclado se você ligar aqui.',
-    sharesAdminOnly: 'Só um administrador pode mudar isso.',
+    sharesAdminOnly: 'Só o dono pode mudar isso.',
 };
 
 export default pt;

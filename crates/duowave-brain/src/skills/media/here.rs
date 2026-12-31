@@ -4,7 +4,7 @@
 //! The computer is one more device of our player (`MediaPlayer`, device `computer`): its queue, its play ids, «дальше»,
 //! the silence watch and the plugins' `player.*` events are the same as a station's. What a station's own player does
 //! with `audio_play`, this player gives to the DuoWave app: it keeps what should sound now (`HereView`), the app follows
-//! it with a hidden window of the panel (`#/player`, desktop/src-tauri/src/player.rs) that plays it in an `<audio>`,
+//! it with a hidden window of the panel (`/panel/player`, desktop/src-tauri/src/player.rs) that plays it in an `<audio>`,
 //! and the page tells back started, finished, failed (`POST /api/v1/player/here`), as a station's callbacks do. A
 //! pause and a stop are ours, so they are told to the player here at once.
 //!
@@ -19,6 +19,7 @@ use tokio::sync::watch;
 use super::playback::{PlaybackWatch, Pusher};
 use super::player::{MediaPlayer, PlayerEvent};
 use crate::core::events::{EventBus, GatewayEvent};
+use crate::ear::player::ComputerPlayer;
 use crate::ear::Command;
 use crate::utils::time::now_ms;
 
@@ -120,6 +121,25 @@ pub fn hand(device: &str, args: &Value) -> Option<Result<(), String>> {
     }
     let here = installed()?;
     Some(here.apply(&command))
+}
+
+/// The installed player as the voice channels are given it (`ear::player`).
+pub struct Installed;
+
+impl ComputerPlayer for Installed {
+    fn duck(&self, on: bool) {
+        if let Some(here) = installed() {
+            here.duck(on);
+        }
+    }
+
+    fn holds(&self) -> bool {
+        hands_now()
+    }
+
+    fn hand(&self, device: &str, args: &Value) -> Option<Result<(), String>> {
+        hand(device, args)
+    }
 }
 
 /// The watch's way to the computer's player: a push is a command applied here.
@@ -434,9 +454,12 @@ mod tests {
     struct Heard(Mutex<Vec<(String, PlaybackNews)>>);
 
     impl PlaybackSink for Heard {
-        fn report(&self, report: &PlaybackReport) {
+        fn report(&self, report: &PlaybackReport) -> bool {
             self.0.lock().unwrap().push((report.device.clone(), report.news));
+            false
         }
+
+        fn unplayed(&self, _: &PlaybackReport, _: &crate::core::origin::Origin) {}
     }
 
     fn here() -> (Arc<HerePlayer>, Arc<MediaPlayer>, Arc<Heard>) {

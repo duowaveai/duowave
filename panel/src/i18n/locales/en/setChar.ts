@@ -10,6 +10,7 @@ const en: Translation<typeof ru> = {
         jokes: 'With jokes',
         stricter: 'Stricter',
     },
+    mannersNote: 'A button sets the three settings below at once. Any of them can be changed on its own.',
     path: 'Path',
     allTitle: 'All characters',
     allLead: 'Who can answer. The chosen one answers from the next question.',

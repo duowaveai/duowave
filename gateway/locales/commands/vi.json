@@ -1,6 +1,6 @@
 {
   "language": "vi",
-  "version": 2,
+  "version": 3,
   "format": 1,
   "status": "draft",
   "commands": {
@@ -772,7 +772,10 @@
       "last": "Đó là bài cuối cùng rồi.",
       "first": "Đây là bài đầu tiên.",
       "nothing_to_play": "Không có gì để phát.",
-      "nothing_to_add": "Không có gì để thêm vào hàng đợi."
+      "nothing_to_add": "Không có gì để thêm vào hàng đợi.",
+      "radio_silent": "Đài không phát được.",
+      "music_silent": "Nhạc không phát được.",
+      "silent": "Không phát được «{title}»."
     },
     "smart_home": {
       "not_connected": "Nhà thông minh chưa được kết nối.",

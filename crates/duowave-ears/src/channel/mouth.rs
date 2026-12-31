@@ -51,6 +51,8 @@ pub enum Told {
     Started { id: u64 },
     /// It ended: `full` — said to its end.
     Ended { id: u64, full: bool },
+    /// The voice made no sound of it, asked twice: it is not said.
+    Unsaid { id: u64 },
     /// Nothing waits and nothing plays.
     Idle,
 }
@@ -140,7 +142,7 @@ async fn run(
                             playing = Some((id, port.play(samples, rate)));
                         }
                         None => {
-                            let _ = told.send(Told::Ended { id, full: false });
+                            let _ = told.send(Told::Unsaid { id });
                             continue;
                         }
                     }
@@ -323,7 +325,7 @@ pub mod tones {
 
 /// A sound played and forgotten: the tones go on while the channel goes on.
 pub fn sound(port: &Arc<dyn AudioPort>, sound: tones::Sound) {
-    let play = port.play(sound.samples, sound.rate).map(|_| ());
+    let play = port.tone(sound.samples, sound.rate).map(|_| ());
     tokio::spawn(play);
 }
 
@@ -435,7 +437,7 @@ mod tests {
         assert_eq!(next(&mut told).await, Told::Started { id: 1 });
         assert_eq!(next(&mut told).await, Told::Ended { id: 1, full: true });
         let (mouth, mut told) = say(2);
-        assert_eq!(next(&mut told).await, Told::Ended { id: 1, full: false }, "not made twice: not said");
+        assert_eq!(next(&mut told).await, Told::Unsaid { id: 1 }, "not made twice: not said");
         mouth.ask(Ask::Say { id: 2, text: "Что ещё?".into() });
         while next(&mut told).await != (Told::Ended { id: 2, full: true }) {}
     }

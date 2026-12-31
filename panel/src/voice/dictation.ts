@@ -14,6 +14,7 @@ import {
     api,
     dictationEvents,
 } from '../api';
+import { macKeyboard } from '../device-word';
 import { tr } from '../i18n';
 import { TOP_VIA, VIA } from '../via';
 import { type DictationOs, type Modifier, type SideKey, keyParts } from './dictation-model';
@@ -168,8 +169,7 @@ export function useDictationEvents(onEvent: (event: DictationEvent) => void, on 
 
 /** A Mac's keys (⌘Z, ⌥): by the gateway's word, else by the browser's. */
 export function macHere(): boolean {
-    if (view) return view.os === 'mac';
-    return typeof navigator !== 'undefined' && /Mac/i.test(navigator.userAgent);
+    return view ? view.os === 'mac' : macKeyboard();
 }
 
 /** What the pill says of how a dictation ended (docs/plans/dictation.md, «How it will look»). */
@@ -204,6 +204,8 @@ export function endingLine(ending: DictationEnding, mac: boolean): string {
             return t.endNotReady;
         case 'no_cloud':
             return t.endNoCloud;
+        case 'cloud_closed':
+            return t.endCloudClosed;
         case 'no_microphone':
             return t.endNoMicrophone;
         case 'recognition_failed':

@@ -44,7 +44,7 @@ const en: Translation<typeof ru> = {
     localSearching: 'Looking for Ollama and LM Studio…',
     localNone: 'No Ollama or LM Studio found',
     checking: (title: string) => `Checking ${title}…`,
-    adminOnly: 'The panel admin connects the AI.',
+    adminOnly: 'The owner connects the AI.',
 
     switchTitle: 'Let your AI answer',
     cmpHow: '“How are you?”',

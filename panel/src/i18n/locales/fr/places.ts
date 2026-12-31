@@ -23,7 +23,8 @@ const fr: PartialTranslation<typeof ru> = {
     backBusy: 'Remise en cours…',
 
     copiesTitle: 'Sauvegardes et filet de sécurité',
-    stationUpdatesLead: 'Cet ordinateur met à jour l’enceinte : sa nouvelle version s’installe ici, avec « Mettre à jour vers … ». La copie de ses paramètres se fait aussi ici.',
+    stationUpdatesLead: 'C’est cet ordinateur qui transmet la nouvelle version à l’enceinte. La copie de ses paramètres se fait aussi ici.',
+    stationUpdatesLead__mac: 'C’est ce Mac qui transmet la nouvelle version à l’enceinte. La copie de ses paramètres se fait aussi ici.',
 
     devTitle: 'Pour les développeurs',
     workshop: 'Atelier',
@@ -49,6 +50,8 @@ const fr: PartialTranslation<typeof ru> = {
     showHiddenPackagesAbout: 'paquets que les flux gardent masqués : dans le catalogue, dans le choix des personnages et à la voix, de toutes les sources',
     hiddenPackagesNow: (titles: string) => `Masqués visibles pour l’instant : ${titles}.`,
     hiddenPackagesNone: 'Les flux ne gardent aucun paquet masqué pour le moment.',
+    duowaveSubscription: 'Abonnement DuoWave',
+    duowaveSubscriptionAbout: 'le forfait et ses budgets, l’écoute et la voix de DuoWave. Tant qu’il est désactivé, la maison fonctionne comme avant et n’en montre rien',
     hiddenClose: 'Masquer les options masquées',
     thinkingTitle: 'Réflexion',
     thinkingAbout: 'Toutes les variantes et tous les chiffres de Réflexion dans un seul paramètre. Il s’applique dès la phrase suivante.',
@@ -111,6 +114,7 @@ const fr: PartialTranslation<typeof ru> = {
     firstSmall: (model: string) => `Petit modèle : ${model}`,
     firstSmallPick: 'Petit modèle',
     firstSmallPickAbout: 'Un modèle rapide, le meilleur sur cet ordinateur. Il ne décide qu’après avoir passé la vérification.',
+    firstSmallPickAbout__mac: 'Un modèle rapide, le meilleur sur ce Mac. Il ne décide qu’après avoir passé la vérification.',
     firstSmallOff: 'Sans petit modèle',
     firstSmallNone: 'Aucun petit modèle choisi : c’est le principal qui répond',
     firstPassed: (right: number, total: number) => `A passé la vérification : ${right} sur ${total}`,
@@ -120,7 +124,7 @@ const fr: PartialTranslation<typeof ru> = {
     firstCheck: 'Vérifier',
     firstAim: 'Phrases pendant les tâches',
     firstAimAbout:
-        'Pendant que des tâches tournent, le petit modèle décide à quelle tâche une phrase s’adresse et quoi en faire. Chaque phrase de ce genre est un appel au modèle. La phrase et les noms des tâches vont à son fournisseur. Un modèle local sur un Mac ou un Turbo les garde à la maison. En fantôme, le modèle ne fait que noter ses réponses pour comparer. On peut l’activer après une vérification.',
+        'Pendant que des tâches tournent, le petit modèle décide à quelle tâche une phrase s’adresse et quoi en faire. Chaque phrase de ce genre est un appel au modèle. La phrase et les noms des tâches vont à son fournisseur. Un modèle local sur le hub ou un Turbo les garde à la maison. En fantôme, le modèle ne fait que noter ses réponses pour comparer. On peut l’activer après une vérification.',
     firstAimOff: 'Désactivé',
     firstAimShadow: 'En fantôme',
     firstAimOn: 'Activé',
@@ -181,6 +185,8 @@ const fr: PartialTranslation<typeof ru> = {
     exportTitle: 'Export des événements',
     exportAbout:
         'Envoie le journal des événements des travaux vers votre collecteur OpenTelemetry. Désactivé par défaut. L’envoi part de cet ordinateur, petit à petit, toutes les quelques secondes. Le passé n’est pas envoyé, seulement ce qui survient après l’activation.',
+    exportAbout__mac:
+        'Envoie le journal des événements des travaux vers votre collecteur OpenTelemetry. Désactivé par défaut. L’envoi part de ce Mac, petit à petit, toutes les quelques secondes. Le passé n’est pas envoyé, seulement ce qui survient après l’activation.',
     exportOn: 'Exporter les événements',
     exportUrl: 'Adresse du collecteur',
     exportUrlNote: 'Une adresse OTLP sur HTTP. /v1/logs est ajouté s’il n’est pas à la fin.',

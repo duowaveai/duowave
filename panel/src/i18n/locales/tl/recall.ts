@@ -179,7 +179,7 @@ const tl: PartialTranslation<typeof ru> = {
     keepWho: 'Sino ang nakakaalam',
     keepWhoAbout: 'Sa ngayon, ang buong home. Bawat entry ay nakakaalam ng sinong nagsabi nito, at sa mga susunod na stage, hahatiin ang Alaala ayon sa tao.',
     voiceLock:
-        'Hindi ma-off o mabura ang Alaala gamit ang Boses. Dito lang, at may karapatang “Baguhin ang Alaala” lang. Nagbibigay ng mga karapatan ang administrator sa pahinang “Mga Tao at Access”.',
+        'Hindi ma-off o mabura ang Alaala gamit ang Boses. Dito lang ito pwede, at kapag may karapatang “Baguhin ang Alaala” lang. Nagbibigay ng mga karapatan ang may-ari sa page na “Mga tao at access”.',
 
     widgetOff: 'Off',
     widgetPausedUntil: (time: string) => `Naka-pause hanggang ${time}`,

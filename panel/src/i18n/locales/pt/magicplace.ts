@@ -99,7 +99,7 @@ const pt: PartialTranslation<typeof ru> = {
     worksWith: (titles: string) => `funciona com ${titles}`,
     setOpen: 'Abrir nas configurações',
     languagesTitle: 'Idiomas de fala',
-    languagesNote: 'Nestes idiomas o DuoWave ouve e responde. O idioma de fala da casa é escolhido em «Aparência».',
+    languagesNote: 'Nestes idiomas o DuoWave ouve e responde. O idioma de fala da casa é escolhido em “Aparência e idioma”.',
     languagesChoose: 'Escolha o idioma de fala',
     languagesDraftNote: 'Os idiomas no quadro ainda não foram verificados por um falante nativo.',
     languagesNone: 'Este hub não enviou a lista de idiomas.',

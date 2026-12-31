@@ -56,6 +56,7 @@ const id: PartialTranslation<typeof ru> = {
     weatherCity: 'Kota',
     weatherCityPlaceholderSpeaker: 'Kosong: kota menurut zona waktu speaker',
     weatherCityPlaceholderOwn: 'Kosong: kota menurut zona waktu komputer',
+    weatherCityPlaceholderOwn__mac: 'Kosong: kota menurut zona waktu Mac',
     check: 'Periksa',
     checkedOk: (ago: string, text: string) => `Diperiksa ${ago}: ${text}`,
     checkedFail: (ago: string, text: string) => `Tidak berfungsi: ${text}. Diperiksa ${ago}.`,
@@ -157,6 +158,7 @@ const id: PartialTranslation<typeof ru> = {
     systemReady: 'siap',
     systemNotReady: 'belum siap',
     systemsAbout: 'Selain DuoWave, sistem lain di komputer ini bisa mengerjakan pekerjaan, misalnya bb dan T3 Code. DuoWave menemukannya sendiri saat terpasang.',
+    systemsAbout__mac: 'Selain DuoWave, sistem lain di Mac ini bisa mengerjakan pekerjaan, misalnya bb dan T3 Code. DuoWave menemukannya sendiri saat terpasang.',
     systemCanTitle: 'Yang bisa dilakukan',
     systemCan: (list: string) => `Bisa ${list}.`,
     toolReady: 'siap',
@@ -226,6 +228,13 @@ const id: PartialTranslation<typeof ru> = {
     byHandInstall: 'Pasang plugin',
     byHandRemove: 'Hapus plugin',
     byHandElsewhere: (title: string, path: string) => `${title} sudah mengenal plugin DuoWave lain, dari folder ${path}. Hapus dulu dengan perintah «Hapus plugin», lalu pasang yang ini.`,
+    byHandElsewhereLine: 'Terhubung ke DuoWave lain',
+    byHandElsewhereAbout: (title: string) =>
+        `Ada satu DuoWave lagi di komputer ini, dan ${title} sekarang melaporkan sesinya ke sana. Di sini sesinya tidak terdengar: Anda tidak bisa menambah tugas, menjawab pertanyaan, atau menghentikan sesi.`,
+    byHandElsewhereAbout__mac: (title: string) =>
+        `Ada satu DuoWave lagi di Mac ini, dan ${title} sekarang melaporkan sesinya ke sana. Di sini sesinya tidak terdengar: Anda tidak bisa menambah tugas, menjawab pertanyaan, atau menghentikan sesi.`,
+    byHandMove: 'Hubungkan ke sini',
+    byHandMoved: (title: string) => `Selesai. DuoWave akan mendengar sesi ${title} yang dimulai setelah ini.`,
     byHandOldLine: 'Plugin DuoWave perlu diperbarui',
     byHandOld: (title: string, heard: string, need: string) =>
         `Plugin DuoWave untuk ${title} sudah usang: terpasang versi ${heard}, butuh ${need}. Selama belum diperbarui, DuoWave tidak melihat langkah di sesi terminal dan tidak bisa menghentikan langkah berbahaya sebelum dijalankan.`,

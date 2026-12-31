@@ -87,6 +87,10 @@ pub struct Facts {
     /// The Turbo's voice failed lately and Alice's spoke instead (station_session.rs, `with_alice_after`): why, and
     /// the computer whose voice it was.
     pub voice_failed: Option<VoiceFailed>,
+    /// DuoWave's voice is the home's and it is closed now (a spent budget, the plan over): why, in a person's words.
+    pub voice_closed: Option<String>,
+    /// DuoWave's budget holds the agent's tasks and waits for a person's answer: why, in their words.
+    pub tasks_held: Option<String>,
     pub mode: crate::settings::definitions::PanelMode,
     /// A station's Wi-Fi drops of the last day; None — none, or not a station.
     pub wifi: Option<WifiFact>,
@@ -249,14 +253,27 @@ pub fn rows(facts: &Facts) -> Vec<Row> {
             Some("brain"),
         ),
     });
+    if let Some(why) = &facts.tasks_held {
+        rows.push(row("tasks", RowState::Warn, why.clone(), Some("brain")));
+    }
     // A computer centre does the Turbo's work itself (character's voice, hearing): no Turbo is missing there.
     if !(facts.turbos.is_empty() && !facts.on_station) {
         rows.push(turbo_row(&facts.turbos));
     }
     rows.push(if let Some(failed) = &facts.voice_failed {
         voice_failed_row(failed)
+    } else if let Some(why) = &facts.voice_closed {
+        row(
+            "characterVoice",
+            RowState::Warn,
+            crate::tr!(placement::duowave_voice_is_closed, why = why.clone()),
+            Some("voice"),
+        )
     } else if facts.own_voice {
         row("characterVoice", RowState::Ok, crate::tr!(placement::answers_sound_in), None)
+    } else if facts.computer_only {
+        // Alice speaks through a speaker, and here is none.
+        row("characterVoice", RowState::Warn, crate::tr!(services::no_voice_is), Some("voice"))
     } else {
         row("characterVoice", RowState::Warn, crate::tr!(placement::answers_sound_in_speaker), Some("voice"))
     });
@@ -313,7 +330,8 @@ pub fn turbo_row(turbos: &[TurboFact]) -> Row {
     match (turbos.is_empty(), down) {
         (true, _) => row("turbo", RowState::Warn, crate::tr!(placement::no_turbo_character), Some("turbo")),
         (false, Some(turbo)) => {
-            let away = match &turbo.error {
+            // «Турбо не на связи» for a reason says the name's words once more.
+            let away = match turbo.error.as_deref().filter(|why| *why != crate::core::helpers::AWAY) {
                 Some(error) => crate::tr!(
                     placement::turbo_name_is,
                     name = turbo.name.clone(),
@@ -405,6 +423,8 @@ pub fn facts(parts: &Parts) -> Facts {
         turbos,
         own_voice: parts.voice.chosen_provider() != crate::config::TtsProvider::Yandex,
         voice_failed: voice_failed(parts),
+        voice_closed: parts.voice.cloud_closed_why(),
+        tasks_held: parts.brain.tasks_held(),
         mode: parts.modes.current(),
         wifi: if on_station { wifi_fact() } else { None },
         computer_only: !on_station && talks_by_this_computer(parts) && !parts.stations.any_approved(),
@@ -516,6 +536,8 @@ mod tests {
             turbos: Vec::new(),
             own_voice: true,
             voice_failed: None,
+            voice_closed: None,
+            tasks_held: None,
             mode: PanelMode::Own,
             wifi: None,
             computer_only,
@@ -534,11 +556,54 @@ mod tests {
     }
 
     #[test]
+    fn a_home_of_one_computer_without_a_voice_is_not_told_of_alice() {
+        let said = |computer_only: bool| {
+            let facts = Facts { own_voice: false, ..facts(computer_only) };
+            let row = rows(&facts).into_iter().find(|row| row.id == "characterVoice").unwrap();
+            assert_eq!((row.state, row.action), (RowState::Warn, Some("voice")));
+            row.text
+        };
+        assert_eq!(said(true), crate::tr!(services::no_voice_is));
+        assert_eq!(said(false), crate::tr!(placement::answers_sound_in_speaker));
+    }
+
+    #[test]
     fn a_computer_hub_is_its_own_turbo() {
         let hub = rows(&facts(false));
         assert!(!hub.iter().any(|row| row.id == "turbo"), "a computer centre does the Turbo's work");
         let station = rows(&Facts { on_station: true, voice: Some(true), ..facts(false) });
         assert!(station.iter().any(|row| row.id == "turbo" && row.state == RowState::Warn));
+    }
+
+    /// A Mac that sleeps is told once, not «Турбо «Мак» не на связи: Турбо не на связи».
+    #[test]
+    fn a_turbo_off_the_line_is_told_once() {
+        let away = |why: &str| {
+            let turbo = TurboFact { name: "Мак".into(), error: Some(why.into()), ..TurboFact::default() };
+            turbo_row(&[turbo]).text
+        };
+        assert_eq!(away(crate::core::helpers::AWAY), "Турбо «Мак» не на связи.");
+        assert_eq!(away("не ответило вовремя."), "Турбо «Мак» не на связи: не ответило вовремя.");
+    }
+
+    /// DuoWave's voice closed by its budget: the row says so in a person's words, not «голосом персонажа».
+    #[test]
+    fn a_closed_voice_of_the_subscription_is_said_with_its_reason() {
+        let why = "Бюджет DuoWave закончился. Он обновится 24 января.".to_string();
+        let said = rows(&Facts { voice_closed: Some(why.clone()), ..facts(false) });
+        let row = said.iter().find(|row| row.id == "characterVoice").unwrap();
+        assert_eq!((row.state, row.action), (RowState::Warn, Some("voice")));
+        assert!(row.text.ends_with(&why), "{}", row.text);
+    }
+
+    /// The tasks' budget is used up and nobody answered yet: a row says so and leads to «Мышление».
+    #[test]
+    fn a_budget_that_holds_the_tasks_is_a_row_of_its_own() {
+        let why = "Бюджет задач DuoWave закончился. Он обновится 24 января.".to_string();
+        let said = rows(&Facts { tasks_held: Some(why.clone()), ..facts(false) });
+        let row = said.iter().find(|row| row.id == "tasks").unwrap();
+        assert_eq!((row.state, row.action, row.text.as_str()), (RowState::Warn, Some("brain"), why.as_str()));
+        assert!(rows(&facts(false)).iter().all(|row| row.id != "tasks"));
     }
 
     #[test]

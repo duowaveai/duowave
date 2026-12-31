@@ -35,6 +35,7 @@ const words: PartialTranslation<typeof ru> = {
         rows: 'قطاریں',
         rowTitle: 'سماعت',
         rowSub: 'اس کمپیوٹر پر گفتار پہچانتا ہے',
+        rowSub__mac: 'اس Mac پر گفتار پہچانتا ہے',
         works: 'چل رہا ہے',
         toggleTitle: 'کمپیوٹر کو جگا رکھیں',
         toggleSub: 'ایجنٹ آپ کے غیر موجود ہونے پر اپنے کام مکمل کرتا ہے۔ اسکرین بند ہو سکتی ہے۔',

@@ -5,7 +5,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
 
 const id: PartialTranslation<typeof ru> = {
-    rightsAdminOnly: 'tautan aplikasi diizinkan oleh admin',
+    rightsAdminOnly: 'tautan aplikasi diizinkan oleh pemilik',
     cannotAsk: 'panel tidak bisa bertanya',
     badSender: 'from: person atau app/<id>',
     cannotShare: 'panel tidak bisa menampilkan “Bagikan”',
@@ -18,7 +18,7 @@ const id: PartialTranslation<typeof ru> = {
     draftNoShare: 'draf tidak mengirim',
     draftNoFolder: 'draf tidak punya folder sendiri',
     draftSettings: 'pengaturan draf diubah di bengkel',
-    settingsAdminOnly: 'pengaturan aplikasi diubah oleh admin',
+    settingsAdminOnly: 'pengaturan aplikasi diubah oleh pemilik',
     title: 'Bagikan',
     textOnly: 'teks',
     fileNotReady: (why: string) => `File belum siap: ${why}`,

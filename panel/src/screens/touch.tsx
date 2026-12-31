@@ -15,6 +15,7 @@ import { More } from '../kit/more';
 import { Button, Chip, DangerRow, Field, Input, Note, Progress, Row, RowGroup, Section, Select, SkeletonRows, State, TextArea, Tile, Toggle } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
+import { PermissionAsk } from '../ui/permissions';
 import { Sheet, WinSection } from '../ui/sheet';
 import { dictationKeyLabel } from '../voice/dictation';
 import { keyFromPress, keyParts, sameKey } from '../voice/dictation-model';
@@ -108,7 +109,6 @@ export function TouchSetPage() {
     // The window of first steps: asked for by the island, the offer of «Первые шаги» or the card.
     const [setup, setSetup] = useState(false);
     useEffect(() => onTouchSetup(() => setSetup(true)), []);
-    const [asked, setAsked] = useState(false);
     const [command, setCommand] = useState('');
     const [said, setSaid] = useState<string | null>(null);
     // «Управлять голосом» (docs/plans/touch-voice.md): the computer's ear tells whose session stands.
@@ -161,10 +161,6 @@ export function TouchSetPage() {
         } finally {
             setBusy(null);
         }
-    };
-    const permission = (screen: boolean): void => {
-        setAsked(true);
-        void run(screen ? 'screen' : 'access', () => api.touchPermission(screen));
     };
     const remove = async (): Promise<void> => {
         if (!(await ask({ title: t.removeAsk(modelOf(view)), text: t.removeText, ok: t.remove, danger: true }))) return;
@@ -440,37 +436,14 @@ export function TouchSetPage() {
             {view.keyProblem && <Note tone="danger">{view.keyProblem === 'taken' ? t.keyTaken : t.keyUnreadable}</Note>}
             {/* Permissions live in the window of steps; here only when one is missing. */}
             {!permitted && (
-                <>
-                    <Section title={t.permissionsSection} group>
-                        <Row
-                            title={t.accessibility}
-                            sub={t.accessibilitySub}
-                            end={
-                                view.permissions.accessibility ? (
-                                    <State tone="ok">{t.allowed}</State>
-                                ) : (
-                                    <Button size="sm" busy={busy === 'access'} onClick={() => permission(false)}>
-                                        {t.allow}
-                                    </Button>
-                                )
-                            }
-                        />
-                        <Row
-                            title={t.screen}
-                            sub={t.screenSub}
-                            end={
-                                view.permissions.screenRecording ? (
-                                    <State tone="ok">{t.allowed}</State>
-                                ) : (
-                                    <Button size="sm" busy={busy === 'screen'} onClick={() => permission(true)}>
-                                        {t.allow}
-                                    </Button>
-                                )
-                            }
-                        />
-                    </Section>
-                    {asked && !permitted && <p class="k-set-voice-note">{t.permissionHint}</p>}
-                </>
+                <Section title={t.permissionsSection}>
+                    <PermissionAsk
+                        items={['accessibility', 'screenRecording']}
+                        pictures="missing"
+                        why={{ accessibility: t.accessibilitySub, screenRecording: t.screenSub }}
+                        onGranted={() => void readTouch()}
+                    />
+                </Section>
             )}
             {modelTrouble && model}
 

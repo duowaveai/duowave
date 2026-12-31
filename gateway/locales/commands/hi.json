@@ -1,6 +1,6 @@
 {
   "language": "hi",
-  "version": 3,
+  "version": 4,
   "format": 1,
   "status": "draft",
   "commands": {
@@ -714,7 +714,10 @@
       "last": "यह आख़िरी था।",
       "first": "यह पहला है।",
       "nothing_to_play": "बजाने को कुछ नहीं है।",
-      "nothing_to_add": "कतार में जोड़ने को कुछ नहीं है।"
+      "nothing_to_add": "कतार में जोड़ने को कुछ नहीं है।",
+      "radio_silent": "रेडियो शुरू नहीं हुआ।",
+      "music_silent": "म्यूज़िक शुरू नहीं हुआ।",
+      "silent": "«{title}» शुरू नहीं हुआ।"
     },
     "smart_home": {
       "not_connected": "स्मार्ट होम जुड़ा नहीं है।",

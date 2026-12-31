@@ -179,7 +179,7 @@ const fr: PartialTranslation<typeof ru> = {
     keepWho: 'Qui sait',
     keepWhoAbout: 'Toute la maison pour l’instant. Chaque entrée se souvient de qui l’a dite, et plus tard la mémoire sera partagée par personne.',
     voiceLock:
-        'La mémoire ne peut pas être éteinte ni effacée à la voix. Seulement ici, et seulement avec le droit « Modifier la mémoire ». Un administrateur donne les droits sur la page « Personnes et accès ».',
+        'La mémoire ne peut pas être éteinte ni effacée à la voix. Seulement ici, et seulement avec le droit « Modifier la mémoire ». Le propriétaire donne les droits sur la page « Personnes et accès ».',
 
     widgetOff: 'Éteinte',
     widgetPausedUntil: (time: string) => `En pause jusqu’à ${time}`,

@@ -56,7 +56,8 @@ html[data-theme='dark'] .k-day-sky::after { content: ''; position: absolute; ins
 .k-time-span .k-select.k-time-part { height: 36px; min-width: 56px; padding: 0 24px 0 10px; border-radius: var(--k-r-btn-sm); font-size: 14px; font-variant-numeric: tabular-nums; background-position: calc(100% - 14px) 15px, calc(100% - 9px) 15px; }
 /* One height: the window does not jump while a search narrows the list. */
 .k-zone-list { height: min(52vh, 440px); overflow: auto; margin-top: 12px; }
-@media (max-width: 760px) {
+/* Up to 900 the list of settings stands beside the page, and the hours would squeeze their name. */
+@media (max-width: 900px) {
     .k-row:has(> .k-row-end > .k-time-span) { flex-wrap: wrap; }
     .k-row:has(> .k-row-end > .k-time-span) > .k-row-end { flex: 1 1 100%; justify-content: space-between; }
     .k-time-span { gap: 6px; }

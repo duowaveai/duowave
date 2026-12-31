@@ -16,6 +16,7 @@ const tl: PartialTranslation<typeof ru> = {
     waitPillAnyModel: (name: string) => `${name}: ini-install ang Model ng boses`,
     waitPillBackup: (name: string) => `${name}: ini-install ang backup na boses`,
     backupCant: (name: string) => `Hindi tatakbo ang boses ni ${name} sa computer na ito.`,
+    backupCant__mac: (name: string) => `Hindi tatakbo ang boses ni ${name} sa Mac na ito.`,
     backupInstall: (name: string, voice: string) => `Ini-install ang backup na boses na ${voice}. Dito magsasalita si ${name} gamit ito.`,
     backupChip: (name: string) => `${name} · backup na boses`,
     waitPillFile: (name: string) => `${name}: dinadownload ang boses`,
@@ -25,7 +26,7 @@ const tl: PartialTranslation<typeof ru> = {
     waitOn: (computer: string) => `sa “${computer}”`,
     waitMeanwhile: 'Hangga’t hindi ka pa sumasagot, ang dati nang boses ang nagsasalita.',
     waitLater: 'Ipagpatuloy mamaya',
-    waitAdminOnly: 'Admin lang ang pwedeng sumagot.',
+    waitAdminOnly: 'Ang may-ari lang ang pwedeng sumagot.',
 
     modelTitle: (name: string) => `Model ng boses ni “${name}”`,
     modelSub: (computer: string) => `Tumutugtog sa “${computer}”`,

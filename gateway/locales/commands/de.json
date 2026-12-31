@@ -1,6 +1,6 @@
 {
   "language": "de",
-  "version": 2,
+  "version": 3,
   "format": 1,
   "status": "draft",
   "commands": {
@@ -740,7 +740,10 @@
       "last": "Das war das letzte.",
       "first": "Das ist das erste.",
       "nothing_to_play": "Es gibt nichts abzuspielen.",
-      "nothing_to_add": "Für die Warteschlange gibt es nichts hinzuzufügen."
+      "nothing_to_add": "Für die Warteschlange gibt es nichts hinzuzufügen.",
+      "radio_silent": "Das Radio ließ sich nicht starten.",
+      "music_silent": "Die Musik ließ sich nicht starten.",
+      "silent": "„{title}“ ließ sich nicht starten."
     },
     "smart_home": {
       "not_connected": "Das Smart Home ist nicht verbunden.",

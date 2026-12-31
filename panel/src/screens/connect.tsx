@@ -13,7 +13,9 @@ import { QrImage } from '../ui/qr-image';
 import { Sheet, WinSection } from '../ui/sheet';
 import { CharactersTab } from './characters';
 import { FirstPassword, useWindowOnly } from '../ui/first-password';
+import { askAtOnce } from '../ui/permissions';
 import { VIA } from '../via';
+import { NetworkAccess, useNetworkBlocked, useNetworkRefused } from './onb/net-access';
 import { outsideAddress } from './outside-access';
 import '../kit/areas/set-home-connect.css';
 
@@ -438,6 +440,8 @@ export function ConnectSheet({
     const [found, setFound] = useState<FoundStation[] | null>(null);
     // Поиск на Windows ничего не нашёл: что на компьютере может его закрывать (брандмауэр, общедоступная сеть).
     const [whyNone, setWhyNone] = useState<string | null>(null);
+    const blocked = useNetworkBlocked();
+    const refused = useNetworkRefused();
     const [address, setAddress] = useState(initial?.address ?? '');
     const [gateway, setGateway] = useState(initial?.gateway ?? suggestedGateway());
     /** Порт самого шлюза: на него колонка пойдёт, если адрес введён без порта. */
@@ -462,7 +466,8 @@ export function ConnectSheet({
 
     useEffect(() => {
         let live = true;
-        api.discoverStations(true)
+        askAtOnce('localNetwork')
+            .then(() => api.discoverStations(true))
             .then((result) => {
                 if (!live) return;
                 setFound(result.stations);
@@ -518,6 +523,14 @@ export function ConnectSheet({
 
     const t = tr.connect;
     const problem = error && <Note tone="danger">{error}</Note>;
+    const searchAgain = (): void =>
+        void api
+            .discoverStations(true)
+            .then((result) => {
+                setFound(result.stations);
+                setWhyNone(result.whyNone ?? null);
+            })
+            .catch(() => undefined);
 
     if (step === 'find')
         return (
@@ -577,21 +590,15 @@ export function ConnectSheet({
                     </WinSection>
                 ) : (
                     <>
-                        <Note>
-                            {t.noneFound}
-                            {whyNone && ` ${whyNone}`}
-                        </Note>
-                        <AllowFirewall
-                            onAllowed={() =>
-                                void api
-                                    .discoverStations(true)
-                                    .then((result) => {
-                                        setFound(result.stations);
-                                        setWhyNone(result.whyNone ?? null);
-                                    })
-                                    .catch(() => undefined)
-                            }
-                        />
+                        {/* The system's own «no» is said by its row, with the way back. While a Mac refuses the network,
+                            an address does not help either: the row stands alone. */}
+                        {!refused && (
+                            <Note>
+                                {t.noneFound}
+                                {whyNone && !blocked && ` ${whyNone}`}
+                            </Note>
+                        )}
+                        <NetworkAccess onAllowed={searchAgain} otherwise={<AllowFirewall onAllowed={searchAgain} />} />
                     </>
                 )}
                 <Field label={t.addressLabel}>
@@ -732,7 +739,7 @@ export function ConnectSheet({
                             <RootPassword address={check.address} gateway={gateway.trim() || undefined} onChecked={setCheck} />
                         )}
                         {(check.problem === 'no-route' || check.problem === 'no-connect') && (
-                            <AllowFirewall onAllowed={() => void read()} />
+                            <NetworkAccess onAllowed={() => void read()} otherwise={<AllowFirewall onAllowed={() => void read()} />} />
                         )}
                     </>
                 ) : check.connected ? (
@@ -926,7 +933,7 @@ export function ConnectSheet({
                     {problemText('no-arrival')} {t.timeoutHint(gatewayPort(gateway, ownPort))}
                 </Note>
             )}
-            {job?.status === 'timeout' && <AllowFirewall />}
+            {job?.status === 'timeout' && <NetworkAccess incoming otherwise={<AllowFirewall />} />}
             {job?.status === 'failed' && (
                 <Note tone="danger">
                     {problemText(job.error)}

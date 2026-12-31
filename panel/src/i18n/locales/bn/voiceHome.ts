@@ -16,6 +16,7 @@ const bn: PartialTranslation<typeof ru> = {
     waitPillAnyModel: (name: string) => `${name}: ভয়েস মডেল ইনস্টল হচ্ছে`,
     waitPillBackup: (name: string) => `${name}: ব্যাকআপ ভয়েস ইনস্টল হচ্ছে`,
     backupCant: (name: string) => `${name}-এর ভয়েস এই কম্পিউটারে চলবে না।`,
+    backupCant__mac: (name: string) => `${name}-এর ভয়েস এই Mac-এ চলবে না।`,
     backupInstall: (name: string, voice: string) => `ব্যাকআপ ভয়েস ${voice} ইনস্টল হচ্ছে। এখানে ${name} এই ভয়েসে কথা বলবে।`,
     backupChip: (name: string) => `${name} · ব্যাকআপ ভয়েস`,
     waitPillFile: (name: string) => `${name}: ভয়েস ডাউনলোড হচ্ছে`,
@@ -25,7 +26,7 @@ const bn: PartialTranslation<typeof ru> = {
     waitOn: (computer: string) => `“${computer}”-এ`,
     waitMeanwhile: 'আপনি উত্তর না দেওয়া পর্যন্ত আগের ভয়েসই বলে।',
     waitLater: 'পরে সিদ্ধান্ত নেব',
-    waitAdminOnly: 'অ্যাডমিনই উত্তর দিতে পারেন।',
+    waitAdminOnly: 'মালিকই উত্তর দিতে পারেন।',
 
     modelTitle: (name: string) => `“${name}”-এর ভয়েস মডেল`,
     modelSub: (computer: string) => `“${computer}”-এ শোনা যায়`,

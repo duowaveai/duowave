@@ -42,6 +42,8 @@ pub struct PluginServices {
     speech: OnceLock<Weak<crate::speech::speech_service::SpeechService>>,
     /// The panel's models, for an app that chooses its own (`system/brain` → `models`, `write` with a pick).
     brain: OnceLock<Weak<crate::dialog::brain::brain_service::BrainService>>,
+    /// The home's Турбо, for the music that is in their folder «Музыка» (`system/content`).
+    house: OnceLock<Weak<crate::home::turbo_devices::HouseDevices>>,
     /// The publishers (`system/publish`, capabilities/publish.rs): the gateway's own and the platforms' upload pages.
     publishers: OnceLock<Arc<crate::capabilities::publish::Publishers>>,
     /// «Выход в интернет»: the connections an app gives (`system/network` → `connections`).
@@ -168,6 +170,7 @@ impl PluginServices {
             schedules: OnceLock::new(),
             files: OnceLock::new(),
             bus: OnceLock::new(),
+            house: OnceLock::new(),
             dialog: OnceLock::new(),
             voices: OnceLock::new(),
             memory: OnceLock::new(),
@@ -242,6 +245,11 @@ impl PluginServices {
         let _ = self.tasks.set(Arc::downgrade(tasks));
     }
 
+    /// The home's Турбо, once they stand.
+    pub fn set_house(&self, house: &Arc<crate::home::turbo_devices::HouseDevices>) {
+        let _ = self.house.set(Arc::downgrade(house));
+    }
+
     /// The bus, once it stands.
     pub fn set_bus(&self, bus: &Arc<crate::bus::Bus>) {
         let _ = self.bus.set(Arc::downgrade(bus));
@@ -263,29 +271,53 @@ impl PluginServices {
     }
 }
 
+/// The music here and at the Турбо as one library: for a query the best first, here before there where they match
+/// alike; without one all mixed. A song that is here is not given from there too; two takes of one song in one folder
+/// are both given.
+fn one_library(here: Vec<Value>, there: Vec<Value>, query: Option<&str>, limit: usize) -> Vec<Value> {
+    if there.is_empty() {
+        return here;
+    }
+    let text = |item: &Value, key: &str| item.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let song = |item: &Value| (text(item, "title").to_lowercase(), text(item, "subtitle").to_lowercase());
+    let ours: std::collections::HashSet<(String, String)> = here.iter().map(song).collect();
+    let mut all = here;
+    all.extend(there.into_iter().filter(|item| !ours.contains(&song(item))));
+    match query.filter(|query| !query.trim().is_empty()) {
+        Some(query) => {
+            let score = |item: &Value| {
+                let names = format!("{} {}", text(item, "title"), text(item, "subtitle"));
+                crate::skills::media::sources::match_score(query, &names)
+            };
+            all.sort_by(|a, b| score(b).total_cmp(&score(a)));
+        }
+        None => rand::seq::SliceRandom::shuffle(all.as_mut_slice(), &mut rand::rng()),
+    }
+    all.truncate(limit);
+    all
+}
+
 impl HostServices for PluginServices {
     fn content(&self, folder: &str, query: Option<String>, limit: usize) -> BoxFuture<'static, Vec<Value>> {
         let source = self.skills.upgrade().and_then(|skills| skills.media_sources.by_id(&format!("content:{folder}")));
+        // The music of the home is the folder here and the same folder at every Турбо.
+        let house = (folder == "music").then(|| self.house.get().and_then(Weak::upgrade)).flatten();
         Box::pin(async move {
-            let Some(source) = source else { return Vec::new() };
             // The links are not the plugin's to make: its items carry their place under CONTENT_DIR (`content`), and
             // the gateway makes the link for the station that plays them.
-            source
-                .search(query, Some("content:".into()))
-                .await
-                .into_iter()
-                .take(limit)
-                .map(|item| {
-                    json!({
-                        "id": item.id,
-                        "content": item.id,
-                        "title": item.title,
-                        "subtitle": item.subtitle,
-                        "type": item.r#type,
-                        "durationMs": item.duration_ms,
-                    })
-                })
-                .collect()
+            let here = async {
+                let Some(source) = source else { return Vec::new() };
+                source.search(query.clone(), Some("content:".into())).await
+            };
+            let there = async {
+                match &house {
+                    Some(house) => house.music(query.as_deref(), limit).await,
+                    None => Vec::new(),
+                }
+            };
+            let (here, there) = tokio::join!(here, there);
+            let here = here.iter().take(limit).map(crate::bus::providers::files::track_of).collect();
+            one_library(here, there, query.as_deref(), limit)
         })
     }
 
@@ -1231,6 +1263,26 @@ mod model_and_voice_tests {
             json!(false),
             "a licence not found out is for oneself"
         );
+    }
+
+    #[test]
+    fn the_music_here_and_at_a_turbo_is_one_library() {
+        let song = |at: &str, title: &str, artist: &str| json!({ "id": format!("{at}/{title}"), "title": title, "subtitle": artist });
+        let ids =
+            |items: &[Value]| items.iter().map(|item| item["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let here = || vec![song("here", "Кукушка", "Кино"), song("here", "Группа крови", "Кино")];
+        let there = || vec![song("mac", "Группа крови", "кино"), song("mac", "Группа крови", "Кавер")];
+        let found = one_library(here(), there(), Some("группа крови кино"), 10);
+        assert_eq!(
+            ids(&found),
+            ["here/Группа крови", "mac/Группа крови", "here/Кукушка"],
+            "the best first, one of each"
+        );
+        assert_eq!(one_library(here(), there(), None, 10).len(), 3, "all of them, one of each");
+        let takes = vec![song("here", "Кукушка", "Кино"), song("live", "Кукушка", "Кино")];
+        assert_eq!(one_library(takes, there(), None, 10).len(), 4, "two takes of one song in our folder stay");
+        assert_eq!(one_library(here(), there(), None, 2).len(), 2);
+        assert_eq!(ids(&one_library(here(), Vec::new(), None, 10)), ["here/Кукушка", "here/Группа крови"], "as found");
     }
 
     #[test]

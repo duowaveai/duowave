@@ -29,33 +29,15 @@ const ur: PartialTranslation<typeof ru> = {
     canceled: (title: string) => `منسوخ: ”${title}“ اب انتظار نہیں کرتا۔`,
     canceledStopped: (title: string) => `منسوخ: ”${title}“ کے ماڈل کا ڈاؤن لوڈ روک دیا گیا۔`,
 
-    tabVoice: 'آواز',
-    tabHearing: 'سماعت',
-    tabsLabel: 'آواز اور شناخت',
 
-    computerVoiceShort: 'کمپیوٹر کی آواز',
-    whoseVoice: 'کس کی آواز جواب دیتی ہے',
     computerDown: 'کمپیوٹر آف لائن ہے۔ جب تک وہ واپس نہ آئے، اسپیکر کی آواز جواب دیتی ہے۔',
-    allByComputer: (voice?: string) => (voice ? `تمام جوابات کمپیوٹر کی آواز ”${voice}“ میں آتے ہیں۔` : 'تمام جوابات کمپیوٹر کی آواز میں آتے ہیں۔'),
-    ourByComputer: (voice?: string) =>
-        voice ? `ہمارے جوابات کمپیوٹر کی آواز ”${voice}“ میں آتے ہیں، اور اسپیکر کے اپنے اسپیکر کی آواز میں۔` : 'ہمارے جوابات کمپیوٹر کی آواز میں آتے ہیں، اور اسپیکر کے اپنے اسپیکر کی آواز میں۔',
-    aliceAnswers: 'اسپیکر کی آواز جواب دیتی ہے۔',
-    alice: 'اسپیکر',
-    cloudVoice: 'کلاؤڈ آواز',
-    allByCloud: 'تمام جوابات کلاؤڈ آواز میں آتے ہیں۔',
-    ourByCloud: 'ہمارے جوابات کلاؤڈ آواز میں آتے ہیں، اور اسپیکر کے اپنے جوابات اسپیکر کی آواز میں۔ ”آپ کا AI“ میں تمام جوابات کلاؤڈ آواز میں ہوتے ہیں۔',
 
-    ownVoicesHere: 'اپنی آوازیں کمپیوٹر پر ہیں',
-    ownRecognitionHere: 'اپنی شناخت کمپیوٹر پر ہے',
     absentVoiceNote: 'اپنی آوازیں Turbo کمپیوٹر پر انسٹال ہوتی ہیں اور اسپیکر سے سنائی دیتی ہیں۔ اس کے بغیر کلاؤڈ آواز یا اسپیکر کی آواز جواب دیتی ہے۔',
     absentAsrNote: 'اپنی شناخت Turbo کمپیوٹر پر انسٹال ہوتی ہے۔ اس کے بغیر کلاؤڈ یا اسپیکر کا کلاؤڈ سنتا ہے۔',
-    openComputerVoices: 'کمپیوٹر کی آوازیں کھولیں',
-    openComputerHearing: 'کمپیوٹر کی سماعت کھولیں',
-    computerNoVoiceHere: 'کمپیوٹر آن لائن ہے، مگر اس پر ابھی کوئی آواز نہیں، اس لیے اسپیکر کی آواز جواب دیتی ہے۔ آواز کمپیوٹر کی آوازوں میں انسٹال ہوتی ہے۔',
 
     readingCatalog: 'کیٹلاگ پڑھا جا رہا ہے…',
+    guardVoice: 'اس وقت ”آپ کا AI“ موڈ چل رہا ہے، اس میں اسپیکر کا اپنا کلاؤڈ نہیں ہے۔ اسپیکر کی اپنی آواز چننے سے ”اسپیکر + آپ کا AI“ موڈ آن ہو جائے گا، اور اسپیکر پر جواب وہی کلاؤڈ بول کر سنائے گا۔ راضی ہونے کے لیے دوبارہ دبائیں۔',
 
-    guardVoice: 'آپ ”آپ کے AI“ میں ہیں، اسپیکر کے کلاؤڈ کے بغیر۔ اسپیکر کی آواز اسے واپس لائے گی، اور اسپیکر کا کلاؤڈ آپ کے جوابات بولے گا۔ راضی ہونے کے لیے دوبارہ دبائیں۔',
     guardRecognition: 'آپ ”آپ کے AI“ میں ہیں۔ اسپیکر کے کلاؤڈ کی سماعت پورے اسپیکر کو اس کے اپنے مددگار کے حوالے کر دیتی ہے، ”اسپیکر“ موڈ میں۔ راضی ہونے کے لیے دوبارہ دبائیں۔',
 
     loadingVoiceModel: 'آواز کا ماڈل لوڈ ہو رہا ہے۔ اس میں ایک منٹ تک لگ سکتا ہے…',
@@ -98,10 +80,13 @@ const ur: PartialTranslation<typeof ru> = {
     choose: 'منتخب کریں',
     delete: 'ڈیلیٹ کریں',
     speakingNow: 'اب بول رہی ہے',
+    voiceDidNotStart: 'شروع نہیں ہوئی',
 
     hearingTitle: 'اب سن رہا ہے',
     hearingWindow: 'سماعت کے ماڈل',
     hearingWindowAbout: 'یہ کمپیوٹر بولی کس سے پہچانتا ہے',
+    hearingWindowAbout__mac: 'یہ Mac بولی کس سے پہچانتا ہے',
+    hearingWindowOf: (name: string) => `${name} بولی کس چیز سے پہچانتا ہے`,
     hearingRelay: '”اسپیکر“ موڈ میں اسپیکر کا کلاؤڈ بولی پہچانتا ہے',
     hearingWorking: (model: string) => `${model} کام کر رہا ہے`,
     serverSilent: 'سرور خاموش ہے',
@@ -125,6 +110,7 @@ const ur: PartialTranslation<typeof ru> = {
     languageVoicesAbout: 'فوراً ڈاؤن لوڈ اور آن ہو جائے گی',
     voicesWindow: 'جواب کی آواز',
     voicesWindowAbout: 'DuoWave جس آواز میں جواب دیتا ہے',
+    voicesWindowOf: (name: string) => `${name} کن آوازوں میں جواب دیتا ہے`,
     ownVoiceServerLabel: 'اپنی آواز کا سرور',
     characterVoicesTitle: 'کرداروں کی آوازیں',
     ownOnTop: (own: string, character: string) => `اب آپ کی آواز ”${own}“ ”${character}“ کی آواز کی جگہ سنائی دیتی ہے۔`,
@@ -151,7 +137,7 @@ const ur: PartialTranslation<typeof ru> = {
     searchLabel: 'آوازیں تلاش کریں',
     scrollMore: (n: number) => `${n} مزید، نیچے جائیں`,
     nothingFound: 'کچھ نہیں ملا۔ فلٹرز یا تلاش صاف کریں۔',
-    adminOnly: 'صرف ایڈمن ماڈل ڈاؤن لوڈ اور بدل سکتا ہے۔',
+    adminOnly: 'صرف مالک ماڈل ڈاؤن لوڈ کر سکتا اور بدل سکتا ہے۔',
     noOwnServerSpeaker: 'اپنے آواز کا سرور سیٹ نہیں ہے (TTS_OWN_URL)، اس لیے صرف اسپیکر کی آواز منتخب ہو سکتی ہے۔',
     noOwnServerComputer: 'اپنے آواز کا سرور سیٹ نہیں ہے (TTS_OWN_URL)، اس لیے بولنے کے لیے کچھ نہیں۔',
 };

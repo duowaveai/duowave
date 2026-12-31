@@ -10,6 +10,9 @@
 //! - **An app's dependencies**: `npm ci` from its `package-lock.json` into its folder, without the packages' install
 //!   scripts (`--ignore-scripts`): only plain JavaScript or packages with their builds ready install for people — a
 //!   compiler is not on a person's computer. Once per lock: a mark beside them says which lock they are of.
+//!
+//! Another program of ours runs the same packages with a Node of its own: the version and the hashes below stand there
+//! too, and a change here is made there.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

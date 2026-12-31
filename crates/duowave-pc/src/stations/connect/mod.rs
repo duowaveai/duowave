@@ -2,7 +2,7 @@
 //! finding it (mDNS, discovery.rs), reading its config over SSH and pointing its voice at the gateway or giving it
 //! back (station_connect.rs, over station_shell.rs).
 
-pub use duowave_ears::stations::connect::*;
+pub use duowave_yandex_station::stations::connect::*;
 
 pub mod discovery;
 pub mod station_connect;

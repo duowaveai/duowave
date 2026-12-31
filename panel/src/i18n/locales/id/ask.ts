@@ -31,6 +31,7 @@ const id: PartialTranslation<typeof ru> = {
         always: 'Selalu diizinkan',
         alwaysNote: 'Langkah seperti ini tidak akan ditanyakan lagi.',
         savedHere: 'Disimpan di komputer ini',
+        savedHere__mac: 'Disimpan di Mac ini',
         allowed: 'Diizinkan',
         declined: 'Ditolak',
         failed: 'Gagal',

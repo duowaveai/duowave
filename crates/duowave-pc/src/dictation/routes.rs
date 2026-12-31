@@ -6,7 +6,8 @@
 //! - `POST /api/v1/dictation/try` — «Попробовать»: the next dictation is shown, not inserted (`now`: it starts at once);
 //! - `POST /api/v1/dictation/finish` — the pill's stop button (`cancel`: drop it, and a test still waiting);
 //! - `POST /api/v1/dictation/pause` — the key rests while the panel records a new one (`paused`), a minute at most;
-//! - `POST /api/v1/dictation/trust` — the system's question about Accessibility;
+//! - `POST /api/v1/dictation/trust` — the system's question about Accessibility (`open`: its list too, as the strip's
+//!   «Разрешить» does);
 //! - `GET /api/v1/dictation/last`, `POST /api/v1/dictation/last/copy` — the last dictation, in memory only;
 //! - `POST /api/v1/dictation/kept/{id}/recognize` — «Распознать ещё раз»: a dictation that was not recognised, its text
 //!   goes to the clipboard; `DELETE /api/v1/dictation/kept/{id}` — its sound is deleted. The list is in the view;
@@ -28,6 +29,7 @@ use super::kept::KeptView;
 use super::port::{self, KeyKind, Microphone, Output};
 use super::{DictationService, Ending, Last, RouteNeeds};
 use crate::core::identity::permissions::SETTINGS_EDIT;
+use crate::permissions::{self, Item};
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses, Zone};
 use crate::settings::definitions::{Dictation, DictationHearing};
 
@@ -52,17 +54,27 @@ pub struct HearingState {
     pub ready: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// Why not: `noHome`, `notReady`, `noCloud`.
+    /// Why not: `noHome`, `notReady`, `noCloud`, `cloudClosed`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<&'static str>,
+    /// DuoWave's hearing closed by its budget or its plan: why, in a person's words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 impl HearingState {
     pub fn of(state: Result<String, Deaf>) -> HearingState {
         match state {
-            Ok(model) => HearingState { ready: true, model: Some(model), why: None },
-            Err(deaf) => HearingState { ready: false, model: None, why: Some(deaf.name()) },
+            Ok(model) => HearingState { ready: true, model: Some(model), why: None, problem: None },
+            Err(deaf) => HearingState { ready: false, model: None, why: Some(deaf.name()), problem: None },
         }
+    }
+
+    /// The cloud's: a closed DuoWave says why in its own words.
+    pub fn cloud(hearings: &super::hearing::Hearings) -> HearingState {
+        let state = hearings.state(DictationHearing::Cloud);
+        let problem = matches!(state, Err(Deaf::CloudClosed)).then(|| hearings.cloud_problem()).flatten();
+        HearingState { problem, ..HearingState::of(state) }
     }
 }
 
@@ -113,7 +125,7 @@ fn view(service: &DictationService) -> View {
         trusted: port.as_ref().is_some_and(|port| port.trusted()),
         dictating: service.dictating(),
         home: HearingState::of(hearings.state(DictationHearing::Home)),
-        cloud: HearingState::of(hearings.state(DictationHearing::Cloud)),
+        cloud: HearingState::cloud(&hearings),
         talk: service.talk_hears(),
         microphones: port.as_ref().map(|port| port.microphones()).unwrap_or_default(),
         outputs: port.map(|port| port.outputs()).unwrap_or_default(),
@@ -228,12 +240,13 @@ async fn pause(
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct TrustInput {
-    /// The system's Accessibility list instead of its question (a Mac): after a refusal, or a permission macOS
-    /// forgot after an update.
+    /// The system's Accessibility list too (a Mac): after a refusal, or a permission macOS forgot after an update, no
+    /// question may come.
     open: bool,
 }
 
-/// The system's question about Accessibility, or its list in System Settings.
+/// The system's question about Accessibility, with its list in System Settings or without, and the guide window that
+/// shows the switch.
 async fn trust(
     caller: Caller,
     Uses(service): Uses<Arc<DictationService>>,
@@ -242,12 +255,10 @@ async fn trust(
     here(&caller)?;
     let port = with_port(&service)?;
     if input.open && cfg!(target_os = "macos") {
-        std::process::Command::new("open")
-            .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-            .spawn()
-            .map_err(|error| ApiError::conflict(crate::tr!(services::settings_did_not, error = error.to_string())))?;
+        permissions::ask_and_open(Item::Accessibility).map_err(ApiError::conflict)?;
     } else {
         port.ask_trust();
+        permissions::guide_after_ask(Item::Accessibility);
     }
     Ok(ok(view(&service)))
 }

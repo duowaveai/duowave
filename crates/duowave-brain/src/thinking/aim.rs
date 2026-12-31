@@ -732,6 +732,7 @@ mod tests {
             written: &[],
             about: &|_| None,
             projects: &[],
+            seen: &[],
             now,
         };
         let block = crate::talk::now::block(crate::talk::pack::of(lang), &sources);

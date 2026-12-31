@@ -3,16 +3,18 @@
 //! The station's /data has some 30 MB to spare, and a running program keeps its room on the disk even once its file is
 //! removed: an update that writes the new program beside the running one needs room for both. So on the station an
 //! update's program is unpacked into /tmp (memory), asked its version, and the gateway becomes it (exec: the same
-//! process for the station's service; `updates::take` does it) — while the program on the disk stays as it was. That is the way back, and the
-//! station's own service takes it by itself, with the gateway.sh every station already has: after any end of the
-//! gateway — a fall, a hang the watch cuts short, a reboot — it starts the program on the disk. The old version,
-//! started so, finds the trial's mark, notes that the new one did not make it (`TrialFailed`) and frees the memory.
+//! process for the station's service; `updates::take` does it) — while the program on the disk stays as it was. That is
+//! the way back, and the station's own service takes it by itself, with the gateway.sh every station already has: after
+//! any end of the gateway — a fall, a hang the watch cuts short, a reboot — it starts the program on the disk. The old
+//! version, started so, finds the trial's mark, notes that the new one did not make it (`TrialFailed`) and frees the
+//! memory.
 //!
-//! After `TRIAL` of good work the new program takes the old one's place on the disk (`install::move_to_disk`); after
-//! a quiet minute — nobody talks to the station, nothing plays — the gateway becomes the program on the disk, and the
-//! memory is free again. Short of memory, the station's apps are switched off for the trial (not as the owner's
-//! choice: the restart from the disk brings them back), and with memory short and the disk roomy the update goes
-//! beside the old program as before (`Way::Beside`).
+//! After `TRIAL` of good work, in a quiet minute — nobody talks to the station, nothing plays — the new program takes
+//! the old one's place on the disk (`install::move_to_disk`: where both do not fit, a packed copy of the new one lies
+//! there meanwhile, and the station's service brings it back after a cut). After another quiet minute the gateway
+//! becomes the program on the disk, and the memory is free again. Short of memory, the station's apps are switched off
+//! for the trial (not as the owner's choice: the restart from the disk brings them back), and with memory short and the
+//! disk roomy the update goes beside the old program as before (`Way::Beside`).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -28,6 +30,11 @@ pub const TRIAL: Duration = Duration::from_secs(600);
 pub const LOOK_EVERY: Duration = Duration::from_secs(15);
 /// Looks in a row with the station quiet before the gateway restarts from the disk: a minute.
 pub const QUIET_LOOKS: u32 = 4;
+/// How long the move to the disk waits for a quiet minute with memory to spare: after it the move goes as it is. The
+/// program holds some 30 MB of the station's memory meanwhile, and a restart of the station would end the trial.
+pub const WAIT_TO_MOVE: Duration = Duration::from_secs(3600);
+/// Memory available for the move to the disk, KB: under it another program's sudden need would end the gateway midway.
+pub const MOVE_MEMORY_KB: u64 = 24 * 1024;
 /// A move to the disk that failed is tried again after this long.
 pub const RETRY_MOVE: Duration = Duration::from_secs(300);
 /// How long the new program has to name its version.

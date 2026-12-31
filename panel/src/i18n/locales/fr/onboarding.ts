@@ -43,6 +43,7 @@ const fr: PartialTranslation<typeof ru> = {
     byAddressOpen: 'Un hub sur un serveur ou dans un autre réseau',
     byAddressLabel: 'L’adresse du hub',
     byAddressNote: 'Par exemple 100.101.102.103 ou un nom dans un réseau privé. Le port est inutile sauf s’il a été changé. Cet ordinateur et le hub doivent être dans le même réseau : le réseau domestique ou un réseau privé.',
+    byAddressNote__mac: 'Par exemple 100.101.102.103 ou un nom dans un réseau privé. Le port est inutile sauf s’il a été changé. Ce Mac et le hub doivent être dans le même réseau : le réseau domestique ou un réseau privé.',
     byAddressWrong: 'Ce n’est pas une adresse. Exemple : 100.101.102.103:7780',
     byAddressGo: 'Connecter',
     whereComputer: 'hub : cet ordinateur',
@@ -91,6 +92,7 @@ const fr: PartialTranslation<typeof ru> = {
 
     helperTitle: (name: string) => `La maison existe déjà : son hub est l’enceinte « ${name} »`,
     helperAbout: 'Cet ordinateur devient Turbo : il aide le hub pendant qu’il est allumé. Il n’aura pas de maison à lui. Les personnages, la mémoire et les gens restent sur le hub.',
+    helperAbout__mac: 'Ce Mac devient Turbo : il aide le hub pendant qu’il est allumé. Il n’aura pas de maison à lui. Les personnages, la mémoire et les gens restent sur le hub.',
     helperVoice: 'Prononce les réponses',
     helperVoiceSub: 'les réponses ont la voix du personnage',
     helperEar: 'Reconnaît la parole',
@@ -98,6 +100,7 @@ const fr: PartialTranslation<typeof ru> = {
     helperHeavy: 'Prend les tâches lourdes',
     helperHeavySub: 'un modèle sur l’ordinateur, des widgets et des jeux à la demande',
     helperStays: 'Mémoire, personnages, applications et paramètres restent sur le hub, partagés par toute la maison. Si cet ordinateur se met en veille, le hub continue de fonctionner.',
+    helperStays__mac: 'Mémoire, personnages, applications et paramètres restent sur le hub, partagés par toute la maison. Si ce Mac se met en veille, le hub continue de fonctionner.',
     helperPassword: (name: string) => `Mot de passe du tableau de bord du hub « ${name} »`,
     helperPasswordHint: 'celui que vous avez défini sur le hub',
     helperLinkNote: 'L’ordinateur et le hub ne communiquent que dans votre réseau. Pour déconnecter, allez dans « Paramètres » → « Appareils ».',
@@ -131,8 +134,11 @@ const fr: PartialTranslation<typeof ru> = {
     helperByCode: 'Avec un code',
     // “What this computer gives” (onb/turbo.tsx)
     turboTitle: (name: string) => `Ce que cet ordinateur apporte à la maison « ${name} »`,
+    turboTitle__mac: (name: string) => `Ce que ce Mac apporte à la maison « ${name} »`,
     turboAbout:
         'Pendant que l’ordinateur est allumé, il reconnaît la parole pour l’enceinte, parle dans la voix du personnage et fait tourner le modèle. Désactivez ce dont vous n’avez pas besoin. L’enceinte utilisera le cloud ou sa propre voix à la place.',
+    turboAbout__mac:
+        'Pendant que le Mac est allumé, il reconnaît la parole pour l’enceinte, parle dans la voix du personnage et fait tourner le modèle. Désactivez ce dont vous n’avez pas besoin. L’enceinte utilisera le cloud ou sa propre voix à la place.',
     turboLink: (name: string) => `Lien avec l’enceinte « ${name} »`,
     turboLinkUp: 'L’enceinte voit l’ordinateur, l’aide fonctionne.',
     turboLinkDown: 'L’enceinte ne voit pas l’ordinateur. Autorisez DuoWave dans le pare-feu et vérifiez que les deux sont sur le même réseau.',
@@ -195,7 +201,6 @@ const fr: PartialTranslation<typeof ru> = {
     moveAlready: 'Déjà fait : DuoWave tourne comme vous l’avez choisi.',
     moveNoStation: 'Connectez d’abord l’enceinte : revenez d’une étape en arrière.',
     moveRoom: 'Si l’enceinte manque de place, DuoWave reste sur l’ordinateur et l’enceinte s’y connecte. Ça marche aussi.',
-    moveLater: 'Vous pourrez le faire plus tard dans « Paramètres » → « Maison » → « Hub ».',
 
     characterTitle: 'Qui va vous parler ?',
     characterAbout: 'Un personnage, c’est une manière et une voix. Le modèle reste le même. Changez-le quand vous voulez : « Personnage » dans le dock.',

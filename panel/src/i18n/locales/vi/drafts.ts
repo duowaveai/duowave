@@ -64,7 +64,7 @@ const words: PartialTranslation<typeof ru> = {
     // widget-agent
     askedSpeakerHint: 'hoặc “Nói” ở thanh dock, hoặc nói với Loa: “Làm cho tôi một Tiện ích…”',
     askedVoiceHint: 'hoặc “Nói” ở thanh dock: “Làm cho tôi một Tiện ích…”',
-    adminOnly: 'Tiện ích mới do Agent trong xưởng vẽ — chỉ quản trị viên mới có thể yêu cầu.',
+    adminOnly: 'Tiện ích mới do Agent trong xưởng vẽ. Chỉ chủ nhà mới có thể yêu cầu.',
     askTitle: 'Nói hoặc ghi cần hiển thị gì',
     askPlaceholder: 'Việc cần làm hôm nay của tôi từ Todoist — và cho phép đánh dấu đã xong',
     askLabel: 'Cần hiển thị gì trên Tiện ích',

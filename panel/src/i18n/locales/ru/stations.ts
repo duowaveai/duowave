@@ -24,6 +24,7 @@ export default {
         sand: 'песочная',
         copper: 'медная',
         white: 'белая',
+        grey: 'серая',
     },
     /** Название цвета у образца. */
     colorLabel: {
@@ -40,6 +41,7 @@ export default {
         sand: 'Песочный',
         copper: 'Медный',
         white: 'Белый',
+        grey: 'Серый',
     },
     /** Полное название модели (подпись рисунка). */
     modelTitle: {

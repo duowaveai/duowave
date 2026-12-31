@@ -9,15 +9,16 @@
 // dictation before this one still being recognised, «Ещё раз» for one that was not, «Слушаю…» with a wave of the voice
 // and the words running by as they are recognised, hands-free a timer and the stop button, the timer in amber with the
 // seconds left when the ceiling is near, «Думаю…» (the words, once there are some), then one line of how it ended. The
-// gateway shows and hides the window (2 s after a result, 4 s after a problem, 10 s with «Ещё раз»); the page goes
-// clear by itself after the same time, so a window shown again for the next dictation never flashes the old line.
+// gateway shows and hides the window (2 s after a result, 4 s after a problem, 10 s with a button: «Ещё раз», or
+// «Разрешить» where macOS let nothing be typed); the page goes clear by itself after the same time, so a window shown
+// again for the next dictation never flashes the old line.
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { api } from '../api';
 import { tr } from '../i18n';
 import { endingLine, macHere, useDictationEvents } from './dictation';
-import { OPENING_SAID_MS, PILL_IDLE, type PillState, type Wave, clockOf, endingKind, pillAt, pillNext, runMs, runOf, waveBars } from './dictation-model';
+import { OPENING_SAID_MS, PILL_IDLE, type PillState, type Wave, clockOf, endingKind, mayAllow, pillAt, pillNext, runMs, runOf, waveBars } from './dictation-model';
 import '../ui/dictation-pill.css';
 
 /** The marks of an ending: a tick (in the field), the clipboard, «!» (nothing went in), a cross (dropped). */
@@ -115,6 +116,12 @@ const stop = (cancel: boolean): void => void api.finishDictation(cancel).catch((
 /** The kept sound recognised once more: its text goes to the clipboard, the stream says the rest. */
 const again = (id: string): void => void api.recognizeKeptDictation(id).catch(() => undefined);
 
+/** The system's question and its list, with the window that shows the switch; the pill makes room for them. */
+const allow = (away: () => void): void => {
+    away();
+    void api.trustDictation(true).catch(() => undefined);
+};
+
 export function DictationPillPage() {
     const t = tr.dictation;
     const [state, setState] = useState<PillState>(PILL_IDLE);
@@ -128,7 +135,7 @@ export function DictationPillPage() {
             seen.current++;
             const at = Date.now();
             setNow(at);
-            setState((was) => pillNext(pillAt(was, at), event, at));
+            setState((was) => pillNext(pillAt(was, at), event, at, mac));
         },
         true,
         // The stream (re)opened: a dictation that ended while it was down is not shown as going on.
@@ -250,6 +257,11 @@ export function DictationPillPage() {
                 {shown.kept && (
                     <button type="button" class="dpill-again" onClick={() => again(shown.kept ?? '')}>
                         {t.pillAgain}
+                    </button>
+                )}
+                {mayAllow(ending, mac) && (
+                    <button type="button" class="dpill-again" onClick={() => allow(() => setState(PILL_IDLE))}>
+                        {t.trustAsk}
                     </button>
                 )}
             </>

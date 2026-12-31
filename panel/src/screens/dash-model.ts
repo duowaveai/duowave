@@ -4,6 +4,8 @@ import { Scenario, Solved, solve } from '../truth';
 import { executorOf } from '../executor';
 import { formatList, tr } from '../i18n';
 import { modelName } from './model-name';
+import { voiceNamed } from './speech-rows';
+import { voiceWord } from '../voice/voice-name';
 
 // Дашборд без отрисовки: что на самом деле работает в каждом узле орбиты при этом режиме и откуда, каким
 // цветом его показать и что сказать в подписи. Источник — API шлюза; макет — renderVals в
@@ -287,6 +289,12 @@ export function voiceName(card: TtsCard, voiceId?: string): string {
     return tr.dashboard.sileroNames[name] ?? (name || shortTitle(card.title));
 }
 
+/** A computer's voice by the pair a helper names it with: «silero/xenia» is «Ксения». null: an id, not a name. */
+export function plainVoice(pair: string | null | undefined): string | null {
+    const word = voiceWord(pair);
+    return word && (tr.dashboard.sileroNames[word.toLowerCase()] ?? word);
+}
+
 /** Голос — что звучит: с режимом (в «Своём» голос Алисы уступает нашему) и с тем, отвечает ли голосовой сервер. */
 export function voiceNode(data: DashData): NodeView {
     if (data.mode === 'relay') return { key: 'voice', value: tr.dashboard.alice, tone: 'yandex', detail: tr.dashboard.yandexVoice };
@@ -352,13 +360,25 @@ function turboRow(data: DashData, ability: Ability) {
     return { row, helper: data.helpers?.helpers.find((entry) => entry.id === row.helper) };
 }
 
+/**
+ * A service of the cloud that hears or speaks for a hub on a computer. The models of that computer know nothing of it: by
+ * them alone the desk said «Слуха нет» in a home where OpenAI hears.
+ */
+function cloudNode(data: DashData, key: 'ear' | 'voice'): NodeView | undefined {
+    const { row } = turboRow(data, key === 'ear' ? 'hearing' : 'voice');
+    if (data.mode === 'relay' || row?.by !== 'cloud') return undefined;
+    return { key, value: row.name ?? tr.dashboard.cloudWord, tone: 'cloud', detail: key === 'ear' ? tr.dashboard.cloudEar : tr.dashboard.cloudVoice };
+}
+
 /** Что Турбо назвал о своей силе: модель слуха, голос («Артур»), модель мозга. */
 function turboDetail(data: DashData, ability: Ability): string | undefined {
     const details = turboRow(data, ability).helper?.abilities.find((entry) => entry.id === ability)?.details;
     if (!details) return undefined;
-    const raw = ability === 'voice' ? (details.voice ?? details.model) : details.model;
+    // Since contract 5 it says the titles people know, and the settings name them the same way (`toldOf`).
+    if (ability === 'voice' && details.title) return voiceNamed(details.voice ?? '', details.title, details.name, tr.dashboard.sileroNames).title;
+    const raw = ability === 'voice' ? (details.voice ?? details.model) : ability === 'hearing' ? (details.title ?? details.model) : details.model;
     if (!raw) return undefined;
-    return ability === 'voice' ? (tr.dashboard.sileroNames[raw] ?? raw) : ability === 'model' ? familyName(raw) : shortTitle(raw);
+    return ability === 'voice' ? (plainVoice(raw) ?? shortTitle(raw)) : ability === 'model' ? familyName(raw) : shortTitle(raw);
 }
 
 /** Узлы, как их видят модели и список шлюза, — до сверки с тем, кто на деле отвечает. */
@@ -370,15 +390,15 @@ function rawNodesOf(data: DashData): Record<NodeKey, NodeView> {
         brain,
         think: thinkNode(data, brain),
         persona: personaNode(data, brain),
-        ear: onStation ? placedNode('ear', feature('asr.own'), earNode(data), turboDetail(data, 'hearing')) : earNode(data),
-        voice: onStation ? placedNode('voice', feature('voice.own'), voiceNode(data), turboDetail(data, 'voice')) : voiceNode(data),
+        ear: onStation ? placedNode('ear', feature('asr.own'), earNode(data), turboDetail(data, 'hearing')) : (cloudNode(data, 'ear') ?? earNode(data)),
+        voice: onStation ? placedNode('voice', feature('voice.own'), voiceNode(data), turboDetail(data, 'voice')) : (cloudNode(data, 'voice') ?? voiceNode(data)),
     };
 }
 
 /**
  * Кто на деле делает работу узла по «где сейчас» шлюза (решение владельца 16.11): Турбо — фиолет и «Llama · Турбо»
- * (компьютер дома, свой сервер, встроенный Турбо самого компьютера); модель Турбо молчит и отвечает облако — янтарь и
- * почему. Яндекс и «никого» уже сказала сверка (truth.ts) — их не трогаем.
+ * (компьютер дома, свой сервер); модель Турбо молчит и отвечает облако — янтарь и почему. The hub's own computer is no
+ * Турбо: what it does stays «дома» (docs/plans/hub-and-devices.md, «Words»). Яндекс и «никого» уже сказала сверка (truth.ts) — их не трогаем.
  */
 function byTurbo(data: DashData, nodes: Record<NodeKey, NodeView>): Record<NodeKey, NodeView> {
     if (!data.helpers) return nodes;
@@ -392,9 +412,9 @@ function byTurbo(data: DashData, nodes: Record<NodeKey, NodeView>): Record<NodeK
         const node = next[key];
         if (node.tone === 'yandex' || node.tone === 'off') continue;
         const { row, helper } = turboRow(data, ability);
-        // On a speaker hearing and voice came painted by its list (placedNode); here — the model, and on a computer its
-        // built-in Турбо's hearing and voice, named by its own models.
-        if (helper && node.tone !== 'agent') {
+        // On a speaker hearing and voice came painted by its list (placedNode); here — the model, and on a computer what
+        // another one does for it.
+        if (helper && !helper.builtin && node.tone !== 'agent') {
             next[key] = { ...node, value: tr.dashboard.byTurbo(node.value), tone: 'agent' };
         } else if (key === 'brain' && row?.by === 'cloud' && node.tone !== 'cloud') {
             next.brain = { key: 'brain', value: row.name ?? tr.dashboard.cloudWord, tone: 'cloud', detail: row.why ?? tr.dashboard.cloudWord };
@@ -423,19 +443,22 @@ export function scenarioOf(data: DashData, placement?: Placement, assumeCloud = 
     const where: Scenario['brain']['where'] =
         brain.tone === 'yandex' ? 'yandex' : brain.tone === 'off' ? 'none' : brain.tone === 'own' ? 'pc' : 'cloud';
     // Пульт ПК: сервер распознавания и голоса ПК; пока модели не прочитаны — считаем, что работают.
-    const pcEar = here === 'pc' ? !data.models || earNode(data).tone !== 'off' : true;
-    const pcVoice = here === 'pc' ? !data.models || voiceNode(data).tone !== 'off' : true;
+    // What a cloud's service does now, the computer does not.
+    const byCloud = { ear: !!cloudNode(data, 'ear'), voice: !!cloudNode(data, 'voice') };
+    const pcEar = here === 'pc' ? !byCloud.ear && (!data.models || earNode(data).tone !== 'off') : true;
+    const pcVoice = here === 'pc' ? !byCloud.voice && (!data.models || voiceNode(data).tone !== 'off') : true;
     return {
         placement: target,
         mode: data.mode,
         pcUp: here === 'pc' || placement !== undefined ? true : view?.homeServer === 'up',
         pcEar,
         pcVoice,
-        cloudEar: assumeCloud || feature('asr.own')?.runs === 'cloud' || cloud('asr'),
-        cloudVoice: assumeCloud || feature('voice.own')?.runs === 'cloud' || cloud('tts'),
+        cloudEar: assumeCloud || byCloud.ear || feature('asr.own')?.runs === 'cloud' || cloud('asr'),
+        cloudVoice: assumeCloud || byCloud.voice || feature('voice.own')?.runs === 'cloud' || cloud('tts'),
         brain: { name: brain.tone === 'yandex' ? tr.dashboard.alice : brain.value, where },
         computer: data.computer && placement === undefined,
         yandexEar: data.yandexEar,
+        yandexChosen: placement === undefined && data.helpers?.chosen?.hearing === 'yandex',
         // The hub says who speaks its answers: a Турбо with a voice ready speaks nothing while Alice's voice is the
         // chosen one (hand checks of 28.12, finding 72). Of another placement it is not known.
         aliceVoice: placement === undefined && here !== 'pc' && data.helpers?.now.some((entry) => entry.ability === 'voice' && entry.by === 'yandex'),

@@ -10,6 +10,7 @@ import {
     api,
     can,
     problemOf,
+    type BrainView,
     type CatalogView,
     type SenseNumbers,
     type OutboxJudge,
@@ -25,17 +26,11 @@ import { Button, Field, Input, Note, Row, Section, Segments, TextArea, Toggle } 
 import { usePanel } from '../shell/context';
 import { setDevMode, setHiddenDevOptions, useDevMode, useHiddenDevOptions } from '../shell/dev';
 import { AgentFirstOptions } from './agent-first';
-import { WatchWidget } from './desk-widgets';
-import { Updates } from './house';
 import { VIA, VIA_LINK } from '../via';
-import { useHomeStationName } from '../station-name';
 import { JournalScreen } from './journal';
 import { seconds } from './trip';
 import { tokensShort } from './works';
 import type { SettingsTab } from './mind';
-import { AppVoiceCard, TalkKeyChoice } from './voice-input';
-import { useAppVoice } from '../voice/app-voice';
-
 
 /** The links of the dashboard and the screens «в Мозг», «в Голос», «в Распознавание»: to their new places. */
 export const settingsPlace = (place: SettingsTab): [string, string] => {
@@ -50,53 +45,6 @@ export const settingsPlace = (place: SettingsTab): [string, string] => {
             return ['character', place];
     }
 };
-
-/**
- * The computer's own ear where the computer is a Turbo of a speaker hub (27.11, the trial of main): «Микрофон» is the
- * hub-computer's page, so a Turbo had no key to change, no «слышит ли себя» and no switch of the strip. Shown while the
- * app has an ear.
- */
-export function ComputerEar() {
-    const voice = useAppVoice();
-    if (!voice?.port) return null;
-    return (
-        <>
-            <Section title={tr.voiceInput.appCardTitle}>
-                <AppVoiceCard />
-            </Section>
-            <Section title={tr.voiceInput.keyTitle}>
-                <TalkKeyChoice />
-            </Section>
-        </>
-    );
-}
-
-/**
- * «Обновления и копии». In a Turbo's panel the speaker comes first (owner 17.11): its gateway is updated by this
- * computer, and its new version is here; below — this computer's own version, under its own name, so «Новых версий
- * нет» does not argue with it. In the home's window on a computer (`?via=`) the same: the speaker's gateway on top, the
- * computer below (owner 20.11: it gives the speaker only its own version, and a computer that lags must be seen where
- * the speaker asks for a new one).
- */
-export function UpdatesPage() {
-    const panel = usePanel();
-    const homeName = useHomeStationName();
-    // The speaker is updated by this computer; a hub over the link (a computer or a server) updates itself.
-    const turbo = panel.role.role === 'helper' && !!panel.role.station && can('station.view');
-    const name = panel.role.station?.name ?? homeName;
-    return (
-        <>
-            {turbo && (
-                <Section title={name ? tr.core.tabStation(name) : tr.core.tabStationNoName}>
-                    <p class="k-sub">{tr.places.stationUpdatesLead}</p>
-                    <WatchWidget />
-                </Section>
-            )}
-            <Updates title={turbo ? tr.core.tabThisComputer : VIA && !VIA_LINK && name ? tr.core.tabStation(name) : undefined} />
-            {VIA && <Updates own title={tr.core.tabThisComputer} />}
-        </>
-    );
-}
 
 export function HistoryPage() {
     const panel = usePanel();
@@ -212,33 +160,42 @@ function ExportOptions() {
 /**
  * The developer's hidden options (eight taps on «Для разработчиков»). «Показывать скрытые пакеты» is the gateway's
  * setting packages.show_hidden: packages the feeds keep hidden (`unlisted`) show in the catalog, among the characters
- * and by voice, from the main catalog, the stores and own sources. The admin changes it.
+ * and by voice, from the main catalog, the stores and own sources. «Подписка DuoWave» is its setting
+ * duowave_subscription: the account at DuoWave, its hearing and voice, off until they are checked
+ * (docs/plans/cloud-subscription.md, «The switch»). The admin changes both.
  */
 function HiddenDevOptions() {
     const t = tr.places;
     const [view, setView] = useState<CatalogView | null>(null);
+    const [brain, setBrain] = useState<BrainView | null>(null);
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
     useEffect(() => {
         let alive = true;
+        const failed = (error: unknown) => alive && setProblem(problemOf(error));
         api.packagesCatalog()
             .then((next) => alive && setView(next))
-            .catch((error) => alive && setProblem(problemOf(error)));
+            .catch(failed);
+        api.brain()
+            .then((next) => alive && setBrain(next))
+            .catch(failed);
         return () => {
             alive = false;
         };
     }, []);
-    const toggle = async (on: boolean) => {
+    const change = async (act: () => Promise<void>) => {
         setBusy(true);
         setProblem(null);
         try {
-            setView(await api.setShowHiddenPackages(on));
+            await act();
         } catch (error) {
             setProblem(problemOf(error));
         } finally {
             setBusy(false);
         }
     };
+    const toggle = (on: boolean) => change(async () => setView(await api.setShowHiddenPackages(on)));
+    const subscribe = (on: boolean) => change(async () => setBrain(await api.setSubscription(on)));
     const shown = view?.packages.filter((entry) => entry.unlisted) ?? [];
     return (
         <Section title={t.hiddenTitle}>
@@ -247,6 +204,11 @@ function HiddenDevOptions() {
                     title={t.showHiddenPackages}
                     sub={t.showHiddenPackagesAbout}
                     end={<Toggle checked={!!view?.showHidden} label={t.showHiddenPackages} disabled={!view || busy || !can('settings.edit')} onChange={(on) => void toggle(on)} />}
+                />
+                <Row
+                    title={t.duowaveSubscription}
+                    sub={t.duowaveSubscriptionAbout}
+                    end={<Toggle checked={!!brain?.subscriptionOn} label={t.duowaveSubscription} disabled={!brain || busy || !can('settings.edit')} onChange={(on) => void subscribe(on)} />}
                 />
             </div>
             {view?.showHidden && <p class="k-sub">{shown.length ? t.hiddenPackagesNow(shown.map((entry) => entry.title).join(', ')) : t.hiddenPackagesNone}</p>}

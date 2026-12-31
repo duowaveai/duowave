@@ -1,6 +1,6 @@
 // Второе тело сцены стола (решение владельца 16.11, доски DuoDesk, DuoAsleep, SpeakerDesk, MicDesk, HelperDesk): рядом с
 // лёгким шлюзом (колонкой или компьютером) — тёмный блок Турбо с его силами и связью; нет Турбо у колонки — пустое
-// место «Турбо нет · Добавить Турбо»; Турбо уснул — блок серый пунктиром и полоса «колонка в лёгком режиме». Под
+// место «Колонка работает одна · Добавить компьютер»; Турбо уснул — блок серый пунктиром и полоса «колонка в лёгком режиме». Под
 // сценой — строка «Если Турбо уснёт: Думает — …, Слышит — …, Говорит — …». Что показать — turbo-model.ts.
 
 import type { FunctionComponent } from 'preact';
@@ -10,6 +10,7 @@ import { ABILITY_ICONS, abilityTitle, placeTitle } from '../helpers';
 import { tr } from '../i18n';
 import { IconBolt, IconClose } from '../icons';
 import { since } from '../time';
+import { toldOf } from './speech-who';
 import type { FallItem, TurboView } from './turbo-model';
 
 type Icon = FunctionComponent<{ size?: number }>;
@@ -17,16 +18,14 @@ type Icon = FunctionComponent<{ size?: number }>;
 /** Силы в блоке Турбо — как на доске: модель, слух, голос, тяжёлые приложения. */
 const CHIPS: Ability[] = ['model', 'hearing', 'voice', 'apps'];
 
-/** Связь шлюза с Турбо: сплошная — дома, пунктир — через интернет, внутри — встроенный; уснул — серый пунктир. */
+/** Связь шлюза с Турбо: сплошная — дома, пунктир — через интернет; уснул — серый пунктир. */
 function linkOf(turbo: TurboView): { cls: string; words: string } {
-    if (turbo.builtin) return { cls: 'is-same', words: tr.dashboard.linkSame };
     const home = turbo.helper.kind === 'home';
     return { cls: `${home ? 'is-home' : 'is-net'}${turbo.up ? '' : ' is-off'}`, words: home ? tr.dashboard.linkHome : tr.dashboard.linkNet };
 }
 
-/** Состояние в шапке блока: «с 14:02», «работает», «спит». */
+/** Состояние в шапке блока: «с 14:02», «спит». */
 function stateOf(turbo: TurboView): string {
-    if (turbo.builtin) return tr.dashboard.turboWorks;
     if (turbo.up) return turbo.helper.since ? tr.dashboard.turboUpSince(since(turbo.helper.since, true)) : tr.dashboard.turboUp;
     if (turbo.helper.allowed === false) return tr.dashboard.turboKept;
     return tr.dashboard.turboAsleep;
@@ -62,17 +61,13 @@ export function TurboBody({
     state?: string;
 }) {
     const { helper } = turbo;
-    const title = named ?? (turbo.builtin ? tr.dashboard.turboBuiltin : tr.dashboard.turboTitle(helper.name));
-    const sub = told ?? (turbo.builtin
-        ? tr.dashboard.turboBuiltinSub
-        : !turbo.up && helper.since
-          ? tr.dashboard.turboDownSince(since(helper.since, true))
-          : placeTitle(helper.kind));
+    const title = named ?? tr.dashboard.turboTitle(helper.name);
+    const sub = told ?? (!turbo.up && helper.since ? tr.dashboard.turboDownSince(since(helper.since, true)) : placeTitle(helper.kind));
     const state = shown ?? stateOf(turbo);
     const link = linkOf(turbo);
     const body = <TurboButton turbo={turbo} title={title} sub={sub} state={state} onOpen={onOpen} />;
     return (
-        <div class={`turbo-side${turbo.builtin ? ' is-builtin' : ''}`}>
+        <div class="turbo-side">
             <span class={`turbo-link ${link.cls}`} aria-hidden="true">
                 <span>{link.words}</span>
             </span>
@@ -93,7 +88,7 @@ function TurboButton({ turbo, title, sub, state, onOpen }: { turbo: TurboView; t
     const { helper } = turbo;
     const chips = CHIPS.flatMap((id) => turbo.abilities.filter((ability) => ability.id === id));
     return (
-        <button class={`turbo-body${turbo.up ? '' : ' is-off'}${turbo.builtin ? ' is-inner' : ''}`} aria-label={tr.dashboard.turboAria(title, state)} onClick={onOpen}>
+        <button class={`turbo-body${turbo.up ? '' : ' is-off'}`} aria-label={tr.dashboard.turboAria(title, state)} onClick={onOpen}>
             <span class="turbo-head">
                 <span class="turbo-icon" aria-hidden="true">
                     <IconBolt size={18} />
@@ -113,16 +108,15 @@ function TurboButton({ turbo, title, sub, state, onOpen }: { turbo: TurboView; t
                         const ChipIcon: Icon = ABILITY_ICONS[ability.id];
                         const taken = turbo.gives.includes(ability.id);
                         const skipped = helper.without.includes(ability.id);
-                        const details = ability.details;
                         const what = !ability.ready
-                            ? ability.id === 'voice' && !turbo.builtin
+                            ? ability.id === 'voice'
                                 ? tr.dashboard.turboVoiceInstall
                                 : tr.dashboard.turboNotReady
                             : skipped
                               ? tr.dashboard.turboNotTaken
-                              : ability.id === 'voice'
-                                ? (details?.voice ?? details?.model)
-                                : details?.model;
+                              : ability.id === 'voice' || ability.id === 'hearing'
+                                ? toldOf(helper, ability.id)?.title
+                                : ability.details?.model;
                         return (
                             <span key={ability.id} class={`turbo-chip${taken || (turbo.up && !skipped && ability.ready) ? '' : ' is-idle'}`}>
                                 <ChipIcon size={15} />

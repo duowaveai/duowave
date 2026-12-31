@@ -64,7 +64,7 @@ const pt: PartialTranslation<typeof ru> = {
     // widget-agent
     askedSpeakerHint: 'ou “Falar” na barra, ou para o alto-falante: “Faça um widget…”',
     askedVoiceHint: 'ou “Falar” na barra: “Faça um widget…”',
-    adminOnly: 'Um widget novo é desenhado pelo agente da oficina — só um administrador pode pedir.',
+    adminOnly: 'Um widget novo é desenhado pelo agente da oficina. Só o dono pode pedir.',
     askTitle: 'Diga ou escreva o que mostrar',
     askPlaceholder: 'Minhas tarefas de hoje do Todoist — com opção de marcar como feitas',
     askLabel: 'O que mostrar no widget',

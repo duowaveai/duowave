@@ -18,31 +18,35 @@ import type { BrainView, MeetingLine, ProviderView, RequestStep } from '../src/a
 import { type CharacterLook, type LookFile, type LookMood, fileFor, hasMoods, moodOf, placeFor } from '../src/face/look.ts';
 import { pendingOf } from '../src/screens/onb/trip.ts';
 import { paintedAround } from '../src/shell/backdrop-around.ts';
-import { cloudVoicesShown } from '../src/screens/onb/cloud-voices.ts';
+import { cloudVoicesShown, duowaveVoicesShown } from '../src/screens/onb/cloud-voices.ts';
+import { connectService, inCalls, knownServices, olderVoices, serviceByKey, servicesOf, servicesShown, voiceTitle } from '../src/screens/cloud-services.ts';
+import type { CloudServiceView, CloudSpeechChange, CloudSpeechView } from '../src/api.ts';
+import { keyService } from '../src/key-service.ts';
 import { deskKeyOf, deskOfDraft, landingsOf, repairedLayout } from '../src/shell/desk-repair.ts';
 import { kindOfParts, orderByKind, readingOrder, type WidgetKind } from '../src/shell/desk-order.ts';
 import { PINNED, agentNameOf, pinDeskOf, pinnedIdOf, pinnedIdsOf, pinnedKey, withoutKey } from '../src/shell/pinned-model.ts';
 import { mcpAddressOf } from '../src/bus/mcp-address.ts';
 import { INLINE_BYTES, PART_FAMILIES, PARTS, PLACE_TABLE, PLACES, cardBytes, fitsInline, placeOf, partsOf } from '../src/cards/places.ts';
 import { helpsSomeone, homeWindowKey, roleOf } from '../src/shell/role.ts';
-import { chosenDevice, dotOf, placeDevice, thisDeviceOf, viewsOf } from '../src/home-model.ts';
+import { HUB, SPEAKER, THIS, askedDevice, dotOf, listedDevices, placeDevice, severalDevices, thisDeviceOf } from '../src/home-model.ts';
 import { endedStillShown } from '../src/shell/plaque-model.ts';
 import { RESERVED } from '../src/shell/addresses.ts';
-import { hashOf, lastPlace, parsePlace, rememberPlace } from '../src/shell/links.ts';
+import { type Place, hashOf, lastPlace, normalizePlace, parsePlace, rememberPlace } from '../src/shell/links.ts';
 import { waitPage, waitShownOn } from '../src/voice/waiting-model.ts';
 import { speakerTurn } from '../src/voice/pill-model.ts';
 import type { WorkView } from '../src/api.ts';
-import type { PlacementHealth } from '../src/api.ts';
+import type { MoveJob, PlacementHealth, PlacementView } from '../src/api.ts';
 import { awayBackup, awayBehind } from '../src/screens/onb/brain-home.ts';
 import { looksForLocal, pathOf, workingOf } from '../src/screens/brain-paths.ts';
 import { NO_BACKUP, backupIdle, backupOf, backupShown, blankBackups, pickValue } from '../src/screens/brain-backup.ts';
 import { fallLine, fallOf, turboOf } from '../src/screens/turbo-model.ts';
 import { hubAddress } from '../src/screens/onb/hub-address.ts';
-import type { HelperView, HelpersView, HomeDevice, HomeDevices } from '../src/api.ts';
+import type { HelperView, HelpersView, HomeDevice, HomeDevices, WhereRow } from '../src/api.ts';
 import { type Cells, type GridItem, SIZES, cellOrder, convert, firstFree, fits, flowed, resized, rightOf, settle } from '../src/screens/desk-cells.ts';
 import { stationOfferOf, stationUpdatePressable, stationUpdateStep } from '../src/station-update.ts';
-import type { StationUpdatePlan } from '../src/api.ts';
-import { bannerOffer, notOlder } from '../src/update-offer.ts';
+import type { HomeUpdateDevice, HomeUpdates, StationGatewayView, StationUpdatePlan, UpdateStatus } from '../src/api.ts';
+import { cardOf, goes, inTurn, leftOf, offersOf, pieced, sleeperOf, whileAway } from '../src/home-updates.ts';
+import { notOlder } from '../src/update-offer.ts';
 import { branchOf, partShown, resumeAt, stepNamed, stepsOf, waitsForLanguage } from '../src/screens/onb/steps.ts';
 import { connectedApart, offWeb, ownAgentEvery, ownAgentInFirstSteps, ownAgentMoving, ownAgentPercent, ownAgentPlace, ownAgentShown } from '../src/screens/own-agent-model.ts';
 import type { AgentLinkView, ListedAgent, OwnAgentStatus } from '../src/api.ts';
@@ -55,7 +59,7 @@ import { LONG_MS, doingOfTool, nextMove, wordOfDoing } from '../src/chat/doing.t
 import { cellAt, cellName, cellsPlace, clock as markClock, isTime, keyOf, noRoom, numbered, standing, type Draft, type MarkOfResult, type MarkPlace } from '../src/marks/model.ts';
 import { repeats, workLookOf, workPlacesOf, type WorkCardView } from '../src/chat/work.ts';
 import { floatsOf, glassPaletteFromAnchors } from '../src/shell/theme-colors.ts';
-import { answerOf, answerable, answersOf, cardOfWork, cardRows } from '../src/cards/answers-model.ts';
+import { answerOf, answerable, answersOf, cardOfWork, cardRows, withoutPages } from '../src/cards/answers-model.ts';
 import type { ClientCardView, ClientNowView } from '../src/api.ts';
 import type { CatalogSource } from '../src/api.ts';
 import { tripOfHome } from '../src/screens/trip-of-home.ts';
@@ -111,10 +115,17 @@ import senseEn from '../src/i18n/locales/en/sense.ts';
 import voiceRu from '../src/i18n/locales/ru/voice.ts';
 import voiceEn from '../src/i18n/locales/en/voice.ts';
 import setAgentRu from '../src/i18n/locales/ru/setAgent.ts';
-import type { ChatLineView } from '../src/api.ts';
-import { merged } from '../src/i18n/merge.ts';
+import type { AsrCard, ChatLineView, ModelsView, TtsCard } from '../src/api.ts';
+import { ON_A_MAC, merged, onAMac } from '../src/i18n/merge.ts';
+import { pairOf, tellOwnOs, thisIsMac, wordOf } from '../src/device-word.ts';
+import { type BackRun, backPlace, backStops, goesOn, heard, homeStays, lookedAt, moverOf, restartsNow, voiceWent } from '../src/hub-back.ts';
+import { voiceWord } from '../src/voice/voice-name.ts';
 import { LANGUAGES } from '../src/i18n/languages.ts';
 import { draftGroups } from '../src/screens/workshop-groups.ts';
+import { comingOf, fallenOf, firstSentence, haltedOf, hearingRows, isChosen, plainTitle, standsOf, voiceNamed, voiceRows, workingOf as worksOf } from '../src/screens/speech-rows.ts';
+import { type Filters, found, narrows, offered, plain, worthSearch } from '../src/screens/speech-find-model.ts';
+import type { ChoiceItem, SpeechChoices } from '../src/api.ts';
+import * as scheme from '../src/screens/scheme-model.ts';
 
 type Run = () => void | Promise<void>;
 const checks: Array<[string, Run]> = [];
@@ -153,6 +164,15 @@ function givenToLoad(node: ts.Node): ts.Node[] {
     if (/(^|\.)location\.(assign|replace)$/.test(called) || /(^|\.)open$/.test(called)) return node.arguments.slice(0, 1);
     return called.endsWith('.setAttribute') && LOADS.has(node.arguments[0]?.getText().slice(1, -1) ?? '') ? node.arguments.slice(1, 2) : [];
 }
+
+// 29.12 (docs/plans/hub-and-devices.md, stage 8): Preact's `useId` counts anew inside a window once the window is drawn again.
+// A caption then named a field of the screen under it, and a label's card was read as a heading of «Дом».
+check('ids come from kit/uid.ts, which never gives one twice', () => {
+    for (const file of sources(join(ROOT, 'src'))) {
+        if (file.endsWith(join('kit', 'uid.ts'))) continue;
+        expect(!/\buseId\b/.test(readFileSync(file, 'utf8')), `${relative(ROOT, file)} takes Preact's useId: useUid of kit/uid.ts instead`);
+    }
+});
 
 // 23.12, the phones' session: in the apps for phones the hub takes every request of the panel's page as the person's
 // own, so the apps answer what the web view loads by itself (a picture, a frame, a link) only outside `/api/`: a page an
@@ -512,13 +532,13 @@ check('opening_the_panel_never_looks_for_ollama_in_a_home_that_has_a_model', () 
 
 // ─── Places on screen ────────────────────────────────────────────────────────────────────────────────────────────────
 
-check('the_look_page_holds_the_language_the_desk_and_the_first_steps', () => {
-    // The look once showed the themes alone: the language, «Лента ярлыков», «Пройти первые шаги» had no place. They are on
-    // «Приложение» (docs/plans/settings-simple.md), the rare ones in its fold.
-    const app = source('src/screens/set/app.tsx');
-    for (const part of ['<ModePictures />', '<Backgrounds />', 'openLanguage', '<UpdatesPage />', '<ThemeRows />', '<ShortcutsRow />', '<FirstStepsRow />'])
-        expect(app.includes(part), `«Приложение» has no ${part}`);
-    expect(app.indexOf('<More ') > app.indexOf('<UpdatesPage />') && app.indexOf('<More ') < app.indexOf('<ThemeRows />'), 'the themes are in «Дополнительно»');
+check('the_look_page_holds_the_language_the_theme_and_the_first_steps', () => {
+    // docs/plans/hub-and-devices.md, board `ALook`: three blocks, each says where it works; the rare rows are in the fold.
+    const look = source('src/screens/set/look.tsx');
+    for (const part of ['<LanguageBlock />', 'openLanguage', '<Backgrounds />', '<ModeSegments />', '<ThemeRows ', '<ShortcutsRow />', '<FirstStepsRow />'])
+        expect(look.includes(part), `«Вид и язык» has no ${part}`);
+    for (const at of ['<Where at="all" />', '<Where at="screens" />', "<Where at={here === 'browser' || !mine ? 'browser' : mine} />"]) expect(look.includes(at), `«Вид и язык» has no ${at}`);
+    expect(look.indexOf('<More ') > look.indexOf('<ModeSegments />') && look.indexOf('<More ') < look.indexOf('<ShortcutsRow />'), 'the rare rows are in «Дополнительно»');
 });
 
 check('only_the_panels_own_sign_in_marks_a_field_as_this_sites_password', () => {
@@ -543,13 +563,12 @@ function textOf(path: string, name: string): string {
 
 check('this_computer_stays_on_the_helpers_page_whatever_the_station_answers', () => {
     // In the station's window a 0.13.0 station answers the list with 404 and one away with an error: the page stopped
-    // before «Этот компьютер», and «Подключить шлюз» was on no page of the window. Now «Устройства» (DevicesPage) keep
-    // the row to this computer's own window whether the home is older, away or still read (one-interface-devices.md,
-    // D7: the window «Этот компьютер» opens even before the home's list is read).
+    // before «Этот компьютер», and «Подключить шлюз» was on no page of the window. Now «Дом» and the list of the settings
+    // keep the row of this computer whether the home is older, away or still read, and its page opens without the list.
     const page = textOf('src/screens/devices.tsx', 'DevicesPage');
-    expect(/if \(older \|\| !view\)[^]*?<ThisComputerRow \/>/.test(page), 'an older or silent station: «Устройства» show no «Этот компьютер»');
-    expect(/openDevice\(THIS\)/.test(textOf('src/screens/devices.tsx', 'ThisComputerRow')), 'the row leads to the computer’s own window');
-    expect(/id === THIS\) return <ThisWindow/.test(source('src/screens/device-window.tsx')), 'the window of this computer waits for the home’s list');
+    expect(/if \(older \|\| !view\)[^]*?VIA && [^]*?openDevice\(panel, THIS\)/.test(page), 'an older or silent station: «Дом» shows no «Этот компьютер»');
+    expect(/if \(!mine && VIA\)\s*rows\.unshift\(/.test(textOf('src/screens/set/device-rows.tsx', 'useDeviceRows')), 'nor does the list of the settings');
+    expect(/if \(item === THIS && \(VIA \|\| [^\n]*return <ComputerPage mine/.test(textOf('src/screens/set/device.tsx', 'DeviceSetPage')), 'the page of this computer waits for the home’s list');
     // Its «Открыть пульт компьютера ↗» led from the station's window to the computer's /panel, which sends a helper
     // straight back to that window.
     const card = textOf('src/screens/desk-widgets.tsx', 'HelperCardWidget');
@@ -580,9 +599,11 @@ check('keep_awake_shows_only_while_this_computer_helps_someone', () => {
     expect(!helpsSomeone([{ placement: 'station' }], 0), 'a speaker that works alone leans on nobody');
     expect(helpsSomeone([{ placement: 'station' }, { placement: 'stationServer' }], 0), 'a speaker it helps');
     expect(helpsSomeone([], 1), 'a gateway connected by a key');
-    // The window «Этот компьютер» of a second computer (one-interface-devices.md, D7) is a Turbo's: it helps its home by
-    // being there, so the switch stands there, read and set at the computer's own gateway past the pass.
-    expect(/useKeepAwake\(true\)/.test(textOf('src/screens/device-this.tsx', 'ThisWindow')), '«Этот компьютер» reads keep-awake at the hub');
+    // The page of a second computer is a Turbo's: it helps its home by being there, so the switch stands on it, read and
+    // set at the computer's own gateway past the pass.
+    expect(/useKeepAwake\(\)/.test(textOf('src/screens/device-own.tsx', 'StartRows')), 'the page of this computer reads keep-awake at the hub');
+    const switches = source('src/screens/this-computer.tsx');
+    expect((switches.match(/const src = hub \? api : ownApi;/g) ?? []).length === 2, 'the two switches of the app ask this computer unless told to ask the hub');
 });
 
 // ─── The Turbo of a computer centre over the link (stage 7 of home-setup-flow) ───────────────────────────────────────
@@ -602,13 +623,104 @@ check('a_turbo_of_a_centre_over_the_link_is_a_helper_whose_window_goes_there_whi
     expect(homeWindowKey(roleOf(health({ centre, station: speaker, stations: [speaker] }), 'd1')) === 'h:kitchen', 'the speaker first');
     const alone = roleOf(health({}));
     expect(alone.role === 'gateway' && homeWindowKey(alone) === undefined, 'a lone computer');
-    // The window stays while the computer keeps that centre: the check of the app reads `placement.centre` too.
-    expect(/placement\.centre\?\.key === VIA/.test(source('src/app.tsx')), 'the window of the centre leaves on its own');
+    // The window stays while the computer keeps that centre, also when the link is down for a while.
+    const lone = health({})!.placement!;
+    expect(homeStays({ ...lone, centre: { ...centre, online: false } }, centre.key) === true, 'the window of the centre leaves on its own');
+    expect(homeStays(lone, centre.key) === false, 'the window stays with a centre that is there no more');
+});
+
+// ─── The hub's way back from a speaker (docs/plans/station-update-low-memory.md, «Found on the way») ─────────────────
+
+const HUB_SPEAKER = 'h:kitchen';
+/** The computer's own word of the speaker its hub went to. */
+const ownSide = (record: Partial<NonNullable<StationGatewayView['record']>>, live: Partial<StationGatewayView['live']> = {}) =>
+    ({ station: { key: HUB_SPEAKER, record: { placement: 'stationServer', managed: true, ...record }, live: { reachable: true, checkedAt: '2026-12-31T10:00:00Z', ...live } } }) as unknown as Pick<PlacementView, 'station'>;
+
+check('the_hub_is_taken_back_at_the_computer_that_moved_it_by_who_may', () => {
+    const may = ['station.view', 'stations.manage'];
+    expect(backPlace(ownSide({}), may) === 'here' && backPlace(ownSide({ placement: 'station' }), may) === 'here', 'the computer that moved it, helping or not');
+    expect(backPlace(ownSide({}), ['station.view']) === 'noRight', 'a person who may not move it');
+    expect(backPlace(ownSide({ managed: false }), may) === 'elsewhere', 'a computer that only knows the speaker');
+    expect(backPlace(ownSide({ managed: false }), may, true) === 'here', 'the speaker’s own computer, linked to it anew');
+    expect(backPlace(ownSide({ placement: 'pc' }), may, true) === 'elsewhere' && backPlace({}, may, true) === 'elsewhere' && backPlace(null, may) === 'elsewhere', 'no hub there to take back');
+
+    const devices = [{ id: 'station:d1' }, { id: 'turbo:t1' }, { id: 'turbo:home-computer' }];
+    const home = { centre: 'station:d1', devices } as unknown as HomeDevices;
+    expect(moverOf(home, 'turbo:t1')?.id === 'turbo:t1', 'the computer that gives the hub its versions');
+    expect(moverOf(home, undefined)?.id === 'turbo:home-computer' && moverOf(home, 'station:d1')?.id === 'turbo:home-computer', 'else the one of its pair, never the hub itself');
+    expect(moverOf({ ...home, devices: devices.slice(0, 2) } as unknown as HomeDevices, undefined) === undefined && moverOf(undefined, 'turbo:t1') === undefined, 'no guess at one');
+
+    expect(backStops(ownSide({})) === null, 'the speaker answers');
+    expect(backStops(ownSide({}, { reachable: false })) === 'silent', 'the settings are at a speaker that is silent');
+    expect(backStops(ownSide({}, { reachable: false, checkedAt: undefined })) === null, 'not looked at yet is no silence');
+    expect(backStops(ownSide({}, { keyRefused: true })) === 'key', 'it answers and refuses the key');
+    expect(backStops(ownSide({ settingsHome: 'pc' }, { reachable: false })) === null, 'settings kept at the computer need no speaker');
+});
+
+check('a_move_back_outlives_the_silence_of_the_speaker_and_of_the_computer', () => {
+    const states = (...all: Array<MoveJob['steps'][number]['state']>) => ['check', 'settings', 'point', 'arrive', 'stop'].map((id, at) => ({ id, state: all[at] ?? 'pending' })) as MoveJob['steps'];
+    const job = (status: MoveJob['status'], steps: MoveJob['steps'], more: Partial<MoveJob> = {}) => ({ id: 'm1', to: 'pc', address: '192.0.2.10', status, steps, ...more }) as unknown as MoveJob;
+    const half = job('running', states('done', 'done', 'done', 'running'));
+    const run: BackRun = { job: half, state: 'going' };
+    const told = (from: BackRun) => from.job.steps.map((step) => step.state).join();
+
+    // The computer is silent a while, then answers again: the steps in sight stay.
+    const silent = heard(run, null, 0);
+    expect(silent.run.state === 'quiet' && !silent.look && told(silent.run) === told(run), 'a silence decides nothing');
+    expect(goesOn(run) && goesOn(silent.run) && !goesOn(null) && !goesOn({ ...run, state: 'failed' }), 'the speaker is left alone until the move ends');
+    expect(heard(silent.run, { job: half }, 0).run.state === 'going', 'it goes on once the computer answers');
+    expect(heard(run, { refused: 502, said: '' }, 0).look === false, 'a fault of one answer is a silence');
+
+    // Its own failure is told as it is.
+    const failed = heard(run, { job: job('failed', states('done', 'done', 'done', 'failed'), { error: 'колонка не вернулась' }) }, 0);
+    expect(failed.run.state === 'failed' && failed.run.job.error === 'колонка не вернулась' && !failed.look, 'the engine’s own words');
+    // The voice goes to the computer before the hub does: a failure after that offers it back.
+    const early = heard(run, { job: job('failed', states('done', 'failed')) }, 0).run;
+    expect(voiceWent(failed.run) && !voiceWent(early), 'the voice is told of only when it went');
+
+    // Done: the computer starts again in a second, and forgets the move. One that does not start again is looked at too.
+    const last = states('done', 'done', 'done', 'done', 'done');
+    const done = heard(run, { job: job('done', last) }, 1_000);
+    expect(done.run.state === 'going' && !done.look && restartsNow(done.run), 'the window waits for the restart');
+    expect(heard(done.run, { job: job('done', last) }, 5_000).look === false && heard(done.run, { job: job('done', last) }, 9_000).look, 'and not for ever');
+    for (const refused of [401, 403, 404]) expect(heard(done.run, { refused, said: '' }, 2_000).look, `${refused}: started again, where the home is decides`);
+    const back = lookedAt(heard(run, { refused: 404, said: '' }, 0).run, false, 'cut');
+    expect(back.state === 'back' && back.job.status === 'done' && told(back) === 'done,done,done,done,done', 'the hub is back: every step is done');
+    const cut = lookedAt(heard(run, { refused: 404, said: '' }, 0).run, true, 'cut');
+    expect(cut.state === 'failed' && cut.job.error === 'cut' && told(cut) === 'done,done,done,failed,pending', 'the hub is still at the speaker: the move was cut');
+    expect(lookedAt(run, null, 'cut').state === 'quiet', 'no word of the home yet');
+    expect(!restartsNow(run) && restartsNow({ ...run, job: job('running', states('done', 'done', 'done', 'done', 'running')) }), 'a silence at the last step is the restart');
+
+    const health = (placement: object) => placement as unknown as PlacementHealth;
+    expect(homeStays(health({ role: 'pc', stations: [{ key: HUB_SPEAKER, placement: 'station' }] }), HUB_SPEAKER) === true, 'the hub is at the speaker');
+    expect(homeStays(health({ role: 'pc', stations: [{ key: HUB_SPEAKER, placement: 'pc' }] }), HUB_SPEAKER) === false, 'the hub is back');
+    expect(homeStays(health({ role: 'pc', station: { key: HUB_SPEAKER, placement: 'station' } }), HUB_SPEAKER) === true, 'a gateway that names one speaker');
+    expect(homeStays(undefined, HUB_SPEAKER) === null, 'an answer without a word of it');
+});
+
+check('the_speaker_s_window_leads_to_the_way_back_and_to_no_dead_address', () => {
+    const dead = sources(join(ROOT, 'src')).filter((path) => /\?local\b/.test(readFileSync(path, 'utf8')));
+    expect(!dead.length, `«?local» does nothing since the one interface: ${dead.join()}`);
+    const placement = source('src/screens/placement.tsx');
+    expect(/\bownApi\b/.test(source('src/hub-back-run.ts')) && !/\bapi\.(?:startMove|moveJob)\(/.test(source('src/hub-back-run.ts')), 'the computer is asked for the move, not the speaker');
+    expect(/const calls = own \? ownApi : api;/.test(placement) && /await calls\.startMove\(/.test(placement), 'the chooser asks who it is opened of');
+    // A speaker without people gives an empty home: the way back is not offered there.
+    expect(/useOwnSide\(why\?\.kind === 'pair' \|\| why\?\.kind === 'other'\)/.test(source('src/shell/station-window.tsx')), 'a speaker without people offers the way back');
+    // The voice goes ahead of the hub: the places that offer it back to the speaker are silent meanwhile.
+    for (const file of ['src/ui/voice-away-banner.tsx', 'src/screens/home-status.tsx']) expect(/goesOn\(useBackRun\(\)\)/.test(source(file)), `${file} offers to undo a move that goes`);
+    // The words send people by the names of the rows.
+    for (const language of ['ru', 'en'] as const) {
+        const said = new Map(textsOf(language));
+        for (const mac of ['', '__mac']) {
+            const way = said.get(`helpers.hubOnStation${mac}`) ?? '';
+            for (const row of ['device.page.otherHub', `setHome.placementSub${mac}`]) expect(way.includes((said.get(row) ?? '?').replace(/^['"`]|['"`]$/g, '')), `${language} hubOnStation${mac} does not name ${row}`);
+        }
+    }
 });
 
 // ─── «Где я»: device tabs in the top bar (owner's decision 16.11, point 2) ───────────────────────────────────────────
 
-check('the_home_bar_knows_which_device_this_is_and_each_device_has_its_own_tabs', () => {
+check('the_panel_knows_which_device_this_is_and_how_many_there_are', () => {
     const kitchen: HomeDevice = { id: 'station:d1', kind: 'station', name: 'Кухня', roles: ['centre'], hears: true, state: 'online', copy: false, itself: true, gatewayId: 'g-st', device: 'd1' };
     const bedroom: HomeDevice = { id: 'station:d2', kind: 'station', name: 'Спальня', roles: [], hears: true, state: 'reconnecting', copy: false, device: 'd2' };
     const mac: HomeDevice = { id: 'turbo:mac', kind: 'computer', name: 'Кабинет', roles: ['turbo'], hears: true, state: 'asleep', copy: false, gatewayId: 'g-mac', order: 1 };
@@ -625,12 +737,15 @@ check('the_home_bar_knows_which_device_this_is_and_each_device_has_its_own_tabs'
     // The app's window on the Турбо computer itself (local, no pass): the list comes from the centre, its row first and
     // «itself» — the computer is still found by its own gateway's id, not the centre.
     expect(thisDeviceOf(home, 'g-mac', false, true)?.id === 'turbo:mac', 'the Турбо finds itself in its own window');
-    // The tabs of a device page by its roles (the canvas 17.11).
-    expect(viewsOf(kitchen, false).join() === 'overview,room,device', 'a centre speaker');
-    expect(viewsOf(bedroom, false).join() === 'overview,room', 'a speaker that only hears');
-    expect(viewsOf(mac, true).join() === 'overview,computer,homes,device', 'this computer');
-    expect(viewsOf(mac, false).join() === 'overview,device', 'another computer: its own things are read at it');
-    expect(viewsOf(server, false).join() === 'overview,device', 'a server');
+    // The one the person sits at is first in the list; the rest as the hub gives them.
+    expect(listedDevices(home, mac.id).map((device) => device.name).join() === 'Кабинет,Кухня,Спальня,Сервер', 'this computer first');
+    expect(listedDevices(home, undefined).map((device) => device.name).join() === 'Кухня,Спальня,Кабинет,Сервер', 'as the hub gives them');
+    // Rule 6 of docs/plans/hub-and-devices.md: labels, «хаб» and «Турбо» are for a home with a second device. A cloud and
+    // the home's relay are nobody's device.
+    const cloud: HomeDevice = { id: 'turbo:cl', kind: 'cloud', name: 'Облако', roles: ['turbo'], hears: false, state: 'online', copy: false };
+    const relay: HomeDevice = { ...server, id: 'turbo:re', relay: true };
+    const alone = (...more: HomeDevice[]): HomeDevices => ({ ...home, devices: [kitchen, ...more] });
+    expect(severalDevices(home) && severalDevices(alone(bedroom)) && !severalDevices(alone()) && !severalDevices(alone(cloud, relay)) && !severalDevices(undefined), 'more than one device');
     // The dots: online green, reconnecting yellow, asleep and offline grey.
     expect(dotOf(kitchen) === 'ok' && dotOf(bedroom) === 'warn' && dotOf(mac) === 'off' && dotOf(server) === 'off', 'the dots');
 });
@@ -1089,6 +1204,21 @@ check('a_question_s_answers_are_the_hub_s_as_sent_in_every_place', () => {
     expect(workCard && !/answerOf\(button\) === 'no'|toDesk/.test(source('src/cards/answers.tsx') + workCard), 'no answer dropped or renamed');
 });
 
+check('a_phone_s_app_has_the_answers_of_a_held_task_and_no_page_where_one_pays', () => {
+    // docs/plans/cloud-subscription.md, stages 3 and 5: the budget's end asked on a card, in the panel of a phone's app.
+    const buttons = [
+        { text: 'Докупить токены', tap: 'account', with: { page: 'topup', use: 'agent' } },
+        { text: 'Работать на своём ключе', tap: 'account', with: { page: 'key', use: 'agent' } },
+        answer('Подождать', 'wait'),
+    ];
+    const now: ClientNowView = { protocol: 1, sections: [{ id: 'asking', title: '', cards: [workLine({ state: 'asking', card: { cap: 'Бюджет', buttons } }).card!] }] };
+    const texts = (feed: ClientNowView) => answersOf(cardOfWork(feed, 'w1')?.card).buttons.map((button) => button.text).join('|');
+    expect(texts(now) === 'Докупить токены|Работать на своём ключе|Подождать', 'on the computer every way');
+    expect(texts(withoutPages(now)) === 'Работать на своём ключе|Подождать', 'in the app no page where one pays');
+    // One helper opens the cabinet, and every place that shows its buttons knows the app.
+    expect(/inPhoneApp\(\) \? \[\] : PAGES/.test(source('src/screens/brain.tsx')) && /inPhoneApp\(\) \? withoutPages/.test(source('src/api.ts')), 'the card and the feed');
+});
+
 check('a_work_with_an_agent_s_card_has_one_desk_action', () => {
     // Finding 9: the card's own «Поставить на стол» went into the work's «⋯», as a result card's is.
     const shown = { title: 'Курс', parts: { big: '92,4' } };
@@ -1116,6 +1246,9 @@ check('a_thing_only_tried_is_not_called_taken_off_the_desk', () => {
 });
 
 check('a_work_given_back_by_a_quick_answer_says_no_stop', () => {
+    // 31.12, З19: an agent that ended and changed nothing: no green tick, its words say whether that is the task.
+    const same = workLookOf(workLine({ state: 'done', unchanged: true, card: {} }), '', drawnParts).head;
+    expect('state' in same.says && same.says.state === 'unchanged' && same.tone === 'off', 'done, the folder as it was: no tick');
     // Finding 15: «Ответить быстро» ends the work `stopped` with `end: "handback"`: its look is the question answered on.
     const back = workLookOf(workLine({ state: 'stopped', end: 'handback', card: { rows: [{ text: 'Остановлено.' }] } }), 'Передаю Claude Code.', drawnParts);
     expect('state' in back.head.says && back.head.says.state === 'handback' && back.head.tone === null, 'a quick answer, with no mark of a stop');
@@ -1153,17 +1286,17 @@ check('an_app_card_refused_to_this_person_draws_nothing', () => {
 
 // ─── Hand check 19.11: the header follows the device page, «Ждёт вас» always opens what waits, the plaque's «Готово» ──
 
-check('the_home_bar_lights_the_device_whose_page_is_open_and_else_this_one', () => {
-    const ids = ['hall', 'mac'];
-    const at = (section: string, tab?: string, item?: string) => ({ section, tab, item });
-    expect(chosenDevice(at('home', 'devices', 'hall'), ids, 'mac') === 'hall', 'the page of «Гостиная» open: it is lit, not this Mac');
-    expect(chosenDevice(at('home', 'devices', 'mac'), ids, 'mac') === 'mac', 'back to the Mac: the Mac');
-    expect(chosenDevice(at('home', 'devices'), ids, 'mac') === 'mac', 'the list of devices: this device');
-    expect(chosenDevice(at('home'), ids, 'mac') === 'mac', 'elsewhere: this device');
-    expect(chosenDevice(at('home', 'devices', 'gone'), ids, 'mac') === 'mac', 'a device not in the home: this device');
-    expect(chosenDevice(at('skills', 'devices', 'hall'), ids, undefined) === undefined, 'another section with the same tab is not the page');
-    // The home bar went with the former shell (one-interface-devices.md, D7): a second computer's mark opens its window.
-    expect(/openDevice\(THIS\)/.test(textOf('src/shell/device-mark.tsx', 'DeviceMark')), 'the mark of this computer opens its window');
+check('an_address_may_name_a_device_without_its_id', () => {
+    // A former address of «Возможности» or of the app's rows knows only «this computer», the back by voice only «the speaker».
+    const device = (id: string, kind: HomeDevice['kind'], hub = false): HomeDevice => ({ id, kind, name: id, roles: hub ? ['centre'] : ['turbo'], hears: false, state: 'online', copy: false });
+    const onMac: HomeDevices = { home: { name: 'Дом' }, centre: 'mac', devices: [device('mac', 'computer', true), device('hall', 'station'), device('kitchen', 'station')] };
+    const onSpeaker: HomeDevices = { ...onMac, centre: 'kitchen' };
+    expect(askedDevice('this', onMac, 'mac') === 'mac' && askedDevice('this', onMac, undefined) === undefined, 'this device, or none in a browser elsewhere');
+    expect(askedDevice('hub', onSpeaker, 'mac') === 'kitchen' && askedDevice('hub', undefined, undefined) === undefined, 'the hub');
+    expect(askedDevice('speaker', onSpeaker, 'mac') === 'kitchen', 'the speaker the hub runs on');
+    expect(askedDevice('speaker', onMac, 'mac') === 'hall' && askedDevice('speaker', { ...onMac, devices: [onMac.devices[0]] }, 'mac') === undefined, 'else the first speaker, or none');
+    expect(askedDevice('hall', undefined, undefined) === 'hall', 'an id stays, the list read or not');
+    expect(/openDevice\(panel, THIS\)/.test(textOf('src/shell/device-mark.tsx', 'DeviceMark')), 'the mark of this computer opens its page');
 });
 
 check('a_work_waiting_is_shown_on_the_strip_only_when_the_strip_can_and_else_its_page_opens', () => {
@@ -1241,14 +1374,11 @@ check('latest_only_when_nothing_newer_is_known_anywhere', () => {
 });
 
 check('the_panel_shows_the_computers_way_not_only_its_own_build', () => {
-    const house = source('src/screens/house.tsx');
-    expect(/stationUpdateStep\(computer, offer\?\.version\)/.test(house), 'the station window decides by the computer’s view');
-    expect(/api\.updateStationFromComputer\(VIA, offer\?\.version\)/.test(house), 'it says the computer which version the station saw');
-    expect(/!VIA && status\.canInstallAlone/.test(house), '«Установить без компьютера» — only in the station’s own panel');
-    const places = source('src/screens/places.tsx');
-    expect(/\{VIA && <Updates own title=\{tr\.core\.tabThisComputer\} \/>\}/.test(places), 'the window of the home shows the computer’s own updates');
-    // The computer's own device in the station's window shows its own version, not the station's.
-    expect(/<Updates own \/>/.test(textOf('src/screens/device-this.tsx', 'ThisWindow')), 'the computer’s own window shows its own version, not the home’s');
+    const store = source('src/updates.ts');
+    expect(/stationUpdatePressable\(stationUpdateStep\(station, offer\)\)\) await api\.updateStationFromComputer\(VIA, offer\)/.test(store), 'with an older hub the computer decides, and hears which version the station saw');
+    // The page of this computer shows its own version and what is offered to it, not the hub's.
+    const start = textOf('src/screens/device-own.tsx', 'StartRows');
+    expect(/own\?\.build\?\.version/.test(start) && /offered = useOwnOffered\(\)/.test(start), 'the computer’s own page shows its own version, not the home’s');
     for (const screen of ['src/screens/placement.tsx', 'src/screens/desk-widgets.tsx']) {
         expect(/stationUpdateStep\(station\)/.test(source(screen)), `${screen}: the computer’s plan, not only its own build`);
     }
@@ -1286,27 +1416,90 @@ check('what_needs_a_newer_duowave_offers_the_update_only_when_it_is_enough', () 
     expect(!notOlder('soon', '0.42.0') && !notOlder('0.42.0', ''), 'what is no version offers nothing');
     // The button is about the hub whose catalog it is: never this computer's version in a speaker's window.
     const updates = source('src/updates.ts');
-    expect(/useHubOffered\(\): string \| null \{\s*return offeredVersion\(pult\.use\(\)\);/.test(updates), 'the hub’s own offer');
+    expect(/useHubOffered\(\): string \| null \{\s*return offerOf\(useHomeUpdates\(\)\?\.devices\.find\(\(row\) => row\.hub\)\);/.test(updates), 'the hub’s own offer');
     expect(source('src/magicplace/newer.tsx').includes('useHubOffered()'), 'the button reads the hub’s offer');
     expect(source('src/apppage/shared.tsx').includes('!page.station && <UpdateHub'), 'a speaker’s package seen from the computer has none');
 });
 
-check('the_update_line_speaks_of_this_computer_first_in_the_stations_window', () => {
-    // owner 21.11: 0.17.2 in the tray, no line on the home screen — the line read only the station centre, which the
-    // computer could not reach; and the computer, which updates first, never had a line of its own.
-    const plain = { version: '0.17.2', critical: false, auto: false };
-    const urgent = { version: '0.17.3', critical: true, auto: true };
-    expect(bannerOffer(null, null) === null, 'nothing offered, no line');
-    expect(bannerOffer(plain, null)?.computer === false, 'only the station: its line, as before');
-    const mine = bannerOffer(null, plain);
-    expect(mine?.computer === true && mine.version === '0.17.2', 'only the computer: the line is the computer’s');
-    expect(bannerOffer(plain, { ...plain, version: '0.17.1' })?.computer === true, 'both: the computer first');
-    expect(bannerOffer(urgent, plain)?.version === '0.17.3', 'an urgent station release goes before a plain one');
-    expect(bannerOffer(urgent, { ...plain, critical: true })?.computer === true, 'both urgent: the computer first');
+// ─── «Обновления»: one list of the home with one button (docs/plans/hub-and-devices.md, stage 6) ────────────────────
+
+/** The home of the boards: the Mac gives the speaker, which is the hub, its new version. */
+const updatesOf = (mac: Partial<HomeUpdateDevice>, speaker: Partial<HomeUpdateDevice>, rest: Partial<HomeUpdates> = {}): HomeUpdates => ({
+    version: '0.47.0',
+    feed: true,
+    checkedAt: '2026-12-29T07:20:00Z',
+    devices: [
+        { id: 'turbo:home-1', kind: 'computer', os: 'mac', name: 'Мак в кабинете', version: '0.46.0', state: 'new', to: '0.47.0', ...mac },
+        { id: 'station:k', kind: 'speaker', hub: true, name: 'Кухня', version: '0.46.0', state: 'new', to: '0.47.0', giver: 'turbo:home-1', ...speaker },
+    ],
+    ...rest,
+});
+
+check('the_card_of_updates_says_what_the_home_has_now', () => {
+    const both = updatesOf({}, {});
+    expect(cardOf(both) === 'new' && inTurn(both).length === 2 && offersOf(both) === '0.47.0' && !goes(both), 'a new version for both, and the dot');
+    const starts = updatesOf({ state: 'going', stage: 'download', percent: 12 }, { state: 'waits' }, { run: { done: 0, total: 2 } });
+    expect(cardOf(starts) === 'going' && leftOf(starts).length === 2 && goes(starts), 'the Mac goes, the speaker waits its turn');
+    const half = updatesOf({ state: 'done', version: '0.47.0', to: undefined }, { state: 'going', stage: 'send', percent: 64 }, { run: { done: 1, total: 2 } });
+    expect(cardOf(half) === 'going' && inTurn(half).length === 2 && leftOf(half)[0].kind === 'speaker', '«Осталась колонка», the Mac keeps its place with a tick');
+    const failed = updatesOf({ state: 'fresh', version: '0.47.0', to: undefined }, { state: 'failed', why: 'Не хватает места.' });
+    expect(cardOf(failed) === 'failed' && inTurn(failed).length === 1 && offersOf(failed) === '0.47.0', 'what did not go in stays on offer');
+    const fresh = updatesOf({ state: 'fresh', version: '0.47.0', to: undefined }, { state: 'fresh', version: '0.47.0', to: undefined });
+    expect(cardOf(fresh) === 'fresh' && inTurn(fresh).length === 0 && offersOf(fresh) === null, 'nothing newer: no numbers and no dot');
+    expect(cardOf({ ...fresh, checkedAt: undefined }) === 'unread' && cardOf({ ...fresh, error: 'нет сети' }) === 'unread', '«Актуальная версия» only when it was looked at');
+    expect(cardOf({ ...fresh, feed: false, checkedAt: undefined }) === 'fresh', 'where nothing is read there is nothing to read');
+    const byHand = updatesOf({ state: 'fresh', to: undefined }, { state: 'hand', giver: undefined, why: 'docker compose pull' });
+    expect(cardOf(byHand) === 'hand', 'only where it runs');
+});
+
+check('a_sleeping_computer_holds_up_only_the_speaker_it_updates', () => {
+    const asleep = updatesOf({ state: 'asleep' }, {});
+    expect(cardOf(asleep) === 'asleep' && sleeperOf(asleep.devices[1], asleep)?.id === 'turbo:home-1', 'the speaker waits for its Mac');
+    const other: HomeUpdateDevice = { id: 'turbo:home-2', kind: 'computer', name: 'Компьютер в зале', version: '0.46.0', state: 'new', to: '0.47.0' };
+    expect(cardOf({ ...asleep, devices: [...asleep.devices, other] }) === 'new', 'one that is awake is updated now');
+    const nothing = updatesOf({ state: 'asleep', to: undefined }, { state: 'fresh', to: undefined });
+    expect(cardOf(nothing) === 'fresh', 'a Mac that sleeps with nothing newer asks for nothing');
+    const later = updatesOf({ state: 'asleep', later: true }, { state: 'waits' }, { run: { done: 0, total: 2 } });
+    expect(cardOf(later) === 'asleep' && goes(later), 'pressed already: it starts at the Mac’s return');
+});
+
+check('an_update_goes_on_in_sight_while_the_gateway_starts_again', () => {
+    const goesNow = updatesOf({ state: 'going', stage: 'download', percent: 100 }, { state: 'waits' }, { run: { done: 0, total: 2 } });
+    const away = whileAway(goesNow);
+    expect(away.devices[0].stage === 'restart' && away.devices[0].percent === undefined && away.devices[1].state === 'waits', '«Перезапускается», the rest as it was');
+    const store = source('src/updates.ts');
+    expect(/going\(known\) && Date\.now\(\) - answeredAt < RESTARTS_MS\) tell\(\{ \.\.\.known, away: true \}\)/.test(store), 'kept while it goes, and not for ever');
+    expect(/homeUpdates: \(\) => hubNow</.test(source('src/api.ts')), 'read from the hub itself, never its copy');
+});
+
+check('an_older_hub_or_one_that_is_away_still_shows_what_this_computer_knows', () => {
+    const names = {
+        hub: { id: 'station:k', kind: 'speaker' as const, name: 'Кухня' },
+        own: { id: 'turbo:home-1', kind: 'computer' as const, name: 'Мак в кабинете', os: 'mac' as const },
+    };
+    const status = (more: Partial<UpdateStatus>): UpdateStatus => ({ current: '0.46.0', feed: true, installing: false, canInstall: false, checkedAt: '2026-12-29T07:20:00Z', ...more }) as UpdateStatus;
+    const offer = { version: '0.47.0', critical: false } as UpdateStatus['available'];
+    // owner 21.11: 0.17.2 in the tray and no line on the home screen, because the speaker did not answer.
+    const alone = pieced({ hub: null, own: status({ available: offer, canInstall: true }), station: null }, names);
+    expect(cardOf(alone) === 'new' && inTurn(alone).map((row) => row.id).join() === 'turbo:home-1', 'the hub is away: the computer’s own update');
+    const station = (more: object) => ({ plan: { way: 'computerFirst', version: '0.47.0' }, live: { reachable: true, updating: false }, payload: { version: '0.46.0' }, ...more }) as unknown as StationGatewayView;
+    const both = pieced({ hub: status({ available: offer }), own: status({ available: offer, canInstall: true }), station: station({}) }, names);
+    expect(cardOf(both) === 'new' && inTurn(both).map((row) => row.kind).join() === 'computer,speaker', 'the computer first');
+    expect(both.devices[1].giver === 'turbo:home-1' && both.devices[1].hub === true, 'and the speaker takes the version from it');
+    const sends = pieced({ hub: status({ available: offer }), own: status({ current: '0.47.0' }), station: station({ live: { reachable: true, updating: true, sent: 64 } }) }, names);
+    expect(sends.devices[1].state === 'going' && sends.devices[1].stage === 'send' && sends.devices[1].percent === 64, 'how much of it went to the speaker');
+    const blocked = pieced({ hub: status({ available: offer }), own: status({}), station: station({ plan: { way: 'blocked', version: '0.47.0', why: 'Обновите DuoWave на компьютере.' } }) }, names);
+    expect(cardOf(blocked) === 'hand' && blocked.devices[1].why === 'Обновите DuoWave на компьютере.', 'the computer’s words');
+});
+
+check('every_place_speaks_of_updates_by_the_one_list', () => {
     const app = source('src/app.tsx');
-    expect(app.includes('void readOwnUpdateStatus()') && app.includes('OWN_READ_MS'), 'the station’s window reads the computer too');
-    expect(app.includes('computer={offered.computer && !!VIA}'), 'the line says it is this computer’s');
-    expect(/own \? setOwnUpdateStatus : setUpdateStatus/.test(source('src/screens/house.tsx')), '«Этот компьютер» tells the line');
+    expect(/useUpdatesReader\(auth === 'ok' && can\('system\.update'\)\)/.test(app) && app.includes("'home.updates.changed'"), 'read for the whole panel, and by the hub’s news');
+    expect(app.includes("!(section === 'settings' && linkTab === 'updates') && <UpdatesStrip />"), 'the strip is not over its own page');
+    for (const file of ['src/builtin.tsx', 'src/shell/one-shell.tsx', 'src/screens/set/frame.tsx']) {
+        expect(source(file).includes('useOfferedVersion()'), `${file}: the dot by the same list`);
+    }
+    expect(textOf('src/screens/device-computer.tsx', 'HubComputerPage').includes('offered = useHubOffered()'), 'a hub’s page tells its own version’s news');
 });
 
 check('an_invitation_code_reaches_the_gateway_as_the_site_takes_it_whatever_was_typed', () => {
@@ -1330,6 +1523,44 @@ check('the_thinker_is_named_by_its_model_not_by_the_providers_protocol', () => {
     const dash = source('src/screens/dash-model.ts');
     expect(dash.includes("[/^claude/i, 'Claude']") && dash.includes("[/^glm/i, 'GLM']"), 'Claude and GLM are families of models');
     expect(!dash.includes("kind === 'anthropic' ? 'Claude'"), 'no «Claude» by the provider kind');
+});
+
+check('the_desk_names_the_service_that_hears_and_speaks_for_a_hub_on_a_computer', () => {
+    // 31.12: a home where OpenAI hears and speaks, and no model of its own is downloaded, was told on the desk «Слуха нет».
+    const said = { dashboard: new Proxy({}, { get: (_, name) => (name === 'byTurbo' ? (one: string) => one : String(name)) }) };
+    const { outputText } = ts.transpileModule(source('src/screens/dash-model.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+    const exports = {} as { scenarioOf(data: unknown): Record<string, unknown>; nodesOf(data: unknown, truth: unknown): Record<string, { value: string; tone: string }> };
+    runInNewContext(outputText, { exports, require: (name: string) => (name.endsWith('/i18n') ? { tr: said } : new Proxy({}, { get: () => () => undefined })) });
+    const models = { asr: [], tts: [], speaking: 'own', ownVoiceServer: true, ttsUp: true, ttsActive: { modelId: 'silero', voiceId: 'silero/xenia' } };
+    const home = (by: string) => ({ mode: 'own', computer: true, models, helpers: { helpers: [], now: ['hearing', 'voice'].map((ability) => ({ ability, by, name: 'OpenAI' })) } });
+    const truth = { silent: false, ear: {}, brain: {}, voice: {} };
+    const cloud = exports.nodesOf(home('cloud'), truth);
+    expect(cloud.ear.value === 'OpenAI' && cloud.voice.value === 'OpenAI' && cloud.ear.tone === 'cloud', `the service stands on the desk (${JSON.stringify([cloud.ear, cloud.voice])})`);
+    const by = exports.scenarioOf(home('cloud'));
+    expect(by.cloudEar === true && by.cloudVoice === true && by.pcEar === false && by.pcVoice === false, 'the cloud hears and speaks, the computer does not');
+    const nobody = exports.scenarioOf(home('none'));
+    expect(nobody.cloudEar === false && nobody.pcEar === false && nobody.cloudVoice === false, 'nobody hears: then the desk says so');
+});
+
+check('a_speaker_without_duowave_is_made_the_hub_by_the_move', () => {
+    // 31.12: «Сделать хабом» told to wait for a copy of the home, and a speaker without DuoWave never takes one.
+    const row = source('src/screens/stations.tsx');
+    expect(/if \(!device\.copy\) return onPlace\(\);/.test(row), 'without a copy the button opens the move');
+    expect(/<MakeHubRow [^>]*onPlace=\{\(\) => setPlacing\(\{ to \}\)\}/.test(source('src/screens/other-hub.tsx')), 'the window of the move is told which speaker');
+    const placement = source('src/screens/placement.tsx');
+    expect(/ready\.find\(\(entry\) => entry\.device === device\) \?\? \(device \? undefined : ready\[0\]\)/.test(placement), 'the named speaker, never another one in its place');
+    expect(/if \(to\) setChoosing\(false\);/.test(placement), 'a move that goes on shows its progress');
+    for (const language of ['ru', 'en'] as const) {
+        const said = new Map(textsOf(language));
+        const words = ['makeCentreAbout', 'makeCentreMove', 'makeCentreBackFirst'].map((key) => said.get(`devices.${key}`));
+        expect(words.every(Boolean) && new Set(words).size === 3, `${language}: a copy, no copy and a hub on another speaker each have their words`);
+    }
+});
+
+check('a_computers_page_names_the_model_that_thinks_on_it_not_the_computer', () => {
+    // 31.12: «Думает без облака. Модель Этот Мак»: the list of who gives what names the device.
+    const works = source('src/screens/device-work.tsx');
+    expect(!/modelOf\(thinks\.name\)/.test(works) && works.includes('p.modelOf(ownModel)'), 'the hub names the model');
 });
 
 check('the_workshops_drafts_come_in_three_groups_newest_first', () => {
@@ -1550,10 +1781,14 @@ check('the_stations_window_on_a_turbo_asks_this_computers_ear_not_the_station', 
 check('a_turbo_computer_page_shows_the_app_ear_s_card_and_its_key', () => {
     // 27.11 (the trial of main): on a Турбо of a station hub the key «Сказать», «слышит ли себя» and the strip's switch
     // were only on «Микрофон», the hub-computer's page — nowhere to change them.
-    // Since the devices round: the window «Этот компьютер», «Микрофон и клавиша» (one-interface-devices.md, D7).
-    expect(/open === 'mic'[\s\S]*?<ComputerEar \/>/.test(textOf('src/screens/device-this.tsx', 'ThisWindow')), 'the Турбо page shows the ear');
-    const places = source('src/screens/places.tsx');
-    expect(/export function ComputerEar\(\)[\s\S]*?<AppVoiceCard \/>[\s\S]*?<TalkKeyChoice \/>/.test(places), 'the ear: its card and its key');
+    // Since docs/plans/hub-and-devices.md: «Микрофон и клавиша» of this computer's page, wherever the hub is; how a talk
+    // goes, the check of the ear and the strip are the fold of «Разговор», shown while the app has an ear.
+    expect(textOf('src/screens/device-own.tsx', 'OwnSettings').includes('<VoiceRows caption={tr.device.micKey} />'), 'the computer’s page has the ear');
+    const rows = textOf('src/screens/device-own.tsx', 'VoiceRows');
+    for (const row of ['<MicWindow ', '<KeyWindow ', '<OutputWindow ', 't.aloudTitle', '<WordHereRow ']) expect(rows.includes(row), `the ear’s own rows: ${row}`);
+    const fold = textOf('src/screens/talk-parts.tsx', 'TalkFold');
+    for (const row of ['t.bargeTitle', 't.echoTitle', 't.stripTitle']) expect(fold.includes(row), `the fold of «Разговор»: ${row}`);
+    expect(/\{\(here \|\| app\) && \(\s*<More id="talk"/.test(source('src/screens/talk-parts.tsx')), 'the fold is there through the pass too');
 });
 
 check('the_key_card_offers_handy_s_three_modes', () => {
@@ -2057,21 +2292,27 @@ check('every_former_address_leads_to_its_new_place', () => {
         // Stage 4: the devices and the summary are «Дом».
         ['#/settings/station', '#/home/devices'],
         ['#/settings/devices', '#/home/devices'],
-        ['#/settings/devices/add?kind=turbo', '#/home/devices/add?kind=turbo'],
-        ['#/settings/devices/h-1', '#/home/devices/h-1'],
+        // docs/plans/hub-and-devices.md: a device has its page in the settings, from any former address.
+        ['#/settings/devices/add?kind=turbo', '#/settings/devices/add?kind=turbo'],
+        ['#/settings/devices/h-1', '#/settings/devices/h-1'],
+        ['#/home/devices/h-1?view=models', '#/settings/devices/h-1?view=models'],
+        ['#/home/devices/add?kind=phone', '#/settings/devices/add?kind=phone'],
+        ['#/settings/station/station:d1', '#/settings/devices/station:d1'],
+        ['#/settings/features', '#/settings/features'],
+        ['#/settings/app', '#/settings/look'],
         ['#/settings/overview', '#/home'],
         ['#/home', '#/home'],
         ['#/settings/hearing', '#/settings/talk?row=hearing'],
         ['#/settings/dev', '#/settings/developer'],
-        ['#/settings/updates', '#/settings/app?row=updates'],
+        ['#/settings/updates', '#/settings/updates'],
         ['#/settings/folders', '#/folders'],
         // Stage 5: the pages of the six groups.
         ['#/settings/model/spend', '#/settings/thinking/spend'],
         ['#/settings/privacy/history', '#/settings/journal'],
         ['#/settings/voice', '#/settings/talk'],
         // docs/plans/settings-simple.md: nine pages; a former page is a row or the fold of one of them.
-        ['#/settings/look', '#/settings/app'],
-        ['#/settings/language', '#/settings/app?row=language'],
+        ['#/settings/look', '#/settings/look'],
+        ['#/settings/language', '#/settings/look?row=language'],
         ['#/settings/time', '#/settings/persona?row=quiet'],
         ['#/settings/time/schedule', '#/settings/persona/schedule'],
         ['#/settings/privacy/away', '#/settings/privacy?row=away'],
@@ -2136,6 +2377,10 @@ check('the_dictation_pill_follows_the_stream_and_goes_clear_by_itself', () => {
     expect(missed.phase === 'listening' && missed.note === 'kept' && missed.noteUntil === 2_000 + dictation.NOTE_FOR_MS, 'an earlier one that did not');
     const kept = dictation.pillNext(hears, { type: 'done', ending: 'kept', words: 0, seconds: 9, kept: '17' }, 0);
     expect(kept.kept === '17' && kept.until === dictation.KEPT_FOR_MS && dictation.endingKind('kept') === 'problem', '«Ещё раз» stays long enough to press');
+    // macOS let nothing be typed: «Разрешить» stays as long; no other system asks for that, so there is no button there.
+    const untyped = (mac: boolean) => dictation.pillNext(hears, { type: 'done', ending: 'no_permission', words: 3, seconds: 2 }, 0, mac).until;
+    expect(dictation.mayAllow('no_permission', true) && untyped(true) === dictation.KEPT_FOR_MS, '«Разрешить» stays long enough to press');
+    expect(!dictation.mayAllow('no_permission', false) && !dictation.mayAllow('copied', true) && untyped(false) === dictation.DONE_FOR_MS, 'and stands only where macOS asks');
     // The window opened after the dictation began (its first event was missed): the level alone shows it.
     expect(dictation.pillNext(dictation.PILL_IDLE, { type: 'level', level: -30 }, 0).phase === 'listening', 'a dictation already going on is shown');
     expect(dictation.pillNext(dictation.pillNext(dictation.PILL_IDLE, { type: 'finishing' }, 0), { type: 'level', level: -10 }, 0).phase === 'finishing', 'a late level does not undo «Думаю…»');
@@ -2271,7 +2516,7 @@ check('the_right_option_alone_is_a_tap_a_hold_or_nothing', () => {
 
 check('dictation_has_its_settings_page_and_its_see_through_pill_page', () => {
     const pages = source('src/screens/set/pages.tsx');
-    expect(/\{ id: 'dictation', icon: KDictation, group: 'app', Page: DictationSetPage, shown: dictationShown, parent: 'features' \}/.test(pages), '«Диктовка» is a page of «Возможности», only when the app gave its hands');
+    expect(/\{ id: 'dictation', icon: KDictation, group: 'rest', Page: DictationSetPage, shown: dictationShown, parent: 'features' \}/.test(pages), '«Диктовка» belongs to «Возможности», only when the app gave its hands');
     expect(/useDictationShown\(\)/.test(source('src/screens/set/frame.tsx')), 'the list is drawn again when the page comes');
     for (const language of ['ru', 'en']) {
         expect(/dictation: \{ title:/.test(source(`src/i18n/locales/${language}/one.ts`)), `the page has its title in ${language}`);
@@ -2281,7 +2526,8 @@ check('dictation_has_its_settings_page_and_its_see_through_pill_page', () => {
     expect(/#\\\/dictation-pill/.test(main) && /<DictationPillPage /.test(main), 'the app opens the pill at #/dictation-pill');
     expect(/\.dpill-root[^{]*\{[^}]*background: transparent !important/.test(source('src/ui/dictation-pill.css')), 'nothing but the pill is painted');
     const pill = source('src/voice/dictation-pill.tsx');
-    // The pill only reads the stream: it never inserts, copies or changes anything. Its buttons finish the dictation.
+    // The pill only reads the stream: it never inserts, copies or changes anything. Its buttons finish the dictation, take
+    // one that failed again and ask macOS to let it type.
     expect(!/copyLastDictation|setDictation|tryDictation|new EventSource/.test(pill), 'the pill reads the stream and inserts nothing');
     expect(/class=(?:"|\{`)dpill/.test(pill) && !/class=(?:"|\{`)pill[\s"`-]/.test(pill), 'its classes are its own, not the panel’s «.pill» chips');
     const api = source('src/api.ts');
@@ -2294,6 +2540,53 @@ check('dictation_has_its_settings_page_and_its_see_through_pill_page', () => {
     expect(/pauseDictationKey\(true\)/.test(page) && /pauseDictationKey\(false\)/.test(page), 'the key rests while a new one is recorded');
     // Closing «Попробовать» takes back a test still waiting, so the next dictation is inserted again.
     expect(/hear\(null\);\s*(?:\/\/[^\n]*\n\s*)*void api\.finishDictation\(true\)/.test(page), 'the test window takes its test back on closing');
+});
+
+// One way to ask the system for anything (docs/plans/permissions.md; the owner's checks, 29.12): the row of
+// ui/permissions.tsx with its drawing of how DuoWave is switched on, and the hub's small window beside the system's
+// settings. A page with a way of its own shows only words, as ScreenWave, dictation and the speaker's window did.
+check('every_place_that_needs_a_permission_shows_the_same_hint', () => {
+    const places: Array<[string, RegExp]> = [
+        ['src/screens/touch.tsx', /<PermissionAsk\b/],
+        ['src/screens/touch-setup.tsx', /<PermissionRows\b/],
+        ['src/screens/dictation.tsx', /<MicDenied \/>[\s\S]*<PermissionAsk\b[\s\S]*<PermissionAsk\b/],
+        ['src/screens/talk-parts.tsx', /<MicDenied \/>[\s\S]*<PermissionRows\b/],
+        ['src/screens/meetings.tsx', /<MicDenied \/>/],
+        ['src/screens/voice-input.tsx', /<MicProblem>[\s\S]*<PermissionAsk\b/],
+        ['src/screens/voice-lab.tsx', /<MicProblem>/],
+        ['src/screens/onb/mic.tsx', /<MicProblem>/],
+        ['src/frame/share.tsx', /<MicProblem>/],
+        ['src/screens/settings.tsx', /<PermissionRows\b[^>]*pictures/],
+        ['src/screens/onb/net-access.tsx', /<PermissionRows\b[^>]*pictures/],
+        // What looks for something at home, or waits for it: asked at once, and said when the system refuses.
+        ['src/screens/add-speaker.tsx', /askAtOnce\('localNetwork'\)[\s\S]*<NetworkAccess\b/],
+        ['src/screens/connect.tsx', /askAtOnce\('localNetwork'\)[\s\S]*<NetworkAccess\b/],
+        ['src/screens/devices.tsx', /askAtOnce\('localNetwork'\)[\s\S]*<NetworkAccess\b/],
+        ['src/screens/onb/more.tsx', /askAtOnce\('localNetwork'\)[\s\S]*<NetworkAccess\b/],
+        ['src/screens/onb/turbo.tsx', /<NetworkAccess\b[\s\S]*askAtOnce\('localNetwork'\)[\s\S]*<NetworkAccess\b/],
+        ['src/screens/onboarding.tsx', /askAtOnce\('localNetwork'\)/],
+        ['src/screens/onb/hi.tsx', /<NetworkAccess\b/],
+    ];
+    for (const [file, asks] of places) expect(asks.test(source(file)), `${file} asks by the common part`);
+    // Nobody goes past it: the question is the common part's alone, and what opens the settings brings the small window.
+    const own = readdirSync(new URL('../src/', import.meta.url), { recursive: true, encoding: 'utf8' }).filter((file) => /\.tsx?$/.test(file) && file !== 'api.ts' && file !== 'ui/permissions.tsx');
+    for (const file of own) {
+        const text = source(`src/${file}`);
+        expect(!/api\.askPermission\(/.test(text), `${file} asks the system by itself`);
+        expect(!/api\.openPermission\([^)]*false\)/.test(text), `${file} opens the settings without the small window`);
+    }
+    expect(!/api\/v1\/touch\/permission/.test(source('src/api.ts')), 'ScreenWave has no way of its own');
+});
+
+// One live talk for the hub's computer and the phones (the owner, 29.12: OpenAI answered on the computer, the home's own
+// voice on the phone). It stands beside who hears; a second computer has one of its own, in the fold.
+check('the_live_talk_is_the_homes_and_a_second_computers_is_its_own', () => {
+    const page = source('src/screens/talk-parts.tsx');
+    expect(/<SpeechRow part="hearing" \/>\s*<LiveTalkRow live=\{live\} \/>/.test(page), 'the home’s stands beside who hears');
+    expect(/const ownLive = useLiveTalk\(true, !!app && !!mine && !!centre && mine\.id !== centre\.id\)/.test(page) && /<TalkFold talk=\{talk\} live=\{ownLive\}/.test(page), 'another one only on a second computer');
+    expect(/inCall=\{inLiveCall\(live\)\}/.test(source('src/screens/set/character.tsx')), 'the voice’s row says who takes the call');
+    const window = source('src/screens/live-talk.tsx');
+    expect(!/gatewayOf\(\)/.test(window) && (window.match(/gatewayOf\(own\)/g) ?? []).length === 2, 'each is kept where its calls go');
 });
 
 // ─── Call notes (docs/plans/hearing-core-and-apps.md, stage 3) ────────────────────────────────────────────────────────
@@ -2337,13 +2630,13 @@ check('the_notes_are_drawn_as_text_never_as_html', () => {
 check('meetings_have_their_settings_page_after_dictation', () => {
     const pages = source('src/screens/set/pages.tsx');
     expect(
-        /\{ id: 'dictation'[^\n]*\n\s*\{ id: 'meetings', icon: KMeetings, group: 'app', Page: MeetingsSetPage, shown: meetingsShown, parent: 'features', deeper: 'any' \}/.test(pages),
+        /\{ id: 'dictation'[^\n]*\n\s*\{ id: 'meetings', icon: KMeetings, group: 'rest', Page: MeetingsSetPage, shown: meetingsShown, parent: 'features', deeper: 'any' \}/.test(pages),
         '«Встречи» follow «Диктовка» on «Возможности», only when the app gave its ears, a meeting deeper',
     );
     const frame = source('src/screens/set/frame.tsx');
     expect(/useMeetingsShown\(\)/.test(frame) && /isDeeper\(/.test(frame), 'the list is drawn again when the page comes, a meeting leads back to it');
     for (const language of ['ru', 'en']) {
-        expect(/meetings: \{ title:/.test(source(`src/i18n/locales/${language}/one.ts`)), `the page has its title in ${language}`);
+        expect(/meetings: \{\s*title:/.test(source(`src/i18n/locales/${language}/one.ts`)), `the page has its title in ${language}`);
         expect(/import meetings from '\.\/meetings';/.test(source(`src/i18n/locales/${language}/index.ts`)), `the texts are registered in ${language}`);
     }
     const api = source('src/api.ts');
@@ -3356,29 +3649,39 @@ check('the_desk_has_an_edit_mode_and_no_lock', () => {
 });
 
 check('home_is_one_screen_with_one_hook_for_the_app_switches', () => {
-    // docs/plans/simpler-hub.md, stage 4: «Дом» gathers the summary, «Этот Mac», the agents and the devices.
+    // docs/plans/hub-and-devices.md, board `AHome`: «Дом» gathers the hub, who does what, the devices and the agents. The
+    // switches of this computer are on its own page.
     const home = source('src/screens/home-place.tsx');
-    for (const part of ['<HubCard />', '<OverviewPage place />', '<ThisComputerSection />', '<ConnectionsList agents />', '<DevicesPage />'])
-        expect(home.includes(part), `«Дом» has ${part}`);
+    for (const part of ['<HubCard />', '<WhoDoes works={works} />', '<DevicesPage />', '<ConnectionsList agents />', '<HomeRows ']) expect(home.includes(part), `«Дом» has no ${part}`);
+    // docs/plans/home-scheme.md: the picture is of several devices, and beside it stands the same as a list.
+    for (const part of ['<HomeScheme ', '<WhoDoes works={works} inner />', '<DevicesList view={view} waiting inner />', '<WaitsHere />']) expect(home.includes(part), `«Устройства и связи» has no ${part}`);
     // Keep-awake and start at login are read in one place: the hook, never a copy in a screen.
-    for (const file of ['src/screens/set/overview.tsx', 'src/screens/device-hub.tsx', 'src/screens/device-this.tsx', 'src/screens/helpers.tsx', 'src/screens/helper-pc.tsx'])
+    for (const file of ['src/screens/who-does.tsx', 'src/screens/device-own.tsx', 'src/screens/device-computer.tsx', 'src/screens/device-this.tsx', 'src/screens/helpers.tsx', 'src/screens/helper-pc.tsx'])
         expect(!/desktopAwake\(|desktopAutostart\(|setDesktopAwake\(|setDesktopAutostart\(/.test(source(file)), `${file} reads the switches through screens/this-computer.tsx`);
 });
 
-check('settings_are_nine_pages_with_one_fold_each', () => {
-    // docs/plans/settings-simple.md: nine pages in one list, two rows that lead out, the rest inside the nine.
+check('the_settings_are_the_shared_pages_the_devices_and_the_rest', () => {
+    // docs/plans/hub-and-devices.md, «The list and the pages»: what all devices share, a page for each device, the rest.
     const pages = source('src/screens/set/pages.tsx');
     const rows = [...pages.matchAll(/\{ id: '(\w+)', icon: \w+, group: '(\w+)'[^\n]*/g)];
     const listed = rows.filter((found) => !/parent: '/.test(found[0])).map((found) => `${found[2]}:${found[1]}`);
-    const want = ['divi:persona', 'divi:thinking', 'divi:memory', 'divi:talk', 'divi:agent', 'app:features', 'app:access', 'app:privacy', 'app:app', 'away:devices', 'away:connections'];
+    const want = ['shared:persona', 'shared:thinking', 'shared:memory', 'shared:talk', 'shared:agent', 'shared:access', 'shared:privacy', 'devices:devices', 'rest:features', 'rest:look', 'rest:updates', 'rest:connections'];
     expect(listed.join() === want.join(), `the pages in their order, not ${listed.join()}`);
     const inside = rows.filter((found) => /parent: '/.test(found[0])).map((found) => `${/parent: '(\w+)'/.exec(found[0])![1]}/${found[1]}`);
-    expect(inside.join() === 'features/dictation,features/meetings,features/touch,privacy/journal,thinking/sense,app/menu,app/developer', `the pages inside, not ${inside.join()}`);
-    expect(/id: 'connections'[^\n]*link: 'mine'/.test(pages) && /id: 'devices'[^\n]*link: 'home'/.test(pages), '«Подключения» and «Устройства» are link rows');
+    expect(inside.join() === 'features/dictation,features/meetings,features/touch,privacy/journal,thinking/sense,look/menu,look/developer', `the pages inside, not ${inside.join()}`);
+    // «Возможности» (the owner, 31.12): a card for each of the three with its picture and its state, and one row on the page of the computer.
+    const features = source('src/screens/set/features.tsx');
+    for (const part of ['<HowExample kind="dictation" />', '<HowExample kind="meetings" />', '<TouchExample />']) expect(features.includes(part), `«Возможности» has no ${part}`);
+    expect(source('src/screens/set/page.tsx').includes("const OWN: SetPageId[] = ['features', 'dictation', 'meetings', 'touch'];"), '«Возможности» and its three pages say that they are only of this computer');
+    const own = source('src/screens/device-own.tsx');
+    expect(/openItem\('settings', 'features', null/.test(own) && !/openItem\('settings', '(?:dictation|meetings|touch)'/.test(own), 'the page of the computer has one row, «Возможности», not three');
+    expect(/tab: 'features'/.test(source('src/shell/search.tsx')), '⌘K finds «Возможности»');
+    expect(/id: 'connections'[^\n]*link: 'mine'/.test(pages), '«Подключения» is a link row');
     // Every page says what is in its fold, and has one: a fold of a page is named by the page.
     const folds: Array<[string, string]> = [
         ['src/screens/character.tsx', 'persona'], ['src/screens/brain.tsx', 'thinking'], ['src/screens/recall.tsx', 'memory'], ['src/screens/talk-parts.tsx', 'talk'],
-        ['src/screens/set/agent.tsx', 'agent'], ['src/screens/set/access.tsx', 'access'], ['src/screens/set/privacy.tsx', 'privacy'], ['src/screens/set/app.tsx', 'app'],
+        ['src/screens/set/agent.tsx', 'agent'], ['src/screens/set/access.tsx', 'access'], ['src/screens/set/privacy.tsx', 'privacy'], ['src/screens/set/look.tsx', 'look'],
+        ['src/screens/device-speaker.tsx', 'speaker'],
     ];
     for (const [file, id] of folds) expect(source(file).split(`<More id="${id}"`).length === 2, `${file} has one «Дополнительно»`);
     // «Тонкие настройки» hid rows behind a switch: what it hid is in the folds now, for everyone.
@@ -3407,6 +3710,31 @@ check('a_row_the_search_finds_has_its_page_and_its_words', () => {
     const screens = [...sources(join(ROOT, 'src/screens')), join(ROOT, 'src/shell/theme-picker.tsx')].filter((file) => !file.endsWith('row-list.ts')).map((file) => readFileSync(file, 'utf8')).join('\n');
     for (const [, id, , key] of rows) expect(new RegExp(`\\.${key.split('.').at(-1)}\\b`).test(screens), `the row ${id} (${key}) is on no page`);
     for (const id of ['hearing', 'quiet', 'language', 'updates', 'away']) expect(rows.some((row) => row[1] === id), `an old address asks for the row ${id}`);
+});
+
+check('a_row_is_asked_for_where_it_stands_now', () => {
+    // docs/plans/hub-and-devices.md, «Where every row of today goes»: every row of the former pages «Приложение»,
+    // «Разговор» and «Приватность», by the address the search and notices gave it before.
+    const rows = new Map([...source('src/screens/set/row-list.ts').matchAll(/\{ id: '(\w+)', page: '(\w+)'(?:, item: (\w+))?/g)].map(([, id, page, item]) => [id, item ? `${page}/${item.toLowerCase()}` : page]));
+    const before: Record<string, string> = {
+        app: 'background language login updates themes menuApps shortcuts backYandex awake firstSteps',
+        talk: 'hearing mic key aloud sounds whoDoes backByVoice barge afterAnswer stepNews programQuestions liveTalk marks island voicesApart echo output',
+        privacy: 'away keep history vpn fall cloudAsks hub',
+    };
+    for (const [page, ids] of Object.entries(before))
+        for (const id of ids.split(' ')) {
+            const place = parsePlace(`#/settings/${page}?row=${id}`)!;
+            const at = [place.tab, place.item].filter(Boolean).join('/');
+            expect(place.section === 'settings' && place.query.row === id && at === rows.get(id), `#/settings/${page}?row=${id} leads to ${at}, the row is on ${rows.get(id)}`);
+        }
+});
+
+check('a_home_with_one_device_sees_no_label', () => {
+    // Rule 6 of docs/plans/hub-and-devices.md. Every label is drawn by one component, which knows how many devices there are.
+    expect(/if \(!several[^\n]*return null/.test(source('src/screens/set/where.tsx')), 'the label asks how many devices there are');
+    const others = sources(join(ROOT, 'src')).filter((file) => /<WhereLabel/.test(readFileSync(file, 'utf8'))).map((file) => relative(ROOT, file).split('\\').join('/'));
+    expect(others.join() === 'src/screens/set/where.tsx', `a label drawn past it: ${others.join(', ')}`);
+    expect(/several && <DeviceChips/.test(source('src/screens/device-parts.tsx')) && /several && <DeviceChips/.test(source('src/screens/devices.tsx')), 'the chips «хаб» and «Турбо» are for several devices');
 });
 
 check('an_agent_or_a_system_name_in_a_sentence_is_quoted_whole', () => {
@@ -3747,9 +4075,91 @@ check('the assistant is ДиВи, ДіВі or Deevi in every language, never DiV
 
 // The voice list's internet voices (onb/hearing-voice.tsx): the one speaking first, four at most, no repeats.
 check('the voice list shows the speaking internet voice first, four at most', () => {
-    const all = ['alloy', 'ash', 'coral', 'marin', 'cedar', 'sage'];
-    expect(cloudVoicesShown(all).join() === 'alloy,ash,coral,marin', 'four in the service order');
-    expect(cloudVoicesShown(all, 'cedar').join() === 'cedar,alloy,ash,coral', 'the speaking one first');
+    const all = ['alloy', 'ash', 'coral', 'marin', 'cedar', 'sage'].map((id) => ({ id, title: voiceTitle(id) }));
+    const ids = (current?: string) => cloudVoicesShown(all, current).map((one) => one.id).join();
+    expect(ids() === 'alloy,ash,coral,marin', 'four in the service order');
+    expect(ids('cedar') === 'cedar,alloy,ash,coral' && cloudVoicesShown(all, 'cedar')[0].title === 'Cedar', 'the speaking one first');
+    expect(ids('gone') === 'gone,alloy,ash,coral', 'one the service has no more is still seen while it is chosen');
+    // DuoWave's by subscription: the plan's own, the home's language first, a voice of another plan only while it speaks.
+    const voice = (id: string, languages: string[], included = true) => ({ id, title: id, languages, included });
+    const plan = [voice('a', ['en']), voice('b', ['ru', 'en']), voice('c', ['ru-RU'], false), voice('d', []), voice('e', ['de'])];
+    expect(duowaveVoicesShown(plan, 'ru').map((one) => one.id).join() === 'b,d,a,e', 'the language first, another plan\'s left out');
+    expect(duowaveVoicesShown(plan, 'ru', 'c').map((one) => one.id).join() === 'c,b,d,a', 'the speaking one stays');
+});
+
+// «В облаке» of «Слух и голос»: the services come from the hub with their names, keys and models. None is written in the
+// panel, so a new one needs no change here.
+check('the services that hear and speak are the hub’s own, a key goes to the one it belongs to', () => {
+    const one = (id: string, keyBegins: string[] | undefined, rest: Partial<CloudServiceView> = {}): CloudServiceView => ({
+        id,
+        title: id.toUpperCase(),
+        keyPage: `https://${id}.example`,
+        keyBegins,
+        keySet: false,
+        keyShared: false,
+        hearing: { models: [`${id}-hears`] },
+        voice: { models: [`${id}-speaks`], voice: 'marin' },
+        ...rest,
+    });
+    const part = { service: 'off', ready: false, keySet: false, keyShared: false, fromEnv: false };
+    const services = [one('openai', ['sk-']), one('openrouter', ['sk-or-']), one('gemini', ['AIza', 'AQ.']), one('elevenlabs', ['sk_']), one('soniox', undefined), one('groq', ['gsk_'], { voice: undefined })];
+    const view = (over: Partial<CloudSpeechView> = {}): CloudSpeechView => ({ active: true, hearing: part, voice: part, services, ...over });
+    const ids = (list: CloudServiceView[]) => list.map((service) => service.id).join();
+    expect(ids(servicesOf(view(), 'voice')) === 'openai,openrouter,gemini,elevenlabs,soniox', 'one without a voice is not offered to speak');
+    const shown = (over?: Partial<CloudSpeechView>) => servicesShown(view(over), 'hearing');
+    expect(ids(shown().first) === 'openai,openrouter,gemini' && ids(shown().more) === 'elevenlabs,soniox,groq', 'three at hand, the rest behind a press');
+    const keyed = services.map((service) => ({ ...service, keySet: service.id === 'groq' }));
+    expect(ids(shown({ services: keyed, hearing: { ...part, service: 'soniox' } }).first) === 'soniox,groq,openai', 'the chosen one and the ones with a key first');
+    expect(ids(servicesShown(view({ services: services.slice(0, 4) }), 'hearing').first) === 'openai,openrouter,gemini,elevenlabs', 'one left over needs no press');
+    const whose = (key: string) => serviceByKey(services, key)?.id ?? null;
+    expect(whose('sk-proj-1') === 'openai' && whose(' sk-or-v1-1') === 'openrouter' && whose('sk_1') === 'elevenlabs' && whose('gsk_1') === 'groq', 'told by the beginning');
+    expect(whose('AIza1') === 'gemini' && whose('AQ.Ab1') === 'gemini' && whose('AQVN1') === null, 'Gemini’s keys begin in two ways');
+    expect(whose('0123456789abcdef') === null && whose('') === null, 'no beginning tells nothing');
+    // A speaker's hub before 0.47 in a newer panel: OpenAI and Groq, as its own panel had them.
+    const older: CloudSpeechView = {
+        active: true,
+        hearing: { ...part, service: 'groq', keySet: true },
+        voice: part,
+        defaults: { openaiHearingModel: 'a', groqHearingModel: 'b', openaiVoiceModel: 'c', openaiVoice: 'marin', openaiVoices: ['marin', 'cedar'] },
+    };
+    expect(ids(servicesOf(older, 'hearing')) === 'openai,groq' && ids(servicesOf(older, 'voice')) === 'openai' && servicesOf(older, 'hearing')[1].keySet, 'an older hub');
+    expect(olderVoices(older).length === 2 && olderVoices(view()).length === 0, 'its voices are in its view');
+    for (const file of ['src/screens/cloud-speech.tsx', 'src/screens/speech-window.tsx', 'src/screens/voice-providers.tsx', 'src/screens/onb/hearing-voice.tsx']) {
+        const named = /'(openai|openrouter|gemini|elevenlabs|soniox|groq|mistral)'/i.exec(source(file));
+        expect(!named, `${file} names ${named?.[1]}: a service comes from the hub`);
+    }
+    // Thinking's own table of keys, one for every place that takes such a key.
+    const thinks = (key: string) => keyService(key);
+    expect(thinks('sk-ant-1') === 'claude' && thinks('sk-or-1') === 'openrouter' && thinks('sk-1') === 'openai' && thinks(`sk-${'a1'.repeat(16)}`) === 'deepseek', 'sk- of four services');
+    expect(thinks('AIza1') === 'gemini' && thinks('AQ.Ab1') === 'gemini', 'both of Gemini’s');
+    expect(thinks('sk_1') === null && thinks('dw-1') === 'duowave' && thinks('AQVN1') === 'yandexgpt', 'the rest');
+});
+
+// A key pasted for a service: the hub asks the service before it keeps the key (cloud_speech.rs, `connect`), so a refused one
+// never takes the place of Thinking's. A hub from before keeps it at once, and the choice is put back from here.
+check('a service is connected only by a key it takes', async () => {
+    const asked: string[] = [];
+    const part = { service: 'groq', ready: true, keySet: true, keyShared: true, fromEnv: false };
+    const service: CloudServiceView = { id: 'openai', title: 'OpenAI', keyPage: '', keySet: false, keyShared: true };
+    const newer: CloudSpeechView = { active: true, hearing: part, voice: part, services: [service] };
+    const older: CloudSpeechView = { active: true, hearing: part, voice: part };
+    const hub = (problem?: string) => ({
+        setCloudSpeech: async (change: CloudSpeechChange) => {
+            asked.push([change.service, change.key, change.check].filter(Boolean).join(' '));
+            return newer;
+        },
+        checkCloudSpeech: async () => {
+            asked.push('asks');
+            return { problem };
+        },
+    });
+    const goes = async (before: CloudSpeechView, problem?: string) => {
+        asked.length = 0;
+        return `${await connectService(hub(problem), before, 'hearing', service, ' sk-1 ')}: ${asked.join(', ')}`;
+    };
+    expect((await goes(newer)) === 'null: openai sk-1 true', 'a hub of today asks the service itself');
+    expect((await goes(older)) === 'null: openai sk-1 true, asks', 'an older one is asked after');
+    expect((await goes(older, 'no')) === 'no: openai sk-1 true, asks, groq', 'and its choice comes back');
 });
 
 // A character is offered by the languages it speaks, not by those its card is translated into (23.12: an English home
@@ -3913,6 +4323,625 @@ check('a_character_is_drawn_by_the_home_s_word_and_the_size_of_its_place', () =>
     expect(moodOf(look, 'sad') === look.moods.idle, 'a mood the hub does not say');
     expect(hasMoods(look) && !hasMoods({ ...look, draw: 'deevi' }), 'the built-in one is drawn by his code');
     expect(!hasMoods({ ...look, moods: { ...moods, idle: { ...idle, from: 'portrait' } } }), 'one picture is no set');
+});
+
+// ─── The words of the hub and its devices (docs/plans/hub-and-devices.md, «Words») ───────────────────────────────────
+
+/** Every text of a language of the panel by its place, `area.key`, as it is written in the source. */
+function textsOf(language: string): Map<string, string> {
+    const texts = new Map<string, string>();
+    const folder = join(ROOT, 'src/i18n/locales', language);
+    for (const name of readdirSync(folder)) {
+        if (name === 'index.ts') continue;
+        const file = ts.createSourceFile(name, readFileSync(join(folder, name), 'utf8'), ts.ScriptTarget.Latest, true);
+        const walk = (node: ts.Node, at: string): void => {
+            if (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node)) return walk(node.expression, at);
+            if (!ts.isObjectLiteralExpression(node)) return void texts.set(at, node.getText(file).replace(/\s+/g, ' '));
+            for (const one of node.properties) if (ts.isPropertyAssignment(one)) walk(one.initializer, `${at}.${(one.name as ts.Identifier).text}`);
+        };
+        const area = name.replace(/\.ts$/, '');
+        for (const one of file.statements) {
+            if (ts.isExportAssignment(one) && !ts.isIdentifier(one.expression)) walk(one.expression, area);
+            if (ts.isVariableStatement(one)) for (const named of one.declarationList.declarations) if (named.initializer) walk(named.initializer, area);
+        }
+    }
+    return texts;
+}
+
+check('a_device_is_called_by_its_own_system_and_never_by_the_browser_s', () => {
+    expect(wordOf({ kind: 'computer', os: 'mac' }) === 'mac' && wordOf({ kind: 'computer', os: 'windows' }) === 'computer', 'a Mac is «Мак», Windows is «компьютер»');
+    expect(wordOf({ kind: 'computer' }) === 'computer' && wordOf({ kind: 'server', os: null }) === 'computer', 'a system that is not known');
+    expect(wordOf({ kind: 'station' }) === 'speaker' && wordOf({ kind: 'phone', os: 'mac' }) === 'phone', 'a speaker and a phone');
+    expect(pairOf({ mac: 'a', computer: 'b' }, 'mac') === 'a' && pairOf({ mac: 'a', computer: 'b' }, 'phone') === 'b', 'the pair of a place');
+    for (const [os, mac] of [['mac', true], ['windows', false], ['linux', false]] as const) {
+        tellOwnOs(os);
+        expect(thisIsMac() === mac, `this computer runs ${os}`);
+    }
+    tellOwnOs(null);
+    const asks = sources(join(ROOT, 'src')).filter((path) => /navigator\??\.platform/.test(readFileSync(path, 'utf8')));
+    expect(asks.length === 1 && asks[0].endsWith('device-word.ts'), `the browser is asked for its system in ${asks.map((path) => relative(ROOT, path)).join(', ')}`);
+});
+
+check('on_a_mac_the_sentences_about_this_computer_say_so_and_no_language_gets_a_foreign_one', () => {
+    const ru = { a: 'на этом компьютере', a__mac: 'на этом Маке', in: { b: (n: number) => `${n} компьютер`, b__mac: (n: number) => `${n} Мак` }, c: 'общее' };
+    const mac = onAMac(ru);
+    expect(mac.a === 'на этом Маке' && mac.in.b(2) === '2 Мак' && mac.c === 'общее' && !('a__mac' in mac), 'the siblings take the place of the common ones');
+    // A language without the sibling keeps its common phrase: the English Mac one is not laid over it.
+    const de = merged(onAMac({ a: 'on this computer', a__mac: 'on this Mac', c: 'common' }), onAMac({ a: 'auf diesem Computer' }));
+    expect(de.a === 'auf diesem Computer' && de.c === 'common', 'its own words stay, a missing one is English');
+});
+
+check('every_sentence_about_this_computer_has_its_words_for_a_mac', () => {
+    const [ru, en] = [textsOf('ru'), textsOf('en')];
+    const code = sources(join(ROOT, 'src')).filter((path) => !path.includes('/locales/')).map((path) => readFileSync(path, 'utf8')).join('\n');
+    const named = new Set(code.match(/[A-Za-z_$][\w$]*/g));
+    const same = (text: string, computer: string, mac: string): string =>
+        text.replace(new RegExp(`(?<![\\p{L}{-])(?:${computer}|${mac})(а|у|ом|е|’s|'s)?(?![\\p{L}}-])`, 'giu'), '#$1');
+    // Of other computers, or of computers at large; and what is said aloud, as the speaker hears it.
+    const general = new Set(['connect.firewallHint', 'dial.lead', 'dial.computerOpenSub', 'onbSteps.agent.forComputer', 'permissions.firewallWhy', 'permissions.firewallWhyLinux', 'shell.search.helper.words', 'device.modelsTurboNote', 'helpers.repairDoorAbout']);
+    const wrong: string[] = [];
+    for (const [key, text] of ru) {
+        if (key.endsWith(ON_A_MAC)) {
+            const common = ru.get(key.slice(0, -ON_A_MAC.length));
+            if (!common || common === text || same(common, 'компьютер', 'мак') !== same(text, 'компьютер', 'мак')) wrong.push(`${key}: not what ${common} says`);
+            const [mine, theirs] = [en.get(key), en.get(key.slice(0, -ON_A_MAC.length))];
+            if (!mine || !theirs || mine === theirs || same(mine, 'computer', 'mac') !== same(theirs, 'computer', 'mac')) wrong.push(`${key}: its English is ${mine}`);
+        } else if (key.endsWith('.computer') && ru.has(`${key.slice(0, -'computer'.length)}mac`)) {
+            // A device known by its record has its phrases in a pair, picked by its own system (device-word.ts).
+            const theirs = ru.get(`${key.slice(0, -'computer'.length)}mac`)!;
+            if (theirs === text || same(theirs, 'компьютер', 'мак') !== same(text, 'компьютер', 'мак')) wrong.push(`${key}: its Mac says ${theirs}`);
+        } else if (/эт(от|ом|ого|ому|им)\s+компьютер/iu.test(text) && !ru.has(key + ON_A_MAC) && !general.has(key) && named.has(key.split('.').pop()!)) {
+            wrong.push(`${key} has no words for a Mac: ${text.slice(0, 80)}`);
+        }
+    }
+    for (const key of en.keys()) if (key.endsWith(ON_A_MAC) && !ru.has(key)) wrong.push(`${key}: English without Russian`);
+    expect(!wrong.length, `\n    ${wrong.join('\n    ')}`);
+});
+
+/** The rows of ⌘K as the source has them: the name of a row's texts, and the place it leads to, former names followed. */
+function searchRows(): Array<{ row: string; at?: Place }> {
+    const file = ts.createSourceFile('search.tsx', source('src/shell/search.tsx'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const names: Record<string, string> = { HUB, SPEAKER, THIS };
+    const read = (node: ts.Expression): unknown =>
+        ts.isObjectLiteralExpression(node)
+            ? Object.fromEntries(node.properties.filter(ts.isPropertyAssignment).map((one) => [one.name.getText(), read(one.initializer)]))
+            : ts.isStringLiteral(node) ? node.text : ts.isIdentifier(node) ? names[node.text] : node.getText();
+    const rows: Array<{ row: string; at?: Place }> = [];
+    const walk = (node: ts.Node): void => {
+        if (ts.isObjectLiteralExpression(node)) {
+            const { path, place } = read(node) as { path?: string; place?: Omit<Place, 'query'> };
+            const row = /\bs\.(\w+)\.path\b/.exec(path ?? '')?.[1];
+            if (row) rows.push({ row, at: place && normalizePlace({ query: {}, ...place }) });
+        }
+        ts.forEachChild(node, walk);
+    };
+    walk(file);
+    return rows;
+}
+
+check('a_row_of_the_search_opens_the_page_it_is_about', () => {
+    // docs/plans/hub-and-devices.md, «Where every row of today goes». «Дом» is for the devices all together: what is about
+    // one device opens that device's page.
+    const rows = searchRows();
+    expect(rows.length > 45, `the rows are read, not ${rows.length}`);
+    const pages = [...textsOf('ru').keys()].flatMap((key) => /^one\.pages\.(\w+)\.title$/.exec(key)?.[1] ?? []);
+    for (const { row, at } of rows) {
+        if (at?.section === 'settings') expect(pages.includes(at.tab ?? ''), `${row} leads to the settings, to no page of theirs: ${hashOf(at)}`);
+        if (at?.section === 'home') expect(['overview', 'homePlace', 'helpers'].includes(row), `${row} opens «Дом»`);
+    }
+});
+
+check('a_text_calls_pages_and_buttons_by_the_names_they_have', () => {
+    // «Настройки» → «Разговор» → …: the first step is a page, the next ones are labels of the panel; so is a name beside the
+    // word «page». In every language, in the panel's texts, the hub's and those said aloud.
+    const page: Record<string, string> = { ru: 'страниц', en: 'page', uk: 'сторін', de: 'Seite', fr: 'page', es: 'página', pt: 'página', tr: 'sayfa', id: 'halaman', vi: 'trang', tl: 'page', hi: 'पेज', bn: 'পাতা', ur: 'صفح' };
+    const nameFirst = ['tr', 'hi', 'bn', 'ur'];
+    // Places of others: the system's own settings, a site of a service, the page where an app's clips are chosen.
+    const theirs = /^(dictation\.keyWarnFn|voiceInput\.(outputBySystem|appNoAccess)|mcp\.ownKeyTenantNote|devices\.json\.no_access_to|services\.json\.(network_names_is|watch_and_choose_page|published_path_watch)|plugins\.json\.(publishing_telegram_watch|watch_and_choose))(__mac)?$/;
+    // Their path is made of the page's own name (shell/search.tsx).
+    const made = new Set(searchRows().flatMap(({ row, at }) => (at && ['settings', 'home'].includes(at.section) ? [`shell.search.${row}.path`, `shell.search.${row}.pathMic`] : [])));
+    const code = sources(join(ROOT, 'src')).filter((path) => !path.includes('/locales/')).map((path) => readFileSync(path, 'utf8')).join('\n');
+    const named = new Set(code.match(/[A-Za-z_$][\w$]*/g));
+    const flat = (value: unknown, at: string): Array<[string, string]> =>
+        typeof value === 'string' ? [[at, value]] : value && typeof value === 'object' ? Object.entries(value).flatMap(([key, one]) => flat(one, `${at}.${key}`)) : [];
+    const gateway = join(ROOT, '../gateway/locales');
+    // A row inside «Дополнительно» of its page is named with it: nobody sees the row until the fold is open.
+    const rows = [...source('src/screens/set/row-list.ts').matchAll(/\{ id: '\w+', page: '\w+',([^\n]*?) title: \(\) => tr\.([\w.]+)/g)].map(([, before, title]) => ({ deep: before.includes('deep: true'), title }));
+    expect(rows.filter((row) => row.deep).length > 50, 'the rows of the folds are read');
+    const wrong: string[] = [];
+    let ways = 0;
+    for (const { code: language } of LANGUAGES) {
+        const texts = [...textsOf(language)]
+            .filter(([key]) => named.has(key.split('.').at(-1)!.replace(ON_A_MAC, '')))
+            .map(([key, text]): [string, string] => [key, text.replace(/^['"`]|['"`]$/g, '').replace(/\\(['"`])/g, '$1')]);
+        const labels = new Set([...texts.map(([, text]) => text), 'ScreenWave']);
+        const pages = texts.filter(([key]) => /^one\.pages\.\w+\.title$/.test(key)).map(([, title]) => title);
+        const byKey = new Map(texts);
+        const settings = byKey.get('one.settings')!;
+        const fold = byKey.get('kit.fold')!;
+        const seen = new Set(rows.filter((row) => !row.deep).map((row) => byKey.get(row.title)));
+        const folded = new Set(rows.filter((row) => row.deep).map((row) => byKey.get(row.title)).filter((title) => title && !seen.has(title)));
+        const quoted = '[«„“”"]\\s?([^«»„“”"→←{}]+?)\\s?[»“”"]';
+        const way = new RegExp(`[«„“”"]?\\s?${settings}\\s?[»“”"]? [→←] ((?:[^.;()\\n]|\\.(?=\\S))+)`, 'gu');
+        const beside = new RegExp(nameFirst.includes(language) ? `${quoted}\\s?(?:کے\\s)?${page[language]}` : `${page[language]}[\\p{L}\\p{M}]*\\s(?:na\\s)?${quoted}`, 'gu');
+        const said = [
+            ...texts,
+            ...readdirSync(join(gateway, language)).flatMap((name) => flat(JSON.parse(readFileSync(join(gateway, language, name), 'utf8')), name)),
+            ...flat(JSON.parse(readFileSync(join(gateway, 'talk', `${language}.json`), 'utf8')), 'talk'),
+        ];
+        for (const [key, text] of said) {
+            if (theirs.test(key) || made.has(key)) continue;
+            const no = (name: string): void => void wrong.push(`${language} ${key}: «${name}» in «${text.slice(0, 140)}»`);
+            for (const [, rest] of text.matchAll(way)) {
+                ways++;
+                const steps = rest.split(/ [→←] /).map((step) => ({ step, name: new RegExp(`^${quoted}`, 'u').exec(step.trim())?.[1] }));
+                steps.forEach(({ step, name }, index) => {
+                    if (name ? !labels.has(name) : index === 0 && !step.includes(page[language]) && !pages.some((title) => step.startsWith(title))) no(name ?? step);
+                    if (folded.has(name ?? step.trim()) && (steps[index - 1]?.name ?? steps[index - 1]?.step.trim()) !== fold) no(`${name ?? step} without ${fold}`);
+                });
+            }
+            for (const [, name] of text.matchAll(beside)) if (!labels.has(name)) no(name);
+        }
+    }
+    expect(ways > 500, `the ways are read, not ${ways}`);
+    expect(!wrong.length, `\n    ${wrong.join('\n    ')}`);
+});
+
+check('the_owner_is_never_an_administrator_and_a_computer_is_never_a_short_word', () => {
+    // Windows' own administrator is another person.
+    const theirs = new Set(['dictation.endElevated', 'permissions.stepsFirewall', 'own_agent.step_wsl_missing', 'touch.window_of_an_administrator']);
+    const texts = new Map(textsOf('ru'));
+    const gateway = join(ROOT, '../gateway/locales/ru');
+    for (const name of readdirSync(gateway)) {
+        for (const [key, text] of Object.entries(JSON.parse(readFileSync(join(gateway, name), 'utf8')) as Record<string, string>)) texts.set(`${name.replace(/\.json$/, '')}.${key}`, text);
+    }
+    const wrong: string[] = [];
+    for (const [key, text] of texts) {
+        if (/администратор/iu.test(text) && !theirs.has(key)) wrong.push(`${key}: the owner is an administrator`);
+        if (/(?<!\p{L})ПК(?!\p{L})/u.test(text)) wrong.push(`${key}: «ПК»`);
+        if (/(?<![\w.])Mac(?! mini|Book|\w)/.test(text)) wrong.push(`${key}: a Mac in Latin letters`);
+    }
+    expect(!wrong.length, `\n    ${wrong.join('\n    ')}`);
+});
+
+check('a_voice_is_called_by_its_name', () => {
+    expect(voiceWord('silero/baya') === 'Baya' && voiceWord('piper/ru_RU-irina-medium') === 'Irina', 'a voice of a model');
+    expect(voiceWord('omni/v-3f2a') === null && voiceWord('a1') === null && voiceWord(undefined) === null, 'an id is no name');
+});
+
+/** A computer's lists, short: only what the windows of the hearing and the voice look at. */
+const listsOf = (part: { asr?: Array<Partial<AsrCard>>; tts?: Array<Partial<TtsCard>>; speaks?: [string, string?]; localAsr?: unknown; ttsPending?: unknown }): ModelsView =>
+    ({
+        asr: (part.asr ?? []).map((card) => ({ title: card.id, description: '', active: false, pending: false, ...card })),
+        tts: (part.tts ?? []).map((card) => ({ title: card.id, description: '', engine: 'piper', voices: [], installed: false, active: card.id === part.speaks?.[0], source: 'builtin', ...card })),
+        ttsActive: { modelId: part.speaks?.[0] ?? null, voiceId: part.speaks?.[1] ?? null },
+        localAsr: part.localAsr,
+        ttsPending: part.ttsPending,
+    }) as unknown as ModelsView;
+const idsOf = ({ rows, more }: { rows: Array<{ id: string }>; more: Array<{ id: string }> }): string => `${rows.map((card) => card.id).join(' ')} | ${more.map((card) => card.id).join(' ')}`;
+
+check('a_computer_s_models_in_sight_are_what_works_what_comes_and_the_best', () => {
+    const local = (installed: boolean) => ({ runsHere: true, size: 1, installed });
+    const asr = [
+        { id: 'yandex', active: true },
+        { id: 'best', recommended: true, local: local(false) },
+        { id: 'fast', recommended: true, local: local(false) },
+        { id: 'server', recommended: true, local: { runsHere: false, size: 0, installed: false } },
+        { id: 'here', local: local(true) },
+        { id: 'rest', local: local(false) },
+        { id: 'works', active: true, local: local(true) },
+    ];
+    // Yandex has a group of its own, a model for a server alone is not offered on a computer.
+    expect(idsOf(hearingRows(listsOf({ asr }))) === 'best here works | fast rest', idsOf(hearingRows(listsOf({ asr }))));
+    // What waits for a sleeping computer is in sight, and the rows keep the catalog's order.
+    expect(idsOf(hearingRows(listsOf({ asr }), 'rest')) === 'here rest works | best fast', idsOf(hearingRows(listsOf({ asr }), 'rest')));
+    const none = hearingRows(listsOf({ asr: [{ id: 'only', active: true }] }));
+    expect(none.rows.length === 1 && none.more.length === 0, 'one model, nothing behind');
+});
+
+check('a_computer_s_voices_in_sight_are_advised_ones_and_the_character_s_of_who_answers', () => {
+    const tts: Array<Partial<TtsCard>> = [
+        { id: 'yandex', engine: 'yandex' },
+        { id: 'silero' },
+        { id: 'pokka', recommended: true },
+        { id: 'irina', recommended: true },
+        { id: 'far', source: 'registry' },
+        { id: 'own:one', group: 'character' },
+        { id: 'own:two', group: 'character' },
+        { id: 'no', state: 'unsupported' },
+        { id: 'denis', installed: true },
+    ];
+    const seen = (more: Parameters<typeof listsOf>[0] = {}, character?: string, asked?: string) => idsOf(voiceRows(listsOf({ tts, ...more }), character, asked));
+    expect(seen() === 'pokka irina denis | silero far', seen());
+    expect(seen({ speaks: ['silero'] }, 'own:two') === 'silero own:two denis | pokka irina far', seen({ speaks: ['silero'] }, 'own:two'));
+    expect(seen({ ttsPending: { modelId: 'far', state: 'installing' } }, undefined, 'silero') === 'silero far denis | pokka irina', 'what comes and what waits');
+    // A computer before 0.47 advises none: the ready ones of its catalog.
+    const older = tts.map(({ recommended: _, ...card }) => card);
+    expect(idsOf(voiceRows(listsOf({ tts: older }))) === 'silero pokka denis | irina far', idsOf(voiceRows(listsOf({ tts: older }))));
+});
+
+check('a_model_and_a_voice_are_named_the_same_in_every_row', () => {
+    expect(plainTitle('Silero v4 — пять голосов') === 'Silero v4' && plainTitle('GigaAM v4 RNNT') === 'GigaAM v4 RNNT', 'a title without its remark');
+    const named = (...of: Parameters<typeof voiceNamed>) => JSON.stringify(voiceNamed(...of));
+    expect(named('silero-v5-6', 'Silero v5.6', 'Ксения') === '{"title":"Ксения","model":"Silero v5.6"}', 'a person');
+    expect(named('silero', 'Silero v4 — пять голосов', 'xenia', { xenia: 'Ксения' }) === '{"title":"Ксения","model":"Silero v4"}', 'an older computer');
+    expect(named('pokka-mini', 'Pokka Mini', 'Женский') === '{"title":"Pokka Mini, женский"}' && named('piper-irina', 'Ирина') === '{"title":"Ирина"}', 'the rest');
+    const several = { id: 'silero', title: 'Silero v4 — пять голосов', voices: [{ id: 'silero/baya', name: 'Бая' }, { id: 'silero/xenia', name: 'Ксения' }] };
+    const works = worksOf(listsOf({ tts: [several], speaks: ['silero', 'silero/xenia'] }), 'voice');
+    expect(works?.title === 'Ксения' && works.model === 'Silero v4', 'the voice that speaks');
+    expect(worksOf(listsOf({ tts: [{ id: 'yandex', engine: 'yandex' }], speaks: ['yandex'] }), 'voice') === null, 'Alice is no computer’s voice');
+    expect(firstSentence('Понимает 21 язык: русский. Точнее первой.') === 'Понимает 21 язык: русский' && firstSentence('Голос v5.6 ниже') === 'Голос v5.6 ниже', 'one sentence');
+});
+
+/** The common list of who speaks, short: a Mac, a service with a key, one without, Yandex. */
+const voicesOf = (): SpeechChoices => {
+    const item = (id: string, rest: Partial<ChoiceItem> = {}): ChoiceItem => ({ id, group: id.split(':')[0], title: id.split(':')[1], state: 'ready', ...rest });
+    return {
+        part: 'voice',
+        now: { id: 'openai:Marin', group: 'openai', title: 'Marin', by: 'OpenAI' },
+        may: true,
+        together: false,
+        groups: [
+            { id: 'self', kind: 'computer', title: 'Мак в кабинете', state: 'ready', both: true },
+            { id: 'openai', kind: 'cloud', title: 'OpenAI', state: 'ready', both: true },
+            { id: 'gemini', kind: 'cloud', title: 'Gemini', state: 'key', both: true },
+            { id: 'yandex', kind: 'yandex', title: 'Яндекс', state: 'ready' },
+        ],
+        items: [
+            item('self:Thorsten', { languages: ['de'], state: 'download', mb: 60 }),
+            item('self:Ирина', { languages: ['ru'], sex: 'female', state: 'download', advised: true }),
+            item('self:Ксения', { model: 'Silero v5.6', languages: ['ru'], sex: 'female' }),
+            item('self:Евгений', { model: 'Silero v5.6', languages: ['ru'], sex: 'male' }),
+            item('openai:Alloy'),
+            item('openai:Marin', { about: 'Calm, low' }),
+            item('yandex:Алиса'),
+        ],
+    };
+};
+const SAID: Record<string, string> = { ru: 'русский', de: 'немецкий', female: 'женский', male: 'мужской' };
+const foundBy = (filters: Partial<Filters>, list = voicesOf()): string =>
+    found(list, { words: '', ...filters }, (item) => [item.sex ?? '', ...(item.languages ?? [])].map((word) => SAID[word] ?? ''))
+        .map(({ group, items }) => `${group.id}(${items.map((item) => item.title).join(' ')})`)
+        .join(' ');
+
+check('the_search_finds_a_voice_by_all_that_is_said_of_it', () => {
+    expect(foundBy({}) === 'self(Ксения Евгений Ирина Thorsten) openai(Marin Alloy) yandex(Алиса)', `the chosen one first, then what is ready, then the advised: ${foundBy({})}`);
+    const cases: Array<[string, string]> = [
+        ['ксен', 'self(Ксения)'],
+        ['silero муж', 'self(Евгений)'],
+        ['Silero, ксения', 'self(Ксения)'],
+        ['КАБИНЕТ немец', 'self(Thorsten)'],
+        ['openai', 'openai(Marin Alloy)'],
+        ['calm', 'openai(Marin)'],
+        // A service that has no key yet is found by its name, to be connected; its voices come with the key.
+        ['gemi', 'gemini()'],
+        ['  ', foundBy({})],
+    ];
+    for (const [words, is] of cases) expect(foundBy({ words }) === is, `«${words}»: ${foundBy({ words })}`);
+    expect(plain('Ещё  Élan «Йод»') === 'еще elan йод', plain('Ещё  Élan «Йод»'));
+});
+
+check('a_filter_leaves_what_it_says_and_stands_only_where_it_divides', () => {
+    const cases: Array<[Partial<Filters>, string]> = [
+        [{ group: 'self' }, 'self(Ксения Евгений Ирина Thorsten)'],
+        [{ sex: 'female' }, 'self(Ксения Ирина)'],
+        [{ sex: 'male', words: 'silero' }, 'self(Евгений)'],
+        [{ home: true, here: true }, 'self(Ксения Евгений)'],
+        // One that names no language speaks all of the home's.
+        [{ language: 'de' }, 'self(Thorsten) openai(Marin Alloy) yandex(Алиса)'],
+        [{ sex: 'female', words: 'gemini' }, ''],
+    ];
+    for (const [filters, is] of cases) expect(foundBy(filters) === is, `${JSON.stringify(filters)}: ${foundBy(filters)}`);
+    expect(!narrows({ words: ' ' }) && narrows({ words: 'a' }) && narrows({ words: '', here: true }) && !narrows({ words: '', here: false }), 'nothing asked shows the usual groups');
+
+    const { groups, languages, ...kinds } = offered(voicesOf());
+    expect(groups.map((group) => group.id).join() === 'self,openai,yandex', 'whoever has a voice, by one press');
+    expect(languages.join() === 'ru,de', languages.join());
+    expect(JSON.stringify(kinds) === JSON.stringify({ female: true, male: true, home: false, here: true, atOnce: false }), JSON.stringify(kinds));
+    const two = voicesOf();
+    two.groups.push({ id: 'far', kind: 'computer', title: 'Студия', state: 'ready' });
+    two.items.push({ id: 'far:Бая', group: 'far', title: 'Бая', state: 'ready' });
+    expect(offered(two).home, 'without the internet: what one computer has is found by the computer itself');
+    const alone = voicesOf();
+    alone.items = alone.items.filter((item) => item.title === 'Ксения');
+    const few = offered(alone);
+    expect(!few.groups.length && !few.languages.length && !few.female && !few.home && !few.here && !worthSearch(alone), 'one voice: nothing to choose from');
+});
+
+check('what_comes_to_a_computer_says_how_far_it_is', () => {
+    const asr = [{ id: 'new', title: 'GigaAM v4 CTC', pending: true }];
+    const coming = (localAsr: unknown) => comingOf(listsOf({ asr, localAsr }), 'hearing');
+    expect(coming({ phase: 'downloading', bytes: 64, total: 99 })?.percent === 64, 'percent of what is downloaded');
+    expect(coming({ phase: 'loading', bytes: 0, total: 0 })?.starts === true && coming({ phase: 'failed' }) === null, 'loaded or failed');
+    const voice = (ttsPending: unknown) => comingOf(listsOf({ tts: [{ id: 'irina', title: 'Ирина' }], ttsPending }), 'voice');
+    expect(voice({ modelId: 'irina', state: 'installing', progress: 12.4 })?.percent === 12, 'a voice');
+    expect(voice({ modelId: 'irina', state: 'waiting' })?.title === 'Ирина' && voice({ modelId: 'irina', state: 'tight' }) === null, 'what stands still does not come');
+});
+
+check('a_chosen_voice_says_what_goes_on_until_it_speaks', () => {
+    // The kept server of the voices: its percent is the installation's and stays at 100 after it.
+    const at = (phase: string, { error = null, up = false, loaded = up, percent = 100, more = {}, voice = {} }: { error?: string | null; up?: boolean; loaded?: boolean; percent?: number; more?: object; voice?: object } = {}) => {
+        const lists = listsOf({ tts: [{ id: 'pokka', title: 'Pokka Mini', loaded, ...voice }, { id: 'irina', title: 'Ирина' }], speaks: ['pokka'] });
+        return { ...lists, ttsUp: up, restarting: null, ttsManaged: { phase, stage: null, percent, error, paused: false, port: 1 }, ...more } as ModelsView;
+    };
+    const home = { does: false, meant: true, other: false };
+    const starting = comingOf(at('starting'), 'voice');
+    expect(starting?.id === 'pokka' && starting.starts === true && starting.percent === undefined && !starting.waits, 'its server starts, with no share of it known');
+    expect(standsOf(at('starting'), { ...home, does: true }) === 'comes', 'the hub looks every 15 seconds: the computer knows first that nobody answers there');
+    expect(comingOf(at('installing', { percent: 45 }), 'voice')?.percent === 45, 'a part of the server is put in');
+    expect(comingOf(at('installing', { percent: 45, up: true }), 'voice') === null && standsOf(at('installing', { up: true }), { ...home, does: true }) === 'speaks', 'another voice’s part comes while this one speaks');
+    expect(comingOf(at('ready', { more: { restarting: 'tts' } }), 'voice')?.starts === true, 'started again by hand');
+    expect(standsOf(at('failed', { error: 'no port' }), home) === 'fell' && fallenOf(at('failed', { error: 'no port' }))?.why === 'no port', 'it did not start, and why');
+    expect(comingOf(at('starting', { error: 'no port' }), 'voice')?.why === 'no port', 'it tries again by itself, and says what went wrong');
+    // Up, and the hub has not looked yet: the mark stands there unless somebody else speaks for the home meanwhile.
+    expect(standsOf(at('ready', { up: true }), home) === 'speaks' && standsOf(at('ready', { up: true }), { ...home, other: true }) === 'switches', 'ready');
+    expect(standsOf(at('idle'), { ...home, meant: false, other: true }) === 'spare' && standsOf(at('idle'), home) === 'silent', 'the home has its voice from another one, or nobody answers');
+    // One's own voice has a server of its own: the kept one says nothing of it.
+    expect(comingOf(at('starting', { voice: { own: { id: 'x' } } }), 'voice') === null, 'a cloned voice');
+    // The next one comes down while this one speaks: the mark stays where it is.
+    const next = at('ready', { up: true, more: { ttsPending: { modelId: 'irina', state: 'installing', progress: 40 } } });
+    expect(comingOf(next, 'voice')?.waits === true && standsOf(next, { ...home, does: true }) === 'speaks', 'the former voice speaks till then');
+    const stopped = at('ready', { up: true, more: { ttsPending: { modelId: 'irina', state: 'failed', reason: 'no internet' } } });
+    expect(haltedOf(stopped)?.modelId === 'irina' && comingOf(stopped, 'voice') === null, 'one that did not come down says so in its row');
+    // The common list of the search: its computer is asked only of the voice chosen there.
+    const voices = [{ id: 'pokka/f', name: 'f' }, { id: 'pokka/m', name: 'm' }];
+    const two = at('starting', { voice: { voices }, more: { ttsActive: { modelId: 'pokka', voiceId: 'pokka/f' } } });
+    expect(isChosen(two, { id: 'self:pokka/f', group: 'self' }) && !isChosen(two, { id: 'self:pokka/m', group: 'self' }), 'one of the two voices of a model');
+    const one = at('starting', { voice: { voices: voices.slice(0, 1) } });
+    expect(isChosen(one, { id: 'mini:pokka/f', group: 'mini' }) && !isChosen(one, { id: 'mini:irina', group: 'mini' }), 'a model with one voice, at another computer');
+});
+
+// ─── The scheme of the home (docs/plans/home-scheme.md) ──────────────────────────────────────────────────────────────
+
+type SchemeOver = Partial<Omit<scheme.SchemeInput, 'doers'>> & { doers?: Partial<scheme.Doers> };
+const nobody: scheme.Doer = { devices: [], services: [], yandex: false };
+const byDevice = (...devices: string[]): scheme.Doer => ({ ...nobody, devices });
+const byService = (...titles: string[]): scheme.Doer => ({ ...nobody, services: titles.map((title) => ({ title })) });
+const inHome = (id: string, kind: HomeDevice['kind'], more: Partial<HomeDevice> = {}): HomeDevice => ({ id, kind, name: id, roles: kind === 'station' ? [] : ['turbo'], hears: false, state: 'online', copy: false, ...more });
+/** A home whose hub is the first of its devices. */
+const homeWith = (...devices: HomeDevice[]): HomeDevices => ({ home: { name: 'Дом' }, centre: devices[0].id, devices: [{ ...devices[0], roles: ['centre', ...devices[0].roles] }, ...devices.slice(1)] });
+const schemeWith = (home: HomeDevices, over: SchemeOver = {}): scheme.Scheme | null =>
+    scheme.schemeOf({ home, connected: ['Погода'], yandex: true, width: 1000, ...over, doers: { hearing: byDevice(home.centre), model: byService('OpenAI'), voice: byDevice(home.centre), works: byDevice(home.centre), ...over.doers } });
+
+/** How wide the words of the scheme are, about: in Russian, and in a language with longer ones. */
+const widthsAt = (tall: boolean, more = 1): scheme.Widths => ({
+    words: (circle) => ({ name: 90 * more, said: ((circle.does?.length ?? 0) > 1 ? 148 : 120) * more, lines: 1 }),
+    leaves: (leaves) => {
+        const [short, long] = leaves.length > 1 ? [96, 140] : leaves[0] === 'requests' ? [74, 112] : leaves.length === 0 ? [56, 104] : [56, 96];
+        return (tall ? short : long) * more;
+    },
+    add: 54 * more,
+});
+
+check('a_home_is_drawn_apart_in_every_make_up_and_width', () => {
+    const [mac, kitchen] = [inHome('mac', 'computer', { form: 'mini' }), inHome('kitchen', 'station')];
+    expect(schemeWith(homeWith(mac)) === null && schemeWith(homeWith(kitchen, inHome('r', 'server', { relay: true }))) === null, 'one device has no scheme, the relay is no device');
+    const others = [
+        inHome('hall', 'station'), inHome('iphone', 'phone'), inHome('study', 'computer'), inHome('bedroom', 'station', { state: 'offline' }), inHome('pixel', 'phone', { outside: 'relay' }),
+        inHome('pc', 'computer', { state: 'asleep' }), inHome('balcony', 'station'), inHome('tablet', 'phone', { state: 'offline' }), inHome('nas', 'server'), inHome('door', 'server', { relay: true }),
+    ];
+    let homes = 0;
+    for (const hub of [mac, kitchen])
+        for (let make = 1; make < 1 << others.length; make++) {
+            const home = homeWith(hub, ...others.filter((_, at) => make & (1 << at)));
+            // Every width for a part of them: a thousand homes are enough for the usual ones.
+            for (const width of make % 7 ? [390, 1000] : [320, 360, 430, 600, 695, scheme.WIDE, scheme.BESIDE, 1400])
+                for (const doers of [{}, { hearing: byService('Deepgram'), voice: byService('ElevenLabs') }, { model: byService('OpenAI', 'Anthropic'), hearing: byService('Deepgram'), voice: byService('ElevenLabs') }, { hearing: byService('OpenAI'), voice: byService('OpenAI') }]) {
+                    const drawn = schemeWith(home, { width, doers });
+                    if (!drawn) continue;
+                    homes++;
+                    const where = `${home.devices.map((device) => device.id).join('+')} at ${width}`;
+                    const seen = home.devices.filter((device) => !device.relay).map((device) => scheme.circleOf(drawn, device.id));
+                    expect(seen.every(Boolean), `${where}: a device is not on the picture`);
+                    for (const circle of drawn.circles) {
+                        const { key, x, y, r, w } = circle;
+                        expect(x - Math.max(r, w / 2) >= -12 && x + Math.max(r, w / 2) <= drawn.w + 12 && y - r >= 0 && y + r <= drawn.h, `${where}: ${key} is out of the picture`);
+                        const past = drawn.tall ? y > drawn.wall : x > drawn.wall;
+                        expect(circle.kind === 'relay' || past === (!!circle.out || circle.devices.length === 0), `${where}: ${key} is on the other side of the wall`);
+                        for (const other of drawn.circles) {
+                            if (other === circle) continue;
+                            expect(Math.hypot(other.x - x, other.y - y) > other.r + r + 6, `${where}: ${key} touches ${other.key}`);
+                            // The name and a line of words of the one and the circle of the other.
+                            const top = circle.words === 'below' ? y + r + 6 : y - r - 40;
+                            const [dx, dy] = [Math.max(Math.abs(other.x - x) - w / 2 + 12, 0), Math.max(top - other.y, other.y - top - 34, 0)];
+                            expect(Math.hypot(dx, dy) > other.r - 2, `${where}: the words of ${key} are under ${other.key}`);
+                        }
+                    }
+                    for (const line of drawn.lines) expect([line.from, line.to, line.who].every((key) => drawn.circles.some((circle) => circle.key === key)), `${where}: the line ${line.key} ends nowhere`);
+                    // On a phone a line to the second row beyond the wall leaves out the names of the first.
+                    for (const line of drawn.tall ? drawn.lines : []) {
+                        const drawnLine = scheme.stretchesOf(drawn, line, widthsAt(true));
+                        expect(drawnLine.length > 0, `${where}: the line ${line.key} is not drawn`);
+                        for (const circle of drawn.circles) {
+                            if (circle.y < drawn.wall || circle.key === line.from || circle.key === line.to) continue;
+                            const under = ({ x1, y1, x2, y2 }: scheme.Stretch): boolean => [0.1, 0.3, 0.5, 0.7, 0.9].some((at) => Math.abs(x1 + (x2 - x1) * at - circle.x) < 30 && Math.abs(y1 + (y2 - y1) * at - circle.y - circle.r - 22) < 15);
+                            expect(!drawnLine.some(under), `${where}: the line ${line.key} goes through the name of ${circle.key}`);
+                        }
+                    }
+                    for (const widths of [widthsAt(drawn.tall), widthsAt(drawn.tall, 1.3)]) {
+                        const pills = scheme.pillsOf(drawn, widths).map((pill) => ({ ...pill, half: widths.leaves(drawn.lines.find((line) => line.key === pill.line)?.leaves ?? []) / 2 }));
+                        // On the narrowest phone long words may find no place: the card says them then.
+                        const room = !drawn.tall || (drawn.circles.filter((circle) => circle.y > drawn.wall).length <= 5 && (width >= 360 || widths.leaves(['requests']) < 80));
+                        for (const line of drawn.lines) expect(!line.leaves?.length || !room || pills.some((pill) => pill.line === line.key), `${where}: ${line.key} does not say what leaves`);
+                        for (const [at, one] of pills.entries())
+                            for (const two of pills.slice(at + 1)) expect(Math.abs(one.x - two.x) >= one.half + two.half || Math.abs(one.y - two.y) >= 25, `${where}: ${one.line} and ${two.line} say one over the other`);
+                        // «Уходят звук и текст» beside a service that does two works: both are long, and one does not lie over the other.
+                        for (const pill of drawn.tall ? [] : pills) {
+                            const service = drawn.circles.find((circle) => circle.key === pill.line && (circle.does?.length ?? 0) > 1);
+                            if (!service) continue;
+                            const [dx, dy] = [service.x - pill.x, pill.y - service.y - service.r];
+                            expect(dx >= pill.half + Math.min(widths.words(service).said, service.w) / 2 || dy < -7 || dy > 52, `${where}: what goes to ${pill.line} is said over its words`);
+                        }
+                    }
+                }
+        }
+    expect(homes > 4000, `only ${homes} homes`);
+});
+
+check('many_devices_of_a_kind_stand_in_one_circle_and_a_phone_has_one_for_each_kind', () => {
+    const home = homeWith(inHome('mac', 'computer'), inHome('a', 'station'), inHome('b', 'station'), inHome('c', 'phone'));
+    const kinds = (width: number, of = home): string => schemeWith(of, { width })!.circles.filter((circle) => circle.kind === 'device' || circle.kind === 'group').map((circle) => (circle.kind === 'group' ? `${circle.devices.length} ${circle.of}` : circle.key)).join();
+    expect(kinds(1000) === 'mac,a,b,c', `six stand one by one, not ${kinds(1000)}`);
+    expect(kinds(390) === 'mac,2 station,c' || kinds(390) === 'mac,c,2 station', `two speakers in one circle on a phone, not ${kinds(390)}`);
+    const crowd = homeWith(inHome('mac', 'computer'), ...'abcd'.split('').map((id) => inHome(id, 'station')), ...'xyz'.split('').map((id) => inHome(id, 'computer')));
+    expect(kinds(1000, crowd).split(',').sort().join() === '3 computer,4 station,mac', `seven are gathered, not ${kinds(1000, crowd)}`);
+});
+
+check('a_speaker_s_whole_name_stands_only_where_there_is_room_for_it', () => {
+    const drawn = schemeWith(homeWith(inHome('mac', 'computer', { form: 'mini' }), inHome('kitchen', 'station'), inHome('hall', 'station'), inHome('bedroom', 'station'), inHome('door', 'server', { relay: true })))!;
+    const speakers = drawn.circles.filter((circle) => ['kitchen', 'hall', 'bedroom'].includes(circle.key));
+    expect(speakers.length === 3, 'each stands by itself');
+    const fits = (name: number, add = 50, relay = 60): boolean => scheme.namesFit(drawn, speakers, { ...widthsAt(false), words: (circle) => ({ name: speakers.includes(circle) ? name : relay, said: 60, lines: 1 }), add });
+    expect(fits(118) && !fits(speakers[0].w + 1), 'a name wider than its place is cut');
+    expect(fits(118, 50, 104) && !fits(145, 50, 104) && !fits(118, 120), 'nor does it touch the relay’s name or the plus’s word');
+});
+
+check('what_leaves_the_home_is_said_on_the_wall_and_only_there', () => {
+    const home = homeWith(inHome('mac', 'computer'), inHome('kitchen', 'station'));
+    const drawn = schemeWith(home, { doers: { hearing: byService('ElevenLabs'), voice: byService('elevenlabs ') } })!;
+    const line = (key: string) => drawn.lines.find((one) => one.key === key);
+    expect(drawn.circles.filter((circle) => circle.kind === 'service').length === 2, 'a service that hears and speaks is one circle');
+    expect(line('service:ElevenLabs')?.leaves?.join() === 'sound,text' && line('service:OpenAI')?.leaves?.join() === 'text', 'the sound to who hears, the text to who thinks and speaks');
+    expect(line('kitchen')?.leaves === undefined && line('connections')?.leaves?.join() === 'requests', 'nothing is said at home');
+    expect(line('yandex:kitchen')?.leaves?.length === 0 && line('yandex:kitchen')?.state === 'spare', 'Yandex gets nothing while it is spare');
+    for (const pill of scheme.pillsOf(drawn, widthsAt(drawn.tall))) expect(pill.x < drawn.wall + 38, `${pill.line} is said past the wall`);
+    // A Турбо outside gets the text by the wall, or by the home's relay, where it is said nothing twice.
+    const away = homeWith(inHome('mac', 'computer'), inHome('far', 'computer', { outside: 'private' }));
+    const past = schemeWith(away, { doers: { model: byDevice('far') } })!;
+    expect(past.lines.find((one) => one.key === 'far')?.leaves?.join() === 'text', 'the text of a question goes out to it');
+});
+
+check('a_press_lights_what_it_is_about_and_things_go_from_who_sends_them', () => {
+    const home = homeWith(inHome('kitchen', 'station'), inHome('mac', 'computer'), inHome('hall', 'station'), inHome('door', 'server', { relay: true }), inHome('pixel', 'phone', { outside: 'relay' }));
+    const doers: scheme.Doers = { hearing: byDevice('mac'), model: byService('OpenAI'), voice: byDevice('mac'), works: byDevice('mac') };
+    const drawn = schemeWith(home, { doers })!;
+    const lit = (focus: scheme.Focus, more: Partial<scheme.LitInput> = {}) => scheme.litOf(drawn, focus, { home, doers, ...more });
+    const ways = (one: scheme.Lit): string => Object.entries(one.lines).map(([key, way]) => `${way > 0 ? '' : '-'}${key}`).sort().join();
+    expect(lit({ at: 'all' }).circles === null, 'nothing pressed, all of it');
+    // The kitchen is the hub and hears itself; the hall's sound comes to it, then goes to the Mac.
+    const hears = lit({ at: 'work', work: 'hearing' });
+    expect(ways(hears) === '-hall,mac' && hears.words.mac === 'sound' && !hears.circles?.includes('service:OpenAI'), `the hearing: ${ways(hears)}`);
+    const says = lit({ at: 'work', work: 'voice' });
+    expect(ways(says) === '-mac,hall' && says.words.mac === 'voice', `the voice comes back: ${ways(says)}`);
+    expect(ways(lit({ at: 'work', work: 'model' })) === 'service:OpenAI' && lit({ at: 'work', work: 'works' }).words.mac === 'tasks', 'the thinking and the works');
+    // A phone outside goes by the relay on both of its lines.
+    expect(ways(lit({ at: 'circle', key: 'pixel' })) === '-door,-pixel', `the way of a phone outside: ${ways(lit({ at: 'circle', key: 'pixel' }))}`);
+    expect(ways(lit({ at: 'circle', key: 'service:OpenAI' })) === 'service:OpenAI' && lit({ at: 'circle', key: 'gone' }).circles === null, 'a service, and a circle that is gone');
+    const spare = lit({ at: 'circle', key: 'yandex' });
+    expect(ways(spare) === '' && spare.shown.length === 2 && spare.circles?.includes('hall'), 'the spare lines are shown, nothing goes along them');
+});
+
+check('without_a_sleeping_computer_its_works_go_on_as_the_hub_goes_down_its_list', () => {
+    const able = (...ready: string[]): HelperView['abilities'] => ready.map((id) => ({ id, ready: true })) as HelperView['abilities'];
+    const helper = (id: string, more: Partial<HelperView> = {}): HelperView => ({ id, name: id, address: id, order: 1, enabled: true, state: 'up', without: [], abilities: able('hearing', 'voice', 'model', 'works'), ...more }) as HelperView;
+    const home = homeWith(inHome('kitchen', 'station'), inHome('turbo:a', 'computer'), inHome('turbo:b', 'computer'));
+    const all: scheme.Doers = { hearing: byDevice('turbo:a'), model: byDevice('turbo:a'), voice: byDevice('turbo:a'), works: byDevice('turbo:a') };
+    const falls = (helpers: HelperView[], more: Partial<scheme.FallsInput> = {}, device = 'turbo:a'): string =>
+        scheme.fallsOf(device, { view: { helpers, now: [], away: 'home' } as HelpersView, home, doers: all, station: true, mode: 'own', away: 'home', cloudEar: false, cloudVoice: false, ...more }).map((fall) => `${fall.work}:${fall.device ?? fall.title ?? fall.by}`).join();
+    expect(falls([helper('a'), helper('b')]) === 'hearing:turbo:b,voice:turbo:b,works:turbo:b,model:turbo:b', falls([helper('a'), helper('b')]));
+    // Nobody else gives it: Yandex hears and speaks for a hub on a speaker, the works wait, nobody thinks in «Ваш ИИ».
+    expect(falls([helper('a'), helper('b', { state: 'down' })]) === 'hearing:yandex,voice:yandex,works:waits,model:none', falls([helper('a')]));
+    expect(falls([helper('a')], { mode: 'relay' }).endsWith('model:alice') && falls([helper('a')], { station: false }) === 'hearing:none,voice:none,works:waits,model:none', 'Alice only on a speaker');
+    const backup = { title: 'OpenAI', cloud: true };
+    expect(falls([helper('a')], { backup }).endsWith('model:none') && falls([helper('a')], { backup, away: 'any' }).endsWith('model:OpenAI'), 'the backup in a cloud, where the text may leave');
+    expect(falls([helper('a'), helper('b')], {}, 'turbo:b') === '', 'who does nothing leaves nothing');
+    // On the picture: the hearing goes to the other computer, the line to the sleeping one waits.
+    const drawn = schemeWith(home, { doers: all })!;
+    const lit = scheme.litOf(drawn, { at: 'sleep', device: 'turbo:a' }, { home, doers: all, falls: [{ work: 'hearing', by: 'device', device: 'turbo:b' }, { work: 'voice', by: 'yandex' }] });
+    expect(lit.asleep === 'turbo:a' && lit.waits.join() === 'turbo:a' && lit.lines['turbo:b'] === 1 && lit.ring.sort().join() === 'turbo:b,yandex', JSON.stringify(lit));
+    const hub = scheme.litOf(drawn, { at: 'sleep', device: 'kitchen' }, { home, doers: all, falls: [] });
+    expect(hub.asleep === 'kitchen' && hub.waits.length === drawn.lines.filter((line) => line.to !== 'yandex').length, 'without the hub every line waits');
+});
+
+check('a_phrase_goes_step_by_step_and_every_step_once', () => {
+    const home = homeWith(inHome('gateway:g', 'computer'), inHome('station:s', 'station', { device: 's' }), inHome('turbo:p1', 'phone'), inHome('turbo:a', 'computer'));
+    const doers: scheme.Doers = { hearing: byDevice('turbo:a'), model: { ...nobody, services: [{ title: 'OpenAI', models: ['gpt'] }, { title: 'Anthropic', models: ['claude'] }] }, voice: byDevice('gateway:g'), works: nobody };
+    const phrase = (device: string, steps: Array<Partial<RequestStep>>, more: Partial<RequestView> = {}): RequestView =>
+        ({ id: 'r', device, kind: 'voice', mode: 'own', status: 'done', startedAt: '2026-12-01T09:00:00Z', answer: 'Свободно.', ...more, steps: steps.map((step, at) => ({ at, ...step })) }) as RequestView;
+    const spoken = phrase('s', [
+        { phase: 'listen' }, { phase: 'recognize', by: 'own', ms: 400, device: 'turbo:a' }, { phase: 'think', by: 'cloud', ms: 500, what: 'claude' }, { phase: 'tool', ms: 100, what: 'Календарь', app: 'p-1', by: 'cloud' },
+        { phase: 'think', by: 'cloud', ms: 300, what: 'claude' }, { phase: 'tool', ms: 200, what: 'Календарь', app: 'p-1' }, { phase: 'speak', by: 'own', ms: 250, device: 'hub' },
+    ]);
+    const steps = scheme.stepsOf(spoken, home);
+    expect(steps.map((step) => step.kind).join() === 'heard,recognize,think,tool,voice,said', steps.map((step) => step.kind).join());
+    expect(steps[2].ms === 800 && steps[3].ms === 300 && steps[3].app === true && steps[3].outside === true, 'the parts of one step are one, with their time together');
+    expect(steps.every((step) => step.ear === 'station:s'), 'who heard it');
+    const by = (at: number): string => { const one = scheme.doerOfStep(steps[at], doers, home); return [...one.devices, ...one.services.map((service) => service.title), one.yandex ? 'yandex' : ''].filter(Boolean).join(); };
+    expect(by(1) === 'turbo:a' && by(2) === 'Anthropic' && by(4) === 'gateway:g', `each step by who did it: ${by(1)}, ${by(2)}, ${by(4)}`);
+    // An older hub names no device: who does the work now.
+    expect(scheme.doerOfStep({ kind: 'recognize', by: 'own' }, doers, home).devices.join() === 'turbo:a' && scheme.doerOfStep({ kind: 'recognize', by: 'yandex' }, doers, home).yandex, 'without a device');
+    const typed = scheme.stepsOf(phrase('phone:p1', [{ phase: 'think', by: 'cloud', ms: 5 }], { kind: 'text' }), home);
+    expect(typed.map((step) => step.kind).join() === 'heard,think,said' && typed[0].ear === 'turbo:p1', 'a question typed on a phone');
+    // An app or a skill that took the phrase itself: no model is named, and nothing is said of what left the home.
+    const taken = (step: Partial<RequestStep>, executor = 'own') => scheme.stepsOf(phrase('s', [{ phase: 'think', by: 'own', ms: 5, ...step }, { phase: 'speak', by: 'own', device: 'hub' }], { executor }), home);
+    const app = taken({ what: 'Погода', app: 'p-1' });
+    expect(app.map((step) => step.kind).join() === 'heard,tool,voice,said' && app[1].app === true && app[1].what === 'Погода' && !app[1].outside, 'an app answered, not a model');
+    expect(taken({ what: 'Таймер' })[1].kind === 'tool' && taken({ what: 'talk:works' })[1].device === 'hub' && scheme.doerOfStep(taken({ what: 'talk:works' })[1], doers, home).devices.join() === 'gateway:g', 'a skill by its name, a rule without one by the hub');
+    expect(taken({ what: 'qwen3:14b' }, 'model')[1].kind === 'think' && taken({ what: 'qwen3:14b', device: 'turbo:a' }, 'own')[1].kind === 'think', 'a model of the home thinks');
+    expect(scheme.earOfRequest(phrase('computer', []), home) === 'gateway:g' && scheme.earOfRequest(phrase('gone', []), home) === undefined, 'the hub’s own microphone, and a device that is no more');
+    expect(scheme.hasWay(spoken) && !scheme.hasWay(phrase('s', [{ phase: 'speak' }], { kind: 'say' })) && !scheme.hasWay({ ...spoken, status: 'active' }) && !scheme.hasWay(undefined), 'a message read out has no way, a phrase that goes on has none yet');
+});
+
+check('a_live_talk_has_its_service_on_the_scheme_and_a_phrase_of_a_call_names_it', () => {
+    const part = { service: 'off', ready: false, keySet: false, keyShared: false, fromEnv: false };
+    const service = (id: string, title: string, models: Record<'hearing' | 'live', string>) => ({ id, title, keyPage: '', keySet: true, keyShared: true, hearing: { models: [models.hearing] }, live: { models: [models.live] } });
+    const view: CloudSpeechView = {
+        active: true,
+        hearing: { ...part, service: 'gemini', ready: true, model: 'my-own' },
+        voice: part,
+        live: { ...part, service: 'openai', ready: true, voice: 'marin' },
+        services: [service('openai', 'OpenAI', { hearing: 'o-hears', live: 'o-talks' }), service('gemini', 'Google Gemini', { hearing: 'g-hears', live: 'g-talks' })],
+    };
+    const known = knownServices(view);
+    expect(known.map((one) => `${one.title}:${one.models.join('+')}`).join() === 'OpenAI:o-hears+o-talks,Google Gemini:g-hears+my-own+g-talks', JSON.stringify(known));
+    expect(inCalls(view)?.title === 'OpenAI', 'who answers in a call');
+    const off = [{ ...view, live: { ...view.live!, service: 'off' } }, { ...view, live: { ...view.live!, ready: false } }, { ...view, live: { ...view.live!, problem: 'no money' } }, { ...view, live: undefined }];
+    expect(off.every((one) => inCalls(one) === undefined), 'switched off, without a key, closed or unknown to the hub: nobody');
+
+    // Alone it waits for a call, and nothing leaves by it now; one that thinks for the home too works all the time.
+    const home = homeWith(inHome('gateway:g', 'computer'), inHome('station:s', 'station', { device: 's' }));
+    const live = inCalls(view);
+    const doers: Partial<scheme.Doers> = { hearing: byService('Google Gemini'), model: byDevice('gateway:g') };
+    const alone = schemeWith(home, { doers, live })!;
+    const line = (of: scheme.Scheme): scheme.Line | undefined => of.lines.find((one) => one.to === 'service:OpenAI');
+    expect(line(alone)?.state === 'spare' && line(alone)?.leaves?.length === 0, 'a service that only answers in calls');
+    expect(alone.circles.find((one) => one.key === 'service:OpenAI')?.does?.join() === 'live' && !alone.circles.find((one) => one.key === 'service:OpenAI')?.service?.models, 'its circle');
+    const both = schemeWith(home, { doers: { hearing: byDevice('gateway:g'), model: byService('openai') }, live })!;
+    expect(both.circles.filter((one) => one.kind === 'service').length === 1, 'one service, one circle');
+    expect(both.lines.find((one) => one.to.startsWith('service:'))?.state === 'now' && both.lines.find((one) => one.to.startsWith('service:'))?.leaves?.join() === 'text', 'it thinks all the time, the sound goes only in a call');
+
+    // Gemini hears a phrase, OpenAI heard the call: the step's model tells which.
+    const now: scheme.Doers = { hearing: byService('Google Gemini'), model: byDevice('gateway:g'), voice: byDevice('gateway:g'), works: nobody };
+    const by = (kind: 'recognize' | 'think' | 'voice', what: string): string => scheme.doerOfStep({ kind, by: 'cloud', what }, now, home, known).services.map((one) => one.title).join();
+    expect(by('recognize', 'o-talks') === 'OpenAI' && by('voice', 'o-talks') === 'OpenAI' && by('recognize', 'my-own') === 'Google Gemini', 'who heard and who answered in a call');
+    expect(by('recognize', 'gone') === 'Google Gemini' && by('voice', 'gone') === 'gone', 'a model nobody knows any more');
+    expect(by('think', 'g-hears') === 'g-hears', 'a thinking model is not looked for among those that hear');
+    const marks = scheme.marked({ ...byService('google gemini', 'My own'), devices: ['gateway:g'] }, known);
+    expect(marks.services.map((one) => one.brand).join() === 'gemini,' && marks.devices.join() === 'gateway:g', 'a service known here has its mark');
+});
+
+check('who_thinks_is_named_by_the_models_chosen_and_who_answers_now', () => {
+    const home = homeWith(inHome('gateway:g', 'computer'), inHome('turbo:a', 'computer'));
+    const row = (by: WhereRow['by'], more: Partial<WhereRow> = {}): WhereRow => ({ ability: 'model', by, first: true, ...more });
+    const brain = (fast: string, smart: string) =>
+        ({ choice: { fast: { provider: fast, model: 'f' }, smart: { provider: smart, model: 's' } }, env: { usable: false }, providers: [{ id: 'o', title: 'OpenAI', brand: 'openai', cloud: true }, { id: 'x', title: 'Anthropic', cloud: true }, { id: 'l', title: 'Ollama', cloud: false }, { id: 'h', title: 'Ollama', cloud: false, helper: { id: 'a' } }] }) as unknown as BrainView;
+    const said = (one: scheme.Doer): string => [...one.devices, ...one.services.map((service) => service.title)].join();
+    expect(said(scheme.thinkerOf(row('cloud', { name: 'OpenAI' }), brain('o', 'x'), null, home)) === 'OpenAI,Anthropic', 'two services, two circles');
+    expect(said(scheme.thinkerOf(row('here'), brain('l', 'o'), null, home)) === 'gateway:g,OpenAI', 'a fast model at home and a smart one in a cloud');
+    expect(said(scheme.thinkerOf(undefined, brain('h', 'h'), null, home)) === 'turbo:a', 'a model of another computer');
+    expect(said(scheme.thinkerOf(row('cloud', { name: 'Groq' }), brain('o', 'o'), null, home)) === 'Groq', 'the backup answers in place of the chosen');
+    expect(scheme.thinkerOf(row('yandex'), brain('o', 'o'), null, home).yandex && said(scheme.thinkerOf(row('none'), undefined, null, home)) === '', 'Alice, or nobody');
+});
+
+check('a_device_is_drawn_as_what_it_is_and_the_picture_comes_before_the_list', () => {
+    const drawn = (kind: HomeDevice['kind'], more: Partial<HomeDevice> = {}) => scheme.pictureOf(inHome('d', kind, more));
+    expect(drawn('computer', { form: 'mini', os: 'mac' }) === 'mini' && drawn('computer', { os: 'mac' }) === 'laptop' && drawn('computer', { os: 'windows' }) === 'pc' && drawn('computer', { form: 'other' }) === 'pc', 'a computer by its form, then by its system');
+    expect(drawn('phone', { os: 'ios' }) === 'iphone' && drawn('phone', { os: 'android' }) === 'android' && drawn('phone') === 'phone' && drawn('server') === 'server', 'a phone that did not name itself is a plain one');
+    expect(scheme.viewOf(null) === 'scheme' && scheme.viewOf('list') === 'list' && scheme.viewOf('more') === 'scheme', 'the scheme first, the list by the person’s word');
+    // Yandex is on the picture where it may answer some day: for a speaker without a copy of the home.
+    const input = { station: false, mode: 'own' as const, away: 'home' as const, cloudEar: false, cloudVoice: false };
+    const spare = (speaker: Partial<HomeDevice>) => scheme.yandexSpare(homeWith(inHome('mac', 'computer'), inHome('s', 'station', speaker)), input);
+    expect(spare({}) && !spare({ copy: true }) && !scheme.yandexSpare(homeWith(inHome('mac', 'computer'), inHome('p', 'phone')), input), 'a home without a speaker has no Yandex');
 });
 
 check('the_phones_rules_of_cards_and_the_desk_are_the_panel_s', () => {

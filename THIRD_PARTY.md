@@ -68,7 +68,7 @@ ISC, Zlib, Unicode-3.0, а корни сертификатов webpki-roots — 
   BSD-3-Clause, © 2011 The WebRTC Project Authors, © 2016 Arun Raghavan and contributors, © 2026 dignifiedquire. Это
   подавитель эха WebRTC (AEC3), переписанный на Rust. В пакете `sonora-aec3` файла лицензии нет, её текст — в `sonora`.
 - Ничего от Яндекса: ни звуков, ни анимаций подсветки, ни прошивки, ни схем protobuf. Анимации каждый шлюз снимает у
-  себя, из ответов Яндекса в журнале сессий; протокол колонки описан нами (`crates/duowave-ears/proto/station-protocol.proto`).
+  себя, из ответов Яндекса в журнале сессий; протокол колонки описан нами (`crates/duowave-yandex-station/proto/station-protocol.proto`).
 - `crates/duowave-pc/src/touch/dexter_guide.md` — навык Dexter «Plan and execute desktop actions with Dexter-1» из
   [Steelman-Labs/dexter](https://github.com/Steelman-Labs/dexter) v0.1.4
   (`plugins/dexter/skills/plan-with-the-vla/SKILL.md`), скопирован как есть, без заголовка YAML. Apache License 2.0,

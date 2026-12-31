@@ -69,7 +69,7 @@ const tl: PartialTranslation<typeof ru> = {
         minimal: 'Minimal',
         light: 'Light',
         dark: 'Dark',
-        themeNote: 'Binabago ng mga switch na ito ang theme ng buong Panel, tulad ng “Appearance”.',
+        themeNote: 'Binabago ng mga switch na ito ang theme ng buong Panel, tulad ng “Itsura at wika”.',
         tableTitle: 'Ang table ng mga lugar',
         part: 'Bahagi',
         places: {

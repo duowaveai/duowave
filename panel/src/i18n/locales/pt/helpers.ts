@@ -27,6 +27,7 @@ const pt: PartialTranslation<typeof ru> = {
     placeOwn: 'meu servidor',
     placeCloud: 'nuvem',
     thisComputer: 'este computador',
+    thisComputer__mac: 'este Mac',
     stateHere: 'trabalha bem aqui',
     stateUp: (time) => `online desde ${time}`,
     stateUpNow: 'online',
@@ -116,13 +117,13 @@ const pt: PartialTranslation<typeof ru> = {
     addListed: (name) => `Este Turbo já está na lista: “${name}”.`,
     repairKeeps: (name) => `“${name}” mantém o nome, o lugar na lista e “Não tirar dele…”: só a conexão é feita de novo.`,
     repairDoorAbout:
-        'Uma chave nova é criada no computador: Configurações → Pessoas e acesso → Chaves de acesso, com o direito “Usar os modelos deste computador”. Sem chave, a antiga continua; o nome, o lugar na lista e “Não tirar dele…” não mudam.',
+        'Uma chave nova é criada no computador: “Configurações” → “Pessoas e acesso” → “Mais” → “Chaves de acesso”, com o direito “Usar os modelos deste computador”. Sem chave, a antiga continua; o nome, o lugar na lista e “Não tirar dele…” não mudam.',
     repairDoorKey: 'Uma chave do computador começa com vgw_ — uma chave de conexão não serve aqui.',
     repaired: (name) => `“${name}” está conectado de novo.`,
     awayTitle: 'O que pode sair de casa',
     awayHome: 'Nada',
-    awayHomeLine: 'Sem um Turbo em casa, só o alto-falante responde, se o modo permitir.',
-    awayHomeLineComputer: 'Só este computador e os Turbos da casa trabalham.',
+    awayHomeLine: 'Só os modelos da sua casa trabalham. Se não houver nenhum, o alto-falante responde quando o modo permite.',
+    awayHomeLineComputer: 'Só os modelos da sua casa trabalham.',
     awayMine: 'Só para a minha nuvem',
     awayMineLine: 'Seu próprio servidor e o seu DuoWave na nuvem, mas nenhum serviço de terceiros.',
     awayAny: 'Para qualquer nuvem',
@@ -132,6 +133,7 @@ const pt: PartialTranslation<typeof ru> = {
     whereTitle: 'Onde agora',
     whereHereStation: 'o próprio alto-falante',
     whereHereComputer: 'Este computador',
+    whereHereComputer__mac: 'Este Mac',
     whereCloud: (name) => (name ? `nuvem ${name}` : 'nuvem'),
     whereYandex: 'Nuvem do alto-falante',
     whereAliceVoice: 'Voz do alto-falante',
@@ -143,10 +145,12 @@ const pt: PartialTranslation<typeof ru> = {
     thisComputerOpen: 'Abrir o painel do computador',
     openHome: 'Abrir',
     computerTitle: 'Este computador',
+    computerTitle__mac: 'Este Mac',
     computerSub: 'meus poderes e quem eu ajudo',
     sideTitle: 'Quem eu ajudo',
     sideAbout: 'Alto-falantes e outros computadores tiram dele as partes pesadas. Um Turbo não guarda memória nem personagens: eles ficam com o hub.',
     seenAs: (name) => `As casas veem este computador como “${name}”`,
+    seenAs__mac: (name) => `As casas veem este Mac como “${name}”`,
     gives: 'Eu dou',
     givesNothing: 'Nada ainda: sem escuta, voz ou modelo neste computador.',
     helps: 'Casas e alto-falantes',
@@ -167,19 +171,22 @@ const pt: PartialTranslation<typeof ru> = {
     clientRemove: 'Desconectar',
     clientRemoveTitle: (name) => `Desconectar “${name}”?`,
     clientRemoveText: 'A casa desta família para de tirar do computador a escuta, a voz e o resto. Para trazer de volta: uma nova chave de conexão.',
+    clientRemoveText__mac: 'A casa desta família para de tirar do Mac a escuta, a voz e o resto. Para trazer de volta: uma nova chave de conexão.',
     keyTitle: 'Chave de conexão',
     connect: 'Conectar uma casa',
     connectAbout: 'Para um alto-falante ou outro computador: texto e QR code.',
-    keyAdminOnly: 'Só um administrador vê a chave de conexão.',
+    keyAdminOnly: 'Só o dono vê a chave de conexão.',
     keySheetTitle: 'Conectar uma casa',
-    keySheetAbout: 'No painel da casa, abra Configurações → Dispositivos → Adicionar dispositivo → Segundo computador → Conectar por endereço e chave, e cole este texto ou fotografe o QR code.',
+    keySheetAbout: 'No painel da casa, abra Configurações → Dispositivos → Adicionar → Um segundo computador → Conectar por endereço e chave, e cole este texto ou fotografe o QR code.',
     keyCare: 'Quem tem o endereço e a chave pode conectar a própria casa a este computador. Mostre só às suas pessoas.',
+    keyCare__mac: 'Quem tem o endereço e a chave pode conectar a própria casa a este Mac. Mostre só às suas pessoas.',
     keyQr: 'QR code para conectar',
     keyText: 'Texto para conectar',
     keyAddress: 'Endereço',
     keyAddressPick: 'Endereço para conectar',
     keyKey: 'Chave',
     keyNoAddress: 'Este computador não sabe o próprio endereço para conectar — como acontece no Docker. No painel da casa, digite o endereço deste computador com a porta da conexão (https://endereço:porta) e esta chave — ou defina Endereço externo abaixo.',
+    keyNoAddress__mac: 'Este Mac não sabe o próprio endereço para conectar — como acontece no Docker. No painel da casa, digite o endereço deste Mac com a porta da conexão (https://endereço:porta) e esta chave — ou defina Endereço externo abaixo.',
     keyChanges: 'A chave é de uso único: assim que uma casa conecta, uma nova aparece aqui para a próxima.',
     keyRotate: 'Trocar a chave',
     keyRotateTitle: 'Trocar a chave de conexão?',
@@ -194,6 +201,8 @@ const pt: PartialTranslation<typeof ru> = {
     keyOutside: 'Endereço externo',
     keyOutsideAbout:
         'Se este computador é alcançável pela internet — seu próprio domínio por um proxy ou túnel, ou a porta da conexão redirecionada. Atrás de um proxy ou túnel, as casas só conectam quando este endereço está definido: ele então entra no texto e no QR code. Por exemplo: https://ajudante.example.com.',
+    keyOutsideAbout__mac:
+        'Se este Mac é alcançável pela internet — seu próprio domínio por um proxy ou túnel, ou a porta da conexão redirecionada. Atrás de um proxy ou túnel, as casas só conectam quando este endereço está definido: ele então entra no texto e no QR code. Por exemplo: https://ajudante.example.com.',
     keyOutsideSave: 'Salvar o endereço',
     notHelper: 'Este dispositivo não é um Turbo: só um computador tem chave de conexão.',
     brainHelperOffline: 'offline',
@@ -221,11 +230,11 @@ const pt: PartialTranslation<typeof ru> = {
     abilitiesSwitchLabel: (name) => `O que tirar de “${name}”`,
     fallTitle: 'Se o Turbo dormir',
     fallSub: 'troca sozinho e volta sozinho',
-    fallTitleBuiltin: 'Se o Turbo não der conta',
+    fallTitleBuiltin: 'Se os seus próprios modelos não responderem',
     fallSubBuiltin: 'o servidor de modelos fechou, por exemplo',
-    fallTitleNone: 'Enquanto não há um Turbo',
-    fallSubNone: 'muda sozinho quando um Turbo aparecer',
-    fallThinksSub: 'A reserva responde enquanto o modelo do Turbo não responde',
+    fallTitleNone: 'Enquanto nenhum computador ajuda',
+    fallSubNone: 'muda sozinho quando aparecer um',
+    fallThinksSub: 'A reserva responde enquanto o modelo principal não responde',
     fallThinksSubNone: 'O modelo é escolhido na página “Raciocínio”. Se ele não responder, a reserva responde',
     fallCloudEar: 'escuta na nuvem pela sua chave',
     fallCloudVoice: 'voz na nuvem pela sua chave',
@@ -253,35 +262,52 @@ const pt: PartialTranslation<typeof ru> = {
     hubCloudLine: 'O hub roda na nuvem do DuoWave.',
     hubNotLet: 'O regulador “O que pode sair de casa” não deixa o hub ficar onde está agora. Mova o hub ou escolha um regulador mais amplo.',
     hubPaused: 'O hub está se mudando. As mudanças esperam até ele terminar.',
-    hubAdminOnly: 'Só o administrador da casa pode mudar isto.',
+    hubAdminOnly: 'Só o dono da casa pode mudar isto.',
     makeHub: 'Tornar o hub',
     makeHubSub: 'a casa muda para este computador',
+    makeHubSub__mac: 'a casa muda para este Mac',
     makeHubHelpOff: 'Primeiro ative “Ajudar o hub” neste computador. Aí o hub poderá mudar para ele.',
+    makeHubHelpOff__mac: 'Primeiro ative “Ajudar o hub” neste Mac. Aí o hub poderá mudar para ele.',
     makeHubOtherHome:
         'O hub não pode mudar para cá: este computador só ajuda a casa e tem uma casa própria. Atualize o DuoWave nele, remova-o da casa e conecte de novo com “Entrar na casa”.',
+    makeHubOtherHome__mac:
+        'O hub não pode mudar para cá: este Mac só ajuda a casa e tem uma casa própria. Atualize o DuoWave nele, remova-o da casa e conecte de novo com “Entrar na casa”.',
     makeHubAsk: (name: string) => `Tornar “${name}” o hub?`,
     hubOnStation: (station: string) =>
-        `O hub desta casa está no alto-falante “${station}”. Para movê-lo, primeiro traga o hub de volta a este computador: “Devolver o hub ao computador” na janela do alto-falante. Depois “Tornar o hub” leva ele adiante.`,
+        `O hub desta casa está no alto-falante “${station}”. Para movê-lo, primeiro traga o hub de volta a este computador: abra a página do alto-falante, toque em “Escolher outro hub” e depois em “O hub pode mudar entre o alto-falante e o computador”. Em seguida, “Tornar o hub” leva ele adiante.`,
+    hubOnStation__mac: (station: string) =>
+        `O hub desta casa está no alto-falante “${station}”. Para movê-lo, primeiro traga o hub de volta a este Mac: abra a página do alto-falante, toque em “Escolher outro hub” e depois em “O hub pode mudar entre o alto-falante e o Mac”. Em seguida, “Tornar o hub” leva ele adiante.`,
     makeHubAlice: (names: string[]) =>
         names.length === 1
             ? `O alto-falante “${names[0]}” manda a voz dele para este computador. Depois da mudança ele responde como o alto-falante de sempre enquanto este computador estiver ligado.`
             : `Os alto-falantes ${names.map((name) => `“${name}”`).join(', ')} mandam a voz deles para este computador. Depois da mudança eles respondem como o alto-falante de sempre enquanto este computador estiver ligado.`,
+    makeHubAlice__mac: (names: string[]) =>
+        names.length === 1
+            ? `O alto-falante “${names[0]}” manda a voz dele para este Mac. Depois da mudança ele responde como o alto-falante de sempre enquanto este Mac estiver ligado.`
+            : `Os alto-falantes ${names.map((name) => `“${name}”`).join(', ')} mandam a voz deles para este Mac. Depois da mudança eles respondem como o alto-falante de sempre enquanto este Mac estiver ligado.`,
     makeHubQuiet: (names: string[]) =>
         names.length === 1
             ? `O alto-falante “${names[0]}” está no modo “Sua IA” e nunca fala com o alto-falante padrão. Depois da mudança ele fica em silêncio.`
             : `Os alto-falantes ${names.map((name) => `“${name}”`).join(', ')} estão no modo “Sua IA” e nunca falam com o alto-falante padrão. Depois da mudança eles ficam em silêncio.`,
     makeHubText:
         'Mudam as configurações da casa, as pessoas, as chaves, as habilidades, os apps e os dados deles, e as tarefas com seus arquivos. As pastas com os arquivos das pessoas e o que está ligado a este computador ficam aqui. Depois este computador vira um Turbo do novo hub, e o painel da casa abre lá.',
+    makeHubText__mac:
+        'Mudam as configurações da casa, as pessoas, as chaves, as habilidades, os apps e os dados deles, e as tarefas com seus arquivos. As pastas com os arquivos das pessoas e o que está ligado a este Mac ficam aqui. Depois este Mac vira um Turbo do novo hub, e o painel da casa abre lá.',
     makeHubMeanwhile: (stations: boolean): string =>
         stations
             ? 'Enquanto a casa se muda, nenhuma mudança é aceita. O que as pessoas disserem a um alto-falante nesse meio tempo e os resultados das tarefas já em execução ficam neste computador. Eles não chegam ao novo hub.'
             : 'Enquanto a casa se muda, nenhuma mudança é aceita. Os resultados das tarefas já em execução ficam neste computador. Eles não chegam ao novo hub.',
+    makeHubMeanwhile__mac: (stations: boolean): string =>
+        stations
+            ? 'Enquanto a casa se muda, nenhuma mudança é aceita. O que as pessoas disserem a um alto-falante nesse meio tempo e os resultados das tarefas já em execução ficam neste Mac. Eles não chegam ao novo hub.'
+            : 'Enquanto a casa se muda, nenhuma mudança é aceita. Os resultados das tarefas já em execução ficam neste Mac. Eles não chegam ao novo hub.',
     makeHubOk: 'Mover o hub',
     moveAsking: 'Perguntando ao Turbo…',
     movePacking: 'Empacotando a casa…',
     moveSending: (sent: number, count: number) => `Movendo a casa: ${sent} de ${count}`,
     moveCommitting: 'O novo hub recebe a casa…',
     moveCommitted: 'O novo hub está colocando a casa no lugar. Este computador reinicia e vira o Turbo dele.',
+    moveCommitted__mac: 'O novo hub está colocando a casa no lugar. Este Mac reinicia e vira o Turbo dele.',
     moveFailed: (why: string) => `O hub não mudou: ${why}`,
     moveFailedPlain: 'O hub não mudou.',
     moveAborted: 'A mudança foi interrompida. O hub ficou aqui.',
@@ -291,6 +317,8 @@ const pt: PartialTranslation<typeof ru> = {
     moveStayAsk: 'Ficar com o hub aqui?',
     moveStayText:
         'Este computador vira o hub de novo e reinicia. Se o novo hub começar mesmo assim, os dispositivos da casa não o aceitarão. O que foi mudado lá não vem para cá.',
+    moveStayText__mac:
+        'Este Mac vira o hub de novo e reinicia. Se o novo hub começar mesmo assim, os dispositivos da casa não o aceitarão. O que foi mudado lá não vem para cá.',
     moveStayOk: 'Ficar',
     keptTitle: 'Cópias antigas da casa',
     keptLine: (count: number, size: string) =>
@@ -298,6 +326,8 @@ const pt: PartialTranslation<typeof ru> = {
     keptAsk: 'Remover as cópias antigas da casa?',
     keptText:
         'São cópias do banco de dados e das pastas que uma mudança do hub deixou neste computador. A casa funciona sem elas e não muda. Depois de removidas, as cópias não podem voltar.',
+    keptText__mac:
+        'São cópias do banco de dados e das pastas que uma mudança do hub deixou neste Mac. A casa funciona sem elas e não muda. Depois de removidas, as cópias não podem voltar.',
     keptOk: 'Remover',
 };
 

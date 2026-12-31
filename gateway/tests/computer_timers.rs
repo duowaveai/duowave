@@ -409,16 +409,19 @@ fn face_round(llm: &ChatStub) -> Value {
 }
 
 /// What the face was offered and told of the computer's hands (`own`), by the rule: every tool of what it owns and of
-/// what needs no speaker, nothing else of a speaker's; the picture names what it owns «here too» and the rest of a
-/// speaker's «not here» (pointing to the speaker when one is on the line); no other line names what it owns.
+/// what needs no speaker, nothing else of a speaker's but what plays and how loud, which a speaker on the line is told
+/// from here (31.12); the picture names what it owns «here too» and the rest of a speaker's «not here» (pointing to the
+/// speaker when one is on the line); no other line names what it owns.
 fn owned_and_nothing_against_it(face: &Value, own: &[String], speaker: bool) {
     use duowave::core::capabilities::{is_capability, CAPABILITY_NAMES};
     let prompt = face["messages"][0]["content"].as_str().unwrap_or_default();
     let offered: Vec<&str> =
         face["tools"].as_array().into_iter().flatten().filter_map(|tool| tool["function"]["name"].as_str()).collect();
     let owns = |name: &str| own.iter().any(|own| own == name);
+    let told = |name: &str| speaker && duowave::skills::media::players::away(name);
     for spec in duowave::skills::tools::TOOLS.iter() {
-        let ours = !spec.capability.info().station || owns(spec.capability.as_str());
+        let name = spec.capability.as_str();
+        let ours = !spec.capability.info().station || owns(name) || told(name);
         assert_eq!(offered.contains(&spec.tool.name.as_str()), ours, "{} with {own:?}: {offered:?}", spec.tool.name);
     }
     let listed = |head: &str| -> Vec<String> {
@@ -428,12 +431,13 @@ fn owned_and_nothing_against_it(face: &Value, own: &[String], speaker: bool) {
     let spoken = |name: &str| name.replace('_', " ");
     let lacks: Vec<String> = CAPABILITY_NAMES
         .iter()
-        .filter(|name| name.info().station && !owns(name.as_str()))
+        .filter(|name| name.info().station && !owns(name.as_str()) && !told(name.as_str()))
         .map(|name| spoken(name.as_str()))
         .collect();
     assert_eq!(listed("- Here too, as on the speaker: "), own.iter().map(|name| spoken(name)).collect::<Vec<_>>());
     assert_eq!(listed("- Not here, the speaker's only: "), lacks, "{prompt}");
     assert_eq!(prompt.contains("they can ask you on the speaker"), speaker, "{prompt}");
+    assert_eq!(prompt.contains("- The home's players, each told from here too"), speaker, "{prompt}");
     // Nothing else speaks of what it owns: by its name, or by the first word of its title in any form («таймеров»).
     for name in own {
         let title = is_capability(name).expect("a capability").info().title.to_lowercase();

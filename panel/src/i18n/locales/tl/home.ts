@@ -13,7 +13,7 @@ const tl: PartialTranslation<typeof ru> = {
     reconnecting: 'Kakonekta muli ang Speaker sa bagong mode…',
     collapse: 'i-collapse',
     more: 'karagdagang detalye',
-    adminSwitches: ' Isang administrator ang nagpapalit nito.',
+    adminSwitches: ' Ang may-ari ang nagpapalit nito.',
     yandexEar: 'Cloud hearing ng Speaker',
     yandexEarNote: 'Kung walang sariling hearing, kinikilala ng cloud ng Speaker ang tanong at ang iyong AI ang sumasagot. Pumupunta sa cloud ng Speaker ang boses para rito.',
     autoNow: (mode, reason, since, from) => `Ngayon “${mode}”: ${reason} mula noong ${since}. Babalik ako sa “${from}” kapag available na ulit ito.`,

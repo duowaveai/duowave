@@ -3,7 +3,7 @@
 
 export default {
     // Открыть окно
-    rightsAdminOnly: 'связи приложения разрешает администратор',
+    rightsAdminOnly: 'связи приложения разрешает владелец',
     cannotAsk: 'пульт не может спросить',
     badSender: 'from: person или app/<id>',
     cannotShare: 'пульт не может показать «Поделиться»',
@@ -16,7 +16,7 @@ export default {
     draftNoShare: 'черновик не отправляет',
     draftNoFolder: 'у черновика нет своей папки',
     draftSettings: 'настройки черновика меняются в мастерской',
-    settingsAdminOnly: 'настройки приложения меняет администратор',
+    settingsAdminOnly: 'настройки приложения меняет владелец',
     // «Поделиться»
     title: 'Поделиться',
     textOnly: 'текст',

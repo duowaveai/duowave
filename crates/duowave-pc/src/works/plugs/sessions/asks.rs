@@ -227,6 +227,7 @@ impl SessionSystem {
             wait_ms: Some(wait.as_millis() as u64),
             step: None,
             aloud_after_ms: at_terminal.then_some(ALOUD_AFTER.as_millis() as u64),
+            home: false,
             about: None,
         }
     }

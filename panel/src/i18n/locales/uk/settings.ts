@@ -32,10 +32,10 @@ const uk: PartialTranslation<typeof ru> = {
     speechLabel: 'Мова розмови вдома',
     speechAbout:
         'DuoWave відповідає нею, коли мова фрази незрозуміла. Нею також говорять додатки, розклади й сповіщення. Фразу іншою мовою зі списку DuoWave зрозуміє й відповість тією ж мовою.',
-    speechOnlyAdmin: (name: string) => `Мова розмови вдома: ${name}. Змінює адміністратор.`,
+    speechOnlyAdmin: (name: string) => `Мова розмови вдома: ${name}. Змінює власник.`,
     speechUnset: 'Не вибрано',
+    roleAdmin: 'Власник',
 
-    roleAdmin: 'Адміністратор',
     roleMember: 'Домашній',
     roleGuest: 'Гість',
     people: 'Люди',
@@ -165,12 +165,14 @@ const uk: PartialTranslation<typeof ru> = {
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Мережі дому',
     homeNetworksAbout:
-        'Пристрої з цих мереж хаб вважає домашніми: для них відкриті панель і вхід у дім. Приватна мережа дає телефону й Mac адресу, за якою хаб видно й поза домом. Підійде будь-яка: Tailscale, NetBird, ZeroTier, WireGuard або VPN на роутері.',
+        'Пристрої з цих мереж хаб вважає домашніми: для них відкриті панель і вхід у дім. Приватна мережа дає телефону й комп’ютеру адресу, за якою хаб видно й поза домом. Підійде будь-яка: Tailscale, NetBird, ZeroTier, WireGuard або VPN на роутері.',
     homeNetworksBase: 'З налаштувань сервера',
     homeNetworksPrivate: 'домашні мережі та цей компʼютер',
+    homeNetworksPrivate__mac: 'домашні мережі та цей Mac',
     homeNetworksRemove: 'Прибрати',
     homeNetworksAdd: 'Додати',
     homeNetworksOffer: (name: string) => `${name} на цьому компʼютері`,
+    homeNetworksOffer__mac: (name: string) => `${name} на цьому Mac`,
     homeNetworksOfferWarn: 'Усі пристрої доданої мережі зможуть відкрити панель. Додавайте лише свою приватну мережу.',
     homeNetworksTyped: 'Інша мережа',
     homeNetworksTypedNote: 'Наприклад 100.64.0.0/10 або 10.8.0.0/24.',

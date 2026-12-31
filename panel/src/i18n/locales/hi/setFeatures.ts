@@ -1,5 +1,4 @@
 // Hindi: a draft by scripts/i18n/draft-panel.mjs from en/setFeatures.ts (a person who checked it writes «// checked» here).
-// (screens/set/features.tsx, screens/dictation.tsx, meetings.tsx, touch.tsx).
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/setFeatures';
 
@@ -8,14 +7,15 @@ const words: PartialTranslation<typeof ru> = {
     dictation: 'बोलें, और टेक्स्ट वहीं आ जाता है जहाँ कर्सर है।',
     meetings: 'कॉल रिकॉर्ड करता है और लिखता है कि क्या तय हुआ।',
     touch: 'आपके कहने पर स्क्रीन पर क्लिक और टाइप करता है।',
-    recordings: (n: number): string => (n > 0 ? `रिकॉर्डिंग: ${n}` : 'अभी कोई रिकॉर्डिंग नहीं'),
     needsAccess: 'अनुमति चाहिए',
     unfit: 'इस कंप्यूटर के लिए नहीं',
-    apps: 'अपनी सेटिंग्स वाले ऐप',
+    unfit__mac: 'इस Mac के लिए नहीं',
+    recordings: (n: number): string => (n > 0 ? `रिकॉर्डिंग: ${n}` : 'अभी कोई रिकॉर्डिंग नहीं'),
 
     // What a feature hears with
     auto: 'ऑटोमैटिक',
     thisComputer: 'इस कंप्यूटर पर',
+    thisComputer__mac: 'इस Mac पर',
     openPage: (page: string) => `“${page}” खोलें`,
 
     // Dictation
@@ -26,6 +26,7 @@ const words: PartialTranslation<typeof ru> = {
 
     // Meeting notes
     moreMeetings: 'कंप्यूटर की आवाज़, भाषा, माइक्रोफ़ोन, नोट्स का प्रकार',
+    moreMeetings__mac: 'Mac की आवाज़, भाषा, माइक्रोफ़ोन, नोट्स का प्रकार',
     recent: 'हाल की',
     all: (n: number) => `सभी ${n}`,
     fewer: 'कम दिखाएँ',

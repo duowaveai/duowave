@@ -13,6 +13,8 @@ use futures::{Stream, StreamExt};
 use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
+use crate::utils::http::why_failed;
+
 /// Where downloads may come from: the showcase's and the open registry's hosts, over HTTPS.
 pub const ALLOWED_HOSTS: &[&str] = &["huggingface.co", "models.silero.ai"];
 
@@ -404,7 +406,7 @@ fn megabytes(bytes: u64) -> u64 {
 async fn pull(url: &str, file: &Path, progress: Option<&Progress>, cancel: &CancellationToken) -> Result<(), String> {
     let response = tokio::select! {
         _ = cancel.cancelled() => return Err("canceled".into()),
-        response = crate::utils::http::client().get(url).send() => response.map_err(|error| error.to_string())?,
+        response = crate::utils::http::client().get(url).send() => response.map_err(|error| why_failed(&error))?,
     };
     if !response.status().is_success() {
         return Err(format!("HTTP {} for {}", response.status().as_u16(), file_of(url)));
@@ -417,7 +419,8 @@ async fn pull(url: &str, file: &Path, progress: Option<&Progress>, cancel: &Canc
     if let Some(progress) = progress {
         let _ = progress.total.compare_exchange(0, total, Ordering::Relaxed, Ordering::Relaxed);
     }
-    write_limited(response.bytes_stream(), file, progress, MAX_MODEL_BYTES, Some(cancel)).await
+    let body = response.bytes_stream().map(|chunk| chunk.map_err(|error| why_failed(&error)));
+    write_limited(body, file, progress, MAX_MODEL_BYTES, Some(cancel)).await
 }
 
 /// Streams a body into a file, failing past `max` bytes: a download or an upload never fills the disk.

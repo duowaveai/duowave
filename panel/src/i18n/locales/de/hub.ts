@@ -15,6 +15,7 @@ const de: PartialTranslation<typeof ru> = {
     unpin: 'Lösen',
     waitsShort: 'wartet',
     footHere: 'dieser Computer',
+    footHere__mac: 'dieser Mac',
     footSpeaker: 'Lautsprecher',
     footHome: (where: string) => `Zuhause · ${where}`,
     footNear: (n: number) => (n === 1 ? 'Online, 1 Gerät' : `Online, ${n} Geräte`),
@@ -66,15 +67,16 @@ const de: PartialTranslation<typeof ru> = {
     cardTurnOffTitle: (title: string) => `„${title}“ ausschalten?`,
     cardTurnOffText: 'Agenten und Apps nutzen seine Tools nicht mehr. Sie können es hier wieder einschalten.',
     // «Дом» (stage 4).
-    thisMac: 'Dieser Mac',
     hubName: 'Hub',
     hubHere: 'Läuft auf diesem Computer',
     hubOnSpeaker: 'Läuft auf dem Lautsprecher',
     hubOn: (name: string) => `Läuft auf „${name}“`,
-    hubTitleHere: 'Der Hub auf diesem Computer',
-    hubTitleSpeaker: 'Der Hub auf dem Lautsprecher',
-    hubTitleOn: (name: string) => `Der Hub auf „${name}“`,
-    hubOnline: 'Online',
+    hubLine: (name: string, state: string) => `Hub: ${name}, ${state}`,
+    whoDoesAll: 'Wer was für alle Geräte tut',
+    whoDoes: 'Wer was tut',
+    thinks: 'Denkt',
+    cloud: 'Cloud',
+    agentOn: 'Der Agent ist an',
     allInTasks: 'Alles unter „Aufgaben“',
     needsAnswer: 'Braucht eine Antwort',
     workCopy: (what: string) => `Kopieren: ${what}`,
@@ -82,6 +84,7 @@ const de: PartialTranslation<typeof ru> = {
     agents: 'Agenten',
     agentsAdd: 'Eigenen Agenten verbinden',
     agentsAddSub: 'Hermes, OpenClaw oder einen anderen, den Sie schon haben',
+    agentsSettings: 'Einstellungen des Agenten',
     agentsPage: 'Wie der Agent arbeitet, seine Fähigkeiten und Modelle',
     devices: 'Geräte',
     // Settings (stage 5).
@@ -95,7 +98,8 @@ const de: PartialTranslation<typeof ru> = {
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     settingWords: {
         features: 'funktionen diktat meetings besprechungen bildschirm',
-        app: 'app aussehen darstellung design dunkel hell farbe hintergrund startbildschirm erste schritte sprache sprachen übersetzung updates aktualisierung versionen',
+        look: 'app aussehen darstellung design dunkel hell farbe hintergrund startbildschirm erste schritte sprache sprachen übersetzung updates aktualisierung versionen',
+        updates: 'updates update aktualisieren aktualisierung prüfen version versionen neue version',
         persona: 'charakter figur art stimme spricht zeit uhr uhrzeit zeitzone ruhezeiten nacht morgen zeitplan erinnerungen beobachtungen',
         thinking: 'modell denken ki schlüssel openrouter chatgpt ausgaben kosten geld ollama lm studio cloud rollen schnell klug ersatzmodell tiefe',
         memory: 'gedächtnis merken erinnern erinnerungen vergessen',
@@ -115,6 +119,7 @@ const de: PartialTranslation<typeof ru> = {
     } as Partial<Record<string, string>>,
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     weakComputer: 'Dieser Computer ist für Modelle auf sich allein zu schwach: Die Antworten werden langsam. Ein Cloud-Modell ist besser.',
+    weakComputer__mac: 'Dieser Mac ist für Modelle auf sich allein zu schwach: Die Antworten werden langsam. Ein Cloud-Modell ist besser.',
 };
 
 export default de;

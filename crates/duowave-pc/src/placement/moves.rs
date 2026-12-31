@@ -25,7 +25,7 @@ use tokio::time::{timeout_at, Instant};
 use super::payload;
 use super::peer::PeerClient;
 use super::service::Restarter;
-use super::station_fs::{BIN, DIR, SERVICE, SERVICE_COMMAND};
+use super::station_fs::{BIN, DATA, DIR, SERVICE, SERVICE_COMMAND};
 use super::stopped::{Going, StoppedTiming};
 use super::transfer;
 use super::watch::{key_of, StationGateway, StationGateways};
@@ -69,6 +69,28 @@ fn stop_running() -> String {
 /// The size of the program already on the station (an earlier move's), in bytes; 0 without one.
 fn replaced_size() -> String {
     format!("wc -c < {BIN} 2>/dev/null || echo 0")
+}
+
+/// What updates left beside the program (`updates::install::leftovers`, the same names): half of a new program, one the
+/// safety net put aside, the packed copy of a move to the disk. And what an upload cut short left (`.incoming`, not
+/// among the gateway's own: it would take away an upload that goes on). A program that goes there takes their room.
+fn left_beside() -> String {
+    format!("{BIN}.failed {BIN}.new {BIN}.incoming {BIN}.kept.gz {DIR}/bin/.duowave.new {DIR}/bin/.duowave.kept.new")
+}
+
+/// Their size together, in bytes; 0 without any.
+fn left_size() -> String {
+    format!("cat {} 2>/dev/null | wc -c", left_beside())
+}
+
+/// Whether the station keeps a home whose gateway's program is gone: the service and the database are there, the
+/// program is not — an update was cut in the seconds it put the new one in the old one's place.
+fn home_without_program() -> String {
+    format!(
+        "[ -f {SERVICE} ] && [ -s {DATA}/state/{db} ] && [ ! -x \"$(cat {DIR}/gateway-bin 2>/dev/null)\" ] && \
+         echo home-without-program; true",
+        db = crate::storage::db::DB_FILE,
+    )
 }
 
 /// Memory the station should have free for a gateway that holds ~10 MB.
@@ -414,6 +436,10 @@ impl MovesService {
                     job.code = code;
                 }
                 tracing::warn!("placement: the move to {} failed: {problem}", request.to.as_str());
+                // The hub is still at the station: nothing of its settings is for this computer.
+                if let Some(dir) = self.deps.config.skills.state_dir.as_ref().filter(|_| request.to == MoveTo::Pc) {
+                    transfer::drop_aside(dir);
+                }
                 self.audit(&id, "failed", actor);
                 false
             }
@@ -507,18 +533,17 @@ impl MovesService {
                 anyhow::bail!(crate::tr!(placement::speaker_is_machine, machine = machine.trim()));
             }
             let space = self.run_ok(shell, "df -k /data | tail -n 1", None).await?;
-            let free = space.split_whitespace().nth(3).and_then(|kb| kb.parse::<u64>().ok()).unwrap_or(0);
+            let bytes = |size: anyhow::Result<String>| {
+                size.ok().and_then(|size| size.trim().parse::<u64>().ok()).unwrap_or(0) / 1024
+            };
+            // What updates left there goes before the program comes: its room is free already.
+            let left = bytes(self.run_ok(shell, &left_size(), None).await);
+            let free = space.split_whitespace().nth(3).and_then(|kb| kb.parse::<u64>().ok()).unwrap_or(0) + left;
             let need_kb = needed_kb(program_bytes);
             // A gateway already there (an earlier move): its program is replaced, so its room comes back — counted as
             // free. While the new one is written beside it both stand, so the new one alone must fit in what is free
             // now (live 16.11: 26 MB free and an old 23 MB program in place — refused as «33 МБ нужно»).
-            let replaced = self
-                .run_ok(shell, &replaced_size(), None)
-                .await
-                .ok()
-                .and_then(|size| size.trim().parse::<u64>().ok())
-                .unwrap_or(0)
-                / 1024;
+            let replaced = bytes(self.run_ok(shell, &replaced_size(), None).await);
             let program_kb = program_bytes.div_ceil(1024);
             if free + replaced < need_kb || free < program_kb {
                 anyhow::bail!(crate::tr!(
@@ -603,6 +628,7 @@ impl MovesService {
         // station's memory while the new one is written and installed (live 16.11: «no answer in 20 s», then «No
         // space left»). Its voice is not switched yet; the move starts the new one.
         let _ = shell_ref.run(&stop_running(), None).await;
+        self.run_ok(shell_ref, &format!("rm -f {}", left_beside()), None).await?;
         shell_ref.upload(BIN, &program).await?;
         self.run_ok(shell_ref, &format!("chmod 755 {BIN}"), None).await?;
         let mut install = format!("{BIN} station install --managed pc --no-start --peer-key {key}");
@@ -828,6 +854,10 @@ impl MovesService {
         // The settings come back when they lived on the station, the plugins' switches and data always — they live
         // where the gateway runs: applied at this gateway's restart.
         self.step(id, MoveStep::Settings, StepState::Running);
+        let state = self.deps.config.skills.state_dir.clone();
+        if let Some(dir) = &state {
+            transfer::drop_aside(dir);
+        }
         let record = watch.record();
         let mut restart = false;
         match (record.as_ref().map(|record| record.settings_home), watch.client()) {
@@ -838,9 +868,9 @@ impl MovesService {
                 let key = watch.pair_key().ok_or_else(|| anyhow::anyhow!(crate::tr!(placement::no_pair_key_2)))?;
                 let copy = transfer::Bundle { plugins: None, timers: None, ..bundle.clone() };
                 let _ = watch.backups.save(&transfer::seal(&copy, &key), bundle.revision);
-                let dir =
-                    self.deps.config.skills.state_dir.clone().ok_or_else(|| anyhow::anyhow!("no state folder"))?;
-                std::fs::write(transfer::incoming_file(&dir), serde_json::to_vec(&bundle)?)?;
+                let dir = state.as_ref().ok_or_else(|| anyhow::anyhow!("no state folder"))?;
+                transfer::put_aside(&transfer::incoming_file(dir), &serde_json::to_vec(&bundle)?)
+                    .map_err(|error| anyhow::anyhow!(error))?;
                 restart = true;
                 self.note(id, &crate::tr!(placement::settings_were_taken));
                 self.step(id, MoveStep::Settings, StepState::Done);
@@ -901,15 +931,22 @@ impl MovesService {
         self.step(id, MoveStep::Stop, StepState::Running);
         if ours.trim() == "ours" {
             *shell = Some(self.open(address).await?);
+            // Left there, it is off for the station's next boots too: started by one, it would be this home's hub once
+            // more beside this computer's, with the timers, the schedules and the bot it had. A move back onto the
+            // station, or «Попробовать снова», turns it on.
             let command = if request.remove {
                 format!("{BIN} station remove --keep-data")
             } else {
-                format!("{SERVICE_COMMAND} stop")
+                format!(": > {DIR}/disabled && {SERVICE_COMMAND} stop")
             };
             self.run_ok(shell.as_deref().unwrap(), &command, None).await?;
             self.step(id, MoveStep::Stop, StepState::Done);
         } else {
             self.step(id, MoveStep::Stop, StepState::Skipped);
+        }
+        // The hub is here from now on: what came of it is for the start that follows.
+        if let Some(dir) = &state {
+            transfer::hand_over(dir)?;
         }
         let record = StationPlacement {
             placement: Placement::Pc,
@@ -1075,7 +1112,15 @@ impl MovesService {
     /// without one, or whose home is this computer's (a move made from here before). Read, changes nothing: its
     /// gateway's own /health (the home's id) and /api/v1/auth/state (people) at the port its status names, else at
     /// 8790 — a gateway put there another way (a package) answers too.
+    ///
+    /// A home whose gateway's program is gone answers nothing and has no status to say: its files tell it. It is never
+    /// covered unasked, one this computer moved there included: the household's changes since are there alone, and the
+    /// program can be put back.
     async fn no_other_home(&self, address: &str, shell: &dyn StationShell) -> anyhow::Result<()> {
+        if self.run_ok(shell, &home_without_program(), None).await?.contains("home-without-program") {
+            let retry = self.watch_for(address).on_station().is_some();
+            return Err(HomeOnStation::NoProgram { retry }.into());
+        }
         let status = shell
             .run(&format!("{BIN} station status --json 2>/dev/null"), None)
             .await
@@ -1098,9 +1143,9 @@ impl MovesService {
             Some(found) if !found.people => Ok(()),
             // A gateway from before the home's id: the record is all there is to go by.
             Some(found) if found.home.is_none() && moved_here => Ok(()),
-            Some(_) => Err(HomeOnStation { silent: false }.into()),
+            Some(_) => Err(HomeOnStation::Answers.into()),
             None if !installed || moved_here => Ok(()),
-            None => Err(HomeOnStation { silent: true }.into()),
+            None => Err(HomeOnStation::Silent.into()),
         }
     }
 
@@ -1125,7 +1170,7 @@ impl MovesService {
             pictures: bundle.pictures.unwrap_or_default(),
             timers: bundle.timers,
         };
-        super::station_fs::write_atomic(&transfer::incoming_plugins_file(&dir), &serde_json::to_vec(&package)?)
+        transfer::put_aside(&transfer::incoming_plugins_file(&dir), &serde_json::to_vec(&package)?)
             .map_err(|error| anyhow::anyhow!(error))?;
         Ok(true)
     }
@@ -1272,6 +1317,8 @@ impl MovesService {
         let program = payload.program()?;
         tracing::warn!("placement: the station's gateway program is gone — this computer's build goes there again");
         self.run_ok(shell, &format!("mkdir -p {DIR}/bin"), None).await.map_err(|error| error.to_string())?;
+        // Half of the program an update was cut at may hold the room this one needs.
+        self.run_ok(shell, &format!("rm -f {}", left_beside()), None).await.map_err(|error| error.to_string())?;
         shell.upload(BIN, &program).await.map_err(|error| error.to_string())?;
         self.run_ok(shell, &format!("chmod 755 {BIN} && printf '%s\\n' {BIN} > {DIR}/gateway-bin"), None)
             .await
@@ -1280,22 +1327,33 @@ impl MovesService {
     }
 }
 
-/// The station keeps a home of its own: the move stopped at the check, nothing changed. `silent` — its gateway is
-/// there and does not answer, so whether it keeps one cannot be told.
+/// The station keeps a home of its own: the move stopped at the check, nothing changed.
 #[derive(Debug)]
-pub struct HomeOnStation {
-    pub silent: bool,
+pub enum HomeOnStation {
+    /// Its gateway says so.
+    Answers,
+    /// Its gateway is there and does not answer: whether it keeps a home cannot be told.
+    Silent,
+    /// Its home is there and its gateway's program is not. `retry` — this computer knows it as a hub, so «Попробовать
+    /// снова» of its window puts the program back; else the install on the station itself does.
+    NoProgram { retry: bool },
 }
 
 impl std::fmt::Display for HomeOnStation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&if self.silent {
-            crate::tr!(placement::duowave_is_on)
-        } else {
-            crate::tr!(placement::speaker_has_duowave)
+        f.write_str(&match self {
+            HomeOnStation::Answers => crate::tr!(placement::speaker_has_duowave),
+            HomeOnStation::Silent => crate::tr!(placement::duowave_is_on),
+            HomeOnStation::NoProgram { retry: true } => crate::tr!(placement::home_without_program_retry),
+            HomeOnStation::NoProgram { retry: false } => {
+                crate::tr!(placement::home_without_program_install, command = INSTALL_THERE)
+            }
         })
     }
 }
+
+/// The install typed on the station itself (station-client/station.sh): over a DuoWave there it keeps the home.
+const INSTALL_THERE: &str = "wget -qO- http://get.duowave.app/station.sh | sh";
 
 impl std::error::Error for HomeOnStation {}
 
@@ -1496,6 +1554,18 @@ pub(super) mod tests {
                 "grep MemAvailable /proc/meminfo" => return ok("MemAvailable:      61234 kB\n".into()),
                 _ => {}
             }
+            let beside: Vec<_> = left_beside().split(' ').map(|path| self.fs.path(path)).collect();
+            if command == left_size() {
+                let size: u64 =
+                    beside.iter().filter_map(|path| std::fs::metadata(path).ok()).map(|meta| meta.len()).sum();
+                return ok(format!("{size}\n"));
+            }
+            if command == format!("rm -f {}", left_beside()) {
+                for path in beside {
+                    let _ = std::fs::remove_file(path);
+                }
+                return ok(String::new());
+            }
             if command == replaced_size() {
                 let size = std::fs::metadata(self.fs.path(BIN)).map(|meta| meta.len()).unwrap_or(0);
                 return ok(format!("{size}\n"));
@@ -1514,6 +1584,10 @@ pub(super) mod tests {
                 .map(|text| text.trim().to_string())
                 .unwrap_or_default();
             let program_missing = self.fs.path(SERVICE).exists() && !self.fs.path(&named).exists();
+            if command == home_without_program() {
+                let home = self.fs.path(&format!("{DATA}/state/duowave.sqlite")).exists();
+                return ok(if program_missing && home { "home-without-program\n" } else { "" }.into());
+            }
             if command == program_look() {
                 if !self.fs.path(SERVICE).exists() {
                     return ok(String::new());
@@ -1555,6 +1629,14 @@ pub(super) mod tests {
                 return ok(String::new());
             }
             if command == format!("{SERVICE_COMMAND} stop") {
+                self.started.store(false, Ordering::Relaxed);
+                return ok(String::new());
+            }
+            if command == format!(": > {DIR}/disabled && {SERVICE_COMMAND} stop") {
+                if self.fs.path("/data/no-stop").exists() {
+                    return fail("the service does not stop".into());
+                }
+                std::fs::write(self.fs.path(&format!("{DIR}/disabled")), "").unwrap();
                 self.started.store(false, Ordering::Relaxed);
                 return ok(String::new());
             }
@@ -2470,6 +2552,49 @@ pub(super) mod tests {
         assert_eq!(list_of(&deps.db).as_deref(), Some(r#"["молоко","хлеб"]"#), "the station's list, here now");
         // The copy of the station's settings kept here is the settings': its restore leaves the plugins be.
         assert_eq!(computer.watch.backups.list().len(), 1);
+        // The hub there is off, at its next boots too: two hubs of one home would ring the same timers.
+        assert!(station.fs.path(&format!("{DIR}/disabled")).exists());
+        // Moved there once more, it is on again.
+        let mut again = station_server(Some("192.0.2.10:3000"), SettingsHome::Station);
+        again.replace_home = true;
+        let job = computer.moves.start(again, None).unwrap();
+        let job = finished(&computer.moves, &job.id).await;
+        assert_eq!(job.status, MoveStatus::Done, "{:?}", job.error);
+        assert!(!station.fs.path(&format!("{DIR}/disabled")).exists());
+    }
+
+    /// 31.12: a move back that failed after it had taken the station's settings left them for this computer's next
+    /// start: they would stand in the place of its own settings and access keys with the hub still at the station.
+    #[cfg(unix)] // the pretend station runs the station's own voice.sh under sh (station half of the move); Windows has no sh
+    #[tokio::test]
+    async fn a_move_back_that_failed_leaves_nothing_for_the_next_start() {
+        let (computer, station) = setup().await;
+        let job = computer.moves.start(station_server(Some("192.0.2.10:3000"), SettingsHome::Station), None).unwrap();
+        assert_eq!(finished(&computer.moves, &job.id).await.status, MoveStatus::Done);
+        let theirs: transfer::Bundle =
+            serde_json::from_str(&station.received.lock().unwrap().clone().unwrap()).unwrap();
+        station_gives(&computer, &theirs).await;
+        std::fs::write(station.fs.path("/data/no-stop"), "").unwrap();
+
+        let state = computer.moves.deps.config.skills.state_dir.clone().unwrap();
+        let left = || -> Vec<String> {
+            let names = std::fs::read_dir(&state).unwrap().map(|entry| entry.unwrap().file_name());
+            names.map(|name| name.to_string_lossy().into_owned()).filter(|name| name.contains("incoming")).collect()
+        };
+        let job = back_to_the_computer(&computer, &station, SettingsHome::Station).await;
+        assert_eq!(job.status, MoveStatus::Failed);
+        assert_eq!(states(&job).last(), Some(&(MoveStep::Stop, StepState::Failed)));
+        assert_eq!(left(), Vec::<String>::new(), "the hub is at the station still");
+        assert_eq!(computer.restarts.load(Ordering::Relaxed), 0);
+        assert_ne!(computer.watch.record().unwrap().placement, Placement::Pc);
+
+        // Tried again, it comes back with its settings.
+        std::fs::remove_file(station.fs.path("/data/no-stop")).unwrap();
+        let job = back_to_the_computer(&computer, &station, SettingsHome::Station).await;
+        assert_eq!(job.status, MoveStatus::Done, "{:?}", job.error);
+        assert_eq!(left(), ["incoming-settings.json"]);
+        assert_eq!(computer.restarts.load(Ordering::Relaxed), 1);
+        assert_eq!(computer.watch.record().unwrap().placement, Placement::Pc);
     }
 
     /// The settings live on the computer: the move back takes the plugins' state alone, for the restart.
@@ -2634,6 +2759,45 @@ pub(super) mod tests {
         let replaced = computer.moves.start(onto_station(true), None).unwrap();
         let replaced = finished(&computer.moves, &replaced.id).await;
         assert_eq!((replaced.status, replaced.code), (MoveStatus::Done, None), "{:?}", replaced.error);
+        assert!(station.received.lock().unwrap().is_some(), "this computer's home went there");
+    }
+
+    /// 29.12.2026: an update was cut, the speaker's home stayed on its disk without a program, and the program is what
+    /// the look at the station asked — the move took such a station for an empty one and would have covered its home.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_home_whose_program_is_gone_is_never_covered_unasked() {
+        let (computer, station) = setup().await;
+        let first = computer.moves.start(onto_station(false), None).unwrap();
+        assert_eq!(finished(&computer.moves, &first.id).await.status, MoveStatus::Done);
+        let database = station.fs.path(&format!("{DATA}/state/duowave.sqlite"));
+        std::fs::create_dir_all(database.parent().unwrap()).unwrap();
+        std::fs::write(&database, "the home").unwrap();
+        std::fs::remove_file(station.fs.path(BIN)).unwrap();
+        let half = station.fs.path(&format!("{BIN}.new"));
+        std::fs::write(&half, vec![0u8; 5_000_000]).unwrap();
+        station.started.store(false, Ordering::Relaxed);
+        *station.received.lock().unwrap() = None;
+
+        // Moved there from here before: the household lived on there since. Its window puts the program back.
+        let refused = computer.moves.start(onto_station(false), None).unwrap();
+        let refused = finished(&computer.moves, &refused.id).await;
+        assert_eq!((refused.status, refused.code.as_deref()), (MoveStatus::Failed, Some("homeOnStation")));
+        assert!(refused.error.as_deref().unwrap_or_default().contains("Попробовать снова"), "{:?}", refused.error);
+        // Not known here: the install on the station itself does.
+        computer.watch.set_record(None, None).unwrap();
+        let refused = computer.moves.start(onto_station(false), None).unwrap();
+        let refused = finished(&computer.moves, &refused.id).await;
+        assert_eq!((refused.status, refused.code.as_deref()), (MoveStatus::Failed, Some("homeOnStation")));
+        assert!(refused.error.as_deref().unwrap_or_default().contains(INSTALL_THERE), "{:?}", refused.error);
+        assert!(half.exists() && !station.fs.path(BIN).exists() && station.received.lock().unwrap().is_none());
+
+        // Asked to replace it: what the update left gives its room, and goes before the program comes.
+        std::fs::write(station.fs.path("/data/free-kb"), "6000").unwrap();
+        let replaced = computer.moves.start(onto_station(true), None).unwrap();
+        let replaced = finished(&computer.moves, &replaced.id).await;
+        assert_eq!(replaced.status, MoveStatus::Done, "{:?}", replaced.error);
+        assert!(station.fs.path(BIN).exists() && !half.exists());
         assert!(station.received.lock().unwrap().is_some(), "this computer's home went there");
     }
 

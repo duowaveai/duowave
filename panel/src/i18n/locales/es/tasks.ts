@@ -107,6 +107,7 @@ const words: PartialTranslation<typeof ru> = {
     addFolder: 'Carpeta de tareas',
     addNoFolder: 'Sin carpeta',
     addFolderNote: 'Una carpeta con código en este ordenador. El agente trabaja en su propia copia y tus archivos no cambian.',
+    addFolderNote__mac: 'Una carpeta con código en este Mac. El agente trabaja en su propia copia y tus archivos no cambian.',
     addFolders: 'Configurar carpetas',
     addNoFiles: 'Una tarea en una carpeta de tareas va sin archivos.',
     addAtOnceNote: 'El agente empieza enseguida',

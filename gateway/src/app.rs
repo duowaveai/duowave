@@ -187,6 +187,11 @@ pub struct App {
     /// own voice's server on this computer, the built-in helper and its link, the stations' setup and watch, the moves,
     /// the calls, the works in folders. Nothing in the station's build.
     pub pc: crate::computer::Computer,
+    /// The talks through the home's phones (docs/plans/phone-ear.md, stage 2; src/links/phone_talk.rs).
+    pub phone_talks: Arc<crate::channel::phone::PhoneTalks>,
+    /// The routes the main port serves now (`serve`), for the links' own requests (src/links/helpers.rs): one set for
+    /// all: with one of its own for each phone, five phones took 9 MB more (docs/plans/phones-on-a-speaker.md).
+    pub served: std::sync::Mutex<std::sync::Weak<Router>>,
     /// The station link (src/gateway/mode, src/gateway/uniproxy): the station's mode, and its live sessions.
     pub modes: Arc<ModeService>,
     #[cfg(feature = "yandex-station")]
@@ -234,6 +239,20 @@ impl App {
         let weak = Arc::downgrade(self);
         crate::helpers::home_voice::watch_follow(&self.events, move || {
             weak.upgrade().map(|app| crate::platform::http::Provides::provide(&app))
+        });
+        // What the home chose for a computer that was away: given once it is on the line again.
+        let weak = Arc::downgrade(self);
+        crate::helpers::computer::watch(&self.events, move || {
+            let app = weak.upgrade()?;
+            Some((crate::platform::http::Provides::provide(&*app), crate::platform::http::Provides::provide(&*app)))
+        });
+        // Who hears and who speaks: the phones and the panels hear that the list is another.
+        crate::helpers::choices::watch(&self.events);
+        // «Обновить всё»: device after device, and on after this gateway's own update.
+        let weak = Arc::downgrade(self);
+        crate::updates::home::watch(&self.events, move || {
+            let app = weak.upgrade()?;
+            Some((crate::platform::http::Provides::provide(&*app), crate::platform::http::Provides::provide(&*app)))
         });
         crate::home::telegram::watch(&self.events, crate::links::http::home_parts(self));
         crate::home::telegram::read_messages(crate::links::http::home_parts(self), &self.inbox, &self.skills);
@@ -434,6 +453,8 @@ impl App {
         self.sleep.start();
         // The packages' characters in the table, their voices in the voice lab; followed as packages come and go.
         self.characters.start();
+        // The subscription's hearing and voice follow the account: the voices read, the parts that come by themselves.
+        crate::links::subscription::start(self);
         // The talk layer's constant phrases in our own voice, kept ahead: now and whenever the voice changes.
         self.warm_phrases();
         {
@@ -618,8 +639,12 @@ impl App {
         // voice speaks, so the voice is built here, before them.
         let voice = Arc::new(VoiceService::new(&config.gateway, events.clone()));
         // Ready phrases in the household's own voice, kept on disk (src/speech/tts/phrase_cache.rs).
-        if let (Some(dir), Some(own)) = (config.data_dir.as_ref(), voice.own_speech()) {
-            own.set_cache(Arc::new(crate::speech::tts::phrase_cache::PhraseCache::new(dir.join("phrases"))));
+        let phrases = config
+            .data_dir
+            .as_ref()
+            .map(|dir| Arc::new(crate::speech::tts::phrase_cache::PhraseCache::new(dir.join("phrases"))));
+        if let (Some(phrases), Some(own)) = (&phrases, voice.own_speech()) {
+            own.set_cache(phrases.clone());
         }
         // Where the gateway runs and what works there (src/placement): the mode switch asks the registry.
         let profile = crate::core::build::Profile::for_role(config.placement.role.as_deref());
@@ -643,6 +668,10 @@ impl App {
             config.gateway.tts.own.clone(),
             true,
         ));
+        // DuoWave's voice keeps the words of a budget's end ahead in the same store (stage 2 of the subscription).
+        if let Some(phrases) = &phrases {
+            cloud_speech.set_phrases(phrases.clone());
+        }
         voice.set_cloud(cloud_speech.clone());
         if profile.station {
             availability.set_cloud(cloud_speech.clone());
@@ -840,6 +869,13 @@ impl App {
                 }
             });
         }
+        // The cloud's hearing and voice learn of the account: DuoWave can serve them from here on (stage 2).
+        links::subscription::link(&cloud_speech, &brain);
+        // The home's account at DuoWave (docs/plans/cloud-subscription.md, stage 1): asked at the start, and from
+        // then on by the contract's rules. Without a provider of DuoWave nothing is asked.
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(crate::dialog::brain::keep_account(Arc::downgrade(&brain)));
+        }
         // The services' lists of models follow what they offer: a minute after the start and once a day, looked at every
         // hour.
         {
@@ -878,6 +914,8 @@ impl App {
         // The router's door: every answer's model and the memory's night go through it (src/router).
         dialog.attach_router(router.clone());
         reflection.attach_router(router.clone());
+        // Whether DuoWave's models are paid by the home's subscription there (core/account.rs).
+        router.attach_account(brain.board());
         let sleep = Arc::new(crate::sleep::SleepService::new(db.clone(), settings.clone(), events.clone()));
         sleep.register(reflection.clone());
         // «Уроки работ»: the work folders' lessons from the day's events, on a computer, off until the owner turns it
@@ -983,13 +1021,17 @@ impl App {
         plugin_services.set_model(&dialog);
         // Kept for the end of the build: the computer's ear answers the word's apps once the gateway stands.
         let plugin_services_late = plugin_services.clone();
-        // The voices' providers (capabilities/voices.rs): the computer's, ElevenLabs by the owner's key — the clouds' only
-        // while the regulator «Что может уходить из дома» lets them out.
+        // The voices' providers (capabilities/voices.rs): the computer's and the services' by a key, the clouds' only
+        // while the regulator «Что может уходить из дома» lets them out. The computer's client for ElevenLabs takes the
+        // place of its card's.
         let voices = {
             let helpers = helpers.clone();
             Arc::new(crate::capabilities::voices::Voices::new(Arc::new(move |reach| helpers.lets(reach))))
         };
         voices.register(Arc::new(crate::capabilities::voices::Computer::new(&voice)));
+        for service in crate::capabilities::voices::ByCard::all(&cloud_speech, &secrets) {
+            voices.register(service);
+        }
         pc.voices(&voices, &secrets);
         plugin_services.set_voices(&voices);
         plugin_services.set_memory(&memory);
@@ -1220,6 +1262,8 @@ impl App {
                 // «Папки» say where else the home's folders are.
                 let held = Arc::downgrade(&house);
                 files.set_turbo(Arc::new(move || held.upgrade()?.folders_at_turbo()));
+                let held = Arc::downgrade(&house);
+                files.set_music_turbo(Arc::new(move || held.upgrade()?.music_at_turbo()));
                 bus.register(Arc::new(crate::home::turbo_devices::files::HouseFiles::new(files, &house, on_station)));
             }
             house
@@ -1247,6 +1291,7 @@ impl App {
         workshop.set_folders(placement.role() != crate::placement::service::Role::Station);
         // A keyboard or folders at a Турбо are the home's too (docs/plans/turbo-devices.md).
         workshop.set_house(house.clone());
+        plugin_services.set_house(&house);
         // The builder is told the theme and the desk of whoever asked (docs/plans/widgets-apps.md, §2).
         workshop.set_home_look(Arc::new(crate::panel::look::PanelLook::new(db.clone())));
         // Builders are told the home's MCP connections and call them over the bus, never with `net:` to their hosts.
@@ -1622,6 +1667,31 @@ impl App {
             });
             dialog.attach_usage(usage.clone());
             reflection.attach_usage(usage);
+            // The work a model call serves rides with it to DuoWave as an opaque id (`x-duowave-work`,
+            // docs/plans/cloud-subscription.md, stage 1): the work its deal will name, never a person's words.
+            {
+                let layer = Arc::downgrade(&talk);
+                router.attach_works(Arc::new(move |key: &str| {
+                    let layer = layer.upgrade()?;
+                    if let Some(draft) = key.strip_prefix("workshop:make:") {
+                        return layer.work_of(crate::talk::works::WORKSHOP, draft);
+                    }
+                    let by_target = key
+                        .strip_prefix("work:")
+                        .and_then(|rest| rest.split_once(':'))
+                        .and_then(|(executor, target)| layer.work_of(executor, target));
+                    by_target.or_else(|| {
+                        let rest = key.strip_prefix("agent:")?;
+                        let work = match rest.split_once(':') {
+                            Some((id, task)) => {
+                                layer.work_at(crate::talk::systems::SYSTEM_EXECUTOR, &format!("agent-{id}/{task}"))
+                            }
+                            None => layer.agent_work(rest),
+                        };
+                        work.map(|work| work.id)
+                    })
+                }));
+            }
             // Each run of an agent in a work folder is one deal, by `work:folder:<id>` (talk/folder.rs).
             let (layer, deals) = (Arc::downgrade(&talk), Arc::downgrade(&router));
             let work_of = move |key: &str| {
@@ -1734,6 +1804,7 @@ impl App {
         skills.player_watch.set_sink(Arc::new(links::playback::PlaybackLinks {
             requests: requests.clone(),
             plugins: Arc::downgrade(&plugins),
+            talk: Arc::downgrade(&talk),
             events: events.clone(),
         }));
 
@@ -1942,7 +2013,7 @@ impl App {
         let home_devices = crate::links::thinking::HomeDevices::new(
             stations.clone(),
             placement.role() != crate::placement::service::Role::Station,
-            skills.timers.clone(),
+            skills.clone(),
         );
         // The computer's picture says which speaker does what it cannot (agent-first, stage 6).
         talk.set_devices(home_devices.clone());
@@ -2216,6 +2287,9 @@ impl App {
             helpers.set_notices(notices.clone());
             access.auth.set_notices(notices);
         }
+        // The account at DuoWave: its news go out by the outbox, and a work its budget holds asks and answers
+        // through it (docs/plans/cloud-subscription.md, stage 3).
+        links::subscription::link_works(&brain, &talk, &spine.outbox, &access);
         spine.outbox.follow_requests(&events);
         links::always_on::record_results(&events, &spine.inbox, &talk);
         // One clock for everything (stage 5): the apps' rhythms and the delayed commands are its rows, run by their own
@@ -2506,14 +2580,10 @@ impl App {
                 }),
                 full: None,
             }));
-            let devices = Arc::downgrade(&house);
-            passport.add(Arc::new(FnPart {
-                id: "devices",
-                title: "Devices and screens",
-                short: Box::new(move |_| {
-                    crate::home::turbo_devices::tools::passport_lines(devices.upgrade()?.as_ref())
-                }),
-                full: None,
+            passport.add(Arc::new(crate::links::thinking::DevicesPart {
+                home: Arc::downgrade(&home_devices),
+                helpers: Arc::downgrade(&helpers),
+                house: Arc::downgrade(&house),
             }));
             if let Err(error) = connectors.register(Arc::new(PassportConnector::new(&passport))) {
                 tracing::error!("{error}");
@@ -2528,6 +2598,11 @@ impl App {
             if let Err(error) = connectors.register(Arc::new(home_tools)) {
                 tracing::error!("{error}");
             }
+            // What plays in the home and how loud, for the agents: by the rule a phone's phrase goes by.
+            let player = crate::talk::player_tools::PlayerConnector::new(&skills, &talk);
+            if let Err(error) = connectors.register(Arc::new(player)) {
+                tracing::error!("{error}");
+            }
         }
         // «Свой агент» by its address (docs/plans/own-agent/first-version.md): every connection kept is bound now, so
         // its agent is in «Работы» before it first calls home.
@@ -2538,6 +2613,8 @@ impl App {
             config.app.public_port.unwrap_or(config.app.port),
         );
         agent_links.set_box_hosts(Arc::new(crate::computer::box_hosts));
+        // A task the account at DuoWave stopped waits for it and goes on (docs/plans/cloud-subscription.md, stage 3).
+        agent_links.set_account(brain.board());
         agent_links.bind_all();
         // The simple agent (docs/plans/agent-first.md, §5): its connection made, kept or taken away as
         // `simple_agent.on` says; its door is this hub.
@@ -2723,6 +2800,8 @@ impl App {
             cloud_speech,
             home_server,
             pc,
+            phone_talks: crate::channel::phone::PhoneTalks::new(),
+            served: Default::default(),
             modes: mode_service,
             #[cfg(feature = "yandex-station")]
             sessions: station_sessions,
@@ -2736,6 +2815,8 @@ impl App {
         // What a computer takes of the gateway once it is built: the built-in helper's late parts, the link's door,
         // the home it is the Turbo of (src/computer).
         crate::computer::attach(&app);
+        // The talk through the home's phones: every hub takes it, one on a speaker too.
+        crate::links::phone_talk::attach(&app);
         // The word's apps reach the computer's own ear through the gateway (stage 3, «К10»).
         plugin_services_late.set_app(&app);
         Ok(app)
@@ -2858,6 +2939,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(crate::panel::routes())
         .merge(crate::connectors::routes())
         .merge(crate::updates::router())
+        .merge(crate::updates::home::router())
         .merge(crate::gateway::media::router())
         .merge(crate::dialog::routes())
         .merge(crate::router::routes::routes())
@@ -2899,6 +2981,8 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(crate::plugins::workshop::routes::routes())
         .merge(crate::plugins::history::routes::routes())
         .merge(crate::talk::listen::routes())
+        // The live ear of the home's phones: dictation, and the talk through a phone.
+        .merge(crate::channel::listen_live::routes())
         .merge(crate::talk::routes())
         .merge(crate::talk::board_routes::routes())
         .merge(crate::talk::task_routes::routes())
@@ -3002,6 +3086,8 @@ pub async fn serve(
     let draining = tokio_util::sync::CancellationToken::new();
     let drain_began = draining.clone();
     let routes = router(app.clone());
+    let shared = Arc::new(routes.clone());
+    *app.served.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::downgrade(&shared);
     let own_port = listener.local_addr().map(|address| address.port()).unwrap_or(app.config.app.port);
     let home_door = crate::computer::serve_home_door(app.clone(), routes.clone(), own_port, link_stop.clone());
     let main = axum::serve(listener, routes.into_make_service_with_connect_info::<SocketAddr>())
@@ -3036,6 +3122,7 @@ pub async fn serve(
             Ok(())
         }
     };
+    drop(shared);
     if tokio::time::timeout(SERVICES_LIMIT, app.shutdown()).await.is_err() {
         tracing::warn!(
             "the services did not stop within {} s: the gateway ends without them",

@@ -14,9 +14,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::contract::Ability;
-use super::{Giver, Helpers};
+use super::{Giver, Helpers, BY_CLOUD, BY_YANDEX};
 use crate::config::TtsProvider;
-use crate::core::events::EventBus;
+use crate::core::events::{Actor, EventBus};
 use crate::core::identity::permissions::{MODELS_MANAGE, STATION_VIEW};
 use crate::home::character::{chosen_engine, WITHOUT_VOICE};
 use crate::platform::http::{created, ok, ApiError, ApiResult, Body, Caller, Uses};
@@ -77,8 +77,9 @@ pub fn offered(home: &HomeVoice) -> bool {
 }
 
 fn chosen(home: &HomeVoice) -> &'static str {
+    let cloud = home.voice.cloud_set_up() && (home.voice.cloud_first() || !offered(home));
     match home.voice.chosen_provider() {
-        TtsProvider::Own | TtsProvider::Mixed if !offered(home) && home.voice.cloud_speech().is_some() => "cloud",
+        TtsProvider::Own | TtsProvider::Mixed if cloud => "cloud",
         TtsProvider::Own | TtsProvider::Mixed => "computer",
         TtsProvider::Yandex | TtsProvider::None => "alice",
     }
@@ -99,7 +100,7 @@ pub fn current(home: &HomeVoice) -> HomeVoiceView {
         up: giving.is_some(),
         reached,
         voice,
-        cloud: home.voice.cloud_speech().is_some(),
+        cloud: home.voice.cloud_set_up(),
         own: home.voice.own_speech().is_some(),
         chosen: chosen(home),
         provider: home.voice.chosen_provider().as_str(),
@@ -279,12 +280,46 @@ pub fn follow_voice(home: &HomeVoice) -> bool {
     if let Err(error) = home.settings.set(&VOICE_PROVIDER, &provider.as_str().to_string(), None) {
         tracing::warn!(target: "voice", "the computer's voice is not kept: {}", error.message);
     }
+    // The character was chosen after the cloud was: its own voice is the later choice.
+    not_the_cloud(home, None);
     set_follow(home, Some(&id), Some(&package), false);
     tracing::info!(
         target: "voice",
         "the station speaks the computer's voice ({}): the character {id}'s voice is up on the Турбо ({pair}) — switched by itself",
         provider.as_str()
     );
+    true
+}
+
+/// DuoWave's voice came with the subscription (docs/plans/cloud-subscription.md, the owner's decision 4): a station
+/// nobody chose a voice for, with no computer that gives it one, speaks it from now on. A voice a person chose, Alice's
+/// too, stays. true — switched.
+pub fn subscription_voice(home: &HomeVoice) -> bool {
+    if !home.voice.has_home() || home.settings.get(&VOICE_PROVIDER, None).is_some() || offered(home) {
+        return false;
+    }
+    let Ok(provider) = home.voice.use_cloud() else { return false };
+    if let Err(error) = home.settings.set(&VOICE_PROVIDER, &provider.as_str().to_string(), None) {
+        tracing::warn!(target: "voice", "DuoWave's voice is not kept as the station's: {}", error.message);
+    }
+    tracing::info!(target: "voice", "the station speaks DuoWave's voice ({}): it came with the plan", provider.as_str());
+    true
+}
+
+/// The subscription was turned off in this home: a station that spoke DuoWave's voice speaks as with none chosen
+/// (the .env's, Alice's in most homes). Called while the voice still stands as DuoWave's; the caller knows it does.
+/// true — switched.
+pub fn subscription_voice_over(home: &HomeVoice) -> bool {
+    if !home.voice.has_home() || chosen(home) != "cloud" {
+        return false;
+    }
+    if let Err(error) = home.settings.forget(&VOICE_PROVIDER) {
+        tracing::warn!(target: "voice", "DuoWave's voice stays kept as the station's: {}", error.message);
+        return false;
+    }
+    home.voice.use_env();
+    not_the_cloud(home, None);
+    tracing::info!(target: "voice", "the station speaks DuoWave's voice no more: the subscription is turned off");
     true
 }
 
@@ -314,6 +349,28 @@ pub fn watch_follow(events: &EventBus, home: impl Fn() -> Option<HomeVoice> + Cl
     });
 }
 
+/// The cloud speaks for this home no more, chosen before as it was: the computers' order again.
+fn not_the_cloud(home: &HomeVoice, actor: Option<Actor>) {
+    if !home.helpers.cloud_chosen(Ability::Voice) {
+        return;
+    }
+    if let Err(error) = home.helpers.choose_device(Ability::Voice, None, actor) {
+        tracing::warn!(target: "voice", "the cloud stays the home's voice: {}", error.message);
+    }
+}
+
+/// The home speaks the computer's voice from the next answer on, by a person's own choice.
+pub(super) fn take_computer(home: &HomeVoice, actor: Option<Actor>) -> Result<(), ApiError> {
+    if !offered(home) {
+        return Err(ApiError::conflict(crate::tr!(services::computer_is_not)));
+    }
+    chosen_by_hand(home);
+    let provider = home.voice.use_home().map_err(ApiError::internal)?;
+    home.settings.set(&VOICE_PROVIDER, &provider.as_str().to_string(), actor)?;
+    tracing::info!(target: "voice", "the station speaks the computer's voice ({}, its «Голос»)", provider.as_str());
+    Ok(())
+}
+
 async fn view(Uses(home): Uses<HomeVoice>, caller: Caller) -> ApiResult<HomeVoiceView> {
     caller.permitted(STATION_VIEW)?;
     Ok(ok(current(&home)))
@@ -329,30 +386,20 @@ async fn choose(Uses(home): Uses<HomeVoice>, caller: Caller, Body(body): Body<Va
     }
     let actor = caller.actor();
     // The owner's own choice: the centre does not switch it for the character any more (item 70).
-    if matches!(body.get("voice").and_then(Value::as_str), Some("cloud" | "alice" | "computer")) {
-        chosen_by_hand(&home);
-    }
     match body.get("voice").and_then(Value::as_str) {
         Some("cloud") => {
-            let provider =
-                home.voice.use_cloud().map_err(|_| ApiError::conflict(crate::tr!(services::no_cloud_voice)))?;
-            home.settings.set(&VOICE_PROVIDER, &provider.as_str().to_string(), actor)?;
-            tracing::info!(target: "voice", "the station speaks its cloud voice ({}, its «Голос»)", provider.as_str());
-        }
-        Some("alice") => {
-            home.voice.use_yandex();
-            home.settings.set(&VOICE_PROVIDER, &TtsProvider::Yandex.as_str().to_string(), actor)?;
-            tracing::info!(target: "voice", "the station speaks Alice's voice (its «Голос»)");
-        }
-        Some("computer") => {
-            if !offered(&home) {
-                return Err(ApiError::conflict(crate::tr!(services::computer_is_not)));
+            if !home.voice.cloud_set_up() {
+                return Err(ApiError::conflict(crate::tr!(services::no_cloud_voice)));
             }
-            let provider = home.voice.use_home().map_err(ApiError::internal)?;
-            home.settings.set(&VOICE_PROVIDER, &provider.as_str().to_string(), actor)?;
-            tracing::info!(target: "voice", "the station speaks the computer's voice ({}, its «Голос»)", provider.as_str());
+            home.helpers.put_in_charge(&home, Ability::Voice, BY_CLOUD, actor)?;
+        }
+        Some("alice") => home.helpers.put_in_charge(&home, Ability::Voice, BY_YANDEX, actor)?,
+        Some("computer") => {
+            take_computer(&home, actor.clone())?;
+            not_the_cloud(&home, actor);
         }
         _ => return Err(ApiError::bad_request(crate::tr!(services::body_voice_computer))),
     }
+    tracing::info!(target: "voice", "the station speaks as its «Голос» was set: {}", chosen(&home));
     Ok(created(current(&home)))
 }

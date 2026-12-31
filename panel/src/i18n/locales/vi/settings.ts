@@ -32,10 +32,10 @@ const vi: PartialTranslation<typeof ru> = {
     speechLabel: 'Ngôn ngữ nói của Ngôi nhà',
     speechAbout:
         'DuoWave trả lời bằng ngôn ngữ này khi không rõ ngôn ngữ của câu nói. Ứng dụng, lịch và thông báo cũng dùng ngôn ngữ này. Câu nói bằng ngôn ngữ khác trong danh sách vẫn được hiểu và trả lời bằng chính ngôn ngữ đó.',
-    speechOnlyAdmin: (name: string) => `Ngôn ngữ nói của Ngôi nhà: ${name}. Quản trị viên mới có thể thay đổi.`,
+    speechOnlyAdmin: (name: string) => `Ngôn ngữ nói của Ngôi nhà: ${name}. Chỉ chủ nhà mới đổi được.`,
     speechUnset: 'Chưa chọn',
+    roleAdmin: 'Chủ nhà',
 
-    roleAdmin: 'Quản trị viên',
     roleMember: 'Thành viên',
     roleGuest: 'Khách',
     people: 'Người',
@@ -165,12 +165,14 @@ const vi: PartialTranslation<typeof ru> = {
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Mạng của Ngôi nhà',
     homeNetworksAbout:
-        'Hub coi các thiết bị trong những mạng này là ở nhà: chúng có thể mở Bảng điều khiển và tham gia Ngôi nhà. Mạng riêng cho điện thoại và Mac một địa chỉ để thấy Hub cả khi ở ngoài nhà. Dùng mạng nào cũng được: Tailscale, NetBird, ZeroTier, WireGuard hoặc VPN trên bộ định tuyến.',
+        'Hub coi các thiết bị trong những mạng này là ở nhà: chúng có thể mở Bảng điều khiển và tham gia Ngôi nhà. Mạng riêng cho điện thoại và máy tính một địa chỉ để thấy Hub cả khi ở ngoài nhà. Dùng mạng nào cũng được: Tailscale, NetBird, ZeroTier, WireGuard hoặc VPN trên bộ định tuyến.',
     homeNetworksBase: 'Từ cài đặt máy chủ',
     homeNetworksPrivate: 'mạng của Ngôi nhà và máy tính này',
+    homeNetworksPrivate__mac: 'mạng của Ngôi nhà và máy Mac này',
     homeNetworksRemove: 'Xóa',
     homeNetworksAdd: 'Thêm',
     homeNetworksOffer: (name: string) => `${name} trên máy tính này`,
+    homeNetworksOffer__mac: (name: string) => `${name} trên máy Mac này`,
     homeNetworksOfferWarn: 'Mọi thiết bị trong mạng đã thêm đều có thể mở Bảng điều khiển. Chỉ thêm mạng riêng của chính bạn.',
     homeNetworksTyped: 'Mạng khác',
     homeNetworksTypedNote: 'Ví dụ 100.64.0.0/10 hoặc 10.8.0.0/24.',

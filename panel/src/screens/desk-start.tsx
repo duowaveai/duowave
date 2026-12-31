@@ -7,22 +7,10 @@ import { tr, useLanguage } from '../i18n';
 import { KindArt } from '../kit/areas/set-home';
 import { KMic } from '../kit/icons';
 import { Button } from '../kit/parts';
+import { MicArt } from '../machines';
 import { WIKI_ROOT } from './connect';
 import { useMicFirst } from './voice-input';
 import '../ui/desk-start.css';
-
-/** This computer with its microphone, in the flat style of «Добавить устройство» (kit/areas/set-home.tsx KindArt). */
-function MicArt() {
-    const body = { fill: 'var(--k-chip)', stroke: 'var(--k-sub)', 'stroke-opacity': 0.55, 'stroke-width': 1.5 };
-    return (
-        <svg class="k-set-home-kind-art" viewBox="0 0 120 72" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="30" y="14" width="60" height="38" rx="4" {...body} />
-            <path d="M22 56h76l-4 6H26z" {...body} />
-            <rect x="55" y="22" width="10" height="16" rx="5" fill="var(--k-accent)" stroke="var(--k-accent-text)" stroke-width="1.5" />
-            <path d="M51 33a9 9 0 0 0 18 0M60 42v4" stroke="var(--k-accent-text)" stroke-width="1.5" />
-        </svg>
-    );
-}
 
 export function DeskStart({ onConnect }: { onConnect: () => void }) {
     const t = tr.desk.start;
@@ -44,7 +32,7 @@ export function DeskStart({ onConnect }: { onConnect: () => void }) {
                 {mic.here && (
                     <article class="ds-card">
                         <div class="ds-pic">
-                            <MicArt />
+                            <MicArt class="k-set-home-kind-art" />
                         </div>
                         <h3>{t.micTitle}</h3>
                         <p>{t.micText}</p>

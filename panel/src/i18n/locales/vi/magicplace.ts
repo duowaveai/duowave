@@ -99,7 +99,7 @@ const vi: PartialTranslation<typeof ru> = {
     worksWith: (titles: string) => `hoạt động với ${titles}`,
     setOpen: 'Mở trong Cài đặt',
     languagesTitle: 'Ngôn ngữ nói',
-    languagesNote: 'DuoWave nghe và trả lời bằng các ngôn ngữ này. Ngôn ngữ nói của Ngôi nhà được chọn trong «Giao diện».',
+    languagesNote: 'DuoWave nghe và trả lời bằng các ngôn ngữ này. Ngôn ngữ nói của Ngôi nhà được chọn trong “Giao diện và ngôn ngữ”.',
     languagesChoose: 'Chọn ngôn ngữ nói',
     languagesDraftNote: 'Người bản ngữ chưa kiểm tra các ngôn ngữ trong khung này.',
     languagesNone: 'Hub này không gửi danh sách ngôn ngữ.',

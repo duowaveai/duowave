@@ -95,6 +95,7 @@ const tl: PartialTranslation<typeof ru> = {
     sourceHome: 'home',
     sourceHistory: 'history',
     sourceThisComputer: 'itong computer',
+    sourceThisComputer__mac: 'itong Mac',
 
     // app.tsx
     reachWordsOnline: 'online',
@@ -107,6 +108,7 @@ const tl: PartialTranslation<typeof ru> = {
     tabStation: (name: string) => `Speaker “${name}”`,
     tabStationNoName: 'Speaker',
     tabThisComputer: 'Itong computer',
+    tabThisComputer__mac: 'Itong Mac',
     workshop: 'Workshop',
     statusNoAnswer: 'hindi sumasagot',
     statusNoStation: 'hindi nakakonekta ang Speaker',
@@ -183,7 +185,7 @@ const tl: PartialTranslation<typeof ru> = {
     whyPcAsleep: 'natutulog ang computer',
     notePcAsleep: 'Natutulog o naka-off ang computer — walang mapadalhan ng Boses ang Speaker. Tahimik ang Speaker hanggang magising ang computer.',
     titleSilent: 'Tahimik ang Speaker',
-    noteOwnNeedsPc: 'Kailangan ng “Ang AI mo” na mag-isa sa Speaker ng cloud na pandinig at Boses (“Boses” at “Pandinig” sa Mga Setting ng Speaker) o ng Turbo. Hanggang noon, gumagana ang Speaker sa mode na “Speaker + ang AI mo”.',
+    noteOwnNeedsPc: 'Kailangan ng “Ang AI mo” na mag-isa sa Speaker ng cloud na pandinig at Boses (mga page na “Usapan” at “Deevi” sa mga setting) o ng Turbo. Hanggang noon, gumagana ang Speaker sa mode na “Speaker + ang AI mo”.',
     notePcOfflineSwitched: 'Offline ang Turbo at walang cloud na pandinig at Boses — lumipat mag-isa ang Speaker mula sa “Ang AI mo” patungo sa “Speaker + ang AI mo”. Babalik ito kapag gumising ang Turbo.',
     hopVoiceToYandex: 'Pumupunta ang Boses sa cloud ng Speaker, sasagot ang Speaker',
     titleAliceAnswers: 'Ang Speaker ang sumasagot ngayon',

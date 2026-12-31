@@ -15,6 +15,7 @@ const vi: PartialTranslation<typeof ru> = {
     unpin: 'Bỏ ghim',
     waitsShort: 'đang chờ',
     footHere: 'máy tính này',
+    footHere__mac: 'máy Mac này',
     footSpeaker: 'loa',
     footHome: (where: string) => `Ngôi nhà · ${where}`,
     footNear: (n: number) => `Đang trực tuyến, ${n} thiết bị`,
@@ -66,15 +67,16 @@ const vi: PartialTranslation<typeof ru> = {
     cardTurnOffTitle: (title: string) => `Tắt “${title}”?`,
     cardTurnOffText: 'Agent và ứng dụng sẽ không lấy công cụ của nó nữa. Bạn có thể bật lại ở đây.',
     // «Дом» (stage 4).
-    thisMac: 'Mac này',
     hubName: 'Hub',
     hubHere: 'Chạy trên máy tính này',
     hubOnSpeaker: 'Chạy trên loa',
     hubOn: (name: string) => `Chạy trên “${name}”`,
-    hubTitleHere: 'Hub trên máy tính này',
-    hubTitleSpeaker: 'Hub trên loa',
-    hubTitleOn: (name: string) => `Hub trên “${name}”`,
-    hubOnline: 'Trực tuyến',
+    hubLine: (name: string, state: string) => `Hub: ${name}, ${state}`,
+    whoDoesAll: 'Ai làm gì cho mọi thiết bị',
+    whoDoes: 'Ai làm gì',
+    thinks: 'Suy nghĩ',
+    cloud: 'Đám mây',
+    agentOn: 'Agent đang bật',
     allInTasks: 'Tất cả trong «Nhiệm vụ»',
     needsAnswer: 'Cần bạn trả lời',
     workCopy: (what: string) => `Sao chép: ${what}`,
@@ -82,6 +84,7 @@ const vi: PartialTranslation<typeof ru> = {
     agents: 'Agent',
     agentsAdd: 'Kết nối agent của bạn',
     agentsAddSub: 'Hermes, OpenClaw hoặc agent khác bạn đang có',
+    agentsSettings: 'Cài đặt Agent',
     agentsPage: 'Agent hoạt động thế nào, kỹ năng và mô hình của nó',
     devices: 'Thiết bị',
     // Settings (stage 5).
@@ -95,7 +98,8 @@ const vi: PartialTranslation<typeof ru> = {
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     settingWords: {
         features: 'tính năng nhập bằng giọng nói cuộc họp màn hình',
-        app: 'ứng dụng giao diện chủ đề tối sáng màu hình nền màn hình chính các bước đầu tiên ngôn ngữ dịch giọng nói cập nhật phiên bản',
+        look: 'ứng dụng giao diện chủ đề tối sáng màu hình nền màn hình chính các bước đầu tiên ngôn ngữ dịch giọng nói cập nhật phiên bản',
+        updates: 'cập nhật nâng cấp bản mới phiên bản kiểm tra',
         persona: 'nhân vật phong cách giọng nói thời gian đồng hồ múi giờ giờ yên lặng đêm sáng lịch lời nhắc theo dõi',
         thinking: 'mô hình suy nghĩ ai khóa openrouter chatgpt chi tiêu tiền ollama lm studio đám mây vai trò nhanh thông minh dự phòng độ sâu',
         memory: 'bộ nhớ ghi nhớ nhớ quên',
@@ -115,6 +119,7 @@ const vi: PartialTranslation<typeof ru> = {
     } as Partial<Record<string, string>>,
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     weakComputer: 'Máy tính này hơi yếu để tự chạy mô hình: câu trả lời sẽ chậm. Nên dùng mô hình đám mây.',
+    weakComputer__mac: 'Máy Mac này hơi yếu để tự chạy mô hình: câu trả lời sẽ chậm. Nên dùng mô hình đám mây.',
 };
 
 export default vi;

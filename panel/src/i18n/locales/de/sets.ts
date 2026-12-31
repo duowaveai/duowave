@@ -56,7 +56,7 @@ const de: PartialTranslation<typeof ru> = {
     appMissing: 'Nicht in den Katalogen dieses Zuhauses',
     appWaits: 'Nicht installiert',
     appThere: 'Schon da',
-    appAdmin: 'Apps installiert der Administrator',
+    appAdmin: 'Apps installiert der Besitzer',
     update: 'Aktualisieren',
 
     stepSet: (name: string) => `Set ${name} wird hinzugefügt`,
@@ -111,6 +111,7 @@ const de: PartialTranslation<typeof ru> = {
     importZipNote: 'Das Archiv des Plugins mit .claude-plugin/plugin.json darin.',
     importZipPick: 'Archiv wählen',
     importFolder: 'Ein Ordner auf diesem Computer',
+    importFolder__mac: 'Ein Ordner auf diesem Mac',
     importFolderPlaceholder: '/pfad/zum/plugin',
     importFolderNote: 'Der volle Pfad zum Ordner des Plugins.',
     importReading: 'Lese das Plugin…',

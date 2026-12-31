@@ -32,7 +32,6 @@ use crate::updates::UpdatesService;
 
 pub mod links;
 /// The computer's own voice channel, wired to the gateway (docs/plans/audio-interface-3.md, part К).
-pub mod phone_talk;
 pub mod tools;
 pub mod voice;
 
@@ -145,8 +144,6 @@ pub struct Computer {
     pub voice: std::sync::OnceLock<Arc<crate::channel::VoiceChannel>>,
     /// Where the ear's sound waits for the word's program (К10, channel/share.rs).
     pub voice_share: std::sync::OnceLock<u16>,
-    /// The talks through the home's phones (docs/plans/phone-ear.md, stage 2; src/computer/phone_talk.rs).
-    pub phone_talks: Arc<crate::channel::phone::PhoneTalks>,
     /// The built-in agent in its own Linux machine (own_agent, docs/plans/own-agent/home-agent.md, stage 1).
     pub own_agent: Arc<own_agent::OwnAgent>,
     /// Dictation in any program (docs/plans/dictation.md): the app gives its hands through the port.
@@ -214,7 +211,10 @@ impl Building {
             clients.clone(),
             !station,
         ));
-        self.dial = Some(Arc::new(helpers::dial_in::DialIn::new(base.secrets.clone(), base.settings.clone(), &link)));
+        self.dial = Some(Arc::new(helpers::dial_in::DialIn::new(base.secrets.clone(), base.settings.clone(), {
+            let link = Arc::downgrade(&link);
+            Arc::new(move || link.upgrade().and_then(|link| link.direct()))
+        })));
         self.dial_out = Some(Arc::new(helpers::dial_out::DialOut::new(
             link.clone(),
             base.settings.clone(),
@@ -293,6 +293,14 @@ impl Building {
             voice: voice.clone(),
             local: helpers.local(),
         });
+        // Its voice server came up or went: the home says who speaks by a look taken then.
+        if let Some(tts) = &managed_tts {
+            let shown = Arc::downgrade(&builtin);
+            tts.on_turn(move || {
+                let Some(builtin) = shown.upgrade() else { return };
+                tokio::spawn(async move { helpers::OwnParts::check(&*builtin).await });
+            });
+        }
         if !profile.station {
             helpers.set_own(builtin.clone());
             // «Мозг» sees this computer's model servers now: a main model on one of them gets its default backup.
@@ -513,6 +521,7 @@ impl Building {
                     find.upgrade().and_then(|works| works.program_of(id, name, search))
                 }),
                 ours,
+                works.root().to_path_buf(),
                 // Their sessions in the event log, the watch rules before their steps, the lessons of their folder
                 // (docs/plans/course-and-lessons.md).
                 works::plugs::sessions::Course::new(base.db.clone(), base.settings.clone()),
@@ -747,7 +756,6 @@ impl Building {
             home,
             voice: std::sync::OnceLock::new(),
             voice_share: std::sync::OnceLock::new(),
-            phone_talks: crate::channel::phone::PhoneTalks::new(),
             own_agent: self.own_agent.expect(MADE),
             dictation: self.dictation.expect(MADE),
             meetings: self.meetings.expect(MADE),
@@ -778,6 +786,12 @@ impl Computer {
         Arc::new(move || calls.telegram.enabled())
     }
 
+    /// This computer's own models and voices (`helpers::Parts::own_models`).
+    pub fn own_models(&self) -> Option<Arc<dyn crate::helpers::choices::OwnModels>> {
+        let (models, voice_lab) = (self.models.clone(), self.voice_lab.clone());
+        Some(Arc::new(crate::helpers::own_models::ThisComputer { models, voice_lab }))
+    }
+
     /// «Поиск дома» (docs/plans/home-setup-flow.md, stage 6): this computer or server says what it is on the home
     /// network — a centre, a Turbo, an ear — so another computer finds its home on any port. Never by a pretend
     /// gateway: the home network does not hear of it (docs/plans/pretend-stations.md).
@@ -795,6 +809,28 @@ impl Computer {
     pub fn before_helpers(&self) {
         platform::windows_net::start();
         self.builtin.start();
+    }
+
+    /// DuoWave's hearing and voice came with the subscription: this computer takes them only where it has none of
+    /// its own that work (models/variants.rs, `subscription`).
+    pub async fn subscription(&self, app: &App) {
+        if let Err(error) = models::variants::subscription(&self.models, &app.cloud_speech, &app.settings).await {
+            tracing::warn!(target: "speech", "the subscription's parts are not placed: {}", error.message);
+        }
+    }
+
+    /// The subscription was turned off: a part DuoWave served is this computer's own again (models/variants.rs,
+    /// `subscription_over`).
+    pub fn subscription_over(&self, app: &App) {
+        if let Err(error) = models::variants::subscription_over(&app.cloud_speech, &app.settings) {
+            tracing::warn!(target: "speech", "DuoWave's parts are not taken back: {}", error.message);
+        }
+    }
+
+    /// DuoWave's parts opened or closed: the computer's own model and voice take over while they are closed, and
+    /// rest again once the cloud serves (models_service.rs, `cloud_moved`).
+    pub fn cloud_moved(&self, app: &App) {
+        self.models.cloud_moved(app.cloud_speech.closed(crate::speech::cloud_speech::Part::Hearing));
     }
 
     /// After the helpers start: a Turbo at home that moved to another address is found again by its announcement
@@ -818,6 +854,7 @@ impl Computer {
     /// loaded in the background) and the app's own voice server (kept running while a Silero or Piper voice speaks —
     /// the shop said which).
     pub async fn start(&self) -> anyhow::Result<()> {
+        tokio::spawn(machine::tell_form());
         self.voice_lab.start();
         self.calls.start();
         self.models.start().await?;
@@ -944,8 +981,6 @@ pub fn attach(app: &Arc<App>) {
     }
     // The computer's own ear and voice, when the app gave its audio port (part К).
     voice::attach(app);
-    // The talk through the home's phones: every hub but the station, a server too (docs/plans/phone-ear.md, stage 2).
-    phone_talk::attach(app);
     // Dictation hears in the cloud only when the person chose it (docs/plans/dictation.md, principle 2).
     pc.dictation.set_hearings(dictation::hearing::Hearings {
         local: pc.local_asr.clone(),
@@ -1042,7 +1077,6 @@ pub fn routes(routes: Router<Arc<App>>) -> Router<Arc<App>> {
         .merge(works::routes::routes())
         .merge(placement::proxy::routes())
         .merge(crate::channel::routes::routes())
-        .merge(crate::channel::listen_live::routes())
         .merge(models::variants::router())
         .merge(own_agent::routes::routes())
         .merge(dictation::routes::routes())
@@ -1195,6 +1229,15 @@ async fn outside(app: &Arc<App>, stop: tokio_util::sync::CancellationToken) {
     }
 }
 
+/// The computer's own voice channel, when its app gave the gateway an ear: a phone's talk silences it for its person
+/// (src/links/phone_talk.rs).
+pub fn own_channel(app: &App) -> Option<Arc<crate::channel::VoiceChannel>> {
+    app.pc.voice.get().cloned()
+}
+
+/// What only a computer has for an ear's judging: the screen's «Отвечать голосом», Smart Turn, whose voice it is.
+pub use voice::{says_work, turn_model, voice_model};
+
 /// A pretend station or the Turbo beside them (docs/plans/pretend-stations.md): its search and its connections.
 pub fn pretend(config: &Config) -> anyhow::Result<Option<crate::config::PretendConfig>> {
     let pretend = config.placement.pretend.clone();
@@ -1243,7 +1286,6 @@ provides! {
     link: Arc<helpers::link_serve::LinkServer>,
     dial: Arc<helpers::dial_in::DialIn>,
     dial_out: Arc<helpers::dial_out::DialOut>,
-    phone_talks: Arc<crate::channel::phone::PhoneTalks>,
 }
 
 impl Provides<home_server::serve::Door> for App {

@@ -99,7 +99,7 @@ const tr: PartialTranslation<typeof ru> = {
     worksWith: (titles: string) => `${titles} ile çalışır`,
     setOpen: 'Ayarlar\'da aç',
     languagesTitle: 'Konuşma dilleri',
-    languagesNote: 'DuoWave bu dillerde duyar ve yanıt verir. Evin konuşma dili «Görünüm»de seçilir.',
+    languagesNote: 'DuoWave bu dillerde duyar ve yanıt verir. Evin konuşma dili “Görünüm ve dil” bölümünde seçilir.',
     languagesChoose: 'Konuşma dilini seçin',
     languagesDraftNote: 'Çerçevedeki dilleri henüz ana dilini konuşan biri kontrol etmedi.',
     languagesNone: 'Bu Hub dil listesi göndermedi.',

@@ -396,7 +396,7 @@ export function PlacementMap({
                         <DuoWaveMark size={28} />
                     </svg>
                 </g>
-                <g class="k-set-home-place-badge" style={badge(gearCard, -(at.get(gearCard)?.w ?? 100) / 2 + 10, -24)}>
+                <g class="k-set-home-place-badge" style={badge(gearCard, -(at.get(gearCard)?.w ?? 100) / 2, -18)}>
                     <circle class="k-set-home-place-badge-ring" r="12" />
                     <svg x={-8} y={-8} width={16} height={16} viewBox="0 0 16 16" class="k-set-home-place-gear">
                         <Gear />

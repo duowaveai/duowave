@@ -56,6 +56,7 @@ const de: PartialTranslation<typeof ru> = {
     weatherCity: 'Stadt',
     weatherCityPlaceholderSpeaker: 'Leer: die Stadt nach der Zeitzone des Lautsprechers',
     weatherCityPlaceholderOwn: 'Leer: die Stadt nach der Zeitzone des Computers',
+    weatherCityPlaceholderOwn__mac: 'Leer: die Stadt nach der Zeitzone des Macs',
     check: 'Prüfen',
     checkedOk: (ago: string, text: string) => `Geprüft ${ago}: ${text}`,
     checkedFail: (ago: string, text: string) => `Funktioniert nicht: ${text}. Geprüft ${ago}.`,
@@ -157,6 +158,7 @@ const de: PartialTranslation<typeof ru> = {
     systemReady: 'bereit',
     systemNotReady: 'nicht bereit',
     systemsAbout: 'Außer DuoWave können andere Systeme auf diesem Computer Aufgaben erledigen, zum Beispiel bb und T3 Code. DuoWave findet sie von selbst, wenn sie installiert sind.',
+    systemsAbout__mac: 'Außer DuoWave können andere Systeme auf diesem Mac Aufgaben erledigen, zum Beispiel bb und T3 Code. DuoWave findet sie von selbst, wenn sie installiert sind.',
     systemCanTitle: 'Was er kann',
     systemCan: (list: string) => `Er kann ${list}.`,
     toolReady: 'bereit',
@@ -226,6 +228,13 @@ const de: PartialTranslation<typeof ru> = {
     byHandInstall: 'Plugin installieren',
     byHandRemove: 'Plugin entfernen',
     byHandElsewhere: (title: string, path: string) => `${title} kennt bereits ein anderes DuoWave-Plugin aus dem Ordner ${path}. Entfernen Sie es zuerst mit den Befehlen „Plugin entfernen“, dann installieren Sie dieses.`,
+    byHandElsewhereLine: 'Mit einem anderen DuoWave verbunden',
+    byHandElsewhereAbout: (title: string) =>
+        `Auf diesem Computer gibt es noch ein DuoWave, und ${title} meldet seine Sitzungen gerade dorthin. Hier sind sie nicht zu hören: Sie können keine Aufgabe ergänzen, keine Frage beantworten und keine Sitzung stoppen.`,
+    byHandElsewhereAbout__mac: (title: string) =>
+        `Auf diesem Mac gibt es noch ein DuoWave, und ${title} meldet seine Sitzungen gerade dorthin. Hier sind sie nicht zu hören: Sie können keine Aufgabe ergänzen, keine Frage beantworten und keine Sitzung stoppen.`,
+    byHandMove: 'Hierher verbinden',
+    byHandMoved: (title: string) => `Fertig. DuoWave hört die ${title}-Sitzungen, die danach gestartet werden.`,
     byHandOldLine: 'Das DuoWave-Plugin braucht ein Update',
     byHandOld: (title: string, heard: string, need: string) =>
         `Das DuoWave-Plugin für ${title} ist veraltet: installiert ist Version ${heard}, nötig ist ${need}. Solange es nicht aktualisiert ist, sieht DuoWave die Schritte von Terminal-Sitzungen nicht und kann einen gefährlichen Schritt nicht stoppen, bevor er läuft.`,

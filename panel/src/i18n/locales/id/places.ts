@@ -23,7 +23,8 @@ const id: PartialTranslation<typeof ru> = {
     backBusy: 'Mengembalikan…',
 
     copiesTitle: 'Cadangan dan pengaman',
-    stationUpdatesLead: 'Komputer ini yang memperbarui speaker: versi barunya dipasang di sini, dengan “Perbarui ke …”. Salinan pengaturannya juga dibuat di sini.',
+    stationUpdatesLead: 'Komputer ini yang memberikan versi baru ke speaker. Salinan pengaturannya juga dibuat di sini.',
+    stationUpdatesLead__mac: 'Mac ini yang memberikan versi baru ke speaker. Salinan pengaturannya juga dibuat di sini.',
 
     devTitle: 'Untuk pengembang',
     workshop: 'Bengkel',
@@ -49,6 +50,8 @@ const id: PartialTranslation<typeof ru> = {
     showHiddenPackagesAbout: 'paket yang disembunyikan oleh feed: di katalog, di pilihan karakter dan lewat suara, dari semua sumber',
     hiddenPackagesNow: (titles: string) => `Yang tersembunyi terlihat sekarang: ${titles}.`,
     hiddenPackagesNone: 'Feed tidak menyembunyikan paket apa pun saat ini.',
+    duowaveSubscription: 'Langganan DuoWave',
+    duowaveSubscriptionAbout: 'paket dan anggarannya, pendengaran dan suara DuoWave. Selama dimatikan, rumah bekerja seperti sebelumnya dan tidak menampilkan semua ini',
     hiddenClose: 'Sembunyikan opsi tersembunyi',
     thinkingTitle: 'Berpikir',
     thinkingAbout: 'Semua varian dan angka Berpikir dalam satu pengaturan. Berlaku mulai frasa berikutnya.',
@@ -111,6 +114,7 @@ const id: PartialTranslation<typeof ru> = {
     firstSmall: (model: string) => `Model kecil: ${model}`,
     firstSmallPick: 'Model kecil',
     firstSmallPickAbout: 'Model cepat, terbaik di komputer ini. Baru memutuskan setelah lolos pemeriksaan.',
+    firstSmallPickAbout__mac: 'Model cepat, terbaik di Mac ini. Baru memutuskan setelah lolos pemeriksaan.',
     firstSmallOff: 'Tanpa model kecil',
     firstSmallNone: 'Model kecil belum dipilih: yang menjawab adalah model utama',
     firstPassed: (right: number, total: number) => `Lolos pemeriksaan: ${right} dari ${total}`,
@@ -120,7 +124,7 @@ const id: PartialTranslation<typeof ru> = {
     firstCheck: 'Periksa',
     firstAim: 'Kalimat saat tugas berjalan',
     firstAimAbout:
-        'Saat tugas berjalan, model kecil memutuskan kalimat itu untuk tugas yang mana dan apa yang harus dilakukan. Setiap kalimat seperti itu adalah satu panggilan ke model. Kalimat dan nama tugas dikirim ke penyedianya. Model lokal di Mac atau Turbo menyimpannya di rumah. Di bayangan, model hanya mencatat jawabannya untuk dibandingkan. Bisa dinyalakan setelah pemeriksaan.',
+        'Saat tugas berjalan, model kecil memutuskan kalimat itu untuk tugas yang mana dan apa yang harus dilakukan. Setiap kalimat seperti itu adalah satu panggilan ke model. Kalimat dan nama tugas dikirim ke penyedianya. Model lokal di hub atau Turbo menyimpannya di rumah. Di bayangan, model hanya mencatat jawabannya untuk dibandingkan. Bisa dinyalakan setelah pemeriksaan.',
     firstAimOff: 'Mati',
     firstAimShadow: 'Di bayangan',
     firstAimOn: 'Nyala',
@@ -181,6 +185,8 @@ const id: PartialTranslation<typeof ru> = {
     exportTitle: 'Ekspor peristiwa',
     exportAbout:
         'Mengirim log peristiwa pekerjaan ke collector OpenTelemetry Anda. Mati secara bawaan. Pengiriman dilakukan dari komputer ini, sedikit demi sedikit, setiap beberapa detik. Masa lalu tidak dikirim, hanya yang terjadi setelah Anda mengaktifkannya.',
+    exportAbout__mac:
+        'Mengirim log peristiwa pekerjaan ke collector OpenTelemetry Anda. Mati secara bawaan. Pengiriman dilakukan dari Mac ini, sedikit demi sedikit, setiap beberapa detik. Masa lalu tidak dikirim, hanya yang terjadi setelah Anda mengaktifkannya.',
     exportOn: 'Ekspor peristiwa',
     exportUrl: 'Alamat collector',
     exportUrlNote: 'Alamat OTLP lewat HTTP. /v1/logs ditambahkan jika belum ada di akhir.',

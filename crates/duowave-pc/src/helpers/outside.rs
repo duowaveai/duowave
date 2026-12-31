@@ -25,15 +25,10 @@ use tokio_rustls::server::TlsStream;
 use tokio_util::either::Either;
 use tower::Layer;
 
-use super::link_serve::TlsIdentity;
+pub use super::link_port::{outside_tls, APP_ALPN, OUTSIDE_TLS};
 use super::pipes::{Pipe, PipeInfo, PipeKind, PipeStream, Why};
 use crate::platform::http::caller::RelayOrigin;
-use crate::secrets::SecretsService;
 
-/// Our apps' ALPN through the relay: the panel's HTTP inside the hub's own TLS.
-pub const APP_ALPN: &[u8] = b"duowave/1";
-/// The hub's outside key. Not the device's own (`OWN_SECRETS`): it moves with the home, so our apps' pins hold.
-pub const OUTSIDE_TLS: &str = "outside:tls";
 /// Pipes waiting for the listener: one more is refused with `busy` (the door's `try_send`).
 pub const WAITING: usize = 16;
 /// A `tls` pipe's ClientHello within this, its whole handshake within `HANDSHAKE`.
@@ -44,12 +39,6 @@ const HANDSHAKES: usize = 32;
 
 /// A pipe as it is served: the browser's bytes as they came (`http`), or our app's inside the hub's TLS.
 pub type OutsideIo = Either<PipeStream, TlsStream<PipeStream>>;
-
-/// The hub's outside TLS: its own key, kept as `outside:tls` (made the first time), TLS 1.3 only, `duowave/1` only.
-pub fn outside_tls(secrets: &SecretsService) -> anyhow::Result<(Arc<ServerConfig>, [u8; 32])> {
-    let identity = TlsIdentity::load_or_make_at(secrets, OUTSIDE_TLS)?;
-    Ok((identity.server_config_with(vec![APP_ALPN.to_vec()])?, identity.fingerprint))
-}
 
 /// The relay's pipes as an `axum::serve` listener: an `http` pipe at once, a `tls` one once its handshake ended —
 /// handshakes in parallel, `HANDSHAKES` at most. Dropped at the stop, it drops the handshakes going on.

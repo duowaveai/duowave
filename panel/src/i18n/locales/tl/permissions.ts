@@ -24,11 +24,11 @@ const tl: PartialTranslation<typeof ru> = {
     screenRecording: 'Screen recording',
     screenRecordingWhy: 'Para makontrol ang screen gamit ang Boses: nakikita ng DuoWave kung saan i-click.',
     firewall: 'Firewall',
-    firewallWhy: 'Hindi pinapansin ng Windows Firewall na maabot ng Speaker ang computer na ito.',
-    firewallWhyLinux: 'Hindi pinapansin ng firewall (ufw o firewalld) na maabot ng Speaker, ng phone at ng Hub ang computer na ito, at hinaharang din silang makita.',
+    firewallWhy: 'Hinaharangan ng Windows Firewall ang ibang device na maabot ang computer na ito: ang Speaker, ang phone, ang pangalawang computer.',
+    firewallWhyLinux: 'Hinaharangan ng firewall (ufw o firewalld) ang Speaker, ang phone at ang Hub na maabot ang computer na ito, at hindi rin sila mahanap.',
     networkProfile: 'Public network',
     networkProfileWhy: (names: string) =>
-        `Marked as public ng Windows ang network na “${names}”. Sa ganitong network, walang pinapansin ni Windows na makaabot sa computer.`,
+        `Minarkahan ng Windows na public ang network na “${names}”. Sa ganitong network, walang pinapayagan ang Windows na makaabot sa computer.`,
 
     granted: 'Allowed',
     waiting: 'Hinihintay ang sagot mo',
@@ -42,6 +42,7 @@ const tl: PartialTranslation<typeof ru> = {
     stepsFirewall: 'Hihingi ng administrator permission ang Windows.',
     stepsFirewallLinux: 'Hihingi ang sistema ng password mo. Magbubukas ang DuoWave ng port niya at ng paghahanap ng devices para sa home networks lang.',
     notHere: 'Gumagana lang ang mga button sa DuoWave App sa computer na ito.',
+    notHere__mac: 'Gumagana lang ang mga button sa DuoWave App sa Mac na ito.',
     failed: 'Hindi gumana. Subukan ulit.',
 
     pictureCaption: 'Ganito ang itsura ng window ng macOS. Pindutin ang “Allow” doon.',
@@ -64,6 +65,7 @@ const tl: PartialTranslation<typeof ru> = {
     guideClose: 'Isara ang hint',
 
     sectionTitle: 'Mga Permission sa computer na ito',
+    sectionTitle__mac: 'Mga Permission sa Mac na ito',
     sectionAbout: 'Kung ano ang dapat payagan ng sistema sa DuoWave. Awa-awtomatikong nag-a-update ang mga tick.',
     sectionEmpty: 'Walang kailangang payagan sa computer na ito.',
 

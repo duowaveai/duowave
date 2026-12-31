@@ -191,7 +191,7 @@ mod tests {
         let (household, settings) = service();
         for role in [json!("admin"), json!("owner"), json!(null)] {
             let refused = household.set(&input(json!({ "role": role })), None).unwrap_err();
-            assert_eq!(refused.message, "role: member или guest. Голосом не дают прав администратора");
+            assert_eq!(refused.message, "role: member или guest. Голосом не дают прав владельца");
         }
         settings
             .set(

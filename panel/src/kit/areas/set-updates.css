@@ -1,0 +1,39 @@
+/* «Обновления» (docs/plans/hub-and-devices.md, stage 6; boards `Upd`, `UpdGo`, `UpdOk`, `UpdBad`, `PhUpd`): the card on
+   top and the devices in their order. Kit tokens only. */
+
+.k-upd { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); min-width: 0; }
+.k-upd-tile { flex: none; width: 44px; height: 44px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; background: var(--k-hover); color: var(--k-text); }
+.k-upd.is-on > .k-upd-tile { color: var(--k-ok); }
+.k-upd.is-waits > .k-upd-tile { color: var(--k-mark-warn); }
+.k-upd-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.k-upd-main > b { font-size: 18px; line-height: 24px; font-weight: 600; color: var(--k-text); overflow-wrap: anywhere; }
+.k-upd-main > small { font-size: 14px; line-height: 20px; color: var(--k-sub); overflow-wrap: anywhere; }
+.k-upd-acts { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.k-upd-count { flex: none; font-size: 14px; line-height: 20px; color: var(--k-sub); font-variant-numeric: tabular-nums; }
+
+/* A device's turn, or a tick once it is done; its icon stands beside its name then. */
+.k-upd-mark { flex: none; width: 32px; height: 32px; box-sizing: border-box; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: var(--k-chip); color: var(--k-text); font-size: 13px; line-height: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.k-upd-mark.is-done { background: var(--k-accent); color: var(--k-on-accent); }
+.k-upd-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.k-upd-name > svg { flex: none; }
+.k-upd-version { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--k-sub); }
+.k-upd-version > b, b.k-upd-version { font-weight: 600; color: var(--k-text); }
+
+.k-upd-far { flex: none; display: inline-flex; align-items: center; gap: 10px; }
+.k-upd-far > .k-progress { width: 126px; }
+.k-upd-percent { min-width: 34px; font-size: 14px; line-height: 20px; color: var(--k-sub); text-align: right; font-variant-numeric: tabular-nums; }
+
+.k-upd-foot { display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
+.k-upd-foot > p { margin: 0; font-size: 14px; line-height: 20px; color: var(--k-sub); }
+.k-upd-notes { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+
+@media (max-width: 760px) {
+    .k-upd { flex-wrap: wrap; padding: 16px; }
+    .k-upd.is-new > .k-upd-tile { display: none; }
+    .k-upd-acts { flex: 1 1 100%; flex-direction: column-reverse; flex-wrap: nowrap; }
+    .k-upd-acts > .k-btn { width: 100%; height: 48px; }
+    .k-upd > .k-upd-far { flex: 1 1 100%; }
+    .k-upd > .k-upd-far > .k-progress { flex: 1 1 0; width: auto; }
+    .k-upd-far > .k-progress { width: 72px; }
+    .k-upd-name > svg { display: none; }
+}

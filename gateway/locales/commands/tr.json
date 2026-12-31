@@ -1,6 +1,6 @@
 {
   "language": "tr",
-  "version": 3,
+  "version": 4,
   "format": 1,
   "status": "draft",
   "commands": {
@@ -680,7 +680,10 @@
       "last": "Bu sonuncuydu.",
       "first": "Bu ilki.",
       "nothing_to_play": "Çalınacak bir şey yok.",
-      "nothing_to_add": "Kuyruğa eklenecek bir şey yok."
+      "nothing_to_add": "Kuyruğa eklenecek bir şey yok.",
+      "radio_silent": "Radyo çalmaya başlamadı.",
+      "music_silent": "Müzik çalmaya başlamadı.",
+      "silent": "“{title}” çalmaya başlamadı."
     },
     "smart_home": {
       "not_connected": "Akıllı ev bağlı değil.",

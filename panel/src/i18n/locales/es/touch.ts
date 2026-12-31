@@ -35,6 +35,7 @@ const words: PartialTranslation<typeof ru> = {
     cancel: 'Cancelar',
     retry: 'Reintentar',
     stepChecking: 'Revisando el equipo',
+    stepChecking__mac: 'Revisando el Mac',
     stepServer: "Preparando el entorno del servidor de Dexter",
     stepClient: "Preparando el entorno del cliente de Dexter",
     stepModel: (got: string, total: string) => `Descargando el modelo: ${got} de ${total}`,
@@ -49,6 +50,7 @@ const words: PartialTranslation<typeof ru> = {
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB de memoria gráfica, ${memory} GB de memoria`,
     machineNoCard: (chip: string, memory: number) => `${chip}, sin tarjeta NVIDIA, ${memory} GB de memoria`,
     machineOther: 'Este ordenador',
+    machineOther__mac: 'Este Mac',
     checkAgain: 'Revisar otra vez',
     // What this computer lacks (docs/plans/touch-windows-linux.md, «What the others are told»)
     lack: {
@@ -72,13 +74,9 @@ const words: PartialTranslation<typeof ru> = {
 
     // Permissions
     permissionsSection: 'Permisos de macOS',
-    accessibility: 'Accesibilidad',
     accessibilitySub: 'Hacer clic y escribir en otros programas.',
-    screen: 'Grabación de pantalla',
     screenSub: 'Ver la pantalla para saber dónde hacer clic.',
-    allowed: 'Permitido',
-    allow: 'Permitir',
-    permissionHint: 'Si el sistema no preguntó, activa DuoWave en los Ajustes del Sistema que se abrieron. La grabación de pantalla puede funcionar solo tras reiniciar DuoWave.',
+    permissionHint: 'La grabación de pantalla puede funcionar solo tras reiniciar DuoWave.',
 
     // Shared with DuoWave
     thinkingTitle: 'Pensamiento para la pantalla',
@@ -120,10 +118,13 @@ const words: PartialTranslation<typeof ru> = {
     whoValue: 'Solo tú',
     whoStations: 'Tú y los altavoces del hogar',
     whoSub: 'Desde este ordenador: con su propia tecla, el botón y las palabras «En el ordenador …» o «ScreenWave …». No desde los altavoces.',
+    whoSub__mac: 'Desde este Mac: con su propia tecla, el botón y las palabras «En el ordenador …» o «ScreenWave …». No desde los altavoces.',
     whoStationsSub: 'Desde este ordenador y desde los altavoces del hogar: «Alice, en el ordenador …».',
+    whoStationsSub__mac: 'Desde este Mac y desde los altavoces del hogar: «Alice, en el ordenador …».',
     whoStationsWarn: 'Todavía no se distinguen las voces: cualquiera cerca de un altavoz podría darle un comando a la pantalla.',
     phonesTitle: 'Teléfonos',
     phonesSub: 'Comandos de voz para la pantalla desde los teléfonos del hogar, en casa y fuera. Enviar, comprar o eliminar, solo en este ordenador.',
+    phonesSub__mac: 'Comandos de voz para la pantalla desde los teléfonos del hogar, en casa y fuera. Enviar, comprar o eliminar, solo en este Mac.',
 
     // A work acts
     actingTitle: 'DuoWave está controlando la pantalla',
@@ -141,6 +142,7 @@ const words: PartialTranslation<typeof ru> = {
     rightDangerousSub: 'Solo con permiso. Quién puede darlo se elige en «Ajustes» → «Personas y acceso».',
     rightOnline: 'Mostrar la pantalla a un modelo por internet',
     rightOnlineSub: 'Cuando el pensamiento corre fuera de este ordenador, las capturas van allí.',
+    rightOnlineSub__mac: 'Cuando el pensamiento corre fuera de este Mac, las capturas van allí.',
     passwords: 'Contraseñas y datos de tarjetas',
     passwordsSub: 'Solo tú las escribes.',
     never: 'Nunca',
@@ -183,6 +185,7 @@ const words: PartialTranslation<typeof ru> = {
     setupStepOf: (step: number, of: number) => `Paso ${step} de ${of}`,
     setupModelTitle: (model: string) => `Descargar el modelo ${model}`,
     setupModelSub: 'Mira la pantalla y encuentra dónde pulsar. Corre en este equipo.',
+    setupModelSub__mac: 'Mira la pantalla y encuentra dónde pulsar. Corre en este Mac.',
     setupModelGoOn: 'Puedes seguir mientras el modelo se descarga.',
     setupShareNote: 'Con el primer comando, Linux pregunta si compartir la pantalla y permitir el control. Elige la pantalla y permite ambas cosas.',
     setupScreenTitle: 'Permitir la grabación de pantalla',

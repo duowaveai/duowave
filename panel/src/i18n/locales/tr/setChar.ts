@@ -10,6 +10,7 @@ const tr: PartialTranslation<typeof ru> = {
         jokes: 'Şakalı',
         stricter: 'Daha sıkı',
     },
+    mannersNote: 'Bir düğme aşağıdaki üç ayarı birden değiştirir. Her biri ayrı ayrı da değiştirilebilir.',
     path: 'Yol',
     allTitle: 'Tüm karakterler',
     allLead: 'Kim cevap verebilir. Seçilen karakter bir sonraki sorudan itibaren cevap verir.',

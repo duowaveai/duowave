@@ -13,16 +13,16 @@ pub use duowave_brain::{
 };
 // Thinking behind the door (docs/plans/thinking.md).
 pub use duowave_brain::thinking;
-#[cfg(feature = "yandex-station")]
-pub use duowave_ears::activator;
 /// The computer's own voice channel (docs/plans/audio-interface-3.md, part К): the computer's build only.
-#[cfg(feature = "pc")]
 pub use duowave_ears::channel;
-pub use duowave_ears::{gateway, live, requests};
 pub use duowave_home::{egress, health_status, updates};
+pub use duowave_request_logs::{live, requests};
 pub use duowave_rights::{access, rights};
 pub use duowave_search::search;
 pub use duowave_voice::ear;
+#[cfg(feature = "yandex-station")]
+pub use duowave_yandex_station::activator;
+pub use duowave_yandex_station::gateway;
 
 // The floor «Только компьютер» (crates/duowave-pc): its own modules and its parts of the floors' ones, wired into the
 // gateway in one place (src/computer). The station's build has computer/none.rs there: the floors' own modules,

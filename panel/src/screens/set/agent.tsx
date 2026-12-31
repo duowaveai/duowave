@@ -1,6 +1,7 @@
 // «Агент» (docs/plans/one-interface.md, stage 7; board `SetAgent`): the built-in agent («Агент», Hermes in its own Linux
 // machine; docs/plans/own-agent/home-agent.md, agent-on-windows-linux.md) and an own agent connected by address and key. The state card
-// on top turns it on and off and says where it is; «Повторить» after three failures. In sight is what it may do; which agent
+// on top turns it on and off and says where it is; «Повторить» after three failures. In sight are the projects it works in
+// («Рабочие папки») and what it may do, the files of the home it sees among it: two different pages of folders; which agent
 // it is, who takes a task first, the skills, its machine and «Удалить агента», which asks twice (the machine, then its
 // notes), are in «Дополнительно» (docs/plans/settings-simple.md). What it may do is a choice where the gateway has the rights (stage 10, item 3), else facts
 // (the owner's answer 3); the machine's RAM, disk, what it opened and its log show where the gateway gives them (item 2).
@@ -13,7 +14,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { AgentLinkView, OwnAgentStatus, SetView, api, can, problemOf } from '../../api';
 import { tr } from '../../i18n';
-import { KAgent, KComputer, KFolder, KGlobe, KModel, KPlug, KSparkle } from '../../kit/icons';
+import { KAgent, KComputer, KFile, KFolder, KGlobe, KModel, KPlug, KSparkle } from '../../kit/icons';
 import { More } from '../../kit/more';
 import { Button, Progress, Row, Section, SkeletonRows, StatusDot, Tile, type Tone } from '../../kit/parts';
 import { usePanel } from '../../shell/context';
@@ -94,11 +95,12 @@ export function AgentPage() {
     const machineOn = mayManage && read.known && !!status && ownAgentShown(status);
     const machine = useAgentMachine(machineOn);
     const [rights, setRights] = useAgentRights(machineOn);
-    const folders = (
+    // Which of the home's files it sees: a right, beside the others. Its projects are another page (`projects` below).
+    const files = (
         <Row
             icon={
                 <Tile>
-                    <KFolder size={16} />
+                    <KFile size={16} />
                 </Tile>
             }
             title={t.folders}
@@ -193,6 +195,22 @@ export function AgentPage() {
               : null;
     const needs = status && here && !shown ? ownAgentNeeds(status) : null;
 
+    // «Рабочие папки»: the projects on this computer. A hub on a speaker has none.
+    const projects = can('settings.edit') && !onSpeaker && (
+        <Section label={tr.router.foldersTitle} group>
+            <Row
+                icon={
+                    <Tile>
+                        <KFolder size={16} />
+                    </Tile>
+                }
+                title={tr.router.foldersTitle}
+                sub={t.workFoldersSub}
+                onClick={() => panel.go('tasks', 'folders', undefined, { from: 'agent' })}
+            />
+        </Section>
+    );
+
     const needsTurbo = (
         <Section label={tr.setPages.agentNeedsTurbo} group>
             <Row
@@ -272,6 +290,7 @@ export function AgentPage() {
             {mayManage && read.known && !here && <TakersSection links={agents.links} onLinks={agents.reread} none={onSpeaker ? needsTurbo : undefined} />}
             <HowExample kind="agent" />
             <Problem text={error} />
+            {projects}
             {mayManage && !read.known && <SkeletonRows rows={3} icon label={t.reading} />}
 
             {mayManage &&
@@ -282,14 +301,14 @@ export function AgentPage() {
                         rights={rights}
                         onRights={setRights}
                         icons={{ sites: <KGlobe size={16} />, commands: terminal(), purchases: <KPlug size={16} />, homeNetwork: house() }}
-                        extra={folders}
+                        extra={files}
                     />
                 ) : (
                     <Section title={t.mayTitle} group>
                         <Row icon={<Tile><KGlobe size={16} /></Tile>} title={t.factSites} sub={t.factSitesSub} />
                         <Row icon={<Tile>{terminal()}</Tile>} title={t.factCommands} sub={t.factCommandsSub} />
                         <Row icon={<Tile>{house()}</Tile>} title={t.factHome} sub={t.factHomeSub} />
-                        {folders}
+                        {files}
                     </Section>
                 ))}
 

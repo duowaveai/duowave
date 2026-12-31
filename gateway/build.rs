@@ -1,7 +1,7 @@
 //! Build steps (the Station's protocol and the station's build carried inside are the crates' own:
-//! crates/duowave-ears/build.rs, crates/duowave-home/build.rs): the panel's files packed for the program, its text
-//! gzip-compressed (an empty panel folder when the panel is not built, so the program still builds and then says the
-//! panel is missing); for the station, a program without unwinding tables; and, for recognition on a Mac (feature
+//! crates/duowave-yandex-station/build.rs, crates/duowave-home/build.rs): the panel's files packed for the program, its
+//! text gzip-compressed (an empty panel folder when the panel is not built, so the program still builds and then says
+//! the panel is missing); for the station, a program without unwinding tables; and, for recognition on a Mac (feature
 //! local-asr), clang's runtime that ggml-metal's version checks call.
 
 use std::fmt::Write as _;

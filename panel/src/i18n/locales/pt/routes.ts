@@ -14,6 +14,14 @@ const pt: PartialTranslation<typeof ru> = {
     noteOwnYandex: 'o nosso primeiro, e o alto-falante pega o que ele não conhece',
     noteYandex: 'entregue inteiro ao alto-falante',
     noteOff: 'ninguém: o pedido vai para “Ainda não suportado”',
+    musicOwn: 'só a sua pasta “Música” e os apps de música',
+    musicOwnYandex: 'primeiro a sua pasta “Música”, e o alto-falante toca o que não está nela',
+    musicFolder: 'Pasta “Música”',
+    musicEmpty: 'Ainda vazia. Coloque suas músicas aqui',
+    musicAlso: {
+        mac: (name: string) => `A pasta “Música” do Mac “${name}” também toca`,
+        computer: (name: string) => `A pasta “Música” do computador “${name}” também toca`,
+    },
     waitingGateway: 'Esperando o hub…',
     search: 'Buscar',
     searchLabel: 'Buscar capacidades',
@@ -25,7 +33,7 @@ const pt: PartialTranslation<typeof ru> = {
     relayNote: 'O modo agora é “Alto-falante”: isto vale em “Alto-falante + sua IA” e “Sua IA”. ',
     ownNote: 'O modo agora é “Sua IA”: os passos “Alto-falante” são pulados, e em “Alto-falante + sua IA” eles funcionam como estão. ',
     mayEditNote: 'Toque numa linha para escolher quem responde. A escolha vale na hora, sem reiniciar. ',
-    adminOnlyNote: 'Só o administrador pode escolher quem responde. ',
+    adminOnlyNote: 'Só o dono pode escolher quem responde. ',
     envDefault: 'ROUTES no .env continua sendo o padrão para um novo banco de dados.',
     envChanged: ' As alterações do painel estão valendo agora. ',
     envIsDefault: ' O padrão está valendo agora. ',
@@ -37,7 +45,7 @@ const pt: PartialTranslation<typeof ru> = {
     applying: 'Aplicando…',
     apply: 'Aplicar',
     cancel: 'Cancelar',
-    adminOnly: 'Só o administrador pode escolher quem responde.',
+    adminOnly: 'Só o dono pode escolher quem responde.',
 };
 
 export default pt;

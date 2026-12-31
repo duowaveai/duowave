@@ -155,6 +155,17 @@ pub const HARNESS_PATHS: SettingDefinition<BTreeMap<String, String>> = SettingDe
     parse: as_string_record,
 };
 
+/// When a person last chose this computer's hearing model and its voice, by `hearing` and `voice`: a choice the hub
+/// kept while this computer was away gives way to a later one made here. This computer's own
+/// (`transfer::LOCAL_SETTINGS`).
+pub const COMPUTER_CHOICES: SettingDefinition<BTreeMap<String, String>> = SettingDefinition {
+    key: "computer_choices",
+    scope: SettingScope::Global,
+    description: "Когда на этом компьютере выбрали модель и голос",
+    sensitive: false,
+    parse: as_string_record,
+};
+
 /// On a Турбо: the model its centre named for a character's voice, by the character's id — the voice goes with it
 /// instead of the one this computer would pick. The Турбо's own.
 pub const TURBO_VOICE_ENGINES: SettingDefinition<BTreeMap<String, String>> = SettingDefinition {

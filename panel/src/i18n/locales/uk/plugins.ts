@@ -9,6 +9,7 @@ const uk: PartialTranslation<typeof ru> = {
     midiUnavailable: (why: string) => `MIDI-клавіатура: ${why}`,
     midiNone: 'у цій збірці DuoWave її немає',
     zoneLocal: 'цей комп’ютер',
+    zoneLocal__mac: 'цей Mac',
     zoneHome: 'вдома',
     zoneAway: 'поза домом',
     midiListening: (devices: string, zones: string) => `Зараз слухає клавіатуру: ${devices} · ${zones}`,
@@ -78,7 +79,7 @@ const uk: PartialTranslation<typeof ru> = {
     toolsAbout: 'ШІ сам їх викликає, коли потрібно',
     sourcesTitle: 'Джерела',
     eventsTitle: 'Події',
-    adminOnly: 'Вмикати, налаштовувати й змінювати додатки може лише адміністратор.',
+    adminOnly: 'Вмикати, налаштовувати й змінювати додатки може лише власник.',
 };
 
 export default uk;

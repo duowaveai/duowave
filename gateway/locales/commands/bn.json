@@ -1,6 +1,6 @@
 {
   "language": "bn",
-  "version": 2,
+  "version": 3,
   "format": 1,
   "status": "draft",
   "commands": {
@@ -734,7 +734,10 @@
       "last": "এটাই ছিল শেষ।",
       "first": "এটাই প্রথম।",
       "nothing_to_play": "বাজানোর কিছু নেই।",
-      "nothing_to_add": "সারিতে যোগ করার কিছু নেই।"
+      "nothing_to_add": "সারিতে যোগ করার কিছু নেই।",
+      "radio_silent": "রেডিও চালু হয়নি।",
+      "music_silent": "মিউজিক চালু হয়নি।",
+      "silent": "“{title}” চালু হয়নি।"
     },
     "smart_home": {
       "not_connected": "স্মার্ট হোম যুক্ত নেই।",

@@ -507,6 +507,14 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
                 }
                 _ => {}
             }
+            // A tool gave the phrase to the device's own assistant (`hands::Place`): the answer is the assistant's, and
+            // whatever the model would still write is nobody's.
+            if out.handed_off() {
+                answering.cancel();
+                trip.finish_unclaimed(RequestStatus::Silent, None);
+                out.end_said(Outcome::HandedOff, None, String::new(), None);
+                break Ended { outcome: Outcome::HandedOff, said: String::new(), work: None, error: None };
+            }
             match next {
                 Some(Ok(text)) => {
                     // One answer to a phrase: the face's first word waits for «Чутьё» (docs/plans/agent-first.md,

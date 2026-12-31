@@ -15,6 +15,7 @@ const id: PartialTranslation<typeof ru> = {
     unpin: 'Lepas sematan',
     waitsShort: 'menunggu',
     footHere: 'komputer ini',
+    footHere__mac: 'Mac ini',
     footSpeaker: 'speaker',
     footHome: (where: string) => `Rumah · ${where}`,
     footNear: (n: number) => `Online, ${n} perangkat`,
@@ -66,15 +67,16 @@ const id: PartialTranslation<typeof ru> = {
     cardTurnOffTitle: (title: string) => `Matikan “${title}”?`,
     cardTurnOffText: 'Agen dan aplikasi berhenti mengambil alatnya. Anda bisa menyalakannya lagi di sini.',
     // «Дом» (stage 4).
-    thisMac: 'Mac ini',
     hubName: 'Hub',
     hubHere: 'Berjalan di komputer ini',
     hubOnSpeaker: 'Berjalan di speaker',
     hubOn: (name: string) => `Berjalan di “${name}”`,
-    hubTitleHere: 'Hub di komputer ini',
-    hubTitleSpeaker: 'Hub di speaker',
-    hubTitleOn: (name: string) => `Hub di “${name}”`,
-    hubOnline: 'Online',
+    hubLine: (name: string, state: string) => `Hub: ${name}, ${state}`,
+    whoDoesAll: 'Siapa mengerjakan apa untuk semua perangkat',
+    whoDoes: 'Siapa mengerjakan apa',
+    thinks: 'Berpikir',
+    cloud: 'Cloud',
+    agentOn: 'Agen aktif',
     allInTasks: 'Semua di “Tugas”',
     needsAnswer: 'Perlu jawaban',
     workCopy: (what: string) => `Salin: ${what}`,
@@ -82,6 +84,7 @@ const id: PartialTranslation<typeof ru> = {
     agents: 'Agen',
     agentsAdd: 'Hubungkan agen Anda sendiri',
     agentsAddSub: 'Hermes, OpenClaw, atau lainnya yang sudah Anda punya',
+    agentsSettings: 'Pengaturan agen',
     agentsPage: 'Cara kerja agen, keahlian dan modelnya',
     devices: 'Perangkat',
     // Settings (stage 5).
@@ -95,7 +98,8 @@ const id: PartialTranslation<typeof ru> = {
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     settingWords: {
         features: 'fitur dikte rapat pertemuan layar',
-        app: 'aplikasi tampilan tema gelap terang warna latar layar utama langkah pertama bahasa terjemahan ucapan pembaruan update versi',
+        look: 'aplikasi tampilan tema gelap terang warna latar layar utama langkah pertama bahasa terjemahan ucapan pembaruan update versi',
+        updates: 'perbarui pembaruan update periksa cek versi baru',
         persona: 'karakter gaya suara bicara waktu jam zona waktu jam tenang malam pagi jadwal pengingat pemantauan',
         thinking: 'model berpikir ai kunci openrouter chatgpt biaya uang ollama lm studio cloud peran cepat pintar cadangan kedalaman',
         memory: 'ingatan memori mengingat lupa lupakan',
@@ -115,6 +119,7 @@ const id: PartialTranslation<typeof ru> = {
     } as Partial<Record<string, string>>,
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     weakComputer: 'Komputer ini terlalu lemah untuk model di dalamnya: jawaban akan lambat. Model cloud lebih baik.',
+    weakComputer__mac: 'Mac ini terlalu lemah untuk model di dalamnya: jawaban akan lambat. Model cloud lebih baik.',
 };
 
 export default id;

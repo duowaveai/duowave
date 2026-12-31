@@ -22,7 +22,8 @@ const id: PartialTranslation<typeof ru> = {
     presetsSection: 'Sudah jadi',
     ownSection: 'Buatuan sendiri',
     ownProgram: 'Program sendiri',
-    ownProgramText: 'Perintah di Mac ini: npx, uvx atau file Anda sendiri.',
+    ownProgramText: 'Perintah di komputer ini: npx, uvx atau file Anda sendiri.',
+    ownProgramText__mac: 'Perintah di Mac ini: npx, uvx atau file Anda sendiri.',
     ownAddress: 'Alamat sendiri',
     ownAddressText: 'Server di sebuah alamat: Streamable HTTP atau SSE lama.',
     pasteJson: 'Tempel JSON',
@@ -89,14 +90,17 @@ const id: PartialTranslation<typeof ru> = {
         music: 'Musik',
         other: 'Lainnya',
     },
+    programAbout: 'Server MCP yang akan dijalankan DuoWave di komputer ini',
+    programAbout__mac: 'Server MCP yang akan dijalankan DuoWave di Mac ini',
 
-    programAbout: 'Server MCP yang akan dijalankan DuoWave di Mac ini',
     fieldName: 'Nama',
     programNamePlaceholder: 'Misalnya, File',
     fieldCommand: 'Perintah',
     fieldArgs: 'Argumen dipisah spasi',
     fieldEnv: 'Variabel, satu per baris: NAMA=nilai',
     programWarning:
+        'DuoWave menjalankan perintah ini di komputer apa adanya, tanpa shell, di foldernya sendiri dan hanya dengan variabel ini. Hubungkan hanya program yang Anda percayai.',
+    programWarning__mac:
         'DuoWave menjalankan perintah ini di Mac apa adanya, tanpa shell, di foldernya sendiri dan hanya dengan variabel ini. Hubungkan hanya program yang Anda percayai.',
 
     addressAbout: 'Server MCP di jaringan',
@@ -126,6 +130,8 @@ const id: PartialTranslation<typeof ru> = {
     loginAgain: 'Masuk lagi',
     loginByYou: 'Anda masuk sendiri di halaman layanan.',
     loginPhoneNote:
+        'Di komputer ini proses masuk selesai sendiri. Di ponsel, setelah masuk, peramban menampilkan galat alamat localhost. Salin alamat halaman itu dan tempel di sini.',
+    loginPhoneNote__mac:
         'Di Mac ini proses masuk selesai sendiri. Di ponsel, setelah masuk, peramban menampilkan galat alamat localhost. Salin alamat halaman itu dan tempel di sini.',
     returnedLabel: 'Alamat halaman setelah masuk',
     finishLogin: 'Selesaikan proses masuk',
@@ -179,7 +185,7 @@ const id: PartialTranslation<typeof ru> = {
     voiceAllowed: 'Boleh lewat suara',
     voiceAllowedSpeaker: 'Speaker mendengar siapa pun di dekatnya. Matikan untuk hal pribadi.',
     voiceAllowedMic: 'Mikrofon mendengar siapa pun di dekatnya. Matikan untuk hal pribadi.',
-    adminOnly: 'Hanya administrator',
+    adminOnly: 'Hanya pemilik',
     adminOnlySub: 'Anggota rumah tidak akan melihatnya di obrolan uji.',
     outsideAnswers: 'Jawaban dari internet',
     outsideAnswersSub: 'Setelah itu model tidak mengubah apa pun dalam jawaban itu.',

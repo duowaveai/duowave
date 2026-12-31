@@ -69,6 +69,36 @@ pub struct HandsWords {
     pub no_answer: String,
     #[serde(default)]
     pub no_device: String,
+    /// The lines of an act done on a device that did not hear the phrase (docs/plans/control-from-anywhere.md), each
+    /// with its `{place}`: one of the three `on_…`. A pack without them says `done`.
+    #[serde(default)]
+    pub stopped: String,
+    #[serde(default)]
+    pub paused: String,
+    #[serde(default)]
+    pub resumed: String,
+    #[serde(default)]
+    pub next: String,
+    #[serde(default)]
+    pub previous: String,
+    /// `{level}`, 0–10.
+    #[serde(default)]
+    pub volume: String,
+    #[serde(default)]
+    pub muted: String,
+    #[serde(default)]
+    pub unmuted: String,
+    #[serde(default)]
+    pub done_there: String,
+    /// The place by its name: `{name}`, as the person called it.
+    #[serde(default)]
+    pub on_named: String,
+    /// A speaker with no name.
+    #[serde(default)]
+    pub on_speaker: String,
+    /// The hub's computer.
+    #[serde(default)]
+    pub on_computer: String,
 }
 
 /// The acts' own lines (`ToolOutcome::told`), impersonal: the character may be of any gender. `{when}`: a moment as
@@ -256,6 +286,21 @@ mod tests {
         assert_eq!(ru.reply("а который час?"), Reply::Other);
         assert_eq!(of("en").reply("Yes please"), Reply::Yes);
         assert!(!ru.hands.done.is_empty() && !of("en").hands.no_answer.is_empty());
+        for hands in [&ru.hands, &of("en").hands] {
+            let lines = [
+                &hands.stopped,
+                &hands.paused,
+                &hands.resumed,
+                &hands.next,
+                &hands.previous,
+                &hands.volume,
+                &hands.muted,
+                &hands.unmuted,
+                &hands.done_there,
+            ];
+            assert!(lines.iter().all(|line| line.contains("{place}")), "an act done elsewhere names the place");
+            assert!(hands.volume.contains("{level}") && hands.on_named.contains("{name}"));
+        }
     }
 
     #[test]

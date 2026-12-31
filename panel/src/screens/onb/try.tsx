@@ -12,6 +12,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { tr } from '../../i18n';
 import { Note } from '../../kit/parts';
+import { SpeakerArt, useOwnSpeaker } from '../../machines';
 import { setupLines, wakeNow } from '../setup-notes';
 import { useSetupTruth } from '../setup-truth';
 import { useOnboarding } from './nav';
@@ -88,6 +89,7 @@ export function TryStep() {
     // Слово, которое на деле зовёт (п. 54): стоит приложение-слово — его, иначе прежнее «Алиса» / «ДиВи». Пока слово
     // ставится или его не слышно (режим «Алиса», мышления нет) — прежнее, и над примерами сказано почему (п. 17).
     const truth = useSetupTruth();
+    const speaker = useOwnSpeaker();
     const name = station ? wakeNow(truth, t.wake[wake]) : t.wake[wake];
     const notReady = station ? setupLines(truth, t.wake[wake], undefined) : [];
     const ask = (text: string) => t.ask(name, text);
@@ -611,9 +613,7 @@ export function TryStep() {
                         {showWho && (
                             <div class="ot-who">
                                 {station ? (
-                                    <span class="speaker ot-speaker">
-                                        <i />
-                                    </span>
+                                    <SpeakerArt class="ot-speaker" look={speaker?.look} model={speaker?.deviceModel} lit />
                                 ) : (
                                     <span class={diviCls}>
                                         <svg viewBox="0 0 256 256" aria-hidden="true">

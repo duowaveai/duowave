@@ -9,6 +9,7 @@ const tl: PartialTranslation<typeof ru> = {
     more: 'Marami pang Character sa catalog: i-install sa isang tap, tanggalin din sa parehong paraan.',
     noteStation: 'Sinasagot ng napiling Character ang sinasabi mo sa Speaker. Sa Speaker pa rin ang musika at alarm.',
     noteComputer: 'Nagsasalita ang Character sa pamamagitan ng computer: sa speakers nito o sa headphones mo.',
+    noteComputer__mac: 'Nagsasalita ang Character sa pamamagitan ng Mac: sa speakers nito o sa headphones mo.',
     listen: 'Pakinggan',
     playing: 'Tumutugtog…',
     listenTo: (name: string) => `Pakinggan: ${name}`,
@@ -26,6 +27,7 @@ const tl: PartialTranslation<typeof ru> = {
     stationMissed: (problem: string) => `Napili na ang Boses, pero hindi napalitan ng Speaker ang Character nito: ${problem}`,
 
     stationNotCentre: 'Nakakonekta ang Speaker, pero hindi pa lumilipat sa loob nito ang DuoWave — ang computer na ito muna ang Hub sa ngayon. Lilipat din ang pinili mo rito.',
+    stationNotCentre__mac: 'Nakakonekta ang Speaker, pero hindi pa lumilipat sa loob nito ang DuoWave — ang Mac na ito muna ang Hub sa ngayon. Lilipat din ang pinili mo rito.',
     moveNow: 'Ilipat ngayon',
     moveNoStation: 'Hindi online ang Speaker — ikonekta ito sa hakbang na “Speaker”. Hanggang sa maganap iyon, ang computer na ito ang Hub; lilipat din ang pinili mo.',
     moveLost: 'Nahinto ang paglilipat at hindi itinuloy — pindutin ang “Ilipat ngayon” sa hakbang na “Character”.',

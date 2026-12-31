@@ -11,13 +11,16 @@ const vi: PartialTranslation<typeof ru> = {
     reportSelect: 'Không thể tự sao chép: hãy chọn đoạn文字 dưới đây và sao chép.',
     modelsLabel: 'Các Mô hình trên máy tính này',
     hearingTitle: 'Thính giác trên máy tính này',
+    hearingTitle__mac: 'Thính giác trên máy Mac này',
     hearingAbout: 'các mô hình nhận dạng mà Loa mượn từ máy tính',
+    hearingAbout__mac: 'các mô hình nhận dạng mà Loa mượn từ máy Mac',
     voicesTitle: 'Các Giọng nói trên máy tính này',
+    voicesTitle__mac: 'Các Giọng nói trên máy Mac này',
     voicesAbout: 'có sẵn và của riêng bạn, mà Loa dùng qua máy tính',
     sharesTitle: 'Những gì máy tính này dành cho Ngôi nhà',
     sharesNothing: 'hiện chưa kết nối gì',
     sharesSensitive: 'Tắt theo mặc định: Ngôi nhà chỉ nhận camera, micrô và các thiết bị kiểu «bàn phím» nếu bạn bật chúng ở đây.',
-    sharesAdminOnly: 'Chỉ quản trị viên mới có thể thay đổi mục này.',
+    sharesAdminOnly: 'Chỉ chủ nhà mới có thể thay đổi mục này.',
 };
 
 export default vi;

@@ -317,7 +317,10 @@ async fn a_folder_is_closed_to_roles_not_ticked_to_a_model_in_the_cloud_and_outs
     for (to, handle) in [(doc.clone(), "read"), (folder.clone(), "list")] {
         let cloud =
             bus.call(member().through_model(true).entering("a").unwrap(), a(), to, handle, json!({}), vec![]).await;
-        assert!(matches!(cloud, Err(BusError::Denied(ref why)) if why.contains("Модель может читать")), "{cloud:?}");
+        assert!(
+            matches!(cloud, Err(BusError::Denied(ref why)) if why.contains("Читать файлы и отвечать по ним")),
+            "{cloud:?}"
+        );
     }
     // Our own model reads at home.
     bus.call(member().through_model(false).entering("a").unwrap(), a(), doc.clone(), "read", json!({}), vec![])

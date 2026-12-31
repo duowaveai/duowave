@@ -52,8 +52,8 @@ use crate::door::{Doing, DoingKind, Urgency};
 use crate::outbox::{sources, Channel, NewItem, Outbox, Why};
 use crate::platform::http::{ApiError, Body, Caller, Provides, RouteState, Uses};
 use crate::talk::system::{
-    About, Can, Expects, Outcome, Question, Refusal, Reply, Seen, Status, SystemEvent, SystemListener, SystemReady,
-    SystemState, ToolUse, WorkSystem,
+    About, Can, Expects, HowFar, Outcome, Question, Refusal, Reply, Seen, Status, SystemEvent, SystemListener,
+    SystemReady, SystemState, ToolUse, WorkSystem,
 };
 use crate::talk::systems::Systems;
 use crate::talk::TalkLayer;
@@ -296,6 +296,53 @@ fn grant_of(tool: &str) -> Option<&'static str> {
 /// The clock's tools: a timer that comes wakes the agent with its task.
 fn timed(tool: &str) -> bool {
     crate::clock::tools::NAMES.contains(&tool)
+}
+
+/// The agent's own tools that are no work gone on with: they only look, or take a timer off.
+const QUIET: [&str; 8] =
+    ["timers", "cancel_timer", "recall", "wishes", "folder_lessons", "apps_list", "skills_list", "skill_open"];
+/// An agent told to stop may finish the step it is in: this long after the stop its calls that name no task are taken as
+/// that step's.
+const AFTER_STOP_MS: u64 = 60_000;
+
+/// The way a question goes out beside the work that keeps it: to the phone while nothing goes aloud, else a line of
+/// «Журнал».
+pub(super) struct Out {
+    /// Where the journal of events is.
+    pub(super) db: Option<Arc<crate::storage::Db>>,
+    outbox: Option<Arc<Outbox>>,
+    notify: Notify,
+    quiet: Quiet,
+}
+
+impl Out {
+    /// Nothing goes aloud now: the quiet hours or «Не беспокоить» by the outbox, else «Не беспокоить».
+    pub(super) fn hushed(&self) -> bool {
+        match &self.outbox {
+            Some(outbox) => outbox.hushed(),
+            None => (self.quiet)(),
+        }
+    }
+
+    /// `line`: the question as it is written there. `key`: the work's or the agent's.
+    pub(super) async fn question(&self, principal: &str, key: &str, line: &str, until: u64) {
+        let source = sources::agent(principal);
+        let item = NewItem::new(key, &source, Why::Question, Urgency::Now, line).until(until).no_chat();
+        match (self.hushed(), &self.outbox) {
+            // Quiet: the question goes to the phone too, and waits for its answer in «Работы».
+            (true, Some(outbox)) => {
+                let _ = outbox.send_within(item.channel(Channel::Phone), SAY_WAIT).await;
+            }
+            (true, None) => {
+                let _ = (self.notify)(line.to_string()).await;
+            }
+            // Asked by voice as the work's question: «Журнал» still shows it.
+            (false, Some(outbox)) => {
+                let _ = outbox.record(item, "voice");
+            }
+            (false, None) => {}
+        }
+    }
 }
 
 impl HomeLine {
@@ -679,12 +726,15 @@ impl HomeLine {
         self.outbox.get().and_then(Weak::upgrade)
     }
 
+    /// How a question goes out beside its work, for whoever asks it.
+    fn out(&self) -> Out {
+        let db = self.desk.get().map(|(db, _)| db.clone());
+        Out { db, outbox: self.outbox(), notify: self.notify.clone(), quiet: self.quiet.clone() }
+    }
+
     /// Nothing goes aloud now: the quiet hours or «Не беспокоить» by the outbox, else «Не беспокоить».
     fn hushed(&self) -> bool {
-        match self.outbox() {
-            Some(outbox) => outbox.hushed(),
-            None => (self.quiet)(),
-        }
+        self.out().hushed()
     }
 
     /// The key and the `why` of what an agent says, from the path, never from its words: during a task a person gave
@@ -749,6 +799,61 @@ impl HomeLine {
         }
         tracing::info!(target: "mcp", "agent {}: {tool} for {task}, no work has it: refused", principal.name);
         Named::Refused(crate::tr!(own_agent::task_task_no, task = task))
+    }
+
+    /// Why a call that names no task is not made: the person has just stopped the agent's work, and no other of its
+    /// works goes. Its turn may not have ended yet, and the call is that turn's (31.12: the talk was stopped, and two
+    /// seconds later its reminder was set all the same).
+    fn after_stop(&self, principal: &Principal, tool: &str) -> Option<String> {
+        use crate::talk::works::WorkState;
+        let talk = self.talk()?;
+        let prefix = format!("{}/", crate::inbox::keys::agent(&principal.id));
+        let works = talk.works().all(None, None);
+        let mine = works.iter().filter(|work| {
+            work.executor == crate::talk::systems::SYSTEM_EXECUTOR
+                && work.target.as_deref().is_some_and(|target| target.starts_with(&prefix))
+        });
+        let since = crate::utils::time::now_ms().saturating_sub(AFTER_STOP_MS);
+        let mut stopped = None;
+        for work in mine {
+            if work.state.takes_news() {
+                return None;
+            }
+            if work.state == WorkState::Stopped && work.ended_at.is_some_and(|at| at >= since) {
+                stopped = Some(work);
+            }
+        }
+        let work = stopped?;
+        let task = work.target.as_deref()?.strip_prefix(&prefix)?;
+        tracing::info!(target: "mcp", "agent {}: {tool} after work {} was stopped: refused", principal.name, work.id);
+        talk.late(work, tool);
+        Some(crate::tr!(own_agent::task_task_no, task = task))
+    }
+
+    /// Why a timer is not set for the work its call names (`work`: its own `task` is what to do then): the person holds
+    /// that work or has stopped it. Read from the talk alone, as `timers_work` is; a task no work has sets the timer
+    /// without one, as before.
+    fn no_timer(&self, principal: &Principal, task: &str, tool: &str) -> Option<String> {
+        let work = self.timers_work(principal, Some(task))?;
+        let why = match work.state {
+            state if state.paused() => crate::tr!(own_agent::task_task_held, task = task),
+            crate::talk::works::WorkState::Stopped => crate::tr!(own_agent::task_task_no, task = task),
+            _ => return None,
+        };
+        tracing::info!(target: "mcp", "agent {}: {tool} for work {}, {}: refused", principal.name, work.id, work.state.as_str());
+        if let Some(talk) = self.talk() {
+            talk.late(&work, tool);
+        }
+        Some(why)
+    }
+
+    /// A tool that goes on with no work: the agent's own of that kind, or a shared one marked as a look.
+    fn quiet(&self, tool: &str) -> bool {
+        use crate::dialog::connectors::Mark;
+        let read = |shared: &crate::dialog::connectors::ToolContribution| {
+            shared.tool.name == tool && shared.line.is_some_and(|line| line.mark == Mark::Read)
+        };
+        QUIET.contains(&tool) || self.shared_all().iter().any(read)
     }
 
     /// How many of the agent's works are held: a held agent may not have stopped (20.12, works 592 and 613 went on), so
@@ -983,11 +1088,12 @@ it says so, and the answer comes to you in the task later. {ASK_FIRST}"),
                     "task": text("Your id of the task."),
                     "title": text("Its title, a few words."),
                     "line": text("What it is at now.") } } }),
-            json!({ "name": "task_step", "description": format!("A step of a task shown by desk_card; a state other than working ends it. {PEOPLE_READ}"),
+            json!({ "name": "task_step", "description": format!("A step of a task. A task shown by desk_card ends with a state other than working. A task DuoWave gave you (dw-…) ends with your answer: before it, say here how far the task came, as the state. {PEOPLE_READ}"),
                 "inputSchema": { "type": "object", "required": ["task", "line"], "properties": {
                     "task": text("Your id of the task."),
                     "line": text(&format!("The step, or the result at its end. {PEOPLE_READ}")),
-                    "state": { "type": "string", "enum": ["working", "ready", "unfinished", "failed", "stopped"] },
+                    "state": { "type": "string", "enum": ["working", "ready", "unfinished", "failed", "stopped"], "description":
+                        "ready: all that was asked is done. unfinished: a part of it. failed: none of it came out." },
                     "outcome": text("After a step the person allowed: what came of it, at most 80 characters, as «ряд 7, места 8 и 9».") } } }),
             json!({ "name": "task_plan", "description": format!("The plan of a task, whole each time: its steps in order with their states. Call it first for a task of two steps or more, and again when a step ends. Keep the words of the steps. The answer gives each step its number, for task_place. {PEOPLE_READ}"),
                 "inputSchema": { "type": "object", "required": ["task", "entries"], "properties": {
@@ -1124,8 +1230,23 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
         }
         // The task the call names, as the one resolver finds it: a task of DuoWave's that takes no calls now is
         // refused here, whatever the tool (layer 3 of docs/plans/continuous-talk-b9-fixes.md).
-        if let Named::Refused(words) = self.named(principal, args.get("task").and_then(Value::as_str), tool) {
-            return Called::Closed(words);
+        let given =
+            |field: &str| args.get(field).and_then(Value::as_str).map(str::trim).filter(|task| !task.is_empty());
+        let task = if timed(tool) { given("work") } else { given("task") };
+        if !timed(tool) {
+            if let Named::Refused(words) = self.named(principal, task, tool) {
+                return Called::Closed(words);
+            }
+        }
+        if !self.quiet(tool) {
+            let why = match task {
+                Some(task) if timed(tool) => self.no_timer(principal, task, tool),
+                Some(_) => None,
+                None => self.after_stop(principal, tool),
+            };
+            if let Some(words) = why {
+                return Called::Closed(words);
+            }
         }
         // What the call does, on the task's line while it is made; the agent thinks again after it.
         let shows = self.doing_of_call(principal, tool, args);
@@ -1375,6 +1496,10 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
                 }
                 // A question with a sheet is a gate, never the agent's own.
                 let gate = args.get(super::sheet::ARGUMENT).is_some_and(Value::is_object);
+                let home = self.line_of(principal).home_waits(text("task").as_deref()).filter(|_| !gate);
+                if let Some(home) = home {
+                    return Err(super::home_asks::first(&home));
+                }
                 let most = self.line_of(principal).ask_wait(gate, text("task").as_deref());
                 let wait = args
                     .get("wait")
@@ -1387,7 +1512,6 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
                     None => question.clone(),
                 };
                 let (key, _) = self.path_of(principal, text("task").as_deref());
-                let source = sources::agent(&principal.id);
                 let until = crate::utils::time::now_ms() + wait.as_millis() as u64;
                 // The agent's own question asked again while it is open (its harness gave up on the call that asked
                 // it): it waits on the same answer, and goes out to nobody anew (the re-check of 11.12, N38: the same
@@ -1400,24 +1524,10 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
                 if again {
                     tracing::info!(target: "mcp", "agent {}: {tool} asked again while open: not sent anew", principal.name);
                 } else if self.hushed() {
-                    // Quiet: the question goes to the phone too, and waits for its answer in «Работы».
                     let line = crate::tr!(works::name_asks_question, name = &principal.name, question = &asked);
-                    match self.outbox() {
-                        Some(outbox) => {
-                            let item = NewItem::new(&key, &source, Why::Question, Urgency::Now, &line)
-                                .channel(Channel::Phone)
-                                .until(until)
-                                .no_chat();
-                            let _ = outbox.send_within(item, SAY_WAIT).await;
-                        }
-                        None => {
-                            let _ = (self.notify)(line).await;
-                        }
-                    }
-                } else if let Some(outbox) = self.outbox() {
-                    // Asked by voice as the work's question: «Журнал» still shows it.
-                    let item = NewItem::new(&key, &source, Why::Question, Urgency::Now, &asked).until(until).no_chat();
-                    let _ = outbox.record(item, "voice");
+                    self.out().question(&principal.id, &key, &line, until).await;
+                } else {
+                    self.out().question(&principal.id, &key, &asked, until).await;
                 }
                 let line = self.line_of(principal);
                 let task = text("task");
@@ -1506,6 +1616,10 @@ fn task_taken(
 ) -> (Map<String, Value>, Option<String>) {
     let own = contribution.tool.parameters.get("properties").and_then(|fields| fields.get("task")).is_some();
     let mut arguments = args.clone();
+    // The tools for works name it by a field of its own: their `task` and `work` are other works'.
+    if let Some(named) = args.get(crate::talk::home_tools::FROM).and_then(Value::as_str) {
+        return (arguments, Some(named.to_string()));
+    }
     if own {
         return (arguments, None);
     }
@@ -1589,14 +1703,22 @@ impl HomeLine {
             .as_deref()
             .and_then(|task| self.talk().and_then(|talk| talk.system_work(&format!("{}/{task}", line.id))))
             .map(|work| work.origin);
+        let call = self
+            .talk()
+            .map(|talk| super::home_asks::Call::begin(talk, line.clone(), &name, task.clone(), principal, self.out()));
         let context = crate::dialog::connectors::ToolContext {
             principal: principal.clone(),
             cancel: tokio_util::sync::CancellationToken::new(),
             ear: None,
             origin,
-            told: Default::default(),
+            told: call.as_ref().map(|call| crate::dialog::connectors::Told::in_call(call.id())).unwrap_or_default(),
         };
         let answer = (contribution.run)(arguments, context).await.map_err(|error| error.to_string());
+        // A question the home has about it is seen through: by the person's own words, or by asking them.
+        let answer = match call {
+            Some(call) => call.settled(answer).await,
+            None => answer,
+        };
         if let Some(heard) = &heard {
             match &answer {
                 Ok(_) => line.settle(heard, Word::Done, None),
@@ -2281,6 +2403,8 @@ pub struct AgentLine {
     own: AtomicBool,
     /// The cards refused, by task.
     refused: Mutex<HashMap<String, u32>>,
+    /// How far each of DuoWave's tasks came, as the agent said with its last `task_step` (docs/plans/home-questions.md).
+    how_far: Mutex<HashMap<String, HowFar>>,
     /// The tasks told of their cards' bare things, once a task.
     reminded: Mutex<HashSet<String>>,
     /// The home's passport, read into every task's note.
@@ -2329,6 +2453,8 @@ struct Open {
     work: String,
     text: String,
     expects: Expects,
+    /// It is the home's, about what the agent asked it for (home_asks.rs): the agent's own never takes its place.
+    home: bool,
 }
 
 /// The person's answer to a question, in the words the agent gets: an option's own words, a yes or a no, their words.
@@ -2371,6 +2497,7 @@ impl AgentLine {
             next: AtomicU64::new(1),
             own: AtomicBool::new(false),
             refused: Mutex::new(HashMap::new()),
+            how_far: Mutex::default(),
             reminded: Mutex::new(HashSet::new()),
             passport: Arc::downgrade(passport),
             character: AtomicBool::new(false),
@@ -2437,6 +2564,12 @@ impl AgentLine {
         } else {
             ON_PERSON
         }
+    }
+
+    /// How long a call may wait for the home's question on it (home_asks.rs): it stays open with the person past the
+    /// call whatever its task, so the call answers within its harness's limit.
+    pub(super) fn home_wait(&self) -> Duration {
+        locked(&self.harness).open_wait()
     }
 
     /// The head of this line's sheets names the character (the simple agent, a box).
@@ -2534,7 +2667,7 @@ impl AgentLine {
         locked(&self.answered).contains_key(&(task.clone(), question.to_string()))
             || locked(&self.open)
                 .values()
-                .any(|open| open.work == task && open.text == question && open.expects == *expects)
+                .any(|open| !open.home && open.work == task && open.text == question && open.expects == *expects)
     }
 
     fn refusals(&self, task: &str) -> u32 {
@@ -2611,6 +2744,18 @@ impl AgentLine {
     fn step(&self, task: &str, line: &str, state: SystemState) {
         if ours(task) {
             if locked(&self.works).contains_key(task) {
+                // The task ends with its answer, not with a step: what a step says of its end is the first word then. A
+                // step after it means the task went on, and it is said anew.
+                let said = match state {
+                    SystemState::Ready => Some(HowFar::Done),
+                    SystemState::Unfinished => Some(HowFar::Part),
+                    SystemState::Failed => Some(HowFar::Not),
+                    _ => None,
+                };
+                match said {
+                    Some(said) => locked(&self.how_far).insert(task.to_string(), said),
+                    None => locked(&self.how_far).remove(task),
+                };
                 self.step_ours(task, line);
             }
             return;
@@ -2677,6 +2822,11 @@ impl AgentLine {
             seen.line = Some(line.to_string());
         }
         self.emit(SystemEvent::Step { work: work.to_string(), line: line.to_string() });
+    }
+
+    /// How far a task of DuoWave's came, by the agent's own word. None: it did not say.
+    pub(super) fn take_how_far(&self, work: &str) -> Option<HowFar> {
+        locked(&self.how_far).remove(work)
     }
 
     /// DuoWave's own work ends: how, and what came of it.
@@ -2850,7 +3000,7 @@ impl AgentLine {
         // it: the same one waits on with no new question, another takes its place.
         let again = known.as_deref().filter(|_| own).and_then(|task| {
             let mut open = locked(&self.open);
-            let (id, earlier) = open.iter().find(|(_, open)| open.work == task)?;
+            let (id, earlier) = open.iter().find(|(_, open)| open.work == task && !open.home)?;
             if earlier.text == question && earlier.expects == expects {
                 return Some(id.clone());
             }
@@ -2874,7 +3024,8 @@ impl AgentLine {
         let sheeted = sheet.is_some();
         if again.is_none() {
             if own {
-                let open = Open { work: work.clone(), text: question.to_string(), expects: expects.clone() };
+                let open =
+                    Open { work: work.clone(), text: question.to_string(), expects: expects.clone(), home: false };
                 locked(&self.open).insert(id.clone(), open);
             }
             let asked = Question {
@@ -2888,6 +3039,7 @@ impl AgentLine {
                 wait_ms: Some(wait.as_millis() as u64),
                 step: Some(step.to_string()),
                 aloud_after_ms: None,
+                home: false,
                 about: None,
             };
             self.emit(SystemEvent::Asks { work: work.clone(), question: asked });
@@ -2919,6 +3071,118 @@ impl AgentLine {
             self.emit(SystemEvent::Ended { work: work.clone(), state: SystemState::Ready, outcome });
         }
         Heard { said, work, ask: id, sheet: sheeted, open: false }
+    }
+}
+
+/// How often a home's question that waits is looked at: it stands with the task still, or something took its place.
+const LOOK: Duration = if cfg!(test) { Duration::from_millis(40) } else { Duration::from_secs(2) };
+
+impl AgentLine {
+    /// The home's own question open in this task (home_asks.rs), in its words.
+    fn home_waits(&self, task: Option<&str>) -> Option<String> {
+        let task = self.task_of(task)?;
+        locked(&self.open).values().find(|open| open.home && open.work == task).map(|open| open.text.clone())
+    }
+
+    /// The home's question about what this agent asked it for, put to the person: in the agent's task, where its other
+    /// questions stand, or as a card of its own when no task is known or the agent's own question holds it. It waits as
+    /// long as the person takes, far past the agent's call and its run; a gate that took its place gives it back once
+    /// answered, and a task that ended without it leaves it a card of its own. None: it can be answered no more, as the
+    /// person stopped its task.
+    pub(super) async fn ask_for_home(
+        &self,
+        text: &str,
+        expects: Expects,
+        danger: Option<Danger>,
+        task: Option<&str>,
+    ) -> Option<Reply> {
+        let n = self.next.fetch_add(1, Ordering::Relaxed);
+        let id = format!("q-{n}");
+        let held = |task: &String| locked(&self.open).values().any(|open| open.work == *task);
+        let known = self.task_of(task).filter(|task| !held(task));
+        let mut own_work = known.is_none();
+        let own_card = || {
+            let id = format!("{ASKED}{n}");
+            self.card(&id, text, None);
+            id
+        };
+        let mut work = known.unwrap_or_else(own_card);
+        let (answer, mut answered) = oneshot::channel();
+        locked(&self.waiting).entry(id.clone()).or_default().push((n, answer));
+        let asks = |work: &str| {
+            let open = Open { work: work.to_string(), text: text.to_string(), expects: expects.clone(), home: true };
+            locked(&self.open).insert(id.clone(), open);
+            self.emit(SystemEvent::Asks {
+                work: work.to_string(),
+                question: Question {
+                    id: id.clone(),
+                    text: text.to_string(),
+                    expects: expects.clone(),
+                    dangerous: danger.is_some(),
+                    danger,
+                    sheet: None,
+                    own: true,
+                    home: true,
+                    wait_ms: Some(ON_PERSON.as_millis() as u64),
+                    step: None,
+                    aloud_after_ms: None,
+                    about: None,
+                },
+            })
+        };
+        asks(&work);
+        let mut bare = 0;
+        let reply = loop {
+            tokio::select! {
+                biased;
+                reply = &mut answered => break reply.ok(),
+                () = tokio::time::sleep(LOOK) => {}
+            }
+            let target = self.target_of(&work);
+            let Some(kept) = self.talk.get().and_then(Weak::upgrade).and_then(|talk| talk.system_work(&target)) else {
+                break None;
+            };
+            // Twice in a row: an answer on its way here has taken the question off the work already.
+            bare = if kept.question.as_ref().is_some_and(|question| question.waits()) { 0 } else { bare + 1 };
+            if bare < 2 {
+                continue;
+            }
+            use crate::talk::works::WorkState;
+            match kept.state {
+                WorkState::Stopped | WorkState::Interrupted => break None,
+                // The person put the task off: its question waits with it.
+                WorkState::Paused | WorkState::Queued => {}
+                _ if kept.going() => asks(&work),
+                // The task ended and let the question go.
+                _ => {
+                    (work, own_work) = (own_card(), true);
+                    asks(&work);
+                }
+            }
+            bare = 0;
+        };
+        if reply.is_none() {
+            self.emit(SystemEvent::Answered { work: work.clone(), ask: id.clone() });
+        }
+        locked(&self.waiting).remove(&id);
+        locked(&self.open).remove(&id);
+        if own_work {
+            locked(&self.works).remove(&work);
+            let summary = reply.as_ref().map(|reply| reply_words(reply, &expects));
+            let outcome = Outcome { summary, ..Outcome::default() };
+            self.emit(SystemEvent::Ended { work: work.clone(), state: SystemState::Ready, outcome });
+        }
+        reply
+    }
+
+    /// Words for the agent about a call of its task that is over: into the task, whatever became of it since.
+    pub(super) fn told_later(&self, task: &str, words: &str) -> bool {
+        let talk = self.talk.get().and_then(Weak::upgrade);
+        talk.is_some_and(|talk| talk.answer_into(&self.id, task, words))
+    }
+
+    pub(super) fn target_of(&self, task: &str) -> String {
+        format!("{}/{task}", self.id)
     }
 }
 
@@ -3267,7 +3531,7 @@ enum Named {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::mcp) mod tests {
     use super::*;
 
     fn offered(name: &str, properties: Value) -> crate::dialog::connectors::ToolContribution {
@@ -3283,6 +3547,7 @@ mod tests {
             permission: String::new(),
             run,
             read_only: false,
+            plays: false,
             outside: false,
             spoken: false,
             kept: None,
@@ -3301,13 +3566,19 @@ mod tests {
         let (kept, named) =
             task_taken(&offered("weather", json!({ "query": { "type": "string" } })), step.as_object().unwrap());
         assert_eq!((kept.get("task"), named.as_deref()), (None, Some("dw-1")));
+        // Such a tool names the agent's own task by another field.
+        let both = json!({ "task": "сравнить три ноутбука", "from_task": "dw-1" });
+        let work_start = offered("work_start", json!({ "task": { "type": "string" } }));
+        let (kept, named) = task_taken(&work_start, both.as_object().unwrap());
+        assert_eq!(kept.get("task").and_then(Value::as_str), Some("сравнить три ноутбука"));
+        assert_eq!(named.as_deref(), Some("dw-1"));
     }
     use crate::core::events::EventBus;
     use crate::core::identity::{PrincipalKind, Role};
     use crate::talk::asked::Kind;
     use crate::talk::TalkLayer;
 
-    fn key(grants: &[&str]) -> Principal {
+    pub(in crate::mcp) fn key(grants: &[&str]) -> Principal {
         Principal {
             kind: PrincipalKind::ApiKey,
             id: "a1b2c3d4e5f6".into(),
@@ -3319,7 +3590,7 @@ mod tests {
     }
 
     /// The admin's voice at the computer.
-    fn admin() -> crate::talk::origin::Origin {
+    pub(in crate::mcp) fn admin() -> crate::talk::origin::Origin {
         let mut origin = crate::talk::origin::Origin::computer(crate::talk::origin::Activator::Button)
             .from_place(crate::core::danger::Place::COMPUTER_VOICE);
         origin.role = Some(Role::Admin);
@@ -3332,17 +3603,17 @@ mod tests {
             .from_place(crate::core::danger::Place::Window)
     }
 
-    struct Bench {
-        layer: Arc<TalkLayer>,
-        line: Arc<HomeLine>,
+    pub(in crate::mcp) struct Bench {
+        pub(in crate::mcp) layer: Arc<TalkLayer>,
+        pub(in crate::mcp) line: Arc<HomeLine>,
         said: Arc<Mutex<Vec<(String, String)>>>,
-        sent: Arc<Mutex<Vec<String>>>,
-        quiet: Arc<std::sync::atomic::AtomicBool>,
-        db: Arc<crate::storage::Db>,
+        pub(in crate::mcp) sent: Arc<Mutex<Vec<String>>>,
+        pub(in crate::mcp) quiet: Arc<std::sync::atomic::AtomicBool>,
+        pub(in crate::mcp) db: Arc<crate::storage::Db>,
         events: EventBus,
     }
 
-    fn bench() -> Bench {
+    pub(in crate::mcp) fn bench() -> Bench {
         let layer = TalkLayer::new(None, EventBus::new());
         let systems = Systems::new();
         crate::talk::systems::SystemExecutor::new(&layer, &systems, false);
@@ -3366,11 +3637,11 @@ mod tests {
         Bench { layer, line, said, sent, quiet, db, events }
     }
 
-    fn args(value: Value) -> Map<String, Value> {
+    pub(in crate::mcp) fn args(value: Value) -> Map<String, Value> {
         value.as_object().cloned().unwrap()
     }
 
-    async fn until(what: &str, check: impl Fn() -> bool) {
+    pub(in crate::mcp) async fn until(what: &str, check: impl Fn() -> bool) {
         for _ in 0..300 {
             if check() {
                 return;
@@ -3643,6 +3914,65 @@ mod tests {
         assert_eq!(theirs.root, "person-u1");
     }
 
+    /// 31.12: the person stopped the talk while the agent was setting a reminder, and it was set two seconds later. A
+    /// timer's call names its task in `work`, and a call that names none comes from the turn that has just been stopped.
+    #[tokio::test]
+    async fn a_stopped_task_sets_no_timer_named_or_not() {
+        use crate::clock::Clock;
+        use crate::core::origin::{Activator, Origin};
+        use crate::talk::system::stand_in::StandIn;
+        use crate::talk::works::{NewWork, WorkState};
+        let bench = bench();
+        bench.line.set_talk(&bench.layer);
+        let db = Arc::new(crate::storage::Db::memory());
+        let inbox = crate::inbox::Inbox::new(db.clone(), false);
+        let clock = Clock::new(db, inbox, Arc::new(|| "Europe/Moscow".parse().unwrap()), Arc::new(|| true));
+        bench.line.set_clock(&clock);
+        let agent = key(&[AGENT_TIMERS]);
+        let can = Can { start: true, anywhere: true, ..Can::default() };
+        bench.line.systems.add(Arc::new(StandIn::new("agent-a1b2c3d4e5f6", can)));
+        let work_of = |target: &str, state: WorkState, ended_at: Option<u64>| {
+            let work = bench.layer.works.create(NewWork {
+                kind: crate::talk::works::SYSTEM,
+                face: None,
+                executor: crate::talk::systems::SYSTEM_EXECUTOR.into(),
+                target: Some(target.into()),
+                title: "Звонок".into(),
+                brief: String::new(),
+                origin: Origin::computer(Activator::Text),
+                again: false,
+            });
+            let set = |work: &mut crate::talk::works::Work| (work.state, work.ended_at) = (state, ended_at);
+            bench.layer.works.update(&work.id, set).unwrap()
+        };
+        let remind = |extra: Value| {
+            let mut given = json!({"when": "2h", "task": "Позвонить Джону"});
+            given.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            args(given)
+        };
+        let now = crate::utils::time::now_ms();
+        let stopped = work_of("agent-a1b2c3d4e5f6/dw-1", WorkState::Stopped, Some(now));
+        for extra in [json!({"work": "dw-1"}), json!({})] {
+            let refused = bench.line.call(&agent, "follow_up", &remind(extra.clone())).await.unwrap_err();
+            assert!(refused.contains("dw-1"), "{extra}: {refused}");
+        }
+        assert!(clock.all().is_empty(), "nothing was set");
+        assert!(bench.line.call(&agent, "timers", &Map::new()).await.is_ok(), "a look is only a look");
+        // Held is not going on either.
+        bench.layer.works.update(&stopped.id, |work| work.state = WorkState::Paused).unwrap();
+        let held = bench.line.call(&agent, "follow_up", &remind(json!({"work": "dw-1"}))).await.unwrap_err();
+        assert!(held.contains("dw-1") && clock.all().is_empty(), "{held}");
+        bench.layer.works.update(&stopped.id, |work| work.state = WorkState::Stopped).unwrap();
+        // With another of its tasks going the call may be that one's.
+        let other = work_of("agent-a1b2c3d4e5f6/dw-2", WorkState::Working, None);
+        assert!(bench.line.call(&agent, "follow_up", &remind(json!({}))).await.is_ok());
+        assert_eq!(clock.all().len(), 1);
+        // Long after the stop an agent acts by itself: its own timers are its business.
+        bench.layer.works.update(&other.id, |work| work.state = WorkState::Done).unwrap();
+        bench.layer.works.update(&stopped.id, |work| work.ended_at = Some(now - 2 * AFTER_STOP_MS)).unwrap();
+        assert!(bench.line.call(&agent, "follow_up", &remind(json!({}))).await.is_ok());
+    }
+
     /// docs/plans/widgets-apps.md, §9: `card_update` is offered only while a person has pinned one of the agent's
     /// cards, changes only the agent's own, leaves pictures out, tells the panels and the log — never the card.
     #[tokio::test]
@@ -3758,6 +4088,7 @@ mod tests {
                         Box::pin(async move { Ok(format!("{} {}", context.principal.id, Value::Object(input))) })
                     }),
                     read_only: true,
+                    plays: false,
                     outside: false,
                     spoken: false,
                     kept: None,
@@ -3887,6 +4218,7 @@ mod tests {
                         Box::pin(async move { Ok(format!("{} {}", context.principal.id, Value::Object(input))) })
                     }),
                     read_only: true,
+                    plays: false,
                     outside: false,
                     spoken: false,
                     kept: None,
@@ -3938,6 +4270,7 @@ mod tests {
                         Box::pin(async move { Err(ModelWords(UNDONE.into()).into()) })
                     }),
                     read_only: false,
+                    plays: false,
                     outside: false,
                     spoken: false,
                     kept: None,
@@ -4008,6 +4341,7 @@ mod tests {
                     permission: "use:radio".into(),
                     run: Arc::new(|_: Map<String, Value>, _: ToolContext| Box::pin(async move { Ok("on".into()) })),
                     read_only: false,
+                    plays: false,
                     outside: false,
                     spoken: false,
                     kept: None,

@@ -476,7 +476,7 @@ impl ToolExecutor {
             None => (None, None),
         };
         let data = Some(data.chars().take(DATA_LIMIT).collect::<String>()).filter(|data| !data.trim().is_empty());
-        self.end(&target, WorkState::Ready, Told { summary, more, data, error: None });
+        self.end(&target, WorkState::Ready, Told { summary, more, data, ..Told::default() });
     }
 
     /// The way a server's question reaches the person while this work runs: the work's question, field by field,
@@ -705,7 +705,7 @@ impl BackgroundRunner for ToolExecutor {
             locked(&self.asked).retain(|_, (_, asked)| asked.elapsed() < ASKED_FOR);
             locked(&self.asked).insert(key.clone(), (call, Instant::now()));
             let pending = Pending { question: Some(question.clone()), ..Pending::default() };
-            layer.asked.ask_with(&origin.device, &key, Kind::Run, pending);
+            layer.asked.ask_from(&origin, &key, Kind::Run, pending);
             // Its yes may come in living words: the model that would read them is checked by then (talk/allow.rs).
             layer.seat_check(duowave_brain::sense::Kind::Allow);
             return ToolOutcome::spoken(question);

@@ -1,19 +1,19 @@
-// «Облачные голоса» in the window of the voices (gateway/src/capabilities/voices.rs): providers that voice the apps'
-// lines besides the computer, ElevenLabs by the owner's key. The key is kept in the gateway's vault and pasted here by
-// hand: an app never sees it and never goes to ElevenLabs by itself. An app speaks in a cloud voice only after the
-// owner's «да» to «Облачные голоса» (the sheet «Разрешить всё» or a question of the bus). Laid out with the kit.
+// «Облачные голоса» in the window of the voices (gateway/src/capabilities/voices.rs): whose voices the apps may take for
+// their lines besides the computer's. Every service with a voice whose key is in the vault: the key is pasted once, in
+// the list of the services of this window, for the home and its apps alike. An app never sees it and never goes to the
+// service by itself. An app speaks in a cloud voice only after the owner's «да» to «Облачные голоса» (the sheet «Разрешить
+// всё» or a question of the bus). Laid out with the kit.
 
 import { useEffect, useState } from 'preact/hooks';
 
 import { VoiceProviderCard, VoiceProviderCheck, api, can, problemOf } from '../api';
+import { BRANDS, type BrandId } from '../brand-icons';
 import { formatNumber, tr } from '../i18n';
-import { Button, Chip, Chips, Input, Row, RowGroup, State, Tile } from '../kit/parts';
+import { Button, Row, RowGroup, State, Tile } from '../kit/parts';
+import { BrandMark } from '../ui/brand';
 import { ask } from '../ui/confirm';
 import { WinSection } from '../ui/sheet';
 import '../kit/areas/set-voice.css';
-
-/** Where to get a key: the provider's own page. */
-const KEY_PAGES: Record<string, string> = { elevenlabs: 'https://elevenlabs.io/app/settings/api-keys' };
 
 type Said = { ok?: string; warn?: string; error?: string };
 
@@ -27,23 +27,21 @@ function balanceLine(check: VoiceProviderCheck): string | null {
 export function VoiceProviders() {
     const t = tr.cloudVoices;
     const [providers, setProviders] = useState<VoiceProviderCard[] | null>(null);
-    const [draft, setDraft] = useState<Record<string, string>>({});
-    const [busy, setBusy] = useState<Record<string, boolean>>({});
+    const [busy, setBusy] = useState<string | null>(null);
     const [notes, setNotes] = useState<Record<string, Said>>({});
     const manage = can('connectors.manage');
 
     const load = (): void => {
         api.voiceProviders()
-            .then((answer) => setProviders(answer.providers.filter((provider) => provider.cloud || provider.paid)))
-            .catch(() => setProviders([]));
+            .then((answer) => setProviders(answer.providers.filter((provider) => (provider.cloud || provider.paid) && provider.key?.set)))
+            .catch(() => setProviders(null));
     };
     useEffect(load, []);
 
     const say = (id: string, note: Said): void => setNotes((all) => ({ ...all, [id]: note }));
-    const mark = (id: string, on: boolean): void => setBusy((all) => ({ ...all, [id]: on }));
 
     const check = async (provider: VoiceProviderCard): Promise<void> => {
-        mark(provider.id, true);
+        setBusy(provider.id);
         try {
             const answer = await api.checkVoiceProvider(provider.id);
             if (answer.problem) say(provider.id, { error: answer.problem });
@@ -51,121 +49,70 @@ export function VoiceProviders() {
         } catch (error) {
             say(provider.id, { error: problemOf(error) });
         } finally {
-            mark(provider.id, false);
+            setBusy(null);
         }
-    };
-
-    const save = async (provider: VoiceProviderCard): Promise<void> => {
-        const key = (draft[provider.id] ?? '').trim();
-        if (!key) return;
-        mark(provider.id, true);
-        try {
-            await api.setVoiceKey(provider.id, key);
-            setDraft((all) => ({ ...all, [provider.id]: '' }));
-            load();
-        } catch (error) {
-            say(provider.id, { error: problemOf(error) });
-            mark(provider.id, false);
-            return;
-        }
-        mark(provider.id, false);
-        await check(provider);
     };
 
     const remove = async (provider: VoiceProviderCard): Promise<void> => {
         if (!(await ask({ title: t.removeTitle(provider.title), text: t.removeText, ok: t.remove, danger: true }))) return;
-        mark(provider.id, true);
+        setBusy(provider.id);
         try {
             await api.removeVoiceKey(provider.id);
-            say(provider.id, { ok: t.removed });
             load();
         } catch (error) {
             say(provider.id, { error: problemOf(error) });
         } finally {
-            mark(provider.id, false);
+            setBusy(null);
         }
     };
 
-    if (!providers?.length) return null;
+    if (!providers) return null;
     return (
         <WinSection title={t.title} aside={t.forApps}>
             <p class="k-set-voice-note">{t.intro}</p>
-            <RowGroup>
-                {providers.map((provider) => {
-                    const keySet = !!provider.key?.set;
-                    const note = notes[provider.id] ?? (provider.problem ? { warn: provider.problem } : {});
-                    return (
-                        <div key={provider.id}>
-                            <Row
-                                icon={<Tile>{provider.title.slice(0, 1)}</Tile>}
-                                title={provider.title}
-                                sub={provider.about}
-                                value={<State tone={provider.ready ? 'ok' : 'off'}>{provider.ready ? t.connected : keySet ? t.keySet((provider.key?.hint ?? '').replace(/^…/, '')) : t.noKey}</State>}
-                                end={
-                                    keySet && manage ? (
-                                        <Button size="sm" busy={busy[provider.id]} onClick={() => void check(provider)}>
-                                            {t.check}
-                                        </Button>
-                                    ) : undefined
-                                }
-                            />
-                            <div class="k-set-voice-under">
-                                <Chips>
-                                    <Chip tone="warn">{t.cloud}</Chip>
-                                    {provider.paid && <Chip tone="warn">{t.paid}</Chip>}
-                                </Chips>
-                                {note.ok && (
-                                    <p class="k-set-voice-note is-ok" role="status">
-                                        {note.ok}
-                                    </p>
-                                )}
-                                {note.warn && (
-                                    <p class="k-set-voice-note is-warn" role="status">
-                                        {note.warn}
-                                    </p>
-                                )}
-                                {note.error && (
-                                    <p class="k-set-voice-note is-error" role="alert">
-                                        {note.error}
-                                    </p>
-                                )}
-                                {manage ? (
-                                    <form
-                                        class="k-set-voice-filters"
-                                        onSubmit={(event) => {
-                                            event.preventDefault();
-                                            void save(provider);
-                                        }}
-                                    >
-                                        <Input
-                                            type="password"
-                                            autocomplete="off"
-                                            aria-label={t.keyOf(provider.title)}
-                                            placeholder={keySet ? t.newKey : t.keyOf(provider.title)}
-                                            value={draft[provider.id] ?? ''}
-                                            onInput={(event) => {
-                                                const value = (event.target as HTMLInputElement).value;
-                                                setDraft((all) => ({ ...all, [provider.id]: value }));
-                                            }}
-                                        />
-                                        <Button kind="dark" type="submit" busy={busy[provider.id]} disabled={!(draft[provider.id] ?? '').trim()}>
-                                            {t.save}
-                                        </Button>
-                                        {keySet && <Button onClick={() => void remove(provider)}>{t.removeKey}</Button>}
-                                    </form>
-                                ) : (
-                                    <p class="k-set-voice-note">{t.keyByPeople}</p>
-                                )}
-                                {manage && KEY_PAGES[provider.id] && (
-                                    <a class="k-link k-small" href={KEY_PAGES[provider.id]} target="_blank" rel="noopener noreferrer">
-                                        {t.whereKey}
-                                    </a>
+            {!providers.length && <p class="k-set-voice-note">{t.none}</p>}
+            {providers.length > 0 && (
+                <RowGroup>
+                    {providers.map((provider) => {
+                        const note = notes[provider.id] ?? (provider.problem ? { warn: provider.problem } : {});
+                        const said = note.ok ?? note.warn ?? note.error;
+                        return (
+                            <div key={provider.id}>
+                                <Row
+                                    icon={<Tile round>{provider.id in BRANDS ? <BrandMark id={provider.id as BrandId} size={16} /> : <b>{provider.title.slice(0, 1)}</b>}</Tile>}
+                                    title={provider.title}
+                                    sub={provider.about}
+                                    value={<State tone={provider.ready ? 'ok' : 'off'}>{provider.ready ? t.connected : (provider.needs ?? t.noKey)}</State>}
+                                    end={
+                                        manage && (
+                                            <>
+                                                {provider.ready && (
+                                                    <Button size="sm" busy={busy === provider.id} disabled={busy !== null} onClick={() => void check(provider)}>
+                                                        {t.check}
+                                                    </Button>
+                                                )}
+                                                {/* A key that Thinking has too is taken away there. */}
+                                                {!provider.keyShared && (
+                                                    <Button size="sm" disabled={busy !== null} onClick={() => void remove(provider)}>
+                                                        {t.removeKey}
+                                                    </Button>
+                                                )}
+                                            </>
+                                        )
+                                    }
+                                />
+                                {said && (
+                                    <div class="k-set-voice-under">
+                                        <p class={`k-set-voice-note is-${note.ok ? 'ok' : note.warn ? 'warn' : 'error'}`} role={note.error ? 'alert' : 'status'}>
+                                            {said}
+                                        </p>
+                                    </div>
                                 )}
                             </div>
-                        </div>
-                    );
-                })}
-            </RowGroup>
+                        );
+                    })}
+                </RowGroup>
+            )}
         </WinSection>
     );
 }

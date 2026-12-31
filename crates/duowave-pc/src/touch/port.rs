@@ -253,26 +253,6 @@ pub fn settings_url(screen: bool) -> &'static str {
     }
 }
 
-/// «Разрешить»: the system's question; it comes once, so System Settings' pane opens beside it.
-pub fn ask(screen: bool) -> Result<(), String> {
-    if screen {
-        port().ok_or_else(no_app)?.ask_screen_recording();
-    } else {
-        crate::dictation::port::port().ok_or_else(no_app)?.ask_trust();
-    }
-    if cfg!(target_os = "macos") {
-        std::process::Command::new("/usr/bin/open")
-            .arg(settings_url(screen))
-            .spawn()
-            .map_err(|error| error.to_string())?;
-    }
-    Ok(())
-}
-
-fn no_app() -> String {
-    crate::tr!(touch::only_app_permits)
-}
-
 /// Where a typed text is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Typed {

@@ -9,6 +9,7 @@ const vi: PartialTranslation<typeof ru> = {
     backendRocm: 'GPU AMD',
     backendCpu: 'CPU',
     backendThis: 'máy tính này',
+    backendThis__mac: 'máy Mac này',
 
     downloading: (done: number, total: number) => `đang tải mô hình · ${done} / ${total} MB`,
     loadingWhile: (serving: string) => `đang tải mô hình mới trong khi ${serving} vẫn hoạt động`,
@@ -22,6 +23,7 @@ const vi: PartialTranslation<typeof ru> = {
     titleFailed: 'Không bật được nhận dạng giọng nói',
     titleSetup: 'Đang chuẩn bị để lắng nghe',
     downloadingNote: 'Tải mô hình nhận dạng giọng nói một lần duy nhất. Sau đó mô hình chạy trên máy tính này, không cần mạng.',
+    downloadingNote__mac: 'Tải mô hình nhận dạng giọng nói một lần duy nhất. Sau đó mô hình chạy trên máy Mac này, không cần mạng.',
     progressLabel: 'Mô hình nhận dạng',
     notStarted: 'Nhận dạng giọng nói không khởi động được.',
     listening: (serving: string) => `Hiện tại ${serving} đang lắng nghe.`,

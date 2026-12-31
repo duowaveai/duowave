@@ -27,6 +27,7 @@ const id: PartialTranslation<typeof ru> = {
     placeOwn: 'server saya',
     placeCloud: 'cloud',
     thisComputer: 'komputer ini',
+    thisComputer__mac: 'Mac ini',
     stateHere: 'bekerja di sini',
     stateUp: (time) => `daring sejak ${time}`,
     stateUpNow: 'daring',
@@ -116,13 +117,13 @@ const id: PartialTranslation<typeof ru> = {
     addListed: (name) => `Turbo ini sudah ada di daftar: “${name}”.`,
     repairKeeps: (name) => `“${name}” mempertahankan namanya, posisinya di daftar, dan “Jangan ambil darinya…”: hanya tautannya yang dihubungkan ulang.`,
     repairDoorAbout:
-        'Kunci baru dibuat di komputer: Pengaturan → Orang dan akses → Kunci akses, dengan hak “Gunakan model komputer ini”. Tanpa kunci, yang lama tetap dipakai; nama, posisi di daftar, dan “Jangan ambil darinya…” tidak berubah.',
+        'Kunci baru dibuat di komputer: “Pengaturan” → “Orang dan akses” → “Lainnya” → “Kunci akses”, dengan hak “Gunakan model komputer ini”. Tanpa kunci, yang lama tetap dipakai; nama, posisi di daftar, dan “Jangan ambil darinya…” tidak berubah.',
     repairDoorKey: 'Kunci dari komputer diawali vgw_ — kunci koneksi tidak cocok di sini.',
     repaired: (name) => `“${name}” terhubung kembali.`,
     awayTitle: 'Apa yang boleh keluar dari rumah',
     awayHome: 'Tidak ada',
-    awayHomeLine: 'Tanpa Turbo di rumah, hanya speaker yang menjawab, jika modenya mengizinkan.',
-    awayHomeLineComputer: 'Hanya komputer ini dan Turbo di rumah yang bekerja.',
+    awayHomeLine: 'Hanya model di rumah Anda yang bekerja. Jika tidak ada, speaker yang menjawab, bila modenya mengizinkan.',
+    awayHomeLineComputer: 'Hanya model di rumah Anda yang bekerja.',
     awayMine: 'Hanya ke cloud saya',
     awayMineLine: 'Server Anda sendiri dan DuoWave Anda di cloud, tetapi bukan layanan orang lain.',
     awayAny: 'Ke cloud mana pun',
@@ -132,6 +133,7 @@ const id: PartialTranslation<typeof ru> = {
     whereTitle: 'Di mana sekarang',
     whereHereStation: 'speaker itu sendiri',
     whereHereComputer: 'Komputer ini',
+    whereHereComputer__mac: 'Mac ini',
     whereCloud: (name) => (name ? `cloud ${name}` : 'cloud'),
     whereYandex: 'Cloud speaker',
     whereAliceVoice: 'Suara speaker',
@@ -143,10 +145,12 @@ const id: PartialTranslation<typeof ru> = {
     thisComputerOpen: 'Buka panel komputer',
     openHome: 'Buka',
     computerTitle: 'Komputer ini',
+    computerTitle__mac: 'Mac ini',
     computerSub: 'kemampuan saya dan siapa yang saya bantu',
     sideTitle: 'Siapa yang saya bantu',
     sideAbout: 'Speaker dan komputer lain mengambil bagian berat darinya. Turbo tidak menyimpan ingatan maupun karakter: semuanya tetap di hub.',
     seenAs: (name) => `Rumah-rumah melihat komputer ini sebagai “${name}”`,
+    seenAs__mac: (name) => `Rumah-rumah melihat Mac ini sebagai “${name}”`,
     gives: 'Yang saya beri',
     givesNothing: 'Belum ada apa-apa: tidak ada pendengaran, suara, atau model di komputer ini.',
     helps: 'Rumah dan speaker',
@@ -167,19 +171,22 @@ const id: PartialTranslation<typeof ru> = {
     clientRemove: 'Putuskan',
     clientRemoveTitle: (name) => `Putuskan “${name}”?`,
     clientRemoveText: 'Rumah rumah tangga ini berhenti mengambil pendengaran, suara, dan lainnya dari komputer. Untuk mengembalikannya: kunci koneksi baru.',
+    clientRemoveText__mac: 'Rumah rumah tangga ini berhenti mengambil pendengaran, suara, dan lainnya dari Mac. Untuk mengembalikannya: kunci koneksi baru.',
     keyTitle: 'Kunci koneksi',
     connect: 'Hubungkan rumah',
     connectAbout: 'Untuk speaker atau komputer lain: teks dan kode QR.',
-    keyAdminOnly: 'Hanya administrator yang melihat kunci koneksi.',
+    keyAdminOnly: 'Hanya pemilik yang melihat kunci koneksi.',
     keySheetTitle: 'Hubungkan rumah',
-    keySheetAbout: 'Di panel rumah buka Pengaturan → Perangkat → Tambah perangkat → Komputer kedua → Hubungkan dengan alamat dan kunci, lalu tempel teks ini atau foto kode QR-nya.',
+    keySheetAbout: 'Di panel rumah buka Pengaturan → Perangkat → Tambah → Komputer kedua → Hubungkan dengan alamat dan kunci, lalu tempel teks ini atau foto kode QR-nya.',
     keyCare: 'Siapa pun yang tahu alamat dan kunci bisa menghubungkan rumahnya ke komputer ini. Tunjukkan hanya kepada orang Anda sendiri.',
+    keyCare__mac: 'Siapa pun yang tahu alamat dan kunci bisa menghubungkan rumahnya ke Mac ini. Tunjukkan hanya kepada orang Anda sendiri.',
     keyQr: 'Kode QR untuk menghubungkan',
     keyText: 'Teks untuk menghubungkan',
     keyAddress: 'Alamat',
     keyAddressPick: 'Alamat untuk menghubungkan',
     keyKey: 'Kunci',
     keyNoAddress: 'Komputer ini tidak tahu alamatnya sendiri untuk menghubungkan — seperti di Docker. Di panel rumah, ketik alamat komputer ini dengan port tautan (https://alamat:port) dan kunci ini — atau isi Alamat luar di bawah.',
+    keyNoAddress__mac: 'Mac ini tidak tahu alamatnya sendiri untuk menghubungkan — seperti di Docker. Di panel rumah, ketik alamat Mac ini dengan port tautan (https://alamat:port) dan kunci ini — atau isi Alamat luar di bawah.',
     keyChanges: 'Kunci ini sekali pakai: setelah sebuah rumah terhubung, kunci baru muncul di sini untuk rumah berikutnya.',
     keyRotate: 'Ganti kunci',
     keyRotateTitle: 'Ganti kunci koneksi?',
@@ -194,6 +201,8 @@ const id: PartialTranslation<typeof ru> = {
     keyOutside: 'Alamat luar',
     keyOutsideAbout:
         'Jika komputer ini bisa dijangkau dari internet — domain sendiri lewat proxy atau tunnel, atau port tautan yang diteruskan. Di balik proxy atau tunnel, rumah hanya bisa terhubung setelah alamat ini diisi: alamatnya masuk ke teks dan kode QR. Contoh: https://helper.example.com.',
+    keyOutsideAbout__mac:
+        'Jika Mac ini bisa dijangkau dari internet — domain sendiri lewat proxy atau tunnel, atau port tautan yang diteruskan. Di balik proxy atau tunnel, rumah hanya bisa terhubung setelah alamat ini diisi: alamatnya masuk ke teks dan kode QR. Contoh: https://helper.example.com.',
     keyOutsideSave: 'Simpan alamat',
     notHelper: 'Perangkat ini bukan Turbo: hanya komputer yang punya kunci koneksi.',
     brainHelperOffline: 'luring',
@@ -221,11 +230,11 @@ const id: PartialTranslation<typeof ru> = {
     abilitiesSwitchLabel: (name) => `Apa yang diambil dari “${name}”`,
     fallTitle: 'Jika Turbo tertidur',
     fallSub: 'beralih sendiri dan kembali sendiri',
-    fallTitleBuiltin: 'Jika Turbo tidak sanggup',
+    fallTitleBuiltin: 'Jika model sendiri tidak menjawab',
     fallSubBuiltin: 'misalnya server model ditutup',
-    fallTitleNone: 'Selama belum ada Turbo',
-    fallSubNone: 'berubah sendiri saat Turbo muncul',
-    fallThinksSub: 'Cadangan menjawab selama model Turbo diam',
+    fallTitleNone: 'Selama belum ada komputer yang membantu',
+    fallSubNone: 'berubah sendiri saat komputer muncul',
+    fallThinksSub: 'Cadangan menjawab selama model utama diam',
     fallThinksSubNone: 'Model dipilih di halaman “Berpikir”. Jika tidak menjawab, cadangan yang menjawab',
     fallCloudEar: 'pendengaran cloud lewat kunci Anda',
     fallCloudVoice: 'suara cloud lewat kunci Anda',
@@ -253,35 +262,52 @@ const id: PartialTranslation<typeof ru> = {
     hubCloudLine: 'Hub berjalan di cloud DuoWave.',
     hubNotLet: 'Regulator “Apa yang boleh keluar dari rumah” tidak mengizinkan hub berada di tempatnya sekarang. Pindahkan hub atau pilih regulator yang lebih longgar.',
     hubPaused: 'Hub sedang berpindah. Perubahan menunggu sampai selesai.',
-    hubAdminOnly: 'Hanya admin rumah yang bisa mengubah ini.',
+    hubAdminOnly: 'Hanya pemilik rumah yang bisa mengubah ini.',
     makeHub: 'Jadikan hub',
     makeHubSub: 'rumah pindah ke komputer ini',
+    makeHubSub__mac: 'rumah pindah ke Mac ini',
     makeHubHelpOff: 'Pertama nyalakan “Bantu hub” di komputer ini. Setelah itu hub bisa dipindahkan ke sini.',
+    makeHubHelpOff__mac: 'Pertama nyalakan “Bantu hub” di Mac ini. Setelah itu hub bisa dipindahkan ke sini.',
     makeHubOtherHome:
         'Hub tidak bisa pindah ke sini: komputer ini hanya membantu rumah dan mempunyai rumahnya sendiri. Perbarui DuoWave di sana, keluarkan dari rumah, lalu hubungkan lagi dengan “Gabung ke rumah”.',
+    makeHubOtherHome__mac:
+        'Hub tidak bisa pindah ke sini: Mac ini hanya membantu rumah dan mempunyai rumahnya sendiri. Perbarui DuoWave di sana, keluarkan dari rumah, lalu hubungkan lagi dengan “Gabung ke rumah”.',
     makeHubAsk: (name: string) => `Jadikan “${name}” sebagai hub?`,
     hubOnStation: (station: string) =>
-        `Hub rumah ini ada di speaker “${station}”. Untuk memindahkannya, pertama kembalikan hub ke komputer ini: “Kembalikan hub ke komputer” di jendela speaker. Setelah itu “Jadikan hub” membawanya lebih jauh.`,
+        `Hub rumah ini ada di speaker “${station}”. Untuk memindahkannya, pertama kembalikan hub ke komputer ini: buka halaman speaker, tekan “Pilih hub lain”, lalu “Hub bisa dipindahkan antara speaker dan komputer”. Setelah itu “Jadikan hub” membawanya lebih jauh.`,
+    hubOnStation__mac: (station: string) =>
+        `Hub rumah ini ada di speaker “${station}”. Untuk memindahkannya, pertama kembalikan hub ke Mac ini: buka halaman speaker, tekan “Pilih hub lain”, lalu “Hub bisa dipindahkan antara speaker dan Mac”. Setelah itu “Jadikan hub” membawanya lebih jauh.`,
     makeHubAlice: (names: string[]) =>
         names.length === 1
             ? `Speaker “${names[0]}” mengirim suaranya ke komputer ini. Setelah pindah, ia menjawab seperti biasa selama komputer ini menyala.`
             : `Speaker ${names.map((name) => `“${name}”`).join(', ')} mengirim suaranya ke komputer ini. Setelah pindah, mereka menjawab seperti biasa selama komputer ini menyala.`,
+    makeHubAlice__mac: (names: string[]) =>
+        names.length === 1
+            ? `Speaker “${names[0]}” mengirim suaranya ke Mac ini. Setelah pindah, ia menjawab seperti biasa selama Mac ini menyala.`
+            : `Speaker ${names.map((name) => `“${name}”`).join(', ')} mengirim suaranya ke Mac ini. Setelah pindah, mereka menjawab seperti biasa selama Mac ini menyala.`,
     makeHubQuiet: (names: string[]) =>
         names.length === 1
             ? `Speaker “${names[0]}” dalam mode “AI Anda” dan tidak pernah bicara dengan Yandex. Setelah pindah, ia diam.`
             : `Speaker ${names.map((name) => `“${name}”`).join(', ')} dalam mode “AI Anda” dan tidak pernah bicara dengan Yandex. Setelah pindah, mereka diam.`,
     makeHubText:
         'Pengaturan rumah, orang, kunci, keahlian, aplikasi dan datanya, serta pekerjaan dengan berkasnya ikut pindah. Folder dengan berkas orang dan apa yang dicolokkan ke komputer ini tetap di sini. Setelah itu komputer ini menjadi Turbo dari hub baru, dan panel rumah terbuka di sana.',
+    makeHubText__mac:
+        'Pengaturan rumah, orang, kunci, keahlian, aplikasi dan datanya, serta pekerjaan dengan berkasnya ikut pindah. Folder dengan berkas orang dan apa yang dicolokkan ke Mac ini tetap di sini. Setelah itu Mac ini menjadi Turbo dari hub baru, dan panel rumah terbuka di sana.',
     makeHubMeanwhile: (stations: boolean): string =>
         stations
             ? 'Saat rumah pindah, tidak ada perubahan yang diterima. Apa yang dikatakan orang ke speaker selama itu dan hasil pekerjaan yang sudah berjalan tetap di komputer ini. Semuanya tidak sampai ke hub baru.'
             : 'Saat rumah pindah, tidak ada perubahan yang diterima. Hasil pekerjaan yang sudah berjalan tetap di komputer ini. Semuanya tidak sampai ke hub baru.',
+    makeHubMeanwhile__mac: (stations: boolean): string =>
+        stations
+            ? 'Saat rumah pindah, tidak ada perubahan yang diterima. Apa yang dikatakan orang ke speaker selama itu dan hasil pekerjaan yang sudah berjalan tetap di Mac ini. Semuanya tidak sampai ke hub baru.'
+            : 'Saat rumah pindah, tidak ada perubahan yang diterima. Hasil pekerjaan yang sudah berjalan tetap di Mac ini. Semuanya tidak sampai ke hub baru.',
     makeHubOk: 'Pindahkan hub',
     moveAsking: 'Menanyakan ke Turbo…',
     movePacking: 'Mengemas rumah…',
     moveSending: (sent: number, count: number) => `Memindahkan rumah: ${sent} dari ${count}`,
     moveCommitting: 'Hub baru menerima rumah…',
     moveCommitted: 'Hub baru memasang rumah. Komputer ini akan memulai ulang dan menjadi Turbo-nya.',
+    moveCommitted__mac: 'Hub baru memasang rumah. Mac ini akan memulai ulang dan menjadi Turbo-nya.',
     moveFailed: (why: string) => `Hub tidak pindah: ${why}`,
     moveFailedPlain: 'Hub tidak pindah.',
     moveAborted: 'Pemindahan dihentikan. Hub tetap di sini.',
@@ -291,6 +317,8 @@ const id: PartialTranslation<typeof ru> = {
     moveStayAsk: 'Tetap jadi hub di sini?',
     moveStayText:
         'Komputer ini menjadi hub lagi dan memulai ulang. Jika hub baru akhirnya menyala, perangkat rumah tidak menerimanya. Yang berubah di sana tidak datang ke sini.',
+    moveStayText__mac:
+        'Mac ini menjadi hub lagi dan memulai ulang. Jika hub baru akhirnya menyala, perangkat rumah tidak menerimanya. Yang berubah di sana tidak datang ke sini.',
     moveStayOk: 'Tetap',
     keptTitle: 'Salinan lama rumah',
     keptLine: (count: number, size: string) =>
@@ -298,6 +326,8 @@ const id: PartialTranslation<typeof ru> = {
     keptAsk: 'Hapus salinan lama rumah?',
     keptText:
         'Ini salinan basis data dan folder yang ditinggalkan pemindahan hub di komputer ini. Rumah bekerja tanpa itu dan tidak berubah. Setelah dihapus, salinan tidak bisa kembali.',
+    keptText__mac:
+        'Ini salinan basis data dan folder yang ditinggalkan pemindahan hub di Mac ini. Rumah bekerja tanpa itu dan tidak berubah. Setelah dihapus, salinan tidak bisa kembali.',
     keptOk: 'Hapus',
 };
 

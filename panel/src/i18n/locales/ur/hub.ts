@@ -15,6 +15,7 @@ const ur: PartialTranslation<typeof ru> = {
     unpin: 'ان پن کریں',
     waitsShort: 'انتظار',
     footHere: 'یہ کمپیوٹر',
+    footHere__mac: 'یہ Mac',
     footSpeaker: 'اسپیکر',
     footHome: (where: string) => `گھر · ${where}`,
     footNear: (n: number) => (n === 1 ? 'آن لائن، 1 ڈیوائس' : `آن لائن، ${n} ڈیوائسز`),
@@ -66,15 +67,16 @@ const ur: PartialTranslation<typeof ru> = {
     cardTurnOffTitle: (title: string) => `«${title}» بند کریں؟`,
     cardTurnOffText: 'ایجنٹ اور ایپس اس کے ٹولز لینا بند کر دیں گے۔ آپ یہاں سے دوبارہ چالو کر سکتے ہیں۔',
     // «Дом» (stage 4).
-    thisMac: 'یہ Mac',
     hubName: 'ہب',
     hubHere: 'اس کمپیوٹر پر چل رہا ہے',
     hubOnSpeaker: 'اسپیکر پر چل رہا ہے',
     hubOn: (name: string) => `«${name}» پر چل رہا ہے`,
-    hubTitleHere: 'اس کمپیوٹر کا ہب',
-    hubTitleSpeaker: 'اسپیکر کا ہب',
-    hubTitleOn: (name: string) => `«${name}» کا ہب`,
-    hubOnline: 'آن لائن',
+    hubLine: (name: string, state: string) => `ہب: ${name}، ${state}`,
+    whoDoesAll: 'تمام ڈیوائسز کے لیے کون کیا کرتا ہے',
+    whoDoes: 'کون کیا کرتا ہے',
+    thinks: 'سوچتا ہے',
+    cloud: 'کلاؤڈ',
+    agentOn: 'ایجنٹ آن ہے',
     allInTasks: 'سب «کام» میں',
     needsAnswer: 'جواب درکار ہے',
     workCopy: (what: string) => `کاپی: ${what}`,
@@ -82,6 +84,7 @@ const ur: PartialTranslation<typeof ru> = {
     agents: 'ایجنٹس',
     agentsAdd: 'اپنا ایجنٹ جوڑیں',
     agentsAddSub: 'Hermes، OpenClaw یا کوئی اور جو آپ کے پاس پہلے سے ہو',
+    agentsSettings: 'ایجنٹ کی ترتیبات',
     agentsPage: 'ایجنٹ کیسے کام کرتا ہے، اس کی مہارتیں اور ماڈلز',
     devices: 'ڈیوائسز',
     // Settings (stage 5).
@@ -95,7 +98,8 @@ const ur: PartialTranslation<typeof ru> = {
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     settingWords: {
         features: 'فیچرز سہولتیں ڈکٹیشن میٹنگز اسکرین',
-        app: 'ایپ ظاہری شکل تھیم ڈارک گہرا لائٹ ہلکا رنگ پس منظر وال پیپر ڈیسک پہلے مراحل زبان زبانیں ترجمہ بولی اپ ڈیٹس ورژن',
+        look: 'ایپ ظاہری شکل تھیم ڈارک گہرا لائٹ ہلکا رنگ پس منظر وال پیپر ڈیسک پہلے مراحل زبان زبانیں ترجمہ بولی اپ ڈیٹس ورژن',
+        updates: 'اپ ڈیٹ اپڈیٹ اپ ڈیٹس ورژن نیا ورژن چیک جانچ',
         persona: 'کردار مزاج انداز آواز بولنا وقت گھڑی ٹائم زون خاموش اوقات رات صبح شیڈول یاد دہانیاں نگرانی الارم',
         thinking: 'ماڈل سوچ سوچنا اے آئی ai کلید openrouter chatgpt خرچ پیسے ollama lm studio کلاؤڈ رول تیز فاسٹ سمجھدار اسمارٹ بیک اپ گہرائی',
         memory: 'حافظہ میموری یاد یاد رکھنا بھولنا',
@@ -115,6 +119,7 @@ const ur: PartialTranslation<typeof ru> = {
     } as Partial<Record<string, string>>,
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     weakComputer: 'یہ کمپیوٹر اپنے طور پر ماڈلز کے لیے کمزور ہے: جواب سست ملیں گے۔ کلاؤڈ ماڈل بہتر ہے۔',
+    weakComputer__mac: 'یہ Mac اپنے طور پر ماڈلز کے لیے کمزور ہے: جواب سست ملیں گے۔ کلاؤڈ ماڈل بہتر ہے۔',
 };
 
 export default ur;

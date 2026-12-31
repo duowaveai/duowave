@@ -64,7 +64,7 @@ const tr: PartialTranslation<typeof ru> = {
     // widget-agent
     askedSpeakerHint: 'ya da dock’taki “Söyle” ya da hoparlöre: “Bir widget yap…”',
     askedVoiceHint: 'ya da dock’taki “Söyle”: “Bir widget yap…”',
-    adminOnly: 'Yeni widget’ı atölye ajanı çizer — bunu bir yönetici isteyebilir.',
+    adminOnly: 'Yeni widget’ı atölye ajanı çizer. Bunu evin sahibi isteyebilir.',
     askTitle: 'Sesli söyleyin ya da ne gösterileceğini yazın',
     askPlaceholder: 'Bugünkü işlerim Todoist’ten — işaretleyebilme seçeneğiyle',
     askLabel: 'Widget’ta ne gösterilsin',

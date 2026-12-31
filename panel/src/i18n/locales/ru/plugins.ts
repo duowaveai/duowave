@@ -7,6 +7,7 @@ export default {
     midiUnavailable: (why: string) => `MIDI-клавиатура: ${why}`,
     midiNone: 'в этой сборке DuoWave её нет',
     zoneLocal: 'этот компьютер',
+    zoneLocal__mac: 'этот Мак',
     zoneHome: 'дом',
     zoneAway: 'вне дома',
     midiListening: (devices: string, zones: string) => `Сейчас слушает клавиатуру: ${devices} · ${zones}`,
@@ -76,5 +77,5 @@ export default {
     toolsAbout: 'ИИ зовёт их сам, когда нужно',
     sourcesTitle: 'Источники',
     eventsTitle: 'События',
-    adminOnly: 'Включать, настраивать и менять приложения может администратор.',
+    adminOnly: 'Включать, настраивать и менять приложения может владелец.',
 };

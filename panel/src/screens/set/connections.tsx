@@ -23,7 +23,7 @@ import {
 } from '../../api';
 import { ConnectionPage } from '../../apppage/connection';
 import { tr } from '../../i18n';
-import { KPlus } from '../../kit/icons';
+import { KAgent, KPlus } from '../../kit/icons';
 import { Button, Empty, Note, Row, SearchField, Section, Segments, SkeletonRows, State, Tile, type Tone } from '../../kit/parts';
 import { usePoll } from '../../poll';
 import { usePanel } from '../../shell/context';
@@ -388,13 +388,14 @@ export function ConnectionsList({ mine = false, agents: onlyAgents = false }: { 
         </Section>
     );
     if (onlyAgents) {
-        // «Агенты» of «Дом» (docs/plans/simpler-hub.md, stage 4): the agents and AI tools at work, adding one, and «Агент».
+        // «Агенты» of «Дом» (docs/plans/simpler-hub.md, stage 4): the agents and AI tools at work, adding one, and the way
+        // to the page «Агент». That row is «Настройки агента»: the built-in agent below is a thing of the list, not its page.
         const tools = items.filter((item) => item.connected && item.group === 'tools');
         return (
-            // «Агент» first, the connected ones, and adding one last, as a row like the others (owner 19.12: a link in the head
-            // was easy to miss, and «Подключить» says it is for an agent already at work, Hermes or OpenClaw).
+            // The agent's settings first, the connected ones, and adding one last, as a row like the others (owner 19.12: a
+            // link in the head was easy to miss, and «Подключить» says it is for an agent already at work, Hermes or OpenClaw).
             <Section title={tr.hub.agents} group>
-                {can('settings.edit') && <Row title={tr.one.pages.agent.title} sub={tr.hub.agentsPage} onClick={() => panel.go('settings', 'agent')} />}
+                {can('settings.edit') && <Row icon={<Tile><KAgent size={16} /></Tile>} title={tr.hub.agentsSettings} sub={tr.hub.agentsPage} onClick={() => panel.go('settings', 'agent')} />}
                 {!loaded ? <SkeletonRows rows={1} icon label={t.reading} /> : tools.map(row)}
                 {mayManage && (
                     <Row

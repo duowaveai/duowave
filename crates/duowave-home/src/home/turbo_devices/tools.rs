@@ -314,6 +314,7 @@ impl Connector for DevicesConnector {
                 permission: use_of(CapabilityName::Plugins),
                 run: run(&self.house, &self.bus, what),
                 read_only,
+                plays: false,
                 outside: false,
                 spoken: false,
                 kept: None,

@@ -1,12 +1,13 @@
 import { Component, ComponentChildren, RefObject } from 'preact';
 import { createPortal } from 'preact/compat';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { IconChevronLeft, IconClose } from '../icons';
 import { KCheck, KDots } from '../kit/icons';
 import { Segments } from '../kit/parts';
 import { VIA } from '../via';
 import { tr } from '../i18n';
+import { useUid } from '../kit/uid';
 
 /** Номер окна по первой отрисовке: внешнее рисуется раньше вложенного, позже открытое — позже. */
 let drawn = 0;
@@ -442,7 +443,7 @@ export function Sheet<T extends string = string>({
     place,
 }: Props<T>) {
     const panel = useRef<HTMLElement>(null);
-    const labelId = useId();
+    const labelId = useUid();
     useDialogFocus(panel, dismissable ? onClose : () => undefined);
     const dialog = shape === 'dialog';
     const stacked = useStacked(!dialog && layer === 'sheet', place ?? title, onClose);

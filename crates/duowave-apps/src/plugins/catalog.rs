@@ -982,6 +982,64 @@ fn forget_feed_copy(dir: &Path) {
     let _ = std::fs::remove_file(dir.join(format!("catalog.json{SIGNATURE_SUFFIX}")));
 }
 
+/// How long the copies read stay in memory with nobody asking: a station has little of it.
+const KEPT_IDLE: Duration = Duration::from_secs(30);
+
+/// The copies of the feeds as read last: the packages of all of them, and what was left out.
+struct KeptCopy {
+    url: url::Url,
+    stamp: Vec<FileStamp>,
+    copy: Option<Merged>,
+    used: std::time::Instant,
+}
+
+/// The main feed's copy with the extra ones after it, and what of them was left out, by feed.
+type Merged = (Arc<Feed>, Arc<Vec<String>>);
+
+/// A file as it stood when it was read: its path, its length and its marks of a change.
+type FileStamp = (PathBuf, u64, Option<std::time::SystemTime>, (u64, i64, i64));
+
+/// A file's marks a write cannot leave as they were: its number on the disk and the time of its last change of any
+/// kind, which no program sets. Windows gives neither: there the length and the time of the write are what tells.
+#[cfg(unix)]
+fn marks(meta: &std::fs::Metadata) -> (u64, i64, i64) {
+    use std::os::unix::fs::MetadataExt;
+    (meta.ino(), meta.ctime(), meta.ctime_nsec())
+}
+
+#[cfg(not(unix))]
+fn marks(_: &std::fs::Metadata) -> (u64, i64, i64) {
+    (0, 0, 0)
+}
+
+fn stamp_file(path: PathBuf, stamp: &mut Vec<FileStamp>) {
+    if let Ok(meta) = std::fs::metadata(&path) {
+        stamp.push((path, meta.len(), meta.modified().ok(), marks(&meta)));
+    }
+}
+
+/// Every file under a folder, in order.
+fn stamp_folder(dir: &Path, stamp: &mut Vec<FileStamp>) {
+    let mut paths: Vec<PathBuf> =
+        std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+    paths.sort();
+    for path in paths {
+        if path.is_dir() {
+            stamp_folder(&path, stamp);
+        } else {
+            stamp_file(path, stamp);
+        }
+    }
+}
+
+/// The files a feed's copy is read from: what its folder remembers, the feed itself or its pages, the signatures.
+fn stamp_copy(dir: &Path, stamp: &mut Vec<FileStamp>) {
+    stamp_file(dir.join("state.json"), stamp);
+    stamp_file(dir.join("catalog.json"), stamp);
+    stamp_file(dir.join(format!("catalog.json{SIGNATURE_SUFFIX}")), stamp);
+    stamp_folder(&dir.join(catalog_pages::FOLDER), stamp);
+}
+
 /// How a feed's address answered.
 enum Answer {
     /// The feed's text and its ETag.
@@ -1545,6 +1603,8 @@ pub struct PackageCatalog {
     own_node: Option<PathBuf>,
     /// Where else the extra feeds and the own sources may be asked (utils/mirrors.rs).
     mirrors: Mirrors,
+    /// The copies here as last read and checked, while their files stay as they were (`merged`).
+    kept: Mutex<Option<KeptCopy>>,
     /// The languages a test holds, instead of the home's.
     #[cfg(any(test, feature = "testing"))]
     held: Mutex<Option<Vec<String>>>,
@@ -1634,6 +1694,7 @@ impl PackageCatalog {
             node_dir: deps.config.node_dir.clone(),
             own_node: deps.config.own_node.clone(),
             mirrors: Mirrors::new(deps.config.mirrors.as_deref(), Some(deps.config.catalog_dir.join(mirrors::MEMORY))),
+            kept: Mutex::new(None),
             #[cfg(any(test, feature = "testing"))]
             held: Mutex::new(None),
         })
@@ -1683,7 +1744,7 @@ impl PackageCatalog {
 
     /// The extra feeds the main feed's copy names.
     fn declared(&self, url: &url::Url) -> Vec<ExtraFeed> {
-        text_in(&self.dir, url).and_then(|text| parse_feed(&text, url).ok()).map(|feed| feed.feeds).unwrap_or_default()
+        self.merged(url).map(|(feed, _)| feed.feeds.clone()).unwrap_or_default()
     }
 
     /// An extra feed's folder: its copy, its state, its previews.
@@ -1694,9 +1755,69 @@ impl PackageCatalog {
     /// The catalog as its copies here have it: the main feed's packages, then each extra feed's in the order the main
     /// one names them, then the own sources' — an id an earlier feed has is not taken from a later one. With what was
     /// left out so, by feed. Without a copy of the main feed, the own sources' alone.
-    fn merged(&self, url: &url::Url) -> Option<(Feed, Vec<String>)> {
-        let own = self.own_feeds(url);
-        let mut feed = match self.main_copy(url) {
+    ///
+    /// Read once and kept while its files stay as they were: every picture, every open panel and every phrase asks
+    /// for it, and a whole read (each page's hash, the signature, the JSON) took a Lite 2 most of a second, over and
+    /// over (28.12). Whoever comes meanwhile waits for that one read. Gone from memory `KEPT_IDLE` after the last look.
+    fn merged(&self, url: &url::Url) -> Option<Merged> {
+        let mut kept = lock(&self.kept);
+        let stamp = self.stamp();
+        if let Some(kept) = kept.as_mut().filter(|kept| kept.url == *url && kept.stamp == stamp) {
+            kept.used = std::time::Instant::now();
+            return kept.copy.clone();
+        }
+        // The old one goes before the new one is read: the two together are too much for a station.
+        let forgetting = kept.take().is_some();
+        let copy = self.read_merged(url).map(|(feed, left)| (Arc::new(feed), Arc::new(left)));
+        *kept = Some(KeptCopy { url: url.clone(), stamp, copy: copy.clone(), used: std::time::Instant::now() });
+        drop(kept);
+        if !forgetting {
+            self.forget_when_idle();
+        }
+        copy
+    }
+
+    /// The files the copies are read from, as they stand now.
+    fn stamp(&self) -> Vec<FileStamp> {
+        let mut stamp = Vec::new();
+        stamp_copy(&self.dir, &mut stamp);
+        stamp_file(self.dir.join(SOURCES_FILE), &mut stamp);
+        let mut extras: Vec<PathBuf> = std::fs::read_dir(self.dir.join(FEEDS_DIR))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .collect();
+        extras.sort();
+        extras.iter().for_each(|dir| stamp_copy(dir, &mut stamp));
+        stamp
+    }
+
+    /// The kept copies leave the memory once nobody asked for them for `KEPT_IDLE`. Without a runtime (a plain test)
+    /// they stay.
+    fn forget_when_idle(&self) {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+        let me = self.me.clone();
+        runtime.spawn(async move {
+            let mut left = KEPT_IDLE;
+            loop {
+                tokio::time::sleep(left).await;
+                let Some(catalog) = me.upgrade() else { return };
+                let mut kept = lock(&catalog.kept);
+                let idle = kept.as_ref().map_or(KEPT_IDLE, |kept| kept.used.elapsed());
+                if idle >= KEPT_IDLE {
+                    *kept = None;
+                    return;
+                }
+                left = KEPT_IDLE - idle;
+            }
+        });
+    }
+
+    fn read_merged(&self, url: &url::Url) -> Option<(Feed, Vec<String>)> {
+        let main = self.main_copy(url);
+        let own = self.own_among(url, main.as_ref().map_or(&[], |feed| &feed.feeds));
+        let mut feed = match main {
             Some(feed) => feed,
             None if own.iter().any(|extra| text_in(&self.extra_dir(&extra.url), &extra.url).is_some()) => Feed::empty(),
             None => return None,
@@ -1726,7 +1847,10 @@ impl PackageCatalog {
 
     /// The own sources added here, as feeds: one the main feed is, or names already, is read as that one.
     fn own_feeds(&self, main: &url::Url) -> Vec<ExtraFeed> {
-        let declared = self.declared(main);
+        self.own_among(main, &self.declared(main))
+    }
+
+    fn own_among(&self, main: &url::Url, declared: &[ExtraFeed]) -> Vec<ExtraFeed> {
         self.sources()
             .into_iter()
             .filter_map(|source| feed_url(&source.url).ok())
@@ -1743,7 +1867,7 @@ impl PackageCatalog {
     }
 
     /// The last good copies, read again: the main feed's (its signature checked again) and the extra feeds' after it.
-    fn copy(&self, url: &url::Url) -> Option<Feed> {
+    fn copy(&self, url: &url::Url) -> Option<Arc<Feed>> {
         self.merged(url).map(|(feed, _)| feed)
     }
 
@@ -1764,12 +1888,15 @@ impl PackageCatalog {
             Some(feed) => feed_url(&feed).ok()?,
             None => main.clone(),
         };
-        let text = if feed == main { text_in(&self.dir, &main) } else { text_in(&self.extra_dir(&feed), &feed) }?;
+        if feed == main {
+            return self.copy(&main)?.phrases.get(package)?.get(character).cloned();
+        }
+        let text = text_in(&self.extra_dir(&feed), &feed)?;
         parse_feed(&text, &feed).ok()?.phrases.remove(package)?.remove(character)
     }
 
     /// The feed as its copies here have it, nothing downloaded; None without a feed or a copy.
-    fn copy_here(&self) -> Option<Feed> {
+    fn copy_here(&self) -> Option<Arc<Feed>> {
         let Some(Ok(url)) = self.url() else { return None };
         self.copy(&url)
     }
@@ -1908,7 +2035,7 @@ impl PackageCatalog {
     /// The feed as it stands: read again when there is no copy, the copy is older than 6 hours or `refresh` says
     /// so — and only with the switch on; the copy otherwise, or when the network fails. The extra feeds the main one
     /// names are read after it each time, and their packages come after its own.
-    pub async fn feed(&self, refresh: bool) -> Option<Feed> {
+    pub async fn feed(&self, refresh: bool) -> Option<Arc<Feed>> {
         let url = match self.url()? {
             Ok(url) => url,
             Err(problem) => {
@@ -2384,7 +2511,7 @@ impl PackageCatalog {
         }
         self.apply_hidden(url);
         let Some((feed, left)) = self.merged(url) else { return };
-        for refused in left {
+        for refused in left.iter() {
             tracing::warn!(target: "plugins", "packages catalog: not taken from {refused}");
         }
         self.announce(&feed);
@@ -7758,6 +7885,41 @@ pub mod tests {
         fixture.catalog.view(false).await;
         assert_eq!(site.asked("catalog/index.json"), 2);
         assert_eq!(site.reads.load(Ordering::SeqCst), 1, "the feed itself was read before the pages only");
+    }
+
+    /// The copies are read once and kept while their files stay: the same feed again for every look, a new one when a
+    /// file changes, and the memory given back when nobody asks for a while.
+    #[tokio::test]
+    async fn the_copies_are_read_once_while_their_files_stay_and_leave_the_memory_when_idle() {
+        let site = site().await;
+        site.publish(&[character("arthur", "1.0.0")]);
+        site.paginate(None);
+        let fixture = fixture(FeedSource::Url(site.url.clone()), Placement::Pc);
+        let catalog = &fixture.catalog;
+        assert_eq!(ids(&catalog.view(true).await), ["arthur"]);
+        let first = catalog.copy_here().unwrap();
+        assert!(Arc::ptr_eq(&first, &catalog.copy_here().unwrap()), "not read again");
+
+        site.publish(&[character("arthur", "1.0.0"), character("butler", "1.0.0")]);
+        site.paginate(None);
+        assert_eq!(ids(&catalog.view(true).await), ["arthur", "butler"]);
+        let second = catalog.copy_here().unwrap();
+        assert!(!Arc::ptr_eq(&first, &second), "its files changed: read again");
+
+        // An own source by hand changes the catalog too: its list is one of the files.
+        catalog.write_sources(&[]).unwrap();
+        assert!(!Arc::ptr_eq(&second, &catalog.copy_here().unwrap()));
+
+        tokio::time::pause();
+        tokio::time::advance(KEPT_IDLE / 2).await;
+        assert!(lock(&catalog.kept).is_some());
+        lock(&catalog.kept).as_mut().unwrap().used -= KEPT_IDLE * 2;
+        for _ in 0..3 {
+            tokio::time::advance(KEPT_IDLE).await;
+            tokio::task::yield_now().await;
+        }
+        assert!(lock(&catalog.kept).is_none(), "nobody asks: gone from memory");
+        assert!(catalog.copy_here().is_some(), "and read again for whoever comes");
     }
 
     /// The copy in pages is checked at every read of it: a page changed here leaves no copy, and the next read brings

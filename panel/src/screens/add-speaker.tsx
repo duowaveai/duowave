@@ -18,8 +18,10 @@ import { KCheck } from '../kit/icons';
 import { Button, ChipButton, Chips, Field, Input, Note, Row, Section, SkeletonRows, State, Tile } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { drawingOf } from '../stations';
+import { askAtOnce } from '../ui/permissions';
 import { Sheet } from '../ui/sheet';
 import { ConnectSheet } from './connect';
+import { NetworkAccess } from './onb/net-access';
 import { MoveProgress } from './placement';
 
 interface Found extends FoundStation {
@@ -31,8 +33,11 @@ interface Found extends FoundStation {
 /** A speaker for people: the name it was given, else its model («Станция Лайт 2»), and only then its address. */
 const nameOf = (station: FoundStation): string => station.name ?? (station.txt?.platform ? drawingOf(null, station.txt.platform).title : station.address);
 
-/** The speakers of the home network that are not in the home: found by this computer, each probed for its own DuoWave. */
-function useFound(view: HomeDevices | undefined, round: number): Found[] | null {
+/**
+ * The speakers of the home network that are not in the home: found by this computer, each probed for its own DuoWave.
+ * `asked`: the person began this search, so a Mac may ask about the home network now (docs/plans/permissions.md).
+ */
+function useFound(view: HomeDevices | undefined, round: number, asked = false): Found[] | null {
     const panel = usePanel();
     const [found, setFound] = useState<Found[] | null>(null);
     const known = (panel.stations ?? []).map((station) => station.lastAddress).filter(Boolean) as string[];
@@ -45,7 +50,8 @@ function useFound(view: HomeDevices | undefined, round: number): Found[] | null 
         let alive = true;
         void (async () => {
             try {
-                const { stations } = await ownCall<{ stations: FoundStation[] }>('GET', '/api/v1/stations/connect/discover');
+                if (asked) await askAtOnce('localNetwork');
+                const { stations } = await ownCall<{ stations: FoundStation[] }>('GET', `/api/v1/stations/connect/discover${asked ? '?asked=1' : ''}`);
                 const outside = stations.filter((station) => !known.includes(station.address)).slice(0, 6);
                 const probed = await Promise.all(
                     outside.map(async (station): Promise<Found | null> => {
@@ -73,6 +79,12 @@ function foundLine(station: Found): string {
     return station.ssh === null ? t.foundRoot : t.foundPlain;
 }
 
+/** The body of its model, known by its firmware; its colour nobody has told yet. */
+function FoundPicture({ station }: { station: Found }) {
+    const { Small, drawn } = drawingOf(null, station.txt?.platform);
+    return drawn ? <Small /> : <KSpeakerPill size={16} />;
+}
+
 /** «Нашёл в сети» of the list (board `SetDevices`): each speaker found with «Добавить в дом». None found — no part. */
 export function FoundRows({ view, onAdd }: { view: HomeDevices; onAdd: (address: string) => void }) {
     const found = useFound(view, 0);
@@ -82,11 +94,7 @@ export function FoundRows({ view, onAdd }: { view: HomeDevices; onAdd: (address:
             {found.map((station) => (
                 <Row
                     key={station.address}
-                    icon={
-                        <Tile>
-                            <KSpeakerPill size={16} />
-                        </Tile>
-                    }
+                    icon={<Tile><FoundPicture station={station} /></Tile>}
                     title={nameOf(station)}
                     sub={foundLine(station)}
                     end={
@@ -116,7 +124,8 @@ export function AddSpeakerWindow({ first, onClose }: { first?: string; onClose: 
     // A speaker goes on as an ear only of a hub that is a speaker. A hub that is a computer connects plain Alice by the
     // connect window, the speaker's voice sent to it (owner's hand check 01.12: «Хаб дома не на колонке» on «Поставить»).
     const { view } = useHomeDevices();
-    const found = useFound(view, round);
+    const found = useFound(view, round, true);
+    const again = (): void => setRound((n) => n + 1);
     const hubOnSpeaker = centreOf(view)?.kind === 'station';
     const pick = (station: Found): void => {
         if (station.gateway) setStep({ kind: 'code', station });
@@ -139,6 +148,7 @@ export function AddSpeakerWindow({ first, onClose }: { first?: string; onClose: 
     return (
         <>
             <Sheet title={t.addSpeaker} about={found ? t.foundCount(found.length) : t.searching} onClose={onClose}>
+                <NetworkAccess onAllowed={again} />
                 {!found ? (
                     <SkeletonRows rows={2} icon label={t.searching} />
                 ) : (
@@ -147,11 +157,7 @@ export function AddSpeakerWindow({ first, onClose }: { first?: string; onClose: 
                             {found.map((station, index) => (
                                 <Row
                                     key={station.address}
-                                    icon={
-                                        <Tile>
-                                            <KSpeakerPill size={16} />
-                                        </Tile>
-                                    }
+                                    icon={<Tile><FoundPicture station={station} /></Tile>}
                                     title={nameOf(station)}
                                     sub={foundLine(station)}
                                     end={
@@ -173,7 +179,7 @@ export function AddSpeakerWindow({ first, onClose }: { first?: string; onClose: 
                 <Section group>
                     <Row title={t.notListed} value={t.notListedValue} onClick={() => setStep({ kind: 'manual' })} />
                     {found && (
-                        <Row title={t.searchAgain} onClick={() => setRound((n) => n + 1)} chevron={false} />
+                        <Row title={t.searchAgain} onClick={again} chevron={false} />
                     )}
                 </Section>
             </Sheet>

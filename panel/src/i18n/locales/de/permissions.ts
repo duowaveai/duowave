@@ -24,11 +24,11 @@ const words: PartialTranslation<typeof ru> = {
     screenRecording: 'Bildschirmaufnahme',
     screenRecordingWhy: 'Um den Bildschirm per Stimme zu steuern: DuoWave sieht, wohin geklickt werden muss.',
     firewall: 'Firewall',
-    firewallWhy: 'Die Windows-Firewall lässt den Lautsprecher nicht an diesen Computer.',
+    firewallWhy: 'Die Windows-Firewall lässt andere Geräte nicht an diesen Computer: den Lautsprecher, das Telefon, einen zweiten Computer.',
     firewallWhyLinux: 'Die Firewall (ufw oder firewalld) hält Lautsprecher, Telefon und Hub von diesem Computer fern und verhindert, dass sie gefunden werden.',
     networkProfile: 'Öffentliches Netzwerk',
     networkProfileWhy: (names: string) =>
-        `Windows markiert das Netzwerk „${names}“ als öffentlich. In einem solchen Netzwerk lässt niemanden an den Computer.`,
+        `Windows markiert das Netzwerk „${names}“ als öffentlich. In einem solchen Netzwerk lässt Windows niemanden an den Computer.`,
 
     granted: 'Erlaubt',
     waiting: 'Wir warten auf Ihre Antwort',
@@ -42,6 +42,7 @@ const words: PartialTranslation<typeof ru> = {
     stepsFirewall: 'Windows fragt nach Administratorrechten.',
     stepsFirewallLinux: 'Das System fragt nach Ihrem Passwort. DuoWave öffnet seinen Port und die Gerätesuche nur für Heimnetzwerke.',
     notHere: 'Die Tasten funktionieren nur in der DuoWave-App auf diesem Computer.',
+    notHere__mac: 'Die Tasten funktionieren nur in der DuoWave-App auf diesem Mac.',
     failed: 'Das hat nicht geklappt. Versuchen Sie es noch einmal.',
 
     pictureCaption: 'So sieht das macOS-Fenster aus. Drücken Sie darin auf „Erlauben“.',
@@ -64,6 +65,7 @@ const words: PartialTranslation<typeof ru> = {
     guideClose: 'Hinweis schließen',
 
     sectionTitle: 'Berechtigungen auf diesem Computer',
+    sectionTitle__mac: 'Berechtigungen auf diesem Mac',
     sectionAbout: 'Was das System DuoWave erlauben muss. Die Häkchen aktualisieren sich von selbst.',
     sectionEmpty: 'Auf diesem Computer muss nichts erlaubt werden.',
 

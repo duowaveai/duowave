@@ -25,15 +25,35 @@
 .k-chat-main { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .k-chat-talk { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .k-chat-scroll {
+    --k-under-top: 0px;
+    --k-under-end: 0px;
+    --k-fade-top: transparent 0, black 24px;
+    --k-whole-end: 12px;
     position: relative;
     flex: 1 1 auto;
     min-height: 0;
+    margin: calc(-1 * var(--k-under-top)) 0 calc(-1 * var(--k-under-end));
+    padding: var(--k-under-top) 0 var(--k-under-end);
+    scroll-padding: var(--k-under-top) 0 var(--k-under-end);
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 12px), transparent);
-    mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 12px), transparent);
+    -webkit-mask-image: linear-gradient(to bottom, var(--k-fade-top), black calc(100% - var(--k-whole-end)), transparent);
+    mask-image: linear-gradient(to bottom, var(--k-fade-top), black calc(100% - var(--k-whole-end)), transparent);
 }
+/* The talk goes on under the top bar and under the line and is gone at the middle of what floats there: behind the face,
+   and at the line's lower edge, over the dock (owner 31.12: it was cut short of both). `--k-under-…` is how much of the
+   talk lies under them; as much room is kept inside, so its first and last words stand clear of both. A notice, a
+   project's head on a phone, files or a call over the line have no ground of their own: there the talk ends before them. */
+.k-shell-notice:empty ~ * .k-chat-project > .k-chat-scroll:first-child {
+    --k-under-top: calc(var(--k-top-h) + var(--k-talk-gap));
+    --k-fade-top: transparent var(--k-top-mid), rgb(0 0 0 / 0.1) calc(var(--k-top-mid) + 9px), rgb(0 0 0 / 0.45) calc(var(--k-top-mid) + 19px), black calc(var(--k-top-h) + 6px);
+}
+.k-chat-scroll:has(+ .k-line-wrap > :is(.k-line-row:first-child, .k-line-chips:first-child:empty)) {
+    --k-under-end: calc(14px + var(--k-line-h));
+    --k-whole-end: var(--k-line-h);
+}
+.k-chat-scroll + .k-line-wrap { position: relative; z-index: 1; }
 .k-chat-lines {
     box-sizing: border-box;
     width: 100%;
@@ -682,12 +702,12 @@
    going from the chat to a project nothing moves (owner 01.12). The list and the folder stand at its sides, against
    the thin lines at its edges; the sides are equal, so the talk stays in the middle with or without the folder.
    Alone (a narrow window, a phone) a project is a column as the chat is. */
-.k-chat-projects { flex: 1 1 auto; min-height: 0; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
+.k-chat-projects { --k-talk-gap: 16px; flex: 1 1 auto; min-height: 0; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
 .k-chat-projects.is-three {
     display: grid;
     grid-template-columns: minmax(200px, 1fr) minmax(0, 760px) minmax(200px, 1fr);
     grid-template-rows: minmax(0, 1fr);
-    padding-top: 16px;
+    padding-top: var(--k-talk-gap);
 }
 .k-chat-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding: 16px 24px; box-sizing: border-box; }
 /* Thin lines between the list, the talk and the folder (owner 01.12: an empty project read as one white field). */
@@ -721,7 +741,7 @@
 .k-chat-list-note { margin: 4px 12px 0; }
 
 .k-chat-project { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.k-chat-projects:not(.is-three) > .k-chat-project { padding-top: 16px; }
+.k-chat-projects:not(.is-three) > .k-chat-project { padding-top: var(--k-talk-gap); }
 .k-chat-pick { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; }
 
 /* The pane scrolls, so it clips: the card's ring lies outside its box and needs a little room on every side. */
@@ -793,7 +813,7 @@
     /* The hint a step smaller, so «Напишите или скажите…» fits beside the «+», the microphone and the call. */
     .k-line-input::placeholder { font-size: 15px; }
     .k-chat-list { padding: 10px 12px; }
-    .k-chat-projects:not(.is-three) > .k-chat-project { padding-top: 10px; }
+    .k-chat-projects { --k-talk-gap: 10px; }
 }
 
 /* A work's step («bash: cd /tmp; …») stays inside its card: two lines at most, a long word broken, the rest «…». */

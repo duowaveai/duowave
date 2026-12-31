@@ -195,7 +195,7 @@ pub async fn sync_faces(
         let answer = crate::utils::http::client()
             .post(format!("{base}/home/v1/plugins/install"))
             .bearer_auth(&key)
-            .json(&install_body(&id, &version, feed.as_ref(), installed_from.as_deref()))
+            .json(&install_body(&id, &version, feed.as_deref(), installed_from.as_deref()))
             .timeout(Duration::from_secs(300))
             .send()
             .await

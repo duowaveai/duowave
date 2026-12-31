@@ -29,33 +29,15 @@ const words: PartialTranslation<typeof ru> = {
     canceled: (title: string) => `Annulé : « ${title} » n’attend plus.`,
     canceledStopped: (title: string) => `Annulé : le téléchargement du modèle pour « ${title} » est arrêté.`,
 
-    tabVoice: 'Voix',
-    tabHearing: 'Audition',
-    tabsLabel: 'Voix et reconnaissance',
 
-    computerVoiceShort: 'Voix de l’ordinateur',
-    whoseVoice: 'Quelle voix répond',
     computerDown: 'L’ordinateur est hors ligne. En attendant son retour, la voix de l’enceinte répond.',
-    allByComputer: (voice?: string) => (voice ? `Toutes les réponses sonnent avec la voix « ${voice} ».` : 'Toutes les réponses sonnent avec la voix de l’ordinateur.'),
-    ourByComputer: (voice?: string) =>
-        voice ? `Nos réponses sonnent avec la voix « ${voice} », et les réponses propres de l’enceinte avec la voix de l’enceinte.` : 'Nos réponses sonnent avec la voix de l’ordinateur, et les réponses propres de l’enceinte avec la voix de l’enceinte.',
-    aliceAnswers: 'La voix de l’enceinte répond.',
-    alice: 'Enceinte',
-    cloudVoice: 'Voix du cloud',
-    allByCloud: 'Toutes les réponses sonnent avec la voix du cloud.',
-    ourByCloud: 'Nos réponses sonnent avec la voix du cloud, et les réponses propres de l’enceinte avec la voix de l’enceinte. Dans « Votre IA », toutes les réponses sont dans la voix du cloud.',
 
-    ownVoicesHere: 'Les voix propres sont sur l’ordinateur',
-    ownRecognitionHere: 'La reconnaissance propre est sur l’ordinateur',
     absentVoiceNote: 'Les voix propres s’installent sur l’ordinateur Turbo et sonnent par l’enceinte. Sans lui, la voix du cloud ou la voix de l’enceinte répond.',
     absentAsrNote: 'La reconnaissance propre s’installe sur l’ordinateur Turbo. Sans lui, c’est le cloud ou le cloud de l’enceinte qui écoute.',
-    openComputerVoices: 'Ouvrir les voix de l’ordinateur',
-    openComputerHearing: 'Ouvrir l’audition de l’ordinateur',
-    computerNoVoiceHere: 'L’ordinateur est en ligne, mais il n’a pas encore de voix, donc la voix de l’enceinte répond. La voix s’installe parmi les voix de l’ordinateur.',
 
     readingCatalog: 'Lecture du catalogue…',
+    guardVoice: 'Vous êtes dans « Votre IA », sans le cloud de l’enceinte. La voix de l’enceinte fait passer le mode à « Enceinte + votre IA », et le cloud de l’enceinte donnera la voix aux réponses sur l’enceinte. Appuyez encore une fois pour accepter.',
 
-    guardVoice: 'Vous êtes dans « Votre IA », sans le cloud de l’enceinte. La voix de l’enceinte le ramène, et le cloud de l’enceinte donnera la voix à vos réponses. Appuyez encore une fois pour accepter.',
     guardRecognition: 'Vous êtes dans « Votre IA ». L’audition par le cloud de l’enceinte rend toute l’enceinte à son propre auxiliaire, en mode « Enceinte ». Appuyez encore une fois pour accepter.',
 
     loadingVoiceModel: 'Chargement du modèle de voix. Cela prend jusqu’à une minute…',
@@ -98,10 +80,13 @@ const words: PartialTranslation<typeof ru> = {
     choose: 'Choisir',
     delete: 'Supprimer',
     speakingNow: 'parle en ce moment',
+    voiceDidNotStart: 'n’a pas démarré',
 
     hearingTitle: 'Écoute en ce moment',
     hearingWindow: 'Modèles d’audition',
     hearingWindowAbout: 'Ce avec quoi cet ordinateur reconnaît la parole',
+    hearingWindowAbout__mac: 'Ce avec quoi ce Mac reconnaît la parole',
+    hearingWindowOf: (name: string) => `Ce avec quoi ${name} reconnaît la parole`,
     hearingRelay: 'en mode « Enceinte », le cloud de l’enceinte reconnaît la parole',
     hearingWorking: (model: string) => `${model} fonctionne`,
     serverSilent: 'le serveur est silencieux',
@@ -125,6 +110,7 @@ const words: PartialTranslation<typeof ru> = {
     languageVoicesAbout: 'se télécharge et s’active d’un coup',
     voicesWindow: 'Voix de réponse',
     voicesWindowAbout: 'La voix avec laquelle DuoWave répond',
+    voicesWindowOf: (name: string) => `Les voix avec lesquelles ${name} répond`,
     ownVoiceServerLabel: 'Serveur de voix propre',
     characterVoicesTitle: 'Voix des personnages',
     ownOnTop: (own: string, character: string) => `Votre voix « ${own} » sonne maintenant à la place de celle de « ${character} ».`,
@@ -151,7 +137,7 @@ const words: PartialTranslation<typeof ru> = {
     searchLabel: 'Rechercher des voix',
     scrollMore: (n: number) => `${n} de plus, faites défiler`,
     nothingFound: 'Rien trouvé. Réinitialisez les filtres ou la recherche.',
-    adminOnly: 'Seul l’administrateur peut télécharger et changer de modèles.',
+    adminOnly: 'Seul le propriétaire peut télécharger et changer de modèles.',
     noOwnServerSpeaker: 'Le serveur de voix propre n’est pas configuré (TTS_OWN_URL), donc seule la voix de l’enceinte peut être choisie.',
     noOwnServerComputer: 'Le serveur de voix propre n’est pas configuré (TTS_OWN_URL), donc il n’y a rien pour parler.',
 };

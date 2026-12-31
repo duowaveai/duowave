@@ -36,6 +36,7 @@ pub const LOCK: &str = "/data/opt/duowave/.switching";
 /// Where the voice went before this station's own gateway: the copy voice.sh keeps, the safety net's way back.
 pub const PREVIOUS_COPY: &str = "/data/opt/duowave/voice/previous.cfg";
 /// The safety net's marks (station-client/gateway.sh): it gave the station back and keeps the gateway off; what it did.
+/// The first also keeps the gateway off after the hub moved back to a computer (`to_pc`, duowave-pc's moves.rs).
 pub const DISABLED: &str = "/data/opt/duowave/disabled";
 pub const FIRED: &str = "/data/opt/duowave/safety-fired";
 pub const SAFETY_OFF: &str = "/data/opt/duowave/safety-off";
@@ -47,6 +48,8 @@ pub const TRYING: &str = "/data/opt/duowave/trying";
 pub const TRIAL_FAILED: &str = "/data/opt/duowave/trial-failed";
 /// Where the trial's program lives: memory (/tmp is RAM on the station).
 pub const TRIAL_DIR: &str = "/tmp";
+/// How the gateway ended the last times, a line an end (station-client/gateway.sh `tell_end`).
+pub const ENDED: &str = "/data/opt/duowave/gateway-ended";
 /// This boot's id: a trial's mark from another boot was left before a restart.
 pub const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
 /// Who updates the program here: pc (the computer that installed it), yam (the YAM package duowave/gateway).
@@ -256,7 +259,7 @@ pub struct StationStatus {
     pub data: Option<Space>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory: Option<Memory>,
-    /// The safety net gave the station back and keeps the gateway off.
+    /// The gateway is kept off: the safety net gave the station back, or the hub moved back to a computer.
     pub disabled: bool,
     pub safety: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -360,6 +363,43 @@ impl StationFs {
             make_executable(&self.path(path));
         }
         Ok(())
+    }
+
+    /// The service and the scripts of an installed gateway made this program's own, where they differ. An update puts
+    /// the program alone in, so a station keeps the scripts of its install until the computer or the owner installs
+    /// again. Each goes by a rename: a loop that runs now reads on in the file it began with.
+    pub fn renew_scripts(&self) -> Result<(), String> {
+        if !self.exists(SERVICE) {
+            return Ok(());
+        }
+        if self.read(SERVICE).as_deref() != Some(SERVICE_SCRIPT) {
+            write_atomic(&self.path(SERVICE), SERVICE_SCRIPT.as_bytes())?;
+            make_executable(&self.path(SERVICE));
+        }
+        if self.read(VOICE_SCRIPT).as_deref() != Some(VOICE_SH) {
+            self.put_scripts()?;
+        }
+        Ok(())
+    }
+
+    /// Someone to start the gateway again should it fall while its program moves to the disk (`mind` in
+    /// station-client/gateway.sh), on its own until the trial's mark is gone. Best effort: the move does not wait for it.
+    pub fn mind_the_move(&self) {
+        let service = self.path(SERVICE);
+        if !service.exists() {
+            return;
+        }
+        let null = std::process::Stdio::null;
+        let asked = std::process::Command::new("sh")
+            .arg(&service)
+            .arg("mind")
+            .stdin(null())
+            .stdout(null())
+            .stderr(null())
+            .status();
+        if !asked.as_ref().is_ok_and(|status| status.success()) {
+            tracing::warn!("update: nobody minds the move to the disk: {asked:?}");
+        }
     }
 
     /// `sh voice.sh <args>`, its paths under the root.
@@ -581,11 +621,11 @@ impl StationFs {
                 Ok(())
             })?;
         }
-        for file in [SERVICE, BIN_LINK, DISABLED, FIRED, UPDATED, MANAGED] {
+        for file in [SERVICE, BIN_LINK, DISABLED, FIRED, UPDATED, MANAGED, ENDED] {
             let _ = std::fs::remove_file(self.path(file));
         }
         // The service's own marks (gateway.sh): the start count and the pids of a stopped gateway.
-        for file in ["gateway.started", "gateway.pid", "gateway-loop.pid", "gateway-watch.pid"] {
+        for file in ["gateway.started", "gateway.pid", "gateway-loop.pid", "gateway-watch.pid", "gateway-hung"] {
             let _ = std::fs::remove_file(self.path(&format!("{DIR}/{file}")));
         }
         if !copy_in_use {
@@ -624,6 +664,13 @@ impl StationFs {
             .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
             .unwrap_or_else(crate::utils::time::now_iso);
         Some((what, at))
+    }
+
+    /// How the gateway ended before this start, oldest first, once: the gateway reads and clears it at its start.
+    pub fn take_ended(&self) -> Vec<Ended> {
+        let text = self.read(ENDED).unwrap_or_default();
+        let _ = std::fs::remove_file(self.path(ENDED));
+        text.lines().filter_map(Ended::parse).collect()
     }
 
     /// The safety net on or off: the service reads the mark.
@@ -827,6 +874,32 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let incoming = path.with_file_name(format!(".{name}.new"));
     std::fs::write(&incoming, bytes).map_err(|error| format!("{}: {error}", path.display()))?;
     std::fs::rename(&incoming, path).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// An end of the gateway that was not its own, as the station's service saw it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ended {
+    /// RFC 3339.
+    pub at: String,
+    /// The code: 128 and the signal (137 killed, 134 it gave up itself, 139 a bad address).
+    pub code: i32,
+    /// `memory` — the kernel killed it for memory; `hung` — the watch over /health did; `fell` — anything else.
+    pub why: String,
+    /// The memory available right after it, KB.
+    pub free_kb: u64,
+}
+
+impl Ended {
+    fn parse(line: &str) -> Option<Ended> {
+        let mut words = line.split_whitespace();
+        let at = chrono::DateTime::from_timestamp(words.next()?.parse().ok()?, 0)?;
+        Some(Ended {
+            at: at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            code: words.next()?.parse().ok()?,
+            why: words.next()?.to_string(),
+            free_kb: words.next().and_then(|kb| kb.parse().ok()).unwrap_or(0),
+        })
+    }
 }
 
 fn make_executable(path: &Path) {
@@ -1578,5 +1651,107 @@ pub mod tests {
             // The loop and the watch end by themselves: the gateway is off.
             std::thread::sleep(std::time::Duration::from_millis(2500));
         }
+    }
+
+    #[test]
+    fn how_the_gateway_ended_is_read_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let fs = StationFs::at(dir.path());
+        assert!(fs.take_ended().is_empty(), "nothing ended");
+        std::fs::create_dir_all(fs.path(DIR)).unwrap();
+        std::fs::write(fs.path(ENDED), "1798560000 137 memory 5120\nhalf a line\n1798560100 134 fell\n").unwrap();
+        let ended = |at: &str, code, why: &str, free_kb| Ended { at: at.into(), code, why: why.into(), free_kb };
+        assert_eq!(
+            fs.take_ended(),
+            [ended("2026-12-29T16:00:00Z", 137, "memory", 5120), ended("2026-12-29T16:01:40Z", 134, "fell", 0)]
+        );
+        assert!(fs.take_ended().is_empty(), "told once");
+    }
+
+    /// An update puts the program alone in: the scripts of the first install are made this program's own before the
+    /// old program goes, or nothing there would know the packed copy.
+    #[test]
+    fn an_updates_program_renews_the_scripts_of_an_installed_gateway_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let fs = StationFs::at(dir.path());
+        std::fs::create_dir_all(fs.path(DIR)).unwrap();
+        fs.renew_scripts().unwrap();
+        assert!(!fs.exists(SERVICE) && !fs.exists(VOICE_SCRIPT), "no gateway installed here");
+        std::fs::write(fs.path(SERVICE), "#!/bin/sh\n# an older one\n").unwrap();
+        std::fs::write(fs.path(VOICE_SCRIPT), "#!/bin/sh\n# an older one\n").unwrap();
+        fs.renew_scripts().unwrap();
+        assert_eq!(fs.read(SERVICE).as_deref(), Some(SERVICE_SCRIPT));
+        assert_eq!(fs.read(VOICE_SCRIPT).as_deref(), Some(VOICE_SH));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(fs.path(SERVICE)).unwrap().permissions().mode() & 0o777, 0o755);
+        }
+    }
+
+    #[cfg(unix)] // the station's voice.sh / gateway.sh under sh: they run on the station alone, Windows has no sh
+    #[test]
+    fn a_program_an_update_was_cut_from_comes_back_from_its_packed_copy() {
+        use std::io::Write;
+        let service = Service::new("ws://127.0.0.1:8790/uni.ws");
+        service.program("duowave", "back", &format!(": > {}\n", service.file("disabled").display()));
+        let program = std::fs::read(service.file("bin/duowave")).unwrap();
+        let mut packer = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        packer.write_all(&program).unwrap();
+        let packed = packer.finish().unwrap();
+        // Cut as the copy itself was written: nothing whole, nothing started, and no half of it under the program's name.
+        std::fs::remove_file(service.file("bin/duowave")).unwrap();
+        std::fs::write(service.file("bin/duowave.kept.gz"), &packed[..packed.len() / 2]).unwrap();
+        assert!(service.run("30").is_empty());
+        assert!(!service.file("bin/duowave").exists() && !service.file("bin/duowave.new").exists());
+        assert!(!service.command("program", &[]).status().unwrap().success(), "voice.sh is told there is none");
+        // Whole: unpacked, and it runs.
+        std::fs::write(service.file("bin/duowave.kept.gz"), &packed).unwrap();
+        assert_eq!(service.run("30"), ["back"]);
+        assert_eq!(std::fs::read(service.file("bin/duowave")).unwrap(), program);
+        assert!(service.command("program", &[]).status().unwrap().success());
+        let log = std::fs::read_to_string(service.file("gateway/gateway.log")).unwrap();
+        assert!(log.contains("could not be brought back") && log.contains("it is back from"), "{log}");
+    }
+
+    #[cfg(unix)] // the station's voice.sh / gateway.sh under sh: they run on the station alone, Windows has no sh
+    #[test]
+    fn its_loop_keeps_how_the_gateway_ended() {
+        let service = Service::new("ws://192.0.2.10/uni.ws");
+        std::fs::write(service.file("proc/meminfo"), "MemTotal: 238000 kB\nMemAvailable:       5120 kB\n").unwrap();
+        let dmesg = format!("cat {}", service.file("dmesg").display());
+        let ends = || -> Vec<String> {
+            let text = std::fs::read_to_string(service.file("gateway-ended")).unwrap_or_default();
+            text.lines().map(|line| line.split_once(' ').unwrap().1.to_string()).collect()
+        };
+        let run = |extra: &str| {
+            let _ = std::fs::remove_file(service.file("disabled"));
+            service.program("duowave", "ran", &format!(": > {}\n{extra}", service.file("disabled").display()));
+            assert!(service.command("run", &[("DUOWAVE_DMESG_CMD", &dmesg)]).status().unwrap().success());
+        };
+        run("exit 0\n");
+        assert!(ends().is_empty(), "a gateway that ends by itself is no news");
+        run("");
+        // Killed, and the kernel says it did it for memory; then killed by someone the kernel does not speak of.
+        run(&format!(
+            "echo \"Out of memory: Killed process $$ (duowave)\" > {}\nkill -9 $$\n",
+            service.file("dmesg").display()
+        ));
+        std::fs::write(service.file("dmesg"), "Out of memory: Killed process 1 (another)\n").unwrap();
+        run("kill -9 $$\n");
+        // The watch cut a hung one short: said even when it then ended well.
+        std::fs::write(service.file("gateway-hung"), "").unwrap();
+        run("exit 0\n");
+        assert_eq!(ends(), ["1 fell 5120", "137 memory 5120", "137 fell 5120", "0 hung 5120"]);
+        assert!(!service.file("gateway-hung").exists());
+        run("exit 2\n");
+        run("exit 3\n");
+        assert_eq!(
+            ends(),
+            ["137 memory 5120", "137 fell 5120", "0 hung 5120", "2 fell 5120", "3 fell 5120"],
+            "the last five"
+        );
+        let log = std::fs::read_to_string(service.file("gateway/gateway.log")).unwrap();
+        assert!(log.contains("the gateway ended: code 137, memory; 5 MB of memory available after it"), "{log}");
     }
 }

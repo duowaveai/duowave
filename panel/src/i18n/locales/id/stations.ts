@@ -24,6 +24,7 @@ const id: PartialTranslation<typeof ru> = {
         sand: 'pasir',
         copper: 'tembaga',
         white: 'putih',
+        grey: 'abu-abu',
     },
     colorLabel: {
         azure: 'Biru',
@@ -39,6 +40,7 @@ const id: PartialTranslation<typeof ru> = {
         sand: 'Pasir',
         copper: 'Tembaga',
         white: 'Putih',
+        grey: 'Abu-abu',
     },
     modelTitle: {
         lite2: 'Station Lite 2',

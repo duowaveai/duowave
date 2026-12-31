@@ -84,6 +84,13 @@ pub fn t<'a>(ru: &'a str, en: &'a str) -> &'a str {
     }
 }
 
+/// The same for a sentence about this computer: a Mac is called a Mac, every other computer «компьютер»
+/// (docs/plans/hub-and-devices.md, «Words»).
+pub fn on_a_mac<'a>(common: [&'a str; 2], mac: [&'a str; 2]) -> &'a str {
+    let [ru, en] = if cfg!(target_os = "macos") { mac } else { common };
+    t(ru, en)
+}
+
 /// Asks the gateway for the home's language; true when it changed the language the app speaks.
 pub fn refresh_home(port: u16) -> bool {
     let before = current();

@@ -43,18 +43,18 @@ use crate::core::events::{EventBus, GatewayEvent};
 use crate::core::identity::permissions::{STATION_MODE, STATION_SAY, STATION_VIEW};
 use crate::core::identity::PrincipalKind;
 use crate::ear::port::{Access, Canceller, Echo};
+use crate::ear::timers::KeptTimers;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses, Zone};
 use crate::settings::definitions::{
     talk_key, EchoCheck, KeyActivation, TalkVoice, LONE_TALK_KEYS, TALK_KEY, TALK_VOICE,
 };
 use crate::settings::SettingsService;
-use crate::skills::SkillsService;
 
 /// The gateway's voice channel, when its app gave it an ear.
 #[derive(Clone, Default)]
 pub struct VoiceHandle(pub Option<Arc<VoiceChannel>>);
 
-crate::route_needs!(VoiceHandle, Arc<SettingsService>, EventBus, Arc<SkillsService>);
+crate::route_needs!(VoiceHandle, Arc<SettingsService>, EventBus, Arc<dyn KeptTimers>);
 
 pub fn routes<S: RouteNeeds>() -> Router<S> {
     Router::new()
@@ -489,10 +489,10 @@ pub struct Stopped {
 }
 
 /// The pill's «Стоп» of a ringing timer: what rings on this computer stops, by whoever is at it.
-async fn stop_timers(Uses(skills): Uses<Arc<SkillsService>>, caller: Caller) -> ApiResult<Stopped> {
+async fn stop_timers(Uses(timers): Uses<Arc<dyn KeptTimers>>, caller: Caller) -> ApiResult<Stopped> {
     caller.zone_at_least(Zone::Local)?;
     caller.permitted(STATION_VIEW)?;
-    let stopped = skills.timers.hush(super::DEVICE, caller.principal(), crate::utils::time::now_ms());
+    let stopped = timers.hush(super::DEVICE, caller.principal(), crate::utils::time::now_ms());
     Ok(ok(Stopped { stopped }))
 }
 

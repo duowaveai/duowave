@@ -8,6 +8,7 @@ import { api } from '../../api';
 import { tr } from '../../i18n';
 import { Card } from '../../kit/parts';
 import { Recorder, recordingSupport } from '../../recorder';
+import { MicProblem } from '../../ui/permissions';
 import { readAppVoice, useAppVoice } from '../../voice/app-voice';
 import { chosenOutput, outputChoosable, routeContext, setChosenOutput } from '../../voice/devices';
 import { startRecorder } from '../../voice/mic';
@@ -211,9 +212,11 @@ export function MicCheck() {
                 {status}
             </p>
             {wrong && (
-                <p class="small onb-problem" role="alert">
-                    {wrong}
-                </p>
+                <MicProblem>
+                    <p class="small onb-problem" role="alert">
+                        {wrong}
+                    </p>
+                </MicProblem>
             )}
         </Card>
     );

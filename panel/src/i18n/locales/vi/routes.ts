@@ -14,6 +14,14 @@ const vi: PartialTranslation<typeof ru> = {
     noteOwnYandex: 'của chúng tôi trước, phần không biết thì loa tiếp lời',
     noteYandex: 'giao hoàn toàn cho loa',
     noteOff: 'không ai: yêu cầu sẽ vào “Chưa hỗ trợ”',
+    musicOwn: 'chỉ thư mục “Nhạc” của bạn và các ứng dụng nhạc',
+    musicOwnYandex: 'thư mục “Nhạc” của bạn trước, bài nào không có thì loa phát',
+    musicFolder: 'Thư mục “Nhạc”',
+    musicEmpty: 'Còn trống. Hãy đặt bài hát của bạn vào đây',
+    musicAlso: {
+        mac: (name: string) => `Thư mục “Nhạc” trên máy Mac “${name}” cũng được phát`,
+        computer: (name: string) => `Thư mục “Nhạc” trên máy tính “${name}” cũng được phát`,
+    },
     waitingGateway: 'Đang chờ Hub…',
     search: 'Tìm kiếm',
     searchLabel: 'Tìm kiếm theo tính năng',
@@ -25,7 +33,7 @@ const vi: PartialTranslation<typeof ru> = {
     relayNote: 'Hiện đang là chế độ “Loa”: điều này có tác dụng trong “Loa + AI của bạn” và “AI của bạn”. ',
     ownNote: 'Hiện đang là “AI của bạn”: các bước “Loa” bị bỏ qua, còn trong “Loa + AI của bạn” chúng hoạt động như cũ. ',
     mayEditNote: 'Nhấn vào một dòng để chọn ai trả lời. Lựa chọn có tác dụng ngay, không cần khởi động lại. ',
-    adminOnlyNote: 'Chỉ quản trị viên mới được chọn ai trả lời. ',
+    adminOnlyNote: 'Chỉ chủ nhà mới được chọn ai trả lời. ',
     envDefault: 'ROUTES trong .env vẫn là mặc định cho cơ sở dữ liệu mới.',
     envChanged: ' Hiện đang áp dụng các thay đổi từ Bảng điều khiển. ',
     envIsDefault: ' Hiện đang áp dụng mặc định. ',
@@ -37,7 +45,7 @@ const vi: PartialTranslation<typeof ru> = {
     applying: 'Đang áp dụng…',
     apply: 'Áp dụng',
     cancel: 'Hủy',
-    adminOnly: 'Chỉ quản trị viên mới được chọn ai trả lời.',
+    adminOnly: 'Chỉ chủ nhà mới được chọn ai trả lời.',
 };
 
 export default vi;

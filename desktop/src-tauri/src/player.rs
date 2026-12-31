@@ -1,8 +1,9 @@
 //! The computer's own player (crates/duowave-brain/src/skills/media/here.rs, docs/plans/radio-and-package-languages.md,
 //! A5): the radio, music and tales of a home without a station, or asked of the computer, sound here. The app says the
 //! engine's player is there to play, and once something is to sound it opens a hidden window of the panel's own page
-//! `#/player` on this computer's gateway, which plays it in an `<audio>` and tells the gateway started, ended, failed.
-//! The window stays while the engine runs, so the next play starts at once; another engine, or none, closes it.
+//! `/panel/player` on this computer's gateway, which plays it in an `<audio>` and tells the gateway started, ended,
+//! failed. An address of its own: the gateway lets this page alone take sound from the stations' addresses. The window
+//! stays while the engine runs, so the next play starts at once; another engine, or none, closes it.
 //!
 //! Sound with no click in it: the webview lets media play by itself (wry's `autoplay`, on by default: WebKit's
 //! `mediaTypesRequiringUserActionForPlayback` none, WebView2's `--autoplay-policy=no-user-gesture-required`). HLS:
@@ -79,7 +80,7 @@ fn open(app: &AppHandle, port: u16) {
     if app.get_webview_window(LABEL).is_some() {
         return;
     }
-    let Ok(url) = format!("http://127.0.0.1:{port}/panel/#/player").parse::<Url>() else {
+    let Ok(url) = format!("http://127.0.0.1:{port}/panel/player").parse::<Url>() else {
         return;
     };
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(url))

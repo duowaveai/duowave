@@ -35,6 +35,7 @@ const uk: PartialTranslation<typeof ru> = {
     cancel: 'Скасувати',
     retry: 'Повторити',
     stepChecking: 'Перевіряю комп’ютер',
+    stepChecking__mac: 'Перевіряю Mac',
     stepServer: "Збираю середовище сервера Dexter",
     stepClient: "Збираю середовище клієнта Dexter",
     stepModel: (got: string, total: string) => `Завантажую модель: ${got} із ${total}`,
@@ -49,6 +50,7 @@ const uk: PartialTranslation<typeof ru> = {
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} ГБ відеопам’яті, ${memory} ГБ пам’яті`,
     machineNoCard: (chip: string, memory: number) => `${chip}, без відеокарти NVIDIA, ${memory} ГБ пам’яті`,
     machineOther: 'Цей комп’ютер',
+    machineOther__mac: 'Цей Mac',
     checkAgain: 'Перевірити ще раз',
     // What this computer lacks (docs/plans/touch-windows-linux.md, «What the others are told»)
     lack: {
@@ -72,13 +74,9 @@ const uk: PartialTranslation<typeof ru> = {
 
     // Permissions
     permissionsSection: 'Дозволи macOS',
-    accessibility: 'Універсальний доступ',
     accessibilitySub: 'Натискати й друкувати в інших програмах.',
-    screen: 'Запис екрана',
     screenSub: 'Бачити екран, щоб зрозуміти, куди натиснути.',
-    allowed: 'Дозволено',
-    allow: 'Дозволити',
-    permissionHint: 'Якщо система не спитала, увімкніть DuoWave у «Системних налаштуваннях», що відкрилися. Запис екрана може запрацювати лише після перезапуску DuoWave.',
+    permissionHint: 'Запис екрана може запрацювати лише після перезапуску DuoWave.',
 
     // Shared with DuoWave
     thinkingTitle: 'Мислення для екрана',
@@ -120,10 +118,13 @@ const uk: PartialTranslation<typeof ru> = {
     whoValue: 'Лише ви',
     whoStations: 'Ви й колонки дому',
     whoSub: 'З цього комп’ютера: своєю клавішею, кнопкою й словами «На комп’ютері…» або «ScreenWave…». З колонок — ні.',
+    whoSub__mac: 'З цього Mac: своєю клавішею, кнопкою й словами «На Mac…» або «ScreenWave…». З колонок — ні.',
     whoStationsSub: 'З цього комп’ютера і з колонок дому: «Алісо, на комп’ютері…».',
+    whoStationsSub__mac: 'З цього Mac і з колонок дому: «Алісо, на Mac…».',
     whoStationsWarn: 'Голоси поки не розрізняються: команду екрану зможе дати будь-хто поруч із колонкою.',
     phonesTitle: 'Телефони',
     phonesSub: 'Голосові команди екрану з телефонів дому, удома й поза домом. Надіслати, купити чи видалити — лише на цьому комп’ютері.',
+    phonesSub__mac: 'Голосові команди екрану з телефонів дому, удома й поза домом. Надіслати, купити чи видалити — лише на цьому Mac.',
 
     // A work acts
     actingTitle: 'DuoWave керує екраном',
@@ -141,6 +142,7 @@ const uk: PartialTranslation<typeof ru> = {
     rightDangerousSub: 'Лише з дозволу. Хто може його дати, обирають у «Налаштування» → «Люди й доступ».',
     rightOnline: 'Показувати екран моделі через інтернет',
     rightOnlineSub: 'Коли мислення думає не на цьому комп’ютері, знімки екрана йдуть туди.',
+    rightOnlineSub__mac: 'Коли мислення думає не на цьому Mac, знімки екрана йдуть туди.',
     passwords: 'Паролі й дані карток',
     passwordsSub: 'Їх вводите лише ви.',
     never: 'Ніколи',
@@ -183,6 +185,7 @@ const uk: PartialTranslation<typeof ru> = {
     setupStepOf: (step: number, of: number) => `Крок ${step} із ${of}`,
     setupModelTitle: (model: string) => `Завантажити модель ${model}`,
     setupModelSub: 'Вона дивиться на екран і знаходить, куди натиснути. Працює на цьому комп’ютері.',
+    setupModelSub__mac: 'Вона дивиться на екран і знаходить, куди натиснути. Працює на цьому Mac.',
     setupModelGoOn: 'Поки модель завантажується, можна йти далі.',
     setupShareNote: 'Під час першої команди Linux запитає, чи показати екран і чи дозволити керування. Виберіть екран і дозвольте обидва запити.',
     setupScreenTitle: 'Дозволити запис екрана',

@@ -40,8 +40,8 @@ const en: Translation<typeof ru> = {
     loading: 'Loading…',
     more: 'More',
 
-    noRightStation: 'What was said to the speaker is visible to anyone the administrator gave journal rights.',
-    noRightComputer: 'What was said to DuoWave is visible to anyone the administrator gave journal rights.',
+    noRightStation: 'What was said to the speaker is visible to anyone the owner gave journal rights.',
+    noRightComputer: 'What was said to DuoWave is visible to anyone the owner gave journal rights.',
     unsupported: 'Not supported yet',
     unsupportedEmpty: 'Empty: everything that was asked for was handled by someone.',
     opened: (activator: 'word' | 'button' | 'answer' | 'text', name?: string) =>

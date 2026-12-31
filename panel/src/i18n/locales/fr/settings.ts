@@ -31,10 +31,10 @@ const fr: PartialTranslation<typeof ru> = {
     speechLabel: 'Langue de parole de la maison',
     speechAbout:
         'DuoWave y répond quand la langue d’une phrase n’est pas claire. Les applications, les programmes et les notifications la parlent aussi. Une phrase dans une autre langue de la liste est comprise et on y répond dans sa langue.',
-    speechOnlyAdmin: (name: string) => `Langue de parole de la maison : ${name}. C’est l’administrateur qui la change.`,
+    speechOnlyAdmin: (name: string) => `Langue de parole de la maison : ${name}. C’est le propriétaire qui la change.`,
     speechUnset: 'Non choisie',
+    roleAdmin: 'Propriétaire',
 
-    roleAdmin: 'Administrateur',
     roleMember: 'Membre du foyer',
     roleGuest: 'Invité',
     people: 'Personnes',
@@ -164,12 +164,14 @@ const fr: PartialTranslation<typeof ru> = {
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Réseaux de la maison',
     homeNetworksAbout:
-        'Le hub compte les appareils de ces réseaux comme à la maison : ils peuvent ouvrir le tableau de bord et rejoindre la maison. Un réseau privé donne au téléphone et au Mac une adresse où le hub est visible aussi hors de chez vous. N’importe lequel convient : Tailscale, NetBird, ZeroTier, WireGuard ou un VPN sur le routeur.',
+        'Le hub compte les appareils de ces réseaux comme à la maison : ils peuvent ouvrir le tableau de bord et rejoindre la maison. Un réseau privé donne au téléphone et à l’ordinateur une adresse où le hub est visible aussi hors de chez vous. N’importe lequel convient : Tailscale, NetBird, ZeroTier, WireGuard ou un VPN sur le routeur.',
     homeNetworksBase: 'Depuis les paramètres du serveur',
     homeNetworksPrivate: 'réseaux de la maison et cet ordinateur',
+    homeNetworksPrivate__mac: 'réseaux de la maison et ce Mac',
     homeNetworksRemove: 'Retirer',
     homeNetworksAdd: 'Ajouter',
     homeNetworksOffer: (name: string) => `${name} sur cet ordinateur`,
+    homeNetworksOffer__mac: (name: string) => `${name} sur ce Mac`,
     homeNetworksOfferWarn: 'Tout appareil d’un réseau ajouté peut ouvrir le tableau de bord. N’ajoutez que votre propre réseau privé.',
     homeNetworksTyped: 'Un autre réseau',
     homeNetworksTypedNote: 'Par exemple 100.64.0.0/10 ou 10.8.0.0/24.',

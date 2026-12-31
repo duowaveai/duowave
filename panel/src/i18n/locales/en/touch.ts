@@ -35,6 +35,7 @@ const en: Translation<typeof ru> = {
     cancel: 'Cancel',
     retry: 'Try again',
     stepChecking: 'Checking the computer',
+    stepChecking__mac: 'Checking the Mac',
     stepServer: "Building the Dexter server's environment",
     stepClient: "Building the Dexter client's environment",
     stepModel: (got: string, total: string) => `Downloading the model: ${got} of ${total}`,
@@ -49,6 +50,7 @@ const en: Translation<typeof ru> = {
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB of graphics memory, ${memory} GB of memory`,
     machineNoCard: (chip: string, memory: number) => `${chip}, no NVIDIA card, ${memory} GB of memory`,
     machineOther: 'This computer',
+    machineOther__mac: 'This Mac',
     checkAgain: 'Check again',
     // What this computer lacks (docs/plans/touch-windows-linux.md, «What the others are told»)
     lack: {
@@ -72,13 +74,9 @@ const en: Translation<typeof ru> = {
 
     // Permissions
     permissionsSection: 'macOS permissions',
-    accessibility: 'Accessibility',
     accessibilitySub: 'Click and type in other programs.',
-    screen: 'Screen Recording',
     screenSub: 'See the screen to know where to click.',
-    allowed: 'Allowed',
-    allow: 'Allow',
-    permissionHint: 'If the system did not ask, turn DuoWave on in the System Settings that opened. Screen Recording may work only after DuoWave restarts.',
+    permissionHint: 'Screen Recording may work only after DuoWave restarts.',
 
     // Shared with DuoWave
     thinkingTitle: 'Thinking for the screen',
@@ -121,10 +119,13 @@ const en: Translation<typeof ru> = {
     whoValue: 'Only you',
     whoStations: "You and the home's speakers",
     whoSub: 'From this computer: its own key, the button and the words «On the computer …» or «ScreenWave …». Not from speakers.',
+    whoSub__mac: 'From this Mac: its own key, the button and the words «On the computer …» or «ScreenWave …». Not from speakers.',
     whoStationsSub: "From this computer and the home's speakers: «Alice, on the computer …».",
+    whoStationsSub__mac: "From this Mac and the home's speakers: «Alice, on the computer …».",
     whoStationsWarn: 'Voices are not told apart yet: anyone near a speaker could give the screen a command.',
     phonesTitle: 'Phones',
     phonesSub: "Voice commands to the screen from the home's phones, at home and away. Sending, buying or deleting only on this computer.",
+    phonesSub__mac: "Voice commands to the screen from the home's phones, at home and away. Sending, buying or deleting only on this Mac.",
 
     // A work acts
     actingTitle: 'DuoWave is controlling the screen',
@@ -142,6 +143,7 @@ const en: Translation<typeof ru> = {
     rightDangerousSub: 'Only when allowed. Who can allow is set in Settings → People and access.',
     rightOnline: 'Show the screen to a model over the internet',
     rightOnlineSub: 'When the thinking runs away from this computer, the screenshots go there.',
+    rightOnlineSub__mac: 'When the thinking runs away from this Mac, the screenshots go there.',
     passwords: 'Passwords and card details',
     passwordsSub: 'Only you type them.',
     never: 'Never',
@@ -184,6 +186,7 @@ const en: Translation<typeof ru> = {
     setupStepOf: (step: number, of: number) => `Step ${step} of ${of}`,
     setupModelTitle: (model: string) => `Download the ${model} model`,
     setupModelSub: 'It looks at the screen and finds where to press. It runs on this computer.',
+    setupModelSub__mac: 'It looks at the screen and finds where to press. It runs on this Mac.',
     setupModelGoOn: 'You can go on while the model downloads.',
     setupShareNote: 'At the first command Linux asks whether to share the screen and to allow control. Choose the screen and allow both.',
     setupScreenTitle: 'Allow Screen Recording',

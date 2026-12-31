@@ -35,6 +35,7 @@ const fr: PartialTranslation<typeof ru> = {
     cancel: 'Annuler',
     retry: 'Réessayer',
     stepChecking: 'Vérification de l’ordinateur',
+    stepChecking__mac: 'Vérification du Mac',
     stepServer: 'Préparation de l’environnement du serveur Dexter',
     stepClient: 'Préparation de l’environnement du client Dexter',
     stepModel: (got: string, total: string) => `Téléchargement du modèle : ${got} sur ${total}`,
@@ -49,6 +50,7 @@ const fr: PartialTranslation<typeof ru> = {
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} Go de mémoire graphique, ${memory} Go de mémoire`,
     machineNoCard: (chip: string, memory: number) => `${chip}, sans carte NVIDIA, ${memory} Go de mémoire`,
     machineOther: 'Cet ordinateur',
+    machineOther__mac: 'Ce Mac',
     checkAgain: 'Vérifier à nouveau',
     // What this computer lacks (docs/plans/touch-windows-linux.md, «What the others are told»)
     lack: {
@@ -72,13 +74,9 @@ const fr: PartialTranslation<typeof ru> = {
 
     // Permissions
     permissionsSection: 'Autorisations macOS',
-    accessibility: 'Accessibilité',
     accessibilitySub: 'Cliquer et taper dans d’autres programmes.',
-    screen: 'Enregistrement de l’écran',
     screenSub: 'Voir l’écran pour savoir où cliquer.',
-    allowed: 'Autorisé',
-    allow: 'Autoriser',
-    permissionHint: 'Si le système n’a pas demandé, activez DuoWave dans les « Réglages Système » qui se sont ouverts. L’enregistrement de l’écran peut ne marcher qu’après le redémarrage de DuoWave.',
+    permissionHint: 'L’enregistrement de l’écran peut ne marcher qu’après le redémarrage de DuoWave.',
 
     // Shared with DuoWave
     thinkingTitle: 'Réflexion pour l’écran',
@@ -120,10 +118,13 @@ const fr: PartialTranslation<typeof ru> = {
     whoValue: 'Vous seul',
     whoStations: 'Vous et les enceintes de la maison',
     whoSub: 'Depuis cet ordinateur : sa propre touche, le bouton et les mots « Sur l’ordinateur … » ou « ScreenWave … ». Pas depuis les enceintes.',
+    whoSub__mac: 'Depuis ce Mac : sa propre touche, le bouton et les mots « Sur l’ordinateur … » ou « ScreenWave … ». Pas depuis les enceintes.',
     whoStationsSub: 'Depuis cet ordinateur et les enceintes de la maison : « Alice, sur l’ordinateur … ».',
+    whoStationsSub__mac: 'Depuis ce Mac et les enceintes de la maison : « Alice, sur l’ordinateur … ».',
     whoStationsWarn: 'Les voix ne sont pas encore distinguées : quiconque est près d’une enceinte pourrait donner une commande à l’écran.',
     phonesTitle: 'Téléphones',
     phonesSub: 'Des commandes vocales pour l’écran depuis les téléphones de la maison, à la maison comme ailleurs. Envoyer, acheter ou supprimer : seulement sur cet ordinateur.',
+    phonesSub__mac: 'Des commandes vocales pour l’écran depuis les téléphones de la maison, à la maison comme ailleurs. Envoyer, acheter ou supprimer : seulement sur ce Mac.',
 
     // A work acts
     actingTitle: 'DuoWave contrôle l’écran',
@@ -141,6 +142,7 @@ const fr: PartialTranslation<typeof ru> = {
     rightDangerousSub: 'Seulement avec un accord. Qui peut le donner se choisit dans « Paramètres » → « Personnes et accès ».',
     rightOnline: 'Montrer l’écran à un modèle par internet',
     rightOnlineSub: 'Quand la réflexion tourne ailleurs que sur cet ordinateur, les captures d’écran partent là-bas.',
+    rightOnlineSub__mac: 'Quand la réflexion tourne ailleurs que sur ce Mac, les captures d’écran partent là-bas.',
     passwords: 'Mots de passe et données de cartes',
     passwordsSub: 'Vous seul les tapez.',
     never: 'Jamais',
@@ -183,6 +185,7 @@ const fr: PartialTranslation<typeof ru> = {
     setupStepOf: (step: number, of: number) => `Étape ${step} sur ${of}`,
     setupModelTitle: (model: string) => `Télécharger le modèle ${model}`,
     setupModelSub: 'Il regarde l’écran et trouve où appuyer. Il tourne sur cet ordinateur.',
+    setupModelSub__mac: 'Il regarde l’écran et trouve où appuyer. Il tourne sur ce Mac.',
     setupModelGoOn: 'Pendant que le modèle se télécharge, vous pouvez continuer.',
     setupShareNote: 'À la première commande, Linux demande s’il faut partager l’écran et autoriser le contrôle. Choisissez l’écran et autorisez les deux.',
     setupScreenTitle: 'Autoriser l’enregistrement de l’écran',

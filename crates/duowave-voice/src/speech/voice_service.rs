@@ -13,6 +13,7 @@ use crate::core::helpers::Reach;
 use crate::operations::networks::is_local_url;
 use crate::settings::definitions::{VOICE_CHOICE, VOICE_PROVIDER};
 use crate::settings::SettingsService;
+use crate::speech::services::cards::Service;
 
 /// An own voice's card id: `own:<voice id>` (src/models).
 const OWN_PREFIX: &str = "own:";
@@ -61,11 +62,11 @@ struct Chosen {
 /// A voice asked for one phrase apart from the household's choice: «Послушать» at every voice
 /// (docs/plans/one-interface.md, stage 10, item 4). By the ids the panel lists: a card of the computer's catalog
 /// (`/api/v1/models` → `tts[].id` and its `voices[].id`, as `/api/v1/models/tts/activate` takes them), or a voice of
-/// the cloud the person set up (`openaiVoices` of the cloud's view).
+/// the cloud (`/api/v1/speech/cloud/voices`): of the service the person set up, else of the one named, by its key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AskedVoice {
     Catalog { model_id: String, voice_id: Option<String> },
-    Cloud(String),
+    Cloud { voice: String, service: Option<Service> },
 }
 
 /// Why the asked voice says nothing here.
@@ -131,6 +132,11 @@ pub trait HomeVoice: Send + Sync {
     /// stored choice keep their own meaning.
     fn leans(&self) -> bool {
         true
+    }
+    /// The person chose the cloud's voice for a home whose hub is a speaker («Голос»: docs/plans/hub-and-devices.md,
+    /// stage 5): it speaks before a computer that could. A computer keeps this choice itself (`ComputerSpeech`).
+    fn cloud_first(&self) -> bool {
+        false
     }
     /// The helper that gives `speech` now says its own voice is at home, not a cloud's: private words may go to it
     /// (`VoiceService::at_home`). One that does not say so (from before it) is not taken for a home voice.
@@ -225,12 +231,13 @@ impl VoiceService {
                 }
                 Ok(Sampler::Server { speech, model: choice.engine, voice: choice.voice })
             }
-            AskedVoice::Cloud(voice) => {
+            AskedVoice::Cloud { voice, service } => {
                 let cloud = self.cloud.get().ok_or(NotHere::NoCloud)?;
                 if !self.lets(Reach::Foreign) {
                     return Err(NotHere::Shut);
                 }
-                cloud.speech_in(voice).map(|speech| Sampler::Cloud(Arc::new(speech))).ok_or(NotHere::NoCloud)
+                let speech = cloud.speech_in(voice, service.as_ref()).ok_or(NotHere::NoCloud)?;
+                Ok(Sampler::Cloud(Arc::new(speech)))
             }
         }
     }
@@ -241,17 +248,30 @@ impl VoiceService {
         let _ = self.computer.set(settings);
     }
 
-    /// The cloud voice the computer's person chose, while it speaks and the regulator lets the clouds out.
+    /// Where this computer hears and speaks, as its person chose; None on a speaker.
+    pub fn computer_speech(&self) -> Option<super::cloud_speech::ComputerSpeech> {
+        self.computer.get().map(|settings| super::cloud_speech::ComputerSpeech::read(settings))
+    }
+
+    /// The person chose the cloud's voice, whether it speaks at this moment or not: on a computer its side
+    /// (`computer_speech`), on a speaker the choice of who speaks (`HomeVoice::cloud_first`).
+    pub fn cloud_first(&self) -> bool {
+        match self.computer_speech() {
+            Some(sides) => sides.voice == super::cloud_speech::Side::Cloud,
+            None => self.home.get().is_some_and(|home| home.cloud_first()),
+        }
+    }
+
+    /// The cloud voice the person chose, while it speaks and the regulator lets the clouds out.
     fn chosen_cloud(&self) -> Option<Arc<OwnSpeech>> {
-        let settings = self.computer.get()?;
-        if super::cloud_speech::ComputerSpeech::read(settings).voice != super::cloud_speech::Side::Cloud {
+        if !self.cloud_first() {
             return None;
         }
         let lets = self.home.get().is_none_or(|home| home.allows(Reach::Foreign));
         self.cloud_speech().filter(|_| lets)
     }
 
-    /// The cloud speaks for this computer now: its person chose it, and it is set up.
+    /// The cloud speaks now by the person's choice, and it is set up.
     pub fn cloud_speaks(&self) -> bool {
         self.chosen_cloud().is_some()
     }
@@ -266,9 +286,18 @@ impl VoiceService {
         let _ = self.cloud.set(cloud);
     }
 
-    /// The engine that speaks our voice now: the first helper's that gives it, else ours (TTS_OWN_URL), else the
-    /// station's cloud voice — at a cloud address only while the regulator lets the clouds out.
+    /// The clouds of hearing and voice as this gateway's panel sets them up.
+    pub fn cloud(&self) -> Option<&Arc<super::cloud_speech::CloudSpeech>> {
+        self.cloud.get()
+    }
+
+    /// The engine that speaks our voice now: the cloud's when the person chose it, else the first helper's that gives
+    /// it, else ours (TTS_OWN_URL), else the station's cloud voice — at a cloud address only while the regulator lets
+    /// the clouds out.
     pub fn speaker(&self) -> Option<Arc<OwnSpeech>> {
+        if let Some(cloud) = self.chosen_cloud() {
+            return Some(cloud);
+        }
         let home = self.home.get();
         let lets = |reach: Reach| home.is_none_or(|home| home.allows(reach));
         home.and_then(|home| home.speech())
@@ -316,18 +345,54 @@ impl VoiceService {
         self.cloud.get().and_then(|cloud| cloud.speech())
     }
 
+    /// DuoWave's voice, set up for this home, does not serve now (its budget is spent, its plan is over): why, in a
+    /// person's words. None while it serves, or the cloud's voice is another service's.
+    pub fn duowave_closed(&self) -> Option<String> {
+        self.cloud.get()?.closed_why(super::cloud_speech::Part::Voice)
+    }
+
+    /// A phrase in DuoWave's voice kept ahead of its budget's end (`CloudSpeech::keep_last_words`), as a computer plays
+    /// it: what is left to say when that voice is closed and the home has no other.
+    pub fn last_word(&self, text: &str) -> Option<bytes::Bytes> {
+        self.duowave_closed()?;
+        self.cloud.get()?.kept_word(text)
+    }
+
+    /// The same, while that voice is the one this gateway would answer with: a computer whose person chose the
+    /// cloud's voice, or a station with ours chosen and nothing else of ours to speak. Alice's by choice is no loss.
+    pub fn cloud_closed_why(&self) -> Option<String> {
+        let why = self.duowave_closed()?;
+        let computers = self.computer.get().is_some() && self.cloud_first();
+        let stations = self.chosen_provider() != TtsProvider::Yandex && self.speaker().is_none();
+        (computers || stations).then_some(why)
+    }
+
+    /// A cloud voice is set up, whether it speaks at this moment or not (DuoWave's is silent while its budget is
+    /// spent, and is the home's choice all the same).
+    pub fn cloud_set_up(&self) -> bool {
+        self.cloud.get().is_some_and(|cloud| cloud.voice_set_up())
+    }
+
     /// The engine a computer speaks with (the talk without a station, src/talk): our voice as chosen — `mixed` is ours
     /// too. Alice's voice comes through the station's session with Yandex and cannot speak there, so with hers chosen,
     /// or none, there is no engine: the caller says so in words.
     pub fn for_computer(&self) -> Option<Arc<OwnSpeech>> {
         // The cloud the person chose for this computer speaks first, whatever voice of ours is chosen besides.
-        if let Some(cloud) = self.chosen_cloud() {
+        if let Some(cloud) = self.computer.get().and_then(|_| self.chosen_cloud()) {
             return Some(cloud);
         }
         match self.chosen_provider() {
             TtsProvider::Own | TtsProvider::Mixed => self.speaker(),
             TtsProvider::Yandex | TtsProvider::None => None,
         }
+    }
+
+    /// The engine a phone of the home hears: the computer's, and with Alice's voice chosen, as a speaker's hub has it from
+    /// the start, the voice the home could speak with all the same. Alice's sounds only from the speaker itself, and an
+    /// answer without a sound is no talk. With no voice chosen at all there is none here either.
+    pub fn for_phone(&self) -> Option<Arc<OwnSpeech>> {
+        self.for_computer()
+            .or_else(|| (self.chosen_provider() == TtsProvider::Yandex).then(|| self.speaker()).flatten())
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Chosen> {
@@ -388,6 +453,13 @@ impl VoiceService {
         if !self.has_home() {
             bail!("no home server: the computer does not give this gateway its voice");
         }
+        Ok(self.use_ours())
+    }
+
+    /// Our voice from the next answer on, whoever of ours speaks it: this computer, another one — once it is on the line
+    /// again, if it sleeps now —, the cloud. `own` stays `own`; otherwise ours speak in it and Yandex's in its own
+    /// (`mixed`).
+    pub fn use_ours(&self) -> TtsProvider {
         let provider = {
             let mut chosen = self.lock();
             if chosen.provider != TtsProvider::Own {
@@ -401,29 +473,16 @@ impl VoiceService {
             voice_id: None,
             actor: None,
         });
-        Ok(provider)
+        provider
     }
 
     /// The station's cloud voice from the next answer on (its «Голос»): ours speak in it, Yandex's in Alice's unless
     /// `own` was chosen. Without Yandex («Свой») the cloud voice speaks all.
     pub fn use_cloud(&self) -> Result<TtsProvider> {
-        if self.cloud_speech().is_none() {
+        if !self.cloud_set_up() {
             bail!("no cloud voice is set up");
         }
-        let provider = {
-            let mut chosen = self.lock();
-            if chosen.provider != TtsProvider::Own {
-                chosen.provider = TtsProvider::Mixed;
-            }
-            chosen.provider
-        };
-        self.events.emit(GatewayEvent::VoiceChanged {
-            provider: provider.as_str().into(),
-            model_id: None,
-            voice_id: None,
-            actor: None,
-        });
-        Ok(provider)
+        Ok(self.use_ours())
     }
 
     /// Alice's voice from the next answer on.
@@ -431,6 +490,18 @@ impl VoiceService {
         self.lock().provider = TtsProvider::Yandex;
         self.events.emit(GatewayEvent::VoiceChanged {
             provider: TtsProvider::Yandex.as_str().into(),
+            model_id: None,
+            voice_id: None,
+            actor: None,
+        });
+    }
+
+    /// The voice of the .env from the next answer on, as with nothing chosen in the panel.
+    pub fn use_env(&self) {
+        let provider = self.config.provider;
+        self.lock().provider = provider;
+        self.events.emit(GatewayEvent::VoiceChanged {
+            provider: provider.as_str().into(),
             model_id: None,
             voice_id: None,
             actor: None,
@@ -509,11 +580,14 @@ impl VoiceService {
             );
         }
         let provider = settings.get(&VOICE_PROVIDER, None).and_then(|provider| TtsProvider::parse(&provider));
-        // A stored «ours» without a voice server of ours cannot speak: the env's provider stays. A station with a home
-        // server speaks it with the computer's voice (a move with the computer as its server brings the computer's
-        // choice, transfer::MOVE_SETS).
+        // A stored «ours» without a voice server of ours cannot speak: the env's provider stays. A gateway with helpers
+        // speaks it with a computer's voice (a move with the computer as its server brings the computer's choice,
+        // transfer::MOVE_SETS), and any with the cloud its panel set up.
         let usable = provider.filter(|provider| {
-            matches!(provider, TtsProvider::Yandex | TtsProvider::None) || self.own_speech.is_some() || self.has_home()
+            matches!(provider, TtsProvider::Yandex | TtsProvider::None)
+                || self.own_speech.is_some()
+                || self.home.get().is_some()
+                || self.cloud_set_up()
         });
         if let (Some(provider), None) = (provider, usable) {
             tracing::warn!(
@@ -538,6 +612,9 @@ impl VoiceService {
         let provider = self.provider(yandex_allowed);
         let home = self.home.get().and_then(|home| home.speech());
         let own = match (self.own_choice(), &self.own_speech, home) {
+            _ if self.cloud_speaks() => {
+                self.speaker().map(|cloud| format!("the cloud's voice via {}", cloud.base_url()))
+            }
             (_, _, Some(home)) => Some(format!("the home server's voice via {}", home.base_url())),
             (Some(pair), Some(own_speech), None) => {
                 Some(format!("{}/{} via {}", pair.model, pair.voice, own_speech.base_url()))
@@ -703,6 +780,30 @@ mod tests {
         assert_eq!(station.provider(true), TtsProvider::Mixed);
     }
 
+    /// Finding 75 (29.12.2026): a speaker's hub has Alice's voice from the start, and a phone there got its answers without
+    /// a sound though a Турбо or the cloud could have said them.
+    #[test]
+    fn a_phone_hears_the_homes_own_voice_where_the_speaker_answers_in_alices() {
+        let base = |voice: Option<Arc<OwnSpeech>>| voice.map(|voice| voice.base_url());
+        let alice = VoiceService::new(&gateway(&[]), EventBus::new());
+        assert_eq!((alice.chosen_provider(), base(alice.for_phone())), (TtsProvider::Yandex, None), "nobody to speak");
+        alice.set_home(Arc::new(Helpers { speech: Some(home_speech()), allows: false, leans: true }));
+        assert_eq!(base(alice.for_computer()), None);
+        assert_eq!(base(alice.for_phone()).as_deref(), Some("http://192.0.2.10:7780/home/v1/tts"));
+
+        // The regulator keeps the clouds in for a phone as well.
+        let cloud = VoiceService::new(&gateway(&[("TTS_OWN_URL", "https://tts.example.invalid/v1")]), EventBus::new());
+        cloud.set_home(Arc::new(Helpers { speech: None, allows: false, leans: true }));
+        assert_eq!(base(cloud.for_phone()), None);
+
+        // No voice, by the person's choice: none on the phone.
+        let none = gateway(&[("TTS_OWN_URL", "http://127.0.0.1:8091/v1"), ("TTS_PROVIDER", "none")]);
+        assert_eq!(base(VoiceService::new(&none, EventBus::new()).for_phone()), None);
+        let own = gateway(&[("TTS_OWN_URL", "http://127.0.0.1:8091/v1"), ("TTS_PROVIDER", "own")]);
+        let own = VoiceService::new(&own, EventBus::new());
+        assert_eq!(base(own.for_phone()), base(own.for_computer()));
+    }
+
     /// The helpers as the voice sees them: what the first gives (none here), and the regulator.
     struct Helpers {
         speech: Option<Arc<OwnSpeech>>,
@@ -804,7 +905,12 @@ mod tests {
         assert!(!bare.has_home());
         assert!(bare.use_home().is_err(), "the computer chooses its voice in its shop");
         bare.restore_from_settings(&settings, None);
-        assert_eq!(bare.chosen_provider(), TtsProvider::Yandex, "a stored «mixed» without an engine is not restored");
+        let speaks = (bare.chosen_provider(), bare.provider(true));
+        assert_eq!(
+            speaks,
+            (TtsProvider::Mixed, TtsProvider::Yandex),
+            "ours once a computer gives it, Alice's till then"
+        );
 
         let own = VoiceService::new(&gateway(&[("TTS_OWN_URL", "http://127.0.0.1:8091/v1")]), EventBus::new());
         own.set_home(Arc::new(Helpers { speech: None, allows: false, leans: false }));
@@ -813,6 +919,96 @@ mod tests {
         assert!(Arc::ptr_eq(&own.speaker().unwrap(), own.own_speech().unwrap()), "the own engine itself");
         assert_eq!((own.provider(true), own.provider(false)), (TtsProvider::Mixed, TtsProvider::Mixed));
         assert_eq!(own.describe(true), "mixed: ours own, Yandex's its own: silero/xenia via http://127.0.0.1:8091/v1");
+    }
+
+    /// A speaker's hub whose computer speaks, and what its person chose besides it.
+    struct Chose {
+        cloud: bool,
+        clouds_out: bool,
+    }
+
+    impl HomeVoice for Chose {
+        fn speech(&self) -> Option<Arc<OwnSpeech>> {
+            Some(home_speech())
+        }
+        fn allows(&self, reach: Reach) -> bool {
+            self.clouds_out || reach == Reach::Home
+        }
+        fn leans(&self) -> bool {
+            true
+        }
+        fn cloud_first(&self) -> bool {
+            self.cloud
+        }
+        fn speaks_at_home(&self) -> bool {
+            true
+        }
+    }
+
+    const HOME: &str = "http://192.0.2.10:7780/home/v1/tts";
+    const OPENAI: &str = "https://api.openai.com/v1";
+
+    /// OpenAI's voice set up in the panel.
+    fn openai() -> Arc<crate::speech::cloud_speech::CloudSpeech> {
+        use crate::speech::cloud_speech::{Change, CloudSpeech, Part};
+        let config = crate::config::Config::for_tests(&Env::from_pairs([("STATE_DIR", "")]));
+        let db = Arc::new(Db::memory());
+        let settings = Arc::new(SettingsService::new(db.clone(), EventBus::new()));
+        let secrets = Arc::new(crate::secrets::SecretsService::new(db, None).unwrap());
+        let cloud = CloudSpeech::new(settings, secrets, config.speech.asr, config.gateway.tts.own, true);
+        let service = crate::speech::services::cards::at(OPENAI).unwrap().service();
+        let key = Some("sk-test".into());
+        let voice = Change { part: Part::Voice, service, model: None, voice: None, url: None, key, check: false };
+        cloud.set(&voice, None).unwrap();
+        Arc::new(cloud)
+    }
+
+    fn said_at(voice: Option<Arc<OwnSpeech>>) -> Option<String> {
+        voice.map(|voice| voice.base_url())
+    }
+
+    /// docs/plans/hub-and-devices.md, stage 5: the cloud chosen in «Голос» of a speaker's hub changed nothing while a
+    /// computer of the home could speak.
+    #[test]
+    fn the_cloud_a_person_chose_speaks_before_a_computer_that_could() {
+        let station = |cloud: bool, clouds_out: bool| {
+            let voice = VoiceService::new(&gateway(&[]), EventBus::new());
+            voice.set_home(Arc::new(Chose { cloud, clouds_out }));
+            voice.set_cloud(openai());
+            assert_eq!(voice.use_ours(), TtsProvider::Mixed);
+            voice
+        };
+        assert_eq!(said_at(station(false, true).speaker()).as_deref(), Some(HOME), "nobody chose: at home first");
+        let chosen = station(true, true);
+        assert!(chosen.cloud_first() && chosen.cloud_speaks());
+        assert_eq!(said_at(chosen.speaker()).as_deref(), Some(OPENAI));
+        assert_eq!(said_at(chosen.for_computer()).as_deref(), Some(OPENAI));
+        assert!(chosen.describe(true).contains("the cloud's voice via"), "{}", chosen.describe(true));
+        assert_eq!(said_at(chosen.at_home()).as_deref(), Some(HOME), "private words stay at home");
+        // The regulator keeps the clouds in: the computer speaks, whatever is chosen.
+        assert_eq!(said_at(station(true, false).speaker()).as_deref(), Some(HOME));
+        // Alice chosen after it: hers on the speaker, and a phone, where she cannot speak, hears the cloud.
+        chosen.use_yandex();
+        assert_eq!((chosen.provider(true), said_at(chosen.for_computer())), (TtsProvider::Yandex, None));
+        assert_eq!(said_at(chosen.for_phone()).as_deref(), Some(OPENAI));
+    }
+
+    /// The same for a hub on a computer: its cloud spoke in the talk there, and a speaker went on in the computer's own
+    /// voice.
+    #[test]
+    fn the_cloud_chosen_on_a_computer_speaks_on_its_speakers_too() {
+        use crate::speech::cloud_speech::{ComputerSpeech, Side};
+        let own = "http://127.0.0.1:8091/v1";
+        let kept = Arc::new(settings());
+        let computer = VoiceService::new(&gateway(&[("TTS_OWN_URL", own), ("TTS_PROVIDER", "mixed")]), EventBus::new());
+        computer.set_computer(kept.clone());
+        computer.set_cloud(openai());
+        assert_eq!(said_at(computer.speaker()).as_deref(), Some(own));
+        ComputerSpeech { voice: Side::Cloud, ..ComputerSpeech::default() }.write(&kept, None).unwrap();
+        assert_eq!(said_at(computer.speaker()).as_deref(), Some(OPENAI));
+        assert_eq!(said_at(computer.for_computer()).as_deref(), Some(OPENAI));
+        ComputerSpeech::default().write(&kept, None).unwrap();
+        assert_eq!(said_at(computer.speaker()).as_deref(), Some(own));
     }
 
     /// «Послушать» at every voice (docs/plans/one-interface.md, stage 10): who says one phrase in the asked voice, and
@@ -840,7 +1036,10 @@ mod tests {
         let bare = VoiceService::new(&gateway(&[]), EventBus::new());
         bare.set_catalog(Arc::new(Catalog));
         assert!(matches!(bare.sampler(&catalog("piper-ru_RU-irina-medium")), Err(NotHere::NoServer)));
-        assert!(matches!(bare.sampler(&AskedVoice::Cloud("coral".into())), Err(NotHere::NoCloud)));
+        assert!(matches!(
+            bare.sampler(&AskedVoice::Cloud { voice: "coral".into(), service: None }),
+            Err(NotHere::NoCloud)
+        ));
         let far = VoiceService::new(&gateway(&[("TTS_OWN_URL", "https://tts.example.invalid/v1")]), EventBus::new());
         far.set_catalog(Arc::new(Catalog));
         far.set_home(Arc::new(Helpers { speech: None, allows: false, leans: true }));

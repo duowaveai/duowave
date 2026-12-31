@@ -3,6 +3,182 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.47.0 — 01.01.2027
+
+- **Settings say what they apply to.** What all devices share stands first, and every computer, speaker and phone has a
+  page of its own in the same list. Beside a heading stands where it works: on all devices at once, or only on this Mac.
+  A press on that says what changes, when, who may change it and where it is kept. A home with one device shows none of it.
+- **A device's window is a page of Settings now.** A computer's page has what it does for all devices, its microphone, key
+  and sounds, start and sleep, and its version. "App" is gone, "Look and language" and "Updates" are pages of their own,
+  and old links open the right place.
+- **A computer's hearing model, voice and version change from any device.** When that computer sleeps, the hub keeps the
+  choice and hands it over once it wakes. Its microphone, key, dictation and ScreenWave change only on the computer itself.
+- **Pressing a model or a voice gives the work to the one it stands under.** The windows of the hearing and of the voice
+  have a list for each one who can: a computer of the home, a service, Yandex. With the hub on a speaker, a service or
+  Yandex chosen there did nothing while a computer was on the line. Now it does the work.
+- **One button updates the whole home.** "Updates" shows the version of each device. The computer goes first and hands the
+  new version to the speaker, one device after another, and the panel may be closed meanwhile. A computer that sleeps can
+  be woken, waited for or left out. The window that covered the whole panel during an update is gone.
+- **"Home" says who does what for all devices:** who recognizes speech, thinks, speaks the answers and does the tasks.
+- **A voice you have just chosen says how far it is.** Its row shows that it switches, downloads or starts, and the mark
+  comes once the voice speaks. A voice that did not start says why and can be tried again. The row had no mark and no word.
+  The list of voices on a phone says it too.
+- **How Deevi answers is set in one place.** The ready manners stand right over the three settings that they change.
+- **"Work folders" are easier to find.** The page of the agent leads to them, and so does "Folders", where the home's files
+  are. In the list of agents the settings and the built-in agent have different names.
+- **"Home" shows your devices and their links as a map.** The hub stands in the middle, computers, speakers and phones
+  around it. Behind a wall are the services on the internet, and on the wall it says what leaves the home for them: text,
+  sound, requests or nothing. A press on a device, a service or a work lights its links and says in one sentence what goes
+  where. "List" brings back the former look. A home with one device has no map. While a live talk is on, its service
+  stands there too, with what a call sends to it.
+- **The map shows the way of your last phrase** step by step, with the time each one took, and what happens if a
+  computer falls asleep: who takes over, and what then begins to leave the home.
+- **Each device is drawn as it is.** All fourteen speakers in the colours they are sold in, a laptop, an iMac, a Mac mini or a
+  usual computer, an iPhone or an Android phone, in the setup, on the desk and on the map.
+- **A Mac is called a Mac, a computer with Windows or Linux a computer.** Texts about this computer named a Mac on every
+  system, or a computer on a Mac.
+- **Who manages the home is called its owner.** In places it was an administrator.
+- **A voice you chose stays** when the character is chosen again.
+- **The home keeps its voice while another one is downloaded.** With a service speaking, a press on a voice that was not
+  on the computer yet took the work at once. A computer with no other voice was silent until the download ended, or for
+  good when it failed. Now the service speaks until the new voice is here, and a lost connection is told in words.
+- **"Privacy" speaks of your own models** in a home with one computer too, where it named helpers that are not there.
+- **The desk shows a Turbo only when another computer helps.** A computer that does everything itself had a card there too.
+- **The desk names the service that hears and speaks.** With OpenAI or another service doing both and no model of its own
+  on the computer, the desk said that nobody hears and that there is no voice.
+- **Hints name pages and buttons as they are called now,** on the screen and aloud, in every language. Some sent to a page
+  or a button by its former name. What the search (⌘K) finds about the speaker or about the hub opens that device's page,
+  where it opened "Home".
+- **"Home" says that no voice is chosen** on a computer without a speaker, where it spoke of Alice's voice.
+- **"Home" says once that a Turbo is offline.** It gave the same words as the reason.
+- **Settings fit a phone and a narrow window.** The menu of a person under "People and access" stood past the edge of the
+  screen, and the quiet hours, a speaker's memory or a model's long name squeezed the words beside them.
+- **A screen reader reads the right labels in windows.** A window opened by its address could share the marks of its fields
+  with the screen under it.
+- **A phrase to the speaker no longer stops the whole hub.** With a "Decision model" chosen, the first phrase the
+  speaker brought to Deevi stood for ever: the speaker was silent, the panel said "Thinking…", and soon nothing in the app
+  answered until it was started again.
+- **A task given to an agent always comes to its end.** Now and then, mostly on a busy computer, the hub lost the place
+  where the agent did the task. The agent was done, and DuoWave went on showing the task as going, with no result.
+- **An update cut short no longer leaves a speaker without DuoWave.** Where the speaker has no room for two programs, the
+  new one took the old one's place, and a power cut or a lack of RAM in those seconds left neither. Now a packed copy
+  waits on the disk meanwhile (about 16 MB), and the speaker brings the program back by itself. The new version also goes
+  to the disk only when nobody talks and nothing plays.
+- **Moving the hub to a speaker never covers a home whose program is gone.** The move took such a speaker for an empty one.
+  It now stops, says how to bring the program back, and replaces the home only when you ask.
+- **The hub comes back from a speaker to the computer.** The button "Move the hub back" stood in a window that no longer
+  opened once the hub was on the speaker. Now the speaker's page leads to it, and the window tells of every step. A move
+  that breaks off leaves the computer's own settings as they were, connections that work only on the computer stay with
+  their keys, and DuoWave left on the speaker does not turn itself on again.
+- **Any speaker of the home can be made the hub.** "Make it the hub" beside a speaker without DuoWave told to wait for a
+  copy of the home, and that copy never came. Now it opens the move, and the move puts DuoWave on the speaker. When a
+  move in the first steps fails, they say why in words.
+- **The one-line install on a speaker helps after a cut update and on a bad connection.** It counts the room that a cut
+  update left taken, tries the download four times, and then says how to bring the file through a computer.
+- **A speaker has its processor back.** It read the whole catalog again for every picture, every open panel and every
+  phrase. Now it reads it once.
+- **Your own wake word reaches a busy speaker.** The speaker was asked to listen twice, and the second time cut the first.
+  A word with a character of its own is answered by that character also when Yandex recognizes the speech.
+- **The speaker keeps why its hub stopped.** A lack of RAM, a hang or a fall is written to the log of events.
+- **What plays on a speaker is controlled from a phone and from the computer.** "Turn the music off", "quieter" or "next"
+  said there goes to the device that plays, and the answer names it. With several playing, Deevi asks which one. A phone
+  and a computer used to answer that they cannot do it.
+- **A radio station that was found can be turned on.** After a search on the internet the app lost its own "play" for the
+  rest of the answer, and Deevi said that she cannot turn the radio on.
+- **"Turn the music off in the bedroom" said in the kitchen is done in the bedroom.** The kitchen's speaker did it to
+  itself.
+- **Agents know what plays at home** and can stop it or change the volume.
+- **An answer is not lost when the computer is busy.** The home's own voice takes less of the processor and is up to three
+  times as quick on a busy computer. A phrase nobody waits for any more is not made. If the voice is late all the same,
+  Deevi says that the answer is written in the chat, where a call used to go by in silence.
+- **A sound that hangs on the phone no longer holds the call.** Deevi speaks on after three seconds.
+- **"Stop" also stops what the agent was about to do.** A reminder was set two seconds after the talk had been stopped.
+- **A question of a work is not asked twice.** The hub said it in a call and showed it as a second question beside.
+- **A noise heard as a word of another language does not change the language of the questions.**
+- **A work that changed nothing says why.** It ended with "No changes" and a tick. Now Deevi says what the agent wrote.
+- **A work begun by an agent has a short name.** It was named by the first words of the agent's task.
+- **An agent learns of a work's end at once.** It used to look again every minute.
+- **"Own + Yandex" for music does what it says.** Music that is not in your Music folder now goes on to Yandex. A song, a
+  mood or a genre asked by name ended in "nothing was found" or in a radio station. The radio and the audiobooks follow
+  the same rule, and with "own" alone nothing goes to Yandex.
+- **The window "Music" says where your own music is looked for.** It names the Music folder, shows how much is in it and
+  opens it.
+- **A crafted answer from a server cannot stop the hub.** Two libraries that read JSON and web addresses are updated to
+  versions with known security holes closed.
+- **A hub on a speaker plays the music that is on your computer.** Put songs into `DuoWave/Music` on a computer of the
+  home, and the speaker finds them by the song, the artist or the album while that computer is on. The window "Music" says
+  which computer that is.
+- **An app called by its name gets the phrase.** "Play … from YouTube" goes to the YouTube app also when "Yandex" is
+  chosen for music. An app has to tell its name, so update the app too. Yandex now takes a phrase that an app has nothing
+  for, where "own + Yandex" is chosen, in place of "It didn't work".
+- **Yandex's silence no longer cuts another answer.** When Yandex did not answer a phrase in time, the speaker said so even
+  over a reminder or over the answer to a newer typed phrase. It also says so in the language of the home now.
+- **More services can listen and speak.** OpenRouter, Gemini, ElevenLabs, Soniox and Mistral stand beside OpenAI and Groq
+  in "Hearing and voice". Each says which key it takes, what it can do and, where the service names a price, what an hour
+  costs. A key kept for "Thinking" works there too, a key pasted for the wrong service is told apart, and one that a
+  service refuses is not kept.
+- **The words appear while you speak.** With Gemini or Soniox as the hearing they show at once in a call, in the talk from
+  a phone and in dictation.
+- **OpenAI's voice is its current model.** It says Russian numbers right and starts sooner. OpenAI's hearing is the current
+  model as well, and a model that a service turns off gives its place to the next one by itself.
+- **Apps can speak with the voices of OpenAI, OpenRouter, Gemini and Soniox**, not only with ElevenLabs.
+- **A trial of a live talk.** In a call a live model of OpenAI or Gemini can hear you and answer at once, while DuoWave
+  still thinks and gets things done: on the computer, and on a phone once its DuoWave app can play such a voice. It is off
+  until you turn it on in Settings, "Talk", "Live talk". It speaks with the voice of the usual answers when the same
+  service has it. A speaker answers in the usual voice.
+- **A voice or a model is found by a search and filters.** The windows of the hearing and of the voice look in all lists at
+  once: by a name, a service, a language or a word like "calm". The filters are who does it, a woman's or a man's voice,
+  and what is on the computer already.
+- **One press gives a service both the hearing and the voice.** The window offers it once the service does one of them.
+- **Every permission shows how to allow it.** ScreenWave, dictation, the talk key, the notes of meetings and the windows
+  that connect a speaker or another computer show the picture of how DuoWave is switched on, and on a Mac the small window
+  beside System Settings, as the first steps do. ScreenWave and dictation had only words, and the windows for speakers and
+  computers did not say that macOS keeps DuoWave out of the home network.
+- **The dictation strip has "Allow"** when macOS did not let the text be typed.
+- **A call can be hung up in words.** "Hang up", "End the call" or "Thanks, bye" ends a call on the computer and on a
+  phone.
+- **Settings say why a service does not hear or speak.** An account without money, a used-up limit or a refused key is
+  named in "Hearing and voice", and in the call itself when a live talk does not begin. The page used to say that all was
+  ready.
+- **A key stays while something needs it.** Removing a provider from "Thinking" took its key away from the hearing and the
+  voice as well.
+- **Google's new keys are recognized.** One that begins with AQ is taken as Gemini's, like the older ones.
+- **Ready phrases take less room on the speaker.** A hub on the speaker keeps each phrase of its own voice in one kind of
+  sound, not two, and at most 4 MB of them instead of 20. What an earlier version kept beyond that goes at the start.
+- **A phone works with a hub on the speaker.** The DuoWave app connects to it by the QR at home, with the panel, the chat
+  and talking by voice. The talk needs a computer of the home or a cloud key to hear and to speak. Away from home a hub on
+  the speaker is not reached.
+- **A question of DuoWave about an agent's request reaches you.** When an agent wanted to begin work in a folder not used
+  before, the question went to the agent, and nothing began. Now you see and hear it in that task, and your answer counts
+  after the agent has finished too.
+- **DuoWave does not ask what you have already said.** If you named the folder or the work in the task, by its name, by your
+  own name for it or the way it sounds, that is your answer. If you named another one, or only asked about it, DuoWave
+  asks. It works in all 14 languages, once your model has passed a check of it.
+- **Options are said aloud.** A question with a choice named its options only on the screen.
+- **A task keeps the agent's question after your answer.** Its page showed the last answer twice, and the question nowhere.
+- **A task you stop says that it is stopped.** One that waited for your answer repeated the agent's last words as the reason,
+  in its talk, in the list and on the desk.
+- **What you do on a phone is signed so in the chat.** A task given from the phone's list and an answer by a button were
+  signed as the computer's.
+- **"Done" only when it is done.** An agent says how far a task came, and the first words follow it: done, not all of it, or
+  it did not work out.
+- **A microphone turned off in a talk stays off.** A question used to open it again. The question waits on the screen, and once
+  the microphone is on you can answer it.
+- **Claude Code connected to another DuoWave on the same computer is told apart.** Its card says why its sessions are not
+  heard here, and "Connect here" moves it.
+- **The list of projects shows where work can begin.** Folders where only sessions of other programs were seen stand apart, and
+  a session that takes no words says why.
+- **The chat goes on under the top bar and under the line.** Its words fade out at the middle of both. They were cut short
+  before them, with an empty strip at each side.
+- **The words of the island stand beside the camera, not under it.** When the app started with news of a work, they could
+  stand moved to the left, half of them behind the notch.
+- **The radio plays on the computer.** The app's own player refused every station of the internet: DuoWave said that it
+  was turning the radio on, and nothing sounded.
+- **The radio you turn on from a phone or a computer plays on the speaker** right after DuoWave starts too. A station
+  that the speaker cannot open by itself stayed silent until somebody had said something to that speaker.
+- **DuoWave says when the radio or the music did not start**, where you asked for it: aloud when you asked aloud, and in
+  the chat.
+
 ## 0.46.0 — 29.12.2026
 
 - **Settings are nine pages.** Each page shows what people change, and the rest stands in one "More" at its bottom with a

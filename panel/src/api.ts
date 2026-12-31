@@ -9,6 +9,9 @@ import type { CharacterLook } from './face/look';
 import type { DeskKey } from './shell/desk-repair';
 import type { WidgetSize } from './shell/widgets';
 import type { CardData } from './cards/parts';
+import type { Os } from './device-word';
+import { withoutPages } from './cards/answers-model';
+import { inPhoneApp } from './phone-app';
 import type { MarkOfResult, MarkSent, MarkView } from './marks/model';
 import { VIA, gw, noteAnswer, ownNow, toOwn } from './via';
 import { homeLanguage, language, tr } from './i18n';
@@ -27,6 +30,15 @@ export class ApiError extends Error {
 export class QueuedChange extends ApiError {
     constructor(body: string) {
         super(202, body);
+    }
+}
+
+/** A change the pass kept for a hub that is off the line marks itself: `{ message, queued: true }` (placement/proxy.rs). */
+function isQueued(text: string): boolean {
+    try {
+        return (JSON.parse(text) as { queued?: unknown } | null)?.queued === true;
+    } catch {
+        return false;
     }
 }
 
@@ -212,7 +224,12 @@ async function call<T>(method: string, path: string, body?: unknown, signal?: Ab
     keepFreshToken(response);
     // Центр не на связи: компьютер сохранил правку и отдаст её центру, когда тот вернётся (docs/plans/home-and-devices.md,
     // этап 3). Экран показывает эти слова там же, где показал бы отказ, — правка не потеряна, но и не сделана.
-    if (response.status === 202 && pass) throw new QueuedChange(await response.text().catch(() => ''));
+    if (response.status === 202 && pass) {
+        const text = await response.text().catch(() => '');
+        // The hub's own 202 is its answer: a voice on its way, a choice that waits for a sleeping computer.
+        if (!text || isQueued(text)) throw new QueuedChange(text);
+        return (JSON.parse(text) as { message: T | null }).message as T;
+    }
     if (response.status === 204) return undefined as T;
     const envelope = (await response.json()) as { message: T | null };
     return envelope.message as T;
@@ -279,13 +296,7 @@ async function stationFetch<T>(
     // колонки и падал, а «добавленный» так провайдер был без id — `providers/undefined/signin`).
     if (response.status === 202) {
         const text = await response.text().catch(() => '');
-        let queued = false;
-        try {
-            queued = (JSON.parse(text) as { queued?: unknown } | null)?.queued === true;
-        } catch {
-            queued = false;
-        }
-        if (queued) throw new QueuedChange(text);
+        if (isQueued(text)) throw new QueuedChange(text);
         if (!text) return { value: undefined as T, copyAt: null };
         return { value: (JSON.parse(text) as { message: T | null }).message as T, copyAt: null };
     }
@@ -296,6 +307,10 @@ async function stationFetch<T>(
     const envelope = (await response.json()) as { message: T | null };
     return { value: envelope.message as T, copyAt };
 }
+
+/** A call that only the hub itself answers: through the pass neither its last copy nor «later, once it is back». */
+const hubNow = async <T>(method: string, path: string, body?: unknown): Promise<T> =>
+    VIA ? (await stationFetch<T>(VIA, method, path, body, undefined, true)).value : call<T>(method, path, body);
 
 /**
  * Запрос к шлюзу колонки через проход помощника (`/station/<колонка>/…`, docs/plans/desk.md, этап 4) — из пульта
@@ -468,6 +483,8 @@ export async function fetchHomeFile(address: string): Promise<File> {
 
 const taskPath = (id: string): string => `/api/v1/talk/tasks/${encodeURIComponent(id)}`;
 const resultPath = (id: string): string => `/api/v1/talk/results/${encodeURIComponent(id)}`;
+/** A computer of the home at its hub, by its entry in the list of helpers. */
+const computerPath = (id: string): string => `/api/v1/helpers/${encodeURIComponent(id)}/computer`;
 /** `?a=…&b=…` of what is given; nothing given: nothing. */
 const queryOf = (given: Record<string, string | number | boolean | null | undefined>): string => {
     const query = new URLSearchParams();
@@ -631,9 +648,67 @@ export interface ProviderAccess {
  * «Дневной лимит DuoWave закончился. Он обновится в 7:00.». Пока он держится, вопросы идут к запасной.
  */
 export interface ProviderLimit {
-    reason: 'busy' | 'later' | 'day' | 'week' | 'plan' | 'service' | 'credits' | 'ended' | 'revoked';
+    reason: 'busy' | 'later' | 'day' | 'week' | 'budget' | 'absent' | 'plan' | 'service' | 'credits' | 'ended' | 'revoked';
     until?: string;
     words: string;
+}
+
+/**
+ * What a counted call to DuoWave is for (docs/plans/cloud-subscription-contract.md, section 4): the conversation's
+ * models, the models of works, hearing, voice, the running time of the agent's machine in the cloud.
+ */
+export type DuowaveUse = 'talk' | 'agent' | 'hearing' | 'voice' | 'machine';
+
+/** A use DuoWave holds on its own: the conversation goes on while the works wait, or the other way round. */
+export interface ProviderUseLimit extends ProviderLimit {
+    use: DuowaveUse;
+    /** The budget that refused it. */
+    pocket?: string;
+}
+
+/**
+ * A budget of the account at DuoWave as a share with its dates: a person sees a share, never the number. `id` is
+ * `plan`, `agent`, `machine`, `topup`, or one the hub has no words for (then `title` is the cloud's name for it).
+ */
+export interface SubscriptionPocket {
+    id: string;
+    title?: string;
+    covers: DuowaveUse[];
+    percent: number;
+    /** From 80% `near`, from 95% `last`, spent `out`. */
+    level: 'fine' | 'near' | 'last' | 'out';
+    /** When it is full again. */
+    resetsAt?: string;
+    /** When what is left of it burns (bought tokens). */
+    expiresAt?: string;
+    /** A day's limit inside it. */
+    day?: { percent: number; resetsAt?: string };
+}
+
+/** The pages of the cabinet the account offers: opened by `api.accountLink`. */
+export type AccountPage = 'plans' | 'topup' | 'manage' | 'usage';
+
+/**
+ * The account at DuoWave on its provider's card (docs/plans/cloud-subscription.md, stage 1): the plan, what it holds,
+ * the budgets, where each use stands and which pages of the cabinet there are. The hub asks the cloud by itself.
+ */
+export interface ProviderSubscription {
+    plan: { tier?: string; title?: string; state: 'none' | 'active' | 'grace' | 'ended'; renews: boolean; endsAt?: string };
+    services: Array<'thinking' | 'hearing' | 'voice' | 'machine'>;
+    pockets: SubscriptionPocket[];
+    uses: Array<{
+        use: DuowaveUse;
+        /** `own`: the person's own key pays it; `waiting`: the person waits for the budget; `absent`: not in the plan. */
+        state: 'fine' | 'near' | 'out' | 'own' | 'waiting' | 'absent' | 'ended';
+        pocket?: string;
+        until?: string;
+        /** The use is held and nobody answered yet: `words` say why. */
+        asks?: boolean;
+        words?: string;
+    }>;
+    links: AccountPage[];
+    /** The key of the person's own that takes the tasks over at their word («Запасная»); none — not connected. */
+    own?: { provider: string; title: string; model: string };
 }
 
 /** Один счётчик DuoWave: потрачено, лимит и когда обновится (день) или кончится период (неделя). */
@@ -679,6 +754,8 @@ export interface ProviderView {
     baseUrl: string | null;
     options: Record<string, string>;
     key: { set: boolean; hint?: string };
+    /** The hearing, the voice or the live talk goes by this key: it stays when the provider is removed. */
+    keyStays?: boolean;
     needsKey: boolean;
     editableUrl: boolean;
     models: string[];
@@ -699,6 +776,10 @@ export interface ProviderView {
     limit?: ProviderLimit;
     /** Расход за день и за период (DuoWave). */
     quota?: ProviderQuota;
+    /** The account at DuoWave: its plan and budgets. Absent for any other provider and for a cloud that tells none. */
+    subscription?: ProviderSubscription;
+    /** The uses DuoWave holds on their own now. */
+    useLimits?: ProviderUseLimit[];
     /** Модель помощника: строку ведёт шлюз (адрес и ключ — в «Помощниках»); `builtin` — сервер моделей этого компьютера. */
     helper?: { id: string; name: string; kind: HelperKind; state: HelperState; builtin?: boolean };
     /** Сколько ждать первого слова модели, если в карточке не задано (`options.firstWordS`), в секундах. */
@@ -1180,6 +1261,8 @@ export interface BrainView {
     note?: { kind: 'backupAuto' | 'backupNeeded' | 'backupClosed'; text: string };
     /** Код приглашения DuoWave ждёт следующего входа: показать «Получить подарок». Сам код шлюз не отдаёт. */
     invite?: boolean;
+    /** DuoWave's subscription is turned on in this home (a developer's hidden option); off, nothing of it is shown. */
+    subscriptionOn?: boolean;
 }
 
 export interface ProviderInput {
@@ -1405,7 +1488,10 @@ export interface DictationSettings {
 export interface DictationHearingState {
     ready: boolean;
     model?: string;
-    why?: 'noHome' | 'notReady' | 'noCloud';
+    /** `cloudClosed`: DuoWave's hearing is chosen and does not serve now (its budget is spent, its plan is over). */
+    why?: 'noHome' | 'notReady' | 'noCloud' | 'cloudClosed';
+    /** Why the cloud does not hear, in the gateway's words, when it has them. */
+    problem?: string;
 }
 
 /** Speakers or headphones the sounds may play on. */
@@ -1474,6 +1560,7 @@ export type DictationEnding =
     | 'no_home'
     | 'not_ready'
     | 'no_cloud'
+    | 'cloud_closed'
     | 'no_microphone'
     | 'recognition_failed'
     /** Not recognised, and its sound is kept: `kept` of the `done` event names it. */
@@ -1744,23 +1831,93 @@ export interface TouchRightsView extends TouchRights {
     never: string[];
 }
 
-/** Облачный слух и голос колонки (`/api/v1/speech/cloud`, docs/plans/speaker-alone.md). */
-export type CloudService = 'openai' | 'groq' | 'custom' | 'off';
+/** Hearing and voice through the internet (`/api/v1/speech/cloud`, docs/plans/speaker-alone.md, docs/plans/audio-providers.md). */
 export type CloudPart = 'hearing' | 'voice';
+
+/** The same, and `live`: in a call a model of the service hears and speaks by itself, while DuoWave thinks (stage 4). */
+export type CloudAsk = CloudPart | 'live';
+
+/** Who serves a part: a service's id from `CloudSpeechView.services`, or `duowave`, `custom` (an own address), `off`. */
+export type CloudService = string;
+
+/** What a service hears or speaks with. */
+export interface CloudServicePart {
+    /** The first serves while nobody named one. */
+    models: string[];
+    /** Dollars for an hour of sound, where the service names a price for it. */
+    hour?: number;
+    /** It hears a phrase while it is said: the sound goes out as it comes. */
+    live?: boolean;
+    /** The voice that speaks while nobody chose one. */
+    voice?: string;
+}
+
+/** A service a person connects with a key of their own, as the hub describes it. */
+export interface CloudServiceView {
+    id: string;
+    title: string;
+    /** Where a person gets a key. */
+    keyPage: string;
+    /** How its keys begin, each way of it, where that tells them from another service's. */
+    keyBegins?: string[];
+    keySet: boolean;
+    /** The key is Thinking's too. */
+    keyShared: boolean;
+    /** Absent: it does not hear. */
+    hearing?: CloudServicePart;
+    /** Absent: it does not speak. */
+    voice?: CloudServicePart;
+    /** Absent: it has no model that talks. */
+    live?: CloudServicePart;
+    /** What to know before a key is given. */
+    note?: string;
+}
+
+/** A voice as its service lists it. */
+export interface NamedVoice {
+    id: string;
+    title: string;
+}
+
+/** A voice of DuoWave's list (docs/plans/cloud-subscription-contract.md, section 8). */
+export interface CloudVoice {
+    id: string;
+    title: string;
+    languages: string[];
+    /** The plan holds it. A voice of another plan is shown and cannot be chosen. */
+    included: boolean;
+    /** It has a sample to hear: `api.cloudVoiceSample`. */
+    sampleUrl?: string;
+}
+
+/** A part as DuoWave offers it by subscription. */
+export interface DuowavePart {
+    /** The plan holds it: it can be chosen with no key, address or download. */
+    offered: boolean;
+    /** It serves now: nothing of the budget or the plan closes it. */
+    open: boolean;
+    problem?: string;
+}
 
 export interface CloudPartView {
     service: CloudService;
     model?: string;
     voice?: string;
+    /** The voice's name for people, where the service keeps its voices by an id. */
+    voiceTitle?: string;
+    /** The model named here is being turned off by its service: from which day, and what serves then. `over`: it is that day already. */
+    stops?: { on: string; over: boolean; next: string };
     url?: string;
     /** Слышит (говорит) сейчас: настроено и с ключом. */
     ready: boolean;
     /** Ключ лежит в сейфе шлюза. */
     keySet: boolean;
-    /** Ключ общий с «Мозгом» (OpenAI, Groq). */
+    /** Ключ общий с «Мышлением». */
     keyShared: boolean;
     /** Задано в .env шлюза, а не в пульте. */
     fromEnv: boolean;
+    /** DuoWave's part that does not serve now: why, in a person's words. */
+    problem?: string;
 }
 
 export interface CloudSpeechView {
@@ -1768,7 +1925,14 @@ export interface CloudSpeechView {
     active: boolean;
     hearing: CloudPartView;
     voice: CloudPartView;
-    defaults: {
+    /** «Живой разговор». Absent: a hub before 0.47. */
+    live?: CloudPartView;
+    /** DuoWave by subscription (docs/plans/cloud-subscription.md, stage 2); absent while nobody signed in. */
+    duowave?: { hearing: DuowavePart; voice: DuowavePart; voices: CloudVoice[]; defaultVoice?: string };
+    /** Those a person connects with a key. A hub before 0.47 has none: it takes OpenAI and Groq (screens/cloud-services.ts). */
+    services?: CloudServiceView[];
+    /** What a panel before 0.47 reads in place of `services`. */
+    defaults?: {
         openaiHearingModel: string;
         groqHearingModel: string;
         openaiVoiceModel: string;
@@ -1778,12 +1942,74 @@ export interface CloudSpeechView {
 }
 
 export interface CloudSpeechChange {
-    part: CloudPart;
+    part: CloudAsk;
     service: CloudService;
     model?: string;
     voice?: string;
     url?: string;
     key?: string;
+    /** The hub asks the service first and keeps nothing it refuses. A hub before 0.47 does not know it. */
+    check?: boolean;
+}
+
+/**
+ * Everybody who can recognize the speech, or speak, for the home, with every model or voice each of them has
+ * (`/api/v1/speech/choices`, docs/plans/phone-live-voice.md, section 2). The phones' settings are made of the same list.
+ */
+export interface SpeechChoices {
+    part: CloudPart;
+    now?: { id?: string; group?: string; title: string; by?: string; problem?: string };
+    /** Whoever asks may change it. */
+    may: boolean;
+    groups: ChoiceGroup[];
+    items: ChoiceItem[];
+    /** The same one hears and speaks. */
+    together: boolean;
+}
+
+/** One who can do it: a computer (`self` is the hub's own), a cloud, Yandex. */
+export interface ChoiceGroup {
+    id: string;
+    kind: 'computer' | 'cloud' | 'yandex';
+    title: string;
+    state: 'ready' | 'key' | 'away' | 'closed';
+    why?: string;
+    /** It can both hear and speak. */
+    both?: boolean;
+}
+
+/** One voice, or one model that recognizes speech. */
+export interface ChoiceItem {
+    /** `<group>:<its id there>`, only to be sent back. */
+    id: string;
+    group: string;
+    title: string;
+    model?: string;
+    about?: string;
+    /** Absent: every language of the home. */
+    languages?: string[];
+    sex?: 'female' | 'male';
+    state: 'ready' | 'download' | 'loading' | 'waits';
+    mb?: number;
+    percent?: number;
+    /** What stopped it when it was chosen last. A press tries again. */
+    why?: string;
+    advised?: boolean;
+    own?: 'character' | 'own';
+    listen?: boolean;
+    /** The words come while one speaks. */
+    words?: boolean;
+}
+
+/** A press: the model or the voice, and the work with it for all devices. */
+export interface SpeechPress {
+    part: CloudPart;
+    id: string;
+    /** Whoever is chosen does the other part too. */
+    both?: boolean;
+    /** The person agreed to a download, and to short memory. */
+    install?: boolean;
+    anyway?: boolean;
 }
 
 /** Размещение колонки в /health компьютера. */
@@ -1820,6 +2046,8 @@ export interface StationGatewayView {
         /** Колонка отвечает, но не принимает ключ пары этого компьютера (401): её переустановили или сбросили (issue #11). */
         keyRefused?: boolean;
         updating: boolean;
+        /** Percent of the new version's archive that went to it. */
+        sent?: number;
         updateError?: string;
         /** Колонке не хватает ОЗУ: обновление идёт с остановкой DuoWave или ждёт, пока на ней тихо. Слова шлюза. */
         updateNote?: string;
@@ -1925,7 +2153,8 @@ export interface HomeJoinRequest {
 /** Строка «Состояния дома» (этап 4 плана home-setup-flow): что не так и чем это починить. */
 export interface HomeStatusRow {
     /** `wifi` — колонка теряла Wi-Fi за сутки: сколько раз, сколько минут и вероятная причина (без действия). */
-    id: 'voice' | 'brain' | 'turbo' | 'characterVoice' | 'mode' | 'stations' | 'wifi';
+    /** `tasks` — бюджет DuoWave держит задачи агента, и человек ещё не ответил. */
+    id: 'voice' | 'brain' | 'tasks' | 'turbo' | 'characterVoice' | 'mode' | 'stations' | 'wifi';
     state: 'ok' | 'warn' | 'bad';
     text: string;
     /** `windowsVoice` — голос персонажа на Турбо не пускает защита Windows (Smart App Control): что сделать, с предупреждением. */
@@ -2020,7 +2249,11 @@ export interface HubView {
 export interface AbilityView {
     id: Ability;
     ready: boolean;
-    details?: { languages?: string[]; model?: string; voice?: string };
+    /**
+     * `title`: the model as people know it, `name`: the voice's own name where the model has several (contract 5,
+     * docs/plans/hub-and-devices.md); an older helper names only its file.
+     */
+    details?: { languages?: string[]; model?: string; voice?: string; title?: string; name?: string };
 }
 
 /** Связь, которую шлюз открыл к помощнику (этап 7): `pin` — `sha256:<hex>` или `public:<имя>`. */
@@ -2086,6 +2319,74 @@ export interface HelpersView {
      * before it sends nothing.
      */
     chosen?: Partial<Record<ChosenAbility, string>>;
+    /**
+     * The hub's own contract (crates/duowave-base/src/core/helpers/contract.rs): from 5 on it leads the computers of the home
+     * (`…/helpers/{id}/computer`) and takes a cloud and Yandex as a choice of `chosen` too. A hub before it says nothing.
+     */
+    contract?: number;
+}
+
+/** A model or a voice chosen for a computer that was away: kept at the hub, given once the computer is back. */
+export interface WaitingChoice {
+    /** The card's id, and one voice of a card with several. */
+    model: string;
+    voice?: string;
+    /** For people: the model's name, or the voice's own. */
+    title: string;
+    at: string;
+    /** Who chose it. */
+    by?: string;
+    /** The work goes to this computer too, once it takes the choice. */
+    take?: boolean;
+    /** The computer refused it, in its own words: it is not given again by itself. */
+    why?: string;
+}
+
+/** What waits for a computer of the home at the hub. */
+export interface ComputerWaits {
+    hearing?: WaitingChoice;
+    voice?: WaitingChoice;
+    /** `given`: the computer took the update and is putting `to` in. */
+    update?: { all: boolean; at: string; by?: string; given?: string; to?: string };
+}
+
+/**
+ * How a computer can be led from its hub now: `up`, it answers; `away`, what is chosen waits for it; `older`, its DuoWave
+ * is changed only on itself; `off`, the home does not use it; `refused`, it does not let this hub lead it (`why`).
+ */
+export type ComputerReach = 'up' | 'away' | 'older' | 'off' | 'refused';
+
+/** The models of a computer as its hub gives them: what was kept of a sleeping one has no downloads and no waiting voice. */
+export type FarModels = Pick<ModelsView, 'asr' | 'tts' | 'ttsActive'> & Partial<ModelsView>;
+
+/** `GET /api/v1/helpers/{id}/computer` (docs/plans/hub-and-devices.md, stage 4). */
+export interface ComputerView {
+    state: ComputerReach;
+    why?: string;
+    /** What it says now, else what it said last (`at`); null, the hub has never read it. */
+    computer: {
+        os?: Os | null;
+        version?: string;
+        /** What it knows of a new version of itself; only from one on the line. */
+        update?: UpdateStatus;
+        hearing?: 'here' | 'cloud';
+        voice?: 'here' | 'cloud';
+        models?: FarModels;
+    } | null;
+    at?: string;
+    waits: ComputerWaits;
+}
+
+/**
+ * What came of a change on a computer: it took it, or kept a later choice of its own (`why: later`), or had nothing newer
+ * (`why: latest`). `pending`: the voice is on its way there. `waits`: the computer sleeps, and the hub keeps the change.
+ */
+export interface ComputerTook {
+    taken?: boolean;
+    why?: string;
+    version?: string;
+    pending?: TtsPending | null;
+    waits?: ComputerWaits;
 }
 
 /** Помощник в /health (`placement.helpers.list`). */
@@ -2131,6 +2432,13 @@ export interface HomeDevice {
     model?: string;
     /** Id шлюза устройства: компьютер находит себя в списке по нему (/health `gateway.id`). */
     gatewayId?: string;
+    /** The system of a computer: `mac`, `windows`, `linux`; of a phone, once its app named itself: `ios`, `android`. A
+     * Турбо with an older contract than 5 does not say it. */
+    os?: string;
+    /** What a computer looks like, for its picture: `laptop`, `mini`, `imac`, `pc`. */
+    form?: string;
+    /** The device is on the line from outside the home: by the home's relay or by a private network of its owner. */
+    outside?: 'relay' | 'private' | string;
     order?: number;
     enabled?: boolean;
     kept?: boolean;
@@ -2189,6 +2497,8 @@ export type MachineView =
           gpu: 'apple' | 'nvidia' | 'none';
           freeDiskGb: number | null;
           laptop: boolean | null;
+          /** What it looks like, for its picture; a hub of an older version does not say it. */
+          form?: 'laptop' | 'mini' | 'imac' | 'pc' | null;
           tier: 'strong' | 'normal' | 'weak';
       };
 
@@ -2519,6 +2829,8 @@ export interface WorkView {
         summary?: string;
         /** Результат фонового дела как пришёл (до 64 КБ). */
         data?: string;
+        /** The run had ended with it and waited for an answer when it was stopped: not why it stopped. */
+        beforeStop?: boolean;
     };
     /** Вопрос работы: когда спрошен вслух и чем кончился — ответили, отказались, промолчали; напомнили ли. */
     question?: {
@@ -2531,7 +2843,7 @@ export interface WorkView {
         /** The person may answer it elsewhere first: said aloud only from this moment on (ms). */
         aloudAt?: number;
         /** `wait` — работу в рабочей папке держит лимит подписки: подождать или остановить. */
-        kind?: 'ready' | 'unfinished' | 'apply' | 'delete' | 'more' | 'wait' | 'budget' | 'permission' | 'plan' | 'signin' | 'hand' | 'cloud' | 'question';
+        kind?: 'ready' | 'unfinished' | 'apply' | 'delete' | 'more' | 'wait' | 'budget' | 'permission' | 'plan' | 'signin' | 'hand' | 'cloud' | 'question' | 'account';
         askedAt?: number;
         outcome?: 'answered' | 'declined' | 'silent';
         reminded?: boolean;
@@ -2846,6 +3158,8 @@ export interface HarnessView {
     ownSignin?: boolean;
     /** DuoWave's plugin in its sessions is older than the one the gateway writes (works/plugs/sessions/plugin.rs). */
     pluginOld?: { heard: string; need: string };
+    /** Its sessions tell another DuoWave on this computer: that one's folder of the plugin. */
+    pluginElsewhere?: string;
 }
 
 /** An agent's own sign-in, as its program says it (works/signin.rs). */
@@ -3262,10 +3576,11 @@ export async function talk(turn: TalkTurn, onEvent: (event: TalkEvent) => void, 
 /**
  * A voice asked for one phrase apart from the household's choice («Послушать», docs/plans/one-interface.md, stage 10):
  * a card of the computer's catalog by the ids `/api/v1/models` lists (`tts[].id`, `tts[].voices[].id`), or one of the
- * cloud's voices (`openaiVoices`). An own voice speaks only while it is the chosen one (409 otherwise: play its sample);
+ * cloud's voices (`cloudVoices`), of the service chosen or of the one named. An own voice speaks only while it is the
+ * chosen one (409 otherwise: play its sample);
  * Alice's voice (`modelId: 'yandex'`) never here (409). A gateway before stage 10 ignores it and speaks the household's.
  */
-export type SpeechVoice = { modelId: string; voiceId?: string } | { cloud: string };
+export type SpeechVoice = { modelId: string; voiceId?: string } | { cloud: string; service?: CloudService };
 
 /** Words that are only said: by the home's voice first (`true`), or by no other (`'home'`). */
 export type PrivateWords = true | 'home';
@@ -3280,6 +3595,31 @@ export async function talkSpeech(text: string, signal?: AbortSignal, voice?: Spe
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
         body: JSON.stringify({ text, voice, private: privately }),
         signal,
+    });
+    if (!response.ok) throw new ApiError(response.status, await response.text().catch(() => ''));
+    return response.blob();
+}
+
+/** «Послушать» at a voice of the common list, whoever has it: its own sample, else the hub's phrase in the home's language. */
+export async function choiceSpeech(id: string): Promise<Blob> {
+    const response = await fetch(gw('/api/v1/speech/choices/listen'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ id }),
+    });
+    if (!response.ok) throw new ApiError(response.status, await response.text().catch(() => ''));
+    return response.blob();
+}
+
+/**
+ * «Послушать» at a voice of another computer of the home, before it is chosen: the computer says the phrase, or plays the
+ * sample of a voice of one's own, and the hub passes the sound on.
+ */
+export async function computerSpeech(id: string, text: string, voice: { modelId: string; voiceId?: string }): Promise<Blob> {
+    const response = await fetch(gw(`${computerPath(id)}/speech`), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ text, ...voice }),
     });
     if (!response.ok) throw new ApiError(response.status, await response.text().catch(() => ''));
     return response.blob();
@@ -3351,6 +3691,8 @@ export interface RequestStep {
     what?: string;
     /** Приложение, что сделало шаг: услышана его фраза или модель позвала его инструмент. Шлюз постарше не пишет. */
     app?: string;
+    /** The device of the home that did it, by its id among the home's devices, or `hub`. None: a cloud, Yandex, or an older hub. */
+    device?: string;
 }
 
 /**
@@ -3591,9 +3933,10 @@ export type AppVoiceState = 'quiet' | 'listening' | 'recognizing' | 'thinking' |
 
 /**
  * Почему ухо не сделало своё (пилюля, docs/plans/voice-pill.md): нет доступа к микрофону, не выбран слух, микрофон
- * молчит, ИИ не ответил за минуту, у компьютера нет голоса.
+ * молчит, ИИ не ответил за минуту, у компьютера нет голоса, the live model's line broke in a call (`live`) or never
+ * opened (`no_live`).
  */
-export type VoiceProblem = 'mic' | 'hearing' | 'silent' | 'thinking' | 'voice';
+export type VoiceProblem = 'mic' | 'hearing' | 'silent' | 'thinking' | 'voice' | 'live' | 'no_live';
 
 /**
  * Сообщение живого канала об ухе приложения: состояние, уровень, причина окна, сколько ждать, отложенная мысль, что
@@ -3611,6 +3954,8 @@ export interface LiveVoice {
     heard?: string;
     saying?: string;
     problem?: VoiceProblem;
+    /** The same in a person's words, where the code does not say it all: why a service does not talk. */
+    problemWhy?: string;
     language?: string;
     /** Таймеры компьютера, звенящие первыми: пилюля ведёт отсчёт ближайшего и показывает звенящий со «Стоп». */
     timers?: TimerView[];
@@ -3622,6 +3967,8 @@ export interface LiveVoice {
     went?: VoiceWent;
     /** The answer's lines shown and not said (А5, «Отвечать голосом» off), until the next phrase. */
     shown?: string;
+    /** The service whose live model hears and speaks in this call («OpenAI»). */
+    live?: string;
 }
 
 /** `added` into the screen's running work, `queued` behind it, `stopped` it. */
@@ -3640,6 +3987,8 @@ export interface VoiceView {
     /** It heard its own words back over its speech: a voice does not cut it until it starts again or the check passes. */
     hearsItself?: boolean;
     problem?: VoiceProblem;
+    /** As in `LiveVoice`. */
+    problemWhy?: string;
     language?: string;
     /** Таймеры компьютера, как в `LiveVoice`. */
     timers?: TimerView[];
@@ -3651,6 +4000,8 @@ export interface VoiceView {
     went?: VoiceWent;
     /** As in `LiveVoice`: only to this computer's own panel. */
     shown?: string;
+    /** As in `LiveVoice`. */
+    live?: string;
 }
 
 /** Пилюля полосы поверх окон: её рамка в CSS px и есть ли что показать (`POST /api/v1/talk/voice/strip`). */
@@ -3812,7 +4163,7 @@ export interface LocalAsr {
  * каждому варианту. Шлюз постарше этого не знает: 404.
  */
 export type VariantId = 'advised' | 'local' | 'cloud' | 'own';
-export type PartFix = 'retry' | 'brain' | 'key' | 'voice' | 'windows' | 'cloud' | 'language';
+export type PartFix = 'retry' | 'brain' | 'key' | 'voice' | 'windows' | 'cloud' | 'language' | 'duowave' | 'service';
 
 export interface PartNow {
     /** here — на этом компьютере, cloud — через интернет, none — ничего ещё нет. */
@@ -3823,7 +4174,7 @@ export interface PartNow {
     progress?: number;
     problem?: string;
     fix?: PartFix;
-    service?: 'openai' | 'groq' | 'custom' | 'off';
+    service?: CloudService;
 }
 
 export interface VariantChipView {
@@ -3869,6 +4220,8 @@ export interface VariantsView {
     hearings: HearingRowView[];
     localBrains: LocalBrainView[];
     language?: string | null;
+    /** «В облаке» of the part is DuoWave by subscription: one tap, no key (the owner's decision 4). */
+    duowave?: { hearing: boolean; voice: boolean };
 }
 
 /**
@@ -3908,6 +4261,8 @@ export interface ClientCardView {
      * finding 15). A hub before that check sends none.
      */
     end?: WorkEnd;
+    /** A done work left its folder as it was (the work's `result.unchanged`): whether it did its task, its words say. */
+    unchanged?: boolean;
     /**
      * Карточка агента у дела (docs/plans/own-agent/result-cards.md): детали `bus/cards.rs`, рисуется под фразой дела.
      * `replied` — слова, которыми на неё ответили: тогда она свёрнута в строку с галочкой. Нет в пилюле поверх окон.
@@ -4832,6 +5187,8 @@ export interface TtsCard {
     active: boolean;
     /** Скачивается отсюда (файлы Silero кладут вручную). */
     downloadable: boolean;
+    /** Advised for the home's language on this computer. A gateway before 0.47 says nothing of it. */
+    recommended?: boolean;
     /** Готов ли голос здесь: нужна модель или файл, ставится, не пойдёт на этом компьютере. Шлюз постарше не присылает. */
     state?: VoiceState;
     /** Ход установки модели или файла, 0–100 — пока state: installing. */
@@ -5577,6 +5934,8 @@ export interface VoiceProviderCard {
     /** Сам даёт время слов. */
     words: boolean;
     key?: { set: boolean; hint?: string };
+    /** The key is Thinking's too: it is changed there. */
+    keyShared?: boolean;
     about: string;
     problem?: string;
 }
@@ -6582,6 +6941,8 @@ export interface DialKey {
     until?: string;
     /** Для кого показан ключ, когда админ выбрал человека («Чей телефон»). */
     person?: DialPerson;
+    /** Хаб на колонке: пересылки у него нет, телефон звонит ему только дома. */
+    homeOnly?: boolean;
     devices: DialDevice[];
 }
 
@@ -7453,6 +7814,14 @@ export interface UpdateProgress {
     total?: number;
 }
 
+/** A release of the feed. */
+export interface Release {
+    version: string;
+    notes?: string;
+    date?: string;
+    critical?: boolean;
+}
+
 export interface UpdateStatus {
     current: string;
     platform: string;
@@ -7460,11 +7829,15 @@ export interface UpdateStatus {
     feed: boolean;
     checkedAt?: string;
     /** critical — срочный выпуск: исправляет важное в этой версии (critical_below в ленте). */
-    available: { version: string; notes?: string; date?: string; critical?: boolean } | null;
+    available: Release | null;
+    /** The newest release of the feed, also while it is the one that runs here: what is new in it. */
+    latest?: Release;
     installing: boolean;
     /** Как идёт установка: сколько скачано, потом установка и перезапуск. Не во время пробы на колонке (`trial`). */
     progress?: UpdateProgress;
     error?: string;
+    /** The version that did not go in last; `error` says why. */
+    failed?: string;
     /** desktop, docker, home-assistant: кто ставит обновления этого шлюза. */
     managedBy?: string;
     canInstall: boolean;
@@ -7489,6 +7862,58 @@ export interface UpdateTrial {
     phase: 'trying' | 'waiting' | 'stuck';
     appsPaused: boolean;
     message?: string;
+}
+
+// ─── «Обновления» as one list (crates/duowave-home/src/updates/home, docs/plans/hub-and-devices.md, stage 6) ───
+
+/**
+ * `new`: something newer for it. `waits`: «Обновить всё» goes and its turn comes. `hand`: it is updated only where it
+ * runs (`why`: what to do there). `unknown`: it does not answer.
+ */
+export type HomeUpdateState = 'fresh' | 'new' | 'waits' | 'going' | 'done' | 'failed' | 'asleep' | 'hand' | 'unknown';
+
+/** `send`: its computer sends the new version to a speaker. */
+export type HomeUpdateStage = 'download' | 'send' | 'install' | 'restart';
+
+export interface HomeUpdateDevice {
+    /** Its id in `GET /api/v1/home/devices`. */
+    id: string;
+    kind: 'computer' | 'speaker';
+    name: string;
+    os?: string;
+    hub?: boolean;
+    version?: string;
+    /** The version it gets. */
+    to?: string;
+    /** The computer that gives a speaker its version, by its id here. */
+    giver?: string;
+    state: HomeUpdateState;
+    /** A computer that sleeps gets it by itself at its return. */
+    later?: boolean;
+    stage?: HomeUpdateStage;
+    percent?: number;
+    why?: string;
+    trial?: UpdateTrial;
+}
+
+/** `GET /api/v1/home/updates`: the devices that run DuoWave, in the order they are updated. */
+export interface HomeUpdates {
+    /** The version on offer; none — nothing newer for anyone. */
+    version?: string;
+    /** What is new in it; with nothing newer, in the version the home has. */
+    notes?: string;
+    date?: string;
+    critical?: boolean;
+    /** An urgent release goes in by itself. */
+    auto?: boolean;
+    feed: boolean;
+    checkedAt?: string;
+    error?: string;
+    devices: HomeUpdateDevice[];
+    /** «Обновить всё» goes: «1 из 2». */
+    run?: { done: number; total: number };
+    /** The speaker a computer updates: whether it does so by itself, and whether the speaker can do without it now. */
+    speaker?: { id: string; auto?: boolean; alone: boolean };
 }
 
 // ─── Память персонажей (gateway/src/memory, docs/plans/memory.md) ───
@@ -8139,6 +8564,21 @@ export const api = {
     orderHelpers: (ids: string[]) => put<HelpersView>('/api/v1/helpers/order', { ids }),
     removeHelper: (id: string) => del<HelpersView>(`/api/v1/helpers/${encodeURIComponent(id)}`),
     checkHelper: (id: string) => post<HelpersView>(`/api/v1/helpers/${encodeURIComponent(id)}/check`),
+    /**
+     * A computer of the home led from its hub (docs/plans/hub-and-devices.md, stage 4): its models, voices and version, and
+     * what waits for it while it sleeps. `whole`: every voice of the open registry too. An older hub answers 404.
+     */
+    computer: (id: string, ask: { whole?: boolean; only?: 'update' } = {}, signal?: AbortSignal) =>
+        get<ComputerView>(`${computerPath(id)}${queryOf({ whole: ask.whole ? '1' : undefined, only: ask.only })}`, signal),
+    /** «Сменить модель» there: a model that is not here comes down, the former one works till then. `take`: the work too. */
+    setComputerHearing: (id: string, model: string, take = false) => put<ComputerTook>(`${computerPath(id)}/hearing`, { model, take }),
+    /** «Сменить голос» there; what it lacks and tight memory are refused as by `activateTts`. */
+    setComputerVoice: (id: string, choice: { modelId: string; voiceId?: string; install?: boolean; anyway?: boolean; take?: boolean }) =>
+        put<ComputerTook>(`${computerPath(id)}/voice`, choice),
+    /** Its own update from its own feed; `all`: then the speaker it gives its version to. */
+    updateComputer: (id: string, what: 'self' | 'all' = 'self') => post<ComputerTook>(`${computerPath(id)}/update`, { what }),
+    /** What waits for it is called off; with nothing waiting, a voice on its way there. */
+    callOffComputer: (id: string, what: 'hearing' | 'voice' | 'update') => del<{ waits: ComputerWaits }>(`${computerPath(id)}/${what}`),
     setAway: (away: Away) => put<HelpersView>('/api/v1/helpers/away', { away }),
     /** Где хаб и его переезд (self-host 2.3–2.4). */
     hub: () => get<HubView>('/api/v1/home/hub'),
@@ -8288,7 +8728,6 @@ export const api = {
     /** «Удалить модель»: 409 while a work acts or the model comes down. */
     removeTouchModel: () => ownCall<TouchView>('DELETE', '/api/v1/touch/model'),
     /** «Разрешить»: the system's question and System Settings' pane; `screen` — «Запись экрана». */
-    touchPermission: (screen: boolean) => ownCall<TouchView>('POST', '/api/v1/touch/permission', { screen }),
     touchRights: () => ownCall<TouchRightsView>('GET', '/api/v1/touch/rights'),
     setTouchRights: (change: Partial<TouchRights>) => ownCall<TouchRightsView>('PUT', '/api/v1/touch/rights', change),
     /** A command typed on the page, as one said by the key: what DuoWave says, and the work. */
@@ -8527,6 +8966,14 @@ export const api = {
     ownAgentRights: (signal?: AbortSignal) => get<OwnAgentRights>('/api/v1/own-agent/rights', signal),
     /** A part of the rights; the answer is the whole. Takes the right to change the agent. */
     setOwnAgentRights: (change: OwnAgentRightsChange) => put<OwnAgentRights>('/api/v1/own-agent/rights', change),
+    // «Обновления»: the whole home, asked at its hub. An older hub has no such list (404).
+    homeUpdates: () => hubNow<HomeUpdates>('GET', '/api/v1/home/updates'),
+    checkHomeUpdates: () => hubNow<HomeUpdates>('POST', '/api/v1/home/updates/check', {}),
+    /** «Обновить всё». `alone`: the speaker from the feed, without its computer. */
+    installHomeUpdates: (alone = false) => hubNow<HomeUpdates>('POST', '/api/v1/home/updates/install', { alone }),
+    /** What has not begun does not begin; what sleeps does not get it at its return. */
+    callOffHomeUpdates: () => hubNow<HomeUpdates>('DELETE', '/api/v1/home/updates/install'),
+    setSpeakerAutoUpdate: (on: boolean) => hubNow<HomeUpdates>('PUT', '/api/v1/home/updates/auto', { on }),
     updates: () => get<UpdateStatus>('/api/v1/updates'),
     checkUpdates: () => post<UpdateStatus>('/api/v1/updates/check'),
     installUpdate: () => post<UpdateStatus>('/api/v1/updates/install'),
@@ -8581,14 +9028,22 @@ export const api = {
     answerHomeVoiceWaiting: (answer: HomeVoiceAnswer) => post<HomeVoiceWaiting>('/api/v1/home/voice/pending', { answer }),
     cloudSpeech: () => get<CloudSpeechView>('/api/v1/speech/cloud'),
     setCloudSpeech: (change: CloudSpeechChange) => put<CloudSpeechView>('/api/v1/speech/cloud', change),
-    checkCloudSpeech: (part: CloudPart) => post<{ problem?: string }>('/api/v1/speech/cloud/check', { part }),
+    checkCloudSpeech: (part: CloudAsk) => post<{ problem?: string }>('/api/v1/speech/cloud/check', { part }),
+    speechChoices: (part: CloudPart) => get<SpeechChoices>(`/api/v1/speech/choices?part=${part}`),
+    /** What it needs first is a refusal: `speechNeeds`, `isTight`. The same press goes again with the answer. */
+    chooseSpeech: (press: SpeechPress) => put<SpeechChoices>('/api/v1/speech/choices', press),
+    /** The sound of a DuoWave voice, passed on by the hub: the panel plays sound only from the hub itself. */
+    /** A service's voices to choose from: its own list, read with its key. */
+    cloudVoices: (service: CloudService, model?: string, live = false) =>
+        get<{ voices: NamedVoice[] }>(`/api/v1/speech/cloud/voices?service=${encodeURIComponent(service)}${model ? `&model=${encodeURIComponent(model)}` : ''}${live ? '&part=live' : ''}`),
+    cloudVoiceSample: (id: string) => fetchAudio(`/api/v1/speech/cloud/voices/${encodeURIComponent(id)}/sample`),
     activateAsr: (id: string) => post<{ needsRestart: boolean }>('/api/v1/models/asr/activate', { id }),
     /** Распознавание на этом компьютере, лёгким запросом; local: null — распознаёт сервер. */
     localAsr: () => get<{ local: LocalAsr | null }>('/api/v1/models/asr/local'),
     variants: (signal?: AbortSignal) => get<VariantsView>('/api/v1/speech/variants', signal),
     setVariant: (change: VariantChange) => put<VariantsView>('/api/v1/speech/variants', change),
     localBrains: () => get<{ found: LocalBrainView[] }>('/api/v1/brain/local'),
-    clientNow: (signal?: AbortSignal) => get<ClientNowView>('/api/v1/client/now', signal),
+    clientNow: (signal?: AbortSignal) => get<ClientNowView>('/api/v1/client/now', signal).then((now) => (inPhoneApp() ? withoutPages(now) : now)),
     /** Чат и проекты (docs/plans/own-agent/home-agent.md, этапы 6 и 8). */
     talkThreads: (signal?: AbortSignal) => get<ThreadsView>('/api/v1/talk/threads', signal),
     /** `about`: the lines about one result alone, and their answers. */
@@ -8763,8 +9218,18 @@ export const api = {
      */
     signInProvider: (id: string, extra?: { invite?: string; client?: string }) =>
         post<SignInStart>(`/api/v1/brain/providers/${encodeURIComponent(id)}/signin`, extra ?? {}),
+    /**
+     * A page of DuoWave's cabinet for the person's browser: the hub adds the way back to this page and the panel's
+     * language, and from then on asks the account often, so what was done there shows here.
+     */
+    accountLink: (name: AccountPage, returnUrl: string, lang: string, use?: DuowaveUse) =>
+        post<{ url: string }>('/api/v1/brain/account/link', { name, returnUrl, lang, use }),
+    /** The person's answer at a budget's end: their own key takes the use over, or it waits. Holds until the budget has room. */
+    accountChoose: (use: DuowaveUse, choice: 'own' | 'wait') => put<BrainView>('/api/v1/brain/account/choice', { use, choice }),
     /** Код приглашения DuoWave для следующего входа; null — забыть. */
     setInvite: (code: string | null) => put<BrainView>('/api/v1/brain/invite', { code }),
+    /** DuoWave's subscription on or off: a developer's hidden option until it is checked. */
+    setSubscription: (enabled: boolean) => put<BrainView>('/api/v1/brain/subscription', { enabled }),
     signInStatus: (id: string) => get<SignInStatus>(`/api/v1/oauth/${encodeURIComponent(id)}`),
     /** Код со страницы сервиса или адрес страницы после входа — с другого устройства. */
     completeSignIn: (id: string, text: string) => post<{ title: string; note?: string }>('/api/v1/oauth/complete', { id, text }),
@@ -8882,7 +9347,7 @@ export const api = {
     folderBrowse: (address: string, from = 0, limit = 120) =>
         get<FolderPage>(`/api/v1/folders/browse?${new URLSearchParams({ address, from: String(from), limit: String(limit) })}`),
     folderSize: (address: string) =>
-        get<{ files: number; bytes: number; partial: boolean }>(`/api/v1/folders/size?${new URLSearchParams({ address })}`),
+        get<{ files: number; bytes: number; partial: boolean; also?: string | null }>(`/api/v1/folders/size?${new URLSearchParams({ address })}`),
     folderAttach: (path: string) => post<FolderRule>('/api/v1/folders/attach', { path }),
     folderPick: () => post<{ rule?: FolderRule; cancelled?: boolean }>('/api/v1/folders/pick'),
     folderLook: (offer: string) => post<FolderRule>(`/api/v1/folders/offers/${encodeURIComponent(offer)}/look`),
@@ -9013,7 +9478,8 @@ export const api = {
     /** DuoWave's plugin for a program whose sessions a person begins by hand: written anew, with its commands. */
     sessionPlugin: (id: string) => get<SessionPluginView>(`/api/v1/work-systems/${encodeURIComponent(id)}/plugin`),
     /** Поставить или убрать плагин: шлюз выполняет обе команды сам (решение 12 плана onboarding-computer). */
-    sessionPluginRun: (id: string, action: 'install' | 'remove' | 'update') =>
+    /** `move`: another DuoWave's plugin goes and this one's comes in its place. */
+    sessionPluginRun: (id: string, action: 'install' | 'remove' | 'update' | 'move') =>
         post<{ done: boolean; output?: string }>(`/api/v1/work-systems/${encodeURIComponent(id)}/plugin/${action}`),
     /** Системы работ: наша, Claude Code в терминале, bb, T3 Code и системы карточек. */
     workSystems: (signal?: AbortSignal) => get<{ systems: WorkSystemView[] }>('/api/v1/work-systems', signal),
@@ -9443,6 +9909,13 @@ export function needsOf(error: unknown): VoiceNeeds | null {
     if (!(error instanceof ApiError) || error.status !== 409) return null;
     const needs = errorsOf(error)?.needs;
     return needs && typeof needs === 'object' && typeof (needs as VoiceNeeds).id === 'string' ? (needs as VoiceNeeds) : null;
+}
+
+/** What a press in the common list needs first: a download, or a service's key. */
+export function speechNeeds(error: unknown): { title?: string; mb?: number; key?: string } | null {
+    if (!(error instanceof ApiError) || error.status !== 409) return null;
+    const needs = errorsOf(error)?.needs;
+    return needs && typeof needs === 'object' ? needs : null;
 }
 
 /** Шлюз предупредил: памяти впритык (428) — можно запустить «всё равно». */

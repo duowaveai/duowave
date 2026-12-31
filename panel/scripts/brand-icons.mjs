@@ -47,6 +47,7 @@ const MARKS = [
     { id: 'deepseek', source: SIMPLE, name: 'deepseek' },
     { id: 'mistral', source: SIMPLE, name: 'mistralai' },
     { id: 'groq', source: LOBE, name: 'groq' },
+    { id: 'elevenlabs', source: LOBE, name: 'elevenlabs' },
     { id: 'homeassistant', source: SIMPLE, name: 'homeassistant' },
     { id: 'notion', source: SIMPLE, name: 'notion' },
     { id: 'todoist', source: SIMPLE, name: 'todoist' },

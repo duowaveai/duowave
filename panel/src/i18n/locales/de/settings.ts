@@ -32,10 +32,10 @@ const de: PartialTranslation<typeof ru> = {
     speechLabel: 'Sprache zu Hause',
     speechAbout:
         'In dieser Sprache antwortet DuoWave, wenn die Sprache einer Aussage unklar ist. Auch Apps, Zeitpläne und Mitteilungen sprechen sie. Eine Aussage in einer anderen Sprache aus der Liste wird verstanden und in ihrer eigenen Sprache beantwortet.',
-    speechOnlyAdmin: (name: string) => `Sprache zu Hause: ${name}. Die Administration ändert sie.`,
+    speechOnlyAdmin: (name: string) => `Sprache zu Hause: ${name}. Der Besitzer ändert sie.`,
     speechUnset: 'Nicht gewählt',
+    roleAdmin: 'Besitzer',
 
-    roleAdmin: 'Administration',
     roleMember: 'Haushalt',
     roleGuest: 'Gast',
     people: 'Personen',
@@ -165,12 +165,14 @@ const de: PartialTranslation<typeof ru> = {
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Heimnetzwerke',
     homeNetworksAbout:
-        'Der Hub hält Geräte in diesen Netzwerken für zu Hause: Sie dürfen die Steuerzentrale öffnen und dem Zuhause beitreten. Ein privates Netzwerk gibt dem Telefon und dem Mac eine Adresse, unter der der Hub auch von unterwegs erreichbar ist. Jedes funktioniert: Tailscale, NetBird, ZeroTier, WireGuard oder ein VPN auf dem Router.',
+        'Der Hub hält Geräte in diesen Netzwerken für zu Hause: Sie dürfen die Steuerzentrale öffnen und dem Zuhause beitreten. Ein privates Netzwerk gibt dem Telefon und dem Computer eine Adresse, unter der der Hub auch von unterwegs erreichbar ist. Jedes funktioniert: Tailscale, NetBird, ZeroTier, WireGuard oder ein VPN auf dem Router.',
     homeNetworksBase: 'Aus den Servereinstellungen',
     homeNetworksPrivate: 'Heimnetzwerke und dieser Computer',
+    homeNetworksPrivate__mac: 'Heimnetzwerke und dieser Mac',
     homeNetworksRemove: 'Entfernen',
     homeNetworksAdd: 'Hinzufügen',
     homeNetworksOffer: (name: string) => `${name} auf diesem Computer`,
+    homeNetworksOffer__mac: (name: string) => `${name} auf diesem Mac`,
     homeNetworksOfferWarn: 'Jedes Gerät in einem hinzugefügten Netzwerk kann die Steuerzentrale öffnen. Fügen Sie nur Ihr eigenes privates Netzwerk hinzu.',
     homeNetworksTyped: 'Anderes Netzwerk',
     homeNetworksTypedNote: 'Zum Beispiel 100.64.0.0/10 oder 10.8.0.0/24.',

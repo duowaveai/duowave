@@ -32,10 +32,10 @@ const tr: PartialTranslation<typeof ru> = {
     speechLabel: 'Ev sesi dili',
     speechAbout:
         'DuoWave, söylenenin dili belirsiz olduğunda bu dilde cevap verir. Uygulamalar, programlar ve bildirimler de bu dilde konuşur. Listeden başka bir dilde söylenenler anlaşılır ve kendi dilinde cevaplanır.',
-    speechOnlyAdmin: (name: string) => `Ev sesi dili: ${name}. Bunu yönetici değiştirir.`,
+    speechOnlyAdmin: (name: string) => `Evdeki konuşma dili: ${name}. Bunu evin sahibi değiştirir.`,
     speechUnset: 'Seçilmedi',
+    roleAdmin: 'Evin sahibi',
 
-    roleAdmin: 'Yönetici',
     roleMember: 'Hanedan',
     roleGuest: 'Misafir',
     people: 'Kişiler',
@@ -165,12 +165,14 @@ const tr: PartialTranslation<typeof ru> = {
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Ev ağları',
     homeNetworksAbout:
-        'Hub, bu ağlardaki cihazları ev sayar: Panel\'i açabilir ve Eve katılabilirler. Özel bir ağ, telefona ve Mac\'e, evden uzakta da Hub\'ın görülebildiği bir adres verir. Herhangi biri olur: Tailscale, NetBird, ZeroTier, WireGuard veya yönlendiricide bir VPN.',
+        'Hub, bu ağlardaki cihazları evden sayar: paneli açabilir ve eve katılabilirler. Özel bir ağ, telefona ve bilgisayara, evden uzakta da hub’ın görülebildiği bir adres verir. Herhangi biri olur: Tailscale, NetBird, ZeroTier, WireGuard veya yönlendiricide bir VPN.',
     homeNetworksBase: 'Sunucu ayarlarından',
     homeNetworksPrivate: 'ev ağları ve bu bilgisayar',
+    homeNetworksPrivate__mac: 'ev ağları ve bu Mac',
     homeNetworksRemove: 'Kaldır',
     homeNetworksAdd: 'Ekle',
     homeNetworksOffer: (name: string) => `Bu bilgisayarda ${name}`,
+    homeNetworksOffer__mac: (name: string) => `Bu Mac’te ${name}`,
     homeNetworksOfferWarn: 'Eklenen ağdaki her cihaz Panel\'i açabilir. Yalnızca kendi özel ağınızı ekleyin.',
     homeNetworksTyped: 'Başka bir ağ',
     homeNetworksTypedNote: 'Örneğin 100.64.0.0/10 veya 10.8.0.0/24.',

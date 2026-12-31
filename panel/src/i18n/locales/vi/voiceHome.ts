@@ -16,6 +16,7 @@ const vi: PartialTranslation<typeof ru> = {
     waitPillAnyModel: (name: string) => `${name}: đang cài mô hình giọng nói`,
     waitPillBackup: (name: string) => `${name}: đang cài giọng dự phòng`,
     backupCant: (name: string) => `Giọng nói của ${name} không chạy được trên máy tính này.`,
+    backupCant__mac: (name: string) => `Giọng nói của ${name} không chạy được trên máy Mac này.`,
     backupInstall: (name: string, voice: string) => `Đang cài giọng dự phòng ${voice}. Ở đây ${name} sẽ nói bằng giọng đó.`,
     backupChip: (name: string) => `${name} · giọng dự phòng`,
     waitPillFile: (name: string) => `${name}: đang tải giọng nói`,
@@ -25,7 +26,7 @@ const vi: PartialTranslation<typeof ru> = {
     waitOn: (computer: string) => `trên “${computer}”`,
     waitMeanwhile: 'Cho đến khi bạn trả lời, giọng cũ vẫn nói.',
     waitLater: 'Quyết định sau',
-    waitAdminOnly: 'Chỉ quản trị viên mới trả lời được.',
+    waitAdminOnly: 'Chỉ chủ nhà mới trả lời được.',
 
     modelTitle: (name: string) => `Mô hình giọng nói của “${name}”`,
     modelSub: (computer: string) => `Phát trên “${computer}”`,

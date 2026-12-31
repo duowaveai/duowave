@@ -27,6 +27,7 @@ const tr: PartialTranslation<typeof ru> = {
     placeOwn: 'sunucum',
     placeCloud: 'bulut',
     thisComputer: 'bu bilgisayar',
+    thisComputer__mac: 'bu Mac',
     stateHere: 'tam burada çalışıyor',
     stateUp: (time) => `${time} saatinden beri çevrimiçi`,
     stateUpNow: 'çevrimiçi',
@@ -116,13 +117,13 @@ const tr: PartialTranslation<typeof ru> = {
     addListed: (name) => `Bu Turbo zaten listede: “${name}”.`,
     repairKeeps: (name) => `“${name}” adını, listedeki yerini ve «Kendisinden alma…» ayarını korur: yalnızca bağlantı yeniden kurulur.`,
     repairDoorAbout:
-        'Yeni anahtar bilgisayarda yapılır: Ayarlar → Kişiler ve erişim → Erişim anahtarları, «Bu bilgisayarın modellerini kullan» hakkıyla. Anahtar verilmezse eskisi kalır; ad, listedeki yer ve «Kendisinden alma…» değişmez.',
+        'Yeni anahtar bilgisayarda yapılır: «Ayarlar» → «Kişiler ve erişim» → «Daha fazla» → «Erişim anahtarları», «Bu bilgisayarın modellerini kullan» hakkıyla. Anahtar verilmezse eskisi kalır; ad, listedeki yer ve «Kendisinden alma…» değişmez.',
     repairDoorKey: 'Bilgisayardaki anahtar vgw_ ile başlar — bağlantı anahtarı buraya uymaz.',
     repaired: (name) => `“${name}” yeniden bağlandı.`,
     awayTitle: 'Evden ne çıkabilir',
     awayHome: 'Hiçbir şey',
-    awayHomeLine: 'Evde Turbo yoksa ve mod izin veriyorsa yalnızca hoparlör yanıt verir.',
-    awayHomeLineComputer: 'Yalnızca bu bilgisayar ve evdeki Turbo’lar çalışır.',
+    awayHomeLine: 'Yalnızca evinizdeki modeller çalışır. Hiç yoksa ve mod izin veriyorsa hoparlör yanıt verir.',
+    awayHomeLineComputer: 'Yalnızca evinizdeki modeller çalışır.',
     awayMine: 'Yalnızca kendi buluduma',
     awayMineLine: 'Kendi sunucunuz ve üzerindeki DuoWave, ama başkalarının servisleri değil.',
     awayAny: 'Herhangi bir buluta',
@@ -132,6 +133,7 @@ const tr: PartialTranslation<typeof ru> = {
     whereTitle: 'Şu an nerede',
     whereHereStation: 'Hoparlörün kendisi',
     whereHereComputer: 'Bu bilgisayar',
+    whereHereComputer__mac: 'Bu Mac',
     whereCloud: (name) => (name ? `${name} bulutu` : 'bulut'),
     whereYandex: 'Hoparlörün bulutu',
     whereAliceVoice: 'Hoparlörün sesi',
@@ -143,10 +145,12 @@ const tr: PartialTranslation<typeof ru> = {
     thisComputerOpen: 'Bilgisayarın Panelini aç',
     openHome: 'Aç',
     computerTitle: 'Bu bilgisayar',
+    computerTitle__mac: 'Bu Mac',
     computerSub: 'güçlerim ve kime yardım ediyorum',
     sideTitle: 'Kime yardım ediyorum',
     sideAbout: 'Hoparlörler ve diğer bilgisayarlar ağır işleri ondan alır. Turbo’nun hafızası ya da karakterleri yoktur: onlar Hub’da kalır.',
     seenAs: (name) => `Evler bu bilgisayarı “${name}” olarak görür`,
+    seenAs__mac: (name) => `Evler bu Mac’i “${name}” olarak görür`,
     gives: 'Verdiklerim',
     givesNothing: 'Henüz hiçbir şey: bu bilgisayarda duyma, ses ya da model yok.',
     helps: 'Evler ve Hoparlörler',
@@ -167,19 +171,22 @@ const tr: PartialTranslation<typeof ru> = {
     clientRemove: 'Bağlantıyı kes',
     clientRemoveTitle: (name) => `“${name}” bağlantısı kesilsin mi?`,
     clientRemoveText: 'Bu hanenin Evi artık bilgisayardan duyma, ses ve gerisini almaz. Geri getirmek için: yeni bir bağlantı anahtarı.',
+    clientRemoveText__mac: 'Bu hanenin Evi artık Mac’ten duyma, ses ve gerisini almaz. Geri getirmek için: yeni bir bağlantı anahtarı.',
     keyTitle: 'Bağlantı anahtarı',
     connect: 'Ev bağla',
     connectAbout: 'Bir Hoparlör ya da başka bilgisayar için: metin ve QR kod.',
-    keyAdminOnly: 'Bağlantı anahtarını yalnızca bir yönetici görür.',
+    keyAdminOnly: 'Bağlantı anahtarını yalnızca evin sahibi görür.',
     keySheetTitle: 'Ev bağla',
-    keySheetAbout: 'Evin Panelinde Ayarlar → Cihazlar → Cihaz ekle → İkinci bilgisayar → Adres ve anahtarla bağla yolunu açın ve bu metni yapıştırın ya da QR kodu fotoğraflayın.',
+    keySheetAbout: 'Evin panelinde Ayarlar → Cihazlar → Ekle → İkinci bilgisayar → Adres ve anahtarla bağla yolunu açın ve bu metni yapıştırın ya da QR kodu fotoğraflayın.',
     keyCare: 'Adresi ve anahtarı bilen, kendi Evini bu bilgisayara bağlayabilir. Yalnızca kendi yakınlarınıza gösterin.',
+    keyCare__mac: 'Adresi ve anahtarı bilen, kendi Evini bu Mac’e bağlayabilir. Yalnızca kendi yakınlarınıza gösterin.',
     keyQr: 'Bağlanmak için QR kodu',
     keyText: 'Bağlanmak için metin',
     keyAddress: 'Adres',
     keyAddressPick: 'Bağlanılacak adres',
     keyKey: 'Anahtar',
     keyNoAddress: 'Bu bilgisayar bağlanılacak adresini bilmiyor — Docker’da olduğu gibi. Evin Panelinde bu bilgisayarın adresini bağlantı portuyla (https://adres:port) ve bu anahtarla yazın — ya da aşağıda Dış adresi ayarlayın.',
+    keyNoAddress__mac: 'Bu Mac bağlanılacak adresini bilmiyor — Docker’da olduğu gibi. Evin Panelinde bu Mac’in adresini bağlantı portuyla (https://adres:port) ve bu anahtarla yazın — ya da aşağıda Dış adresi ayarlayın.',
     keyChanges: 'Anahtar tek kullanımlıktır: bir Ev bağlanınca sıradaki için burada yenisi görünür.',
     keyRotate: 'Anahtarı değiştir',
     keyRotateTitle: 'Bağlantı anahtarı değiştirilsin mi?',
@@ -194,6 +201,8 @@ const tr: PartialTranslation<typeof ru> = {
     keyOutside: 'Dış adres',
     keyOutsideAbout:
         'Bu bilgisayar internetten erişilebiliyorsa — proxy ya da tünel üzerinden kendi alan adınız ya da bağlantı portu yönlendirilmiş. Proxy ya da tünel arkasında Evler yalnızca bu adres ayarlanınca bağlanabilir: o zaman metne ve QR koda girer. Örneğin: https://helper.example.com.',
+    keyOutsideAbout__mac:
+        'Bu Mac internetten erişilebiliyorsa — proxy ya da tünel üzerinden kendi alan adınız ya da bağlantı portu yönlendirilmiş. Proxy ya da tünel arkasında Evler yalnızca bu adres ayarlanınca bağlanabilir: o zaman metne ve QR koda girer. Örneğin: https://helper.example.com.',
     keyOutsideSave: 'Adresi kaydet',
     notHelper: 'Bu cihaz Turbo değil: bağlantı anahtarı yalnızca bilgisayarda vardır.',
     brainHelperOffline: 'çevrimdışı',
@@ -221,11 +230,11 @@ const tr: PartialTranslation<typeof ru> = {
     abilitiesSwitchLabel: (name) => `“${name}” öğesinden ne alınsın`,
     fallTitle: 'Turbo uyursa',
     fallSub: 'kendiliğinden geçer ve kendiliğinden döner',
-    fallTitleBuiltin: 'Turbo başa çıkamazsa',
+    fallTitleBuiltin: 'Kendi modelleriniz yanıt vermezse',
     fallSubBuiltin: 'örneğin model sunucusu kapanmış',
-    fallTitleNone: 'Turbo yokken',
-    fallSubNone: 'Turbo çıkınca kendiliğinden değişir',
-    fallThinksSub: 'Turbo’daki model yanıt vermezken yedek yanıt verir',
+    fallTitleNone: 'Hiçbir bilgisayar yardım etmezken',
+    fallSubNone: 'bir bilgisayar çıkınca kendiliğinden değişir',
+    fallThinksSub: 'Ana model yanıt vermezken yedek yanıt verir',
     fallThinksSubNone: 'Model “Düşünme” sayfasında seçilir. Yanıt vermezse yedek yanıt verir',
     fallCloudEar: 'anahtarınızdaki bulut duyması',
     fallCloudVoice: 'anahtarınızdaki bulut sesi',
@@ -253,35 +262,52 @@ const tr: PartialTranslation<typeof ru> = {
     hubCloudLine: 'Hub DuoWave bulutunda çalışır.',
     hubNotLet: '«Evden ne çıkabilir» regülatörü Hub’ın şu an olduğu yerde olmasına izin vermiyor. Hub’ı taşıyın ya da daha geniş bir regülatör seçin.',
     hubPaused: 'Hub taşınıyor. Değişiklikler bitene kadar bekler.',
-    hubAdminOnly: 'Bunu yalnızca Evin yöneticisi değiştirebilir.',
+    hubAdminOnly: 'Bunu yalnızca evin sahibi değiştirebilir.',
     makeHub: 'Hub yap',
     makeHubSub: 'Ev bu bilgisayara taşınır',
+    makeHubSub__mac: 'Ev bu Mac’e taşınır',
     makeHubHelpOff: 'Önce bu bilgisayarda «Hub’a yardım et» seçeneğini açın. O zaman Hub ona taşınabilir.',
+    makeHubHelpOff__mac: 'Önce bu Mac’te «Hub’a yardım et» seçeneğini açın. O zaman Hub ona taşınabilir.',
     makeHubOtherHome:
         'Hub buraya taşınamaz: bu bilgisayar yalnızca Eve yardım eder ve kendine ait bir Ev tutar. Üzerindeki DuoWave’i güncelleyin, onu Evden çıkarın ve «Eve katıl» ile yeniden bağlayın.',
+    makeHubOtherHome__mac:
+        'Hub buraya taşınamaz: bu Mac yalnızca Eve yardım eder ve kendine ait bir Ev tutar. Üzerindeki DuoWave’i güncelleyin, onu Evden çıkarın ve «Eve katıl» ile yeniden bağlayın.',
     makeHubAsk: (name: string) => `“${name}” Hub yapılsın mı?`,
     hubOnStation: (station: string) =>
-        `Bu Evin Hub’ı “${station}” Hoparlöründe. Taşımak için önce Hub’ı bu bilgisayara geri getirin: Hoparlörün penceresinde «Hub’ı bilgisayara geri taşı». Sonra «Hub yap» onu daha ileri götürür.`,
+        `Bu evin Hub’ı “${station}” hoparlöründe. Taşımak için önce Hub’ı bu bilgisayara geri getirin: hoparlörün sayfasını açın, “Başka bir hub seç” düğmesine, sonra “Hub, hoparlör ile bilgisayar arasında taşınabilir” satırına basın. Ardından “Hub yap” onu başka bir cihaza taşır.`,
+    hubOnStation__mac: (station: string) =>
+        `Bu evin Hub’ı “${station}” hoparlöründe. Taşımak için önce Hub’ı bu Mac’e geri getirin: hoparlörün sayfasını açın, “Başka bir hub seç” düğmesine, sonra “Hub, hoparlör ile Mac arasında taşınabilir” satırına basın. Ardından “Hub yap” onu başka bir cihaza taşır.`,
     makeHubAlice: (names: string[]) =>
         names.length === 1
             ? `“${names[0]}” Hoparlörü sesini bu bilgisayara gönderiyor. Taşınmadan sonra, bu bilgisayar açık olduğu sürece sıradan Hoparlör gibi cevap verecek.`
             : `${names.map((name) => `“${name}”`).join(', ')} Hoparlörleri seslerini bu bilgisayara gönderiyor. Taşınmadan sonra, bu bilgisayar açık olduğu sürece sıradan Hoparlör gibi cevap verecekler.`,
+    makeHubAlice__mac: (names: string[]) =>
+        names.length === 1
+            ? `“${names[0]}” Hoparlörü sesini bu Mac’e gönderiyor. Taşınmadan sonra, bu Mac açık olduğu sürece sıradan Hoparlör gibi cevap verecek.`
+            : `${names.map((name) => `“${name}”`).join(', ')} Hoparlörleri seslerini bu Mac’e gönderiyor. Taşınmadan sonra, bu Mac açık olduğu sürece sıradan Hoparlör gibi cevap verecekler.`,
     makeHubQuiet: (names: string[]) =>
         names.length === 1
             ? `“${names[0]}” Hoparlörü «Sizin yapay zekânız» modunda ve asla Bulutla konuşmuyor. Taşınmadan sonra sessize alacak.`
             : `${names.map((name) => `“${name}”`).join(', ')} Hoparlörleri «Sizin yapay zekânız» modunda ve asla Bulutla konuşmuyor. Taşınmadan sonra sessize alacaklar.`,
     makeHubText:
         'Evin ayarları, kişiler, anahtarlar, beceriler, uygulamalar ve verileri ile İşler ve dosyaları taşınır. Kişilerin dosyaları ve bu bilgisayara takılanlar burada kalır. Sonra bu bilgisayar yeni Hub’ın Turbolarından biri olur ve Evin Paneli orada açılır.',
+    makeHubText__mac:
+        'Evin ayarları, kişiler, anahtarlar, beceriler, uygulamalar ve verileri ile İşler ve dosyaları taşınır. Kişilerin dosyaları ve bu Mac’e takılanlar burada kalır. Sonra bu Mac yeni Hub’ın Turbolarından biri olur ve Evin Paneli orada açılır.',
     makeHubMeanwhile: (stations: boolean): string =>
         stations
             ? 'Ev taşınırken değişiklikler kabul edilmez. Bu sürede Hoparlöre söylenenler ve zaten çalışan İşlerin sonuçları bu bilgisayarda kalır. Yeni Hub’a ulaşmaz.'
             : 'Ev taşınırken değişiklikler kabul edilmez. Zaten çalışan İşlerin sonuçları bu bilgisayarda kalır. Yeni Hub’a ulaşmaz.',
+    makeHubMeanwhile__mac: (stations: boolean): string =>
+        stations
+            ? 'Ev taşınırken değişiklikler kabul edilmez. Bu sürede Hoparlöre söylenenler ve zaten çalışan İşlerin sonuçları bu Mac’te kalır. Yeni Hub’a ulaşmaz.'
+            : 'Ev taşınırken değişiklikler kabul edilmez. Zaten çalışan İşlerin sonuçları bu Mac’te kalır. Yeni Hub’a ulaşmaz.',
     makeHubOk: 'Hub’ı taşı',
     moveAsking: 'Turbo soruluyor…',
     movePacking: 'Ev toplanıyor…',
     moveSending: (sent: number, count: number) => `Ev taşınıyor: ${count} içinde ${sent}`,
     moveCommitting: 'Yeni Hub Evi kabul ediyor…',
     moveCommitted: 'Yeni Hub Evi yerine koyuyor. Bu bilgisayar yeniden başlar ve onun Turbosu olur.',
+    moveCommitted__mac: 'Yeni Hub Evi yerine koyuyor. Bu Mac yeniden başlar ve onun Turbosu olur.',
     moveFailed: (why: string) => `Hub taşınmadı: ${why}`,
     moveFailedPlain: 'Hub taşınmadı.',
     moveAborted: 'Taşıma durduruldu. Hub burada kaldı.',
@@ -291,6 +317,8 @@ const tr: PartialTranslation<typeof ru> = {
     moveStayAsk: 'Hub burada kalsın mı?',
     moveStayText:
         'Bu bilgisayar yeniden Hub olur ve yeniden başlar. Yeni Hub yine de açılırsa Evin cihazları onu kabul etmez. Orada değiştirilenler buraya gelmez.',
+    moveStayText__mac:
+        'Bu Mac yeniden Hub olur ve yeniden başlar. Yeni Hub yine de açılırsa Evin cihazları onu kabul etmez. Orada değiştirilenler buraya gelmez.',
     moveStayOk: 'Kal',
     keptTitle: 'Evin eski kopyaları',
     keptLine: (count: number, size: string) =>
@@ -298,6 +326,8 @@ const tr: PartialTranslation<typeof ru> = {
     keptAsk: 'Evin eski kopyaları silinsin mi?',
     keptText:
         'Bunlar, Hub’ın taşınmasının bu bilgisayarda bıraktığı veritabanı ve klasör kopyaları. Ev bunlarsız çalışır ve değişmez. Bir kez silindikten sonra kopyalar geri gelmez.',
+    keptText__mac:
+        'Bunlar, Hub’ın taşınmasının bu Mac’te bıraktığı veritabanı ve klasör kopyaları. Ev bunlarsız çalışır ve değişmez. Bir kez silindikten sonra kopyalar geri gelmez.',
     keptOk: 'Sil',
 };
 

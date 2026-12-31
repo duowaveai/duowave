@@ -19,8 +19,8 @@ use axum::Router;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::chat::{draft_of, drop_empty, placed_of, run_ended, DraftCard, Drawer, LineCard, LineView};
-use super::{card_handed, origin_of, Beside, Client, ClientCard};
+use super::chat::{draft_of, drop_empty, placed_of, runs_over, DraftCard, Drawer, LineCard, LineView};
+use super::{card_handed, Beside, Client, ClientCard};
 use crate::bus::Bus;
 use crate::core::identity::permissions::use_of;
 use crate::platform::http::{ok, ApiError, ApiResult, Caller, Uses};
@@ -106,13 +106,12 @@ async fn messages(
         found.retain(|line| line.id != sheet.id);
     }
     let mut lines = by.draw(&found);
-    let ended: Vec<String> = lines.iter().filter_map(|line| run_ended(line).map(str::to_string)).collect();
-    let mut made = tasks.made_by(&ended, false);
+    let mut made = tasks.made_by(&runs_over(&lines), false);
     let listed = tasks.runs(&runs);
     for line in &mut lines {
         as_run(line, &runs, &listed, &mut made);
     }
-    if wanted.before.is_none() && talk.may_give_anywhere(&origin_of(&caller)) {
+    if wanted.before.is_none() && talk.may_give_anywhere(&caller.typed()) {
         if let (Some(line), Some(last)) = (lines.last_mut(), found.last()) {
             line.give = answered_quickly(last) && chat.phrase_of(&task, last.id).is_some();
         }
@@ -147,17 +146,17 @@ fn waiting_sheet(by: &Drawer<'_>, chat: &Chat, current: &Work) -> Option<LineVie
     matches!(&drawn.card, Some(LineCard::Sheet { asks: true, .. })).then_some(drawn)
 }
 
-/// A work's line in its task's own talk: the run, and at its end the whole of what it answered and made.
+/// A work's line in its task's own talk: the run, and at its last end the whole of what it answered and made. An end
+/// before that, when it asked and went on with the answer, keeps its own words.
 fn as_run(line: &mut LineView, runs: &[Work], listed: &[Run], made: &mut HashMap<String, Vec<ResultView>>) {
-    let over = run_ended(line).is_some();
     let Some(LineCard::Work { work, then, asked, path, .. }) = &line.card else { return };
-    let answer = runs.iter().find(|run| run.id == *work).filter(|_| over).and_then(answer_of);
+    let answer = runs.iter().find(|run| run.id == *work).filter(|_| line.last_end).and_then(answer_of);
     let its = listed.iter().find(|run| run.work == *work);
     let card = LineCard::Run {
         agent: its.map(|run| run.agent.clone()).unwrap_or_default(),
         place: its.and_then(|run| run.place),
         answer: answer.filter(|answer| answer != line.text.trim()),
-        results: if over { made.remove(work.as_str()).unwrap_or_default() } else { Vec::new() },
+        results: if line.last_end { made.remove(work.as_str()).unwrap_or_default() } else { Vec::new() },
         work: work.clone(),
         then: then.clone(),
         asked: *asked,

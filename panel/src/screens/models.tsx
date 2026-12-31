@@ -1,25 +1,27 @@
-// The models of hearing and voice of this computer (docs/plans/one-interface.md, stage 6; board `SetVoice`): which
-// model recognizes speech and which voice answers, with their downloads, choices and restarts. One hook reads and acts
-// (`useModels`), and the kit lays it out: the windows «Модели слуха», «Голос ответа» and «Свой голос» of «Голос и
-// слух», and `ModelsScreen` for the Turbo's own page, which keeps its frame until it is drawn (answer 2 of the plan).
+// The models of hearing and voice of a computer (docs/plans/one-interface.md, stage 6; board `SetVoice`): which model
+// recognizes speech and which voice answers, with their downloads, choices and restarts. One hook reads and acts
+// (`useModels`), and the kit lays it out: the windows «Модели слуха», «Голос ответа» and «Свой голос». Whose they are is
+// `at` (far-models.ts): the hub's computer, this one, or another one of the home, asked by its hub.
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
-import { ApiError, AsrCard, CharactersView, DownloadState, HomeVoice, ModelsView, SpeechVoice, TtsCard, TtsPending, VariantChipView, VariantsView, VoiceNeeds, api, can, isTight, needsOf, ownApi, problemOf, talkSpeech } from '../api';
-import { useAudio } from '../audio';
+import { ApiError, AsrCard, CharactersView, ComputerView, DownloadState, ModelsView, TtsCard, TtsPending, VoiceNeeds, api, can, isTight, needsOf, ownApi, problemOf } from '../api';
+import { type DeviceWord, pairOf } from '../device-word';
 import { tr } from '../i18n';
-import { KComputer, KPause, KPlay, KUser } from '../kit/icons';
-import { Button, Chip, ChipButton, Chips, IconButton, Note, Progress, Row, RowGroup, SearchField, Segments, Select, SkeletonRows, Tile } from '../kit/parts';
+import { KUser } from '../kit/icons';
+import { Button, Chip, ChipButton, Chips, Note, Progress, Row, RowGroup, SearchField, Select, SkeletonRows, Tile } from '../kit/parts';
 import type { CardNote } from '../ui/cards';
 import { ask } from '../ui/confirm';
 import { needsWhat, useNeedsFlow } from '../ui/needs';
 import { MoreMenu, Sheet, WinSection } from '../ui/sheet';
+import { sentence } from '../voice/talk-key';
 import { onComputer } from '../voice-input';
 import { byMode } from '../words';
 import { usePanel } from '../shell/context';
-import { useHomeDevices } from '../home-devices';
-import { CloudSpeechCard } from './cloud-speech';
+import { FAR_EVERY, FAR_MOVES, farApi, farMoves, farReader, type ModelsAt } from './far-models';
 import { languageName, localAsrLine, localAsrPercent } from './local-asr';
+import { Where } from './set/where';
+import { comingOf, fallenOf } from './speech-rows';
 import { KPackage, KSound } from './voice-icons';
 import { OwnVoiceRows, VoiceStateChip, VoiceWizard, voiceWizardOpen } from './voice-lab';
 import '../kit/areas/set-voice.css';
@@ -82,7 +84,7 @@ const qualities = (): Array<{ id: string; label: string }> => [
 const langOf = (locale?: string): string => (locale ? locale.split('_')[0] : '');
 
 /** A note of a row: a hint, a warning one may pass, or the last press's error. */
-function NoteLines({ note }: { note?: CardNote | null }) {
+export function NoteLines({ note }: { note?: CardNote | null }) {
     if (!note) return null;
     return (
         <>
@@ -133,16 +135,24 @@ function DownloadBar({ download }: { download: DownloadState }) {
 export type Models = ReturnType<typeof useModels>;
 
 /**
- * The models of this computer: read every 1.5 seconds while something shows them (`every` sets it), with what each
+ * The models of a computer: read every 1.5 seconds while something shows them (`every` sets it), with what each
  * card says of itself and every action of the former screen: choose a voice or a hearing model, download, cancel,
  * delete, restart a server, «нужна модель», «памяти впритык — всё равно». A gateway without own models (the station's
  * build answers 501) is `absent`.
+ *
+ * `at`: whose they are, the hub's own computer, this one past the pass, or another computer of the home, which its hub
+ * asks (far-models.ts): how it can be led now is in `far`. `whole`: every voice of the open registry too. `taken`: what
+ * follows a choice of hearing or voice, in the same press; a refusal of it is said where the choice was made. `take`: a
+ * far computer gets the work with the choice.
  */
-/**
- * `own` — this computer's models, at its own gateway past the pass (the window «Этот компьютер» on a second computer).
- */
-export function useModels({ every = 1500, own = false }: { every?: number; own?: boolean } = {}) {
-    const src = own ? ownApi : api;
+export function useModels({ every, at = 'hub', whole = false, take = false, taken, on = true }: { every?: number; at?: ModelsAt; whole?: boolean; take?: boolean; taken?: () => Promise<void>; on?: boolean } = {}) {
+    const farId = typeof at === 'object' ? at.far : null;
+    const src = useMemo(() => (farId ? farApi(farId, take) : at === 'own' ? ownApi : api), [farId, at === 'own', take]);
+    const [far, setFar] = useState<ComputerView | null>(null);
+    const read = useMemo(() => {
+        const asked = farId ? farReader(farId, whole) : null;
+        return (): Promise<ModelsView | null> => (asked ? asked(setFar) : src.models());
+    }, [farId, whole, src]);
     const panel = usePanel();
     const [view, setView] = useState<ModelsView | null>(null);
     const [notes, setNotes] = useState<Record<string, CardNote>>({});
@@ -158,6 +168,8 @@ export function useModels({ every = 1500, own = false }: { every?: number; own?:
     const isAdmin = can('models.manage');
     const waits = !!view?.ttsPending;
     const activeTts = view?.ttsActive.modelId;
+    // A far computer is asked over the home's link: often only while something moves there.
+    const period = farId ? (farMoves(view) ? FAR_MOVES : Math.max(every ?? 0, FAR_EVERY)) : (every ?? 1500);
 
     useEffect(() => {
         let alive = true;
@@ -174,13 +186,14 @@ export function useModels({ every = 1500, own = false }: { every?: number; own?:
     }, [waits]);
 
     useEffect(() => {
+        if (!on) return;
         let alive = true;
         let inFlight = false;
         let id: ReturnType<typeof setInterval> | undefined;
         const refresh = () => {
             if (inFlight) return;
             inFlight = true;
-            src.models()
+            read()
                 .then((fresh) => {
                     if (!alive) return;
                     setView(fresh);
@@ -198,16 +211,21 @@ export function useModels({ every = 1500, own = false }: { every?: number; own?:
                 .finally(() => (inFlight = false));
         };
         void refresh();
-        id = setInterval(refresh, every);
+        id = setInterval(refresh, period);
         return () => {
             alive = false;
             clearInterval(id);
         };
-    }, [every, panel.version]);
+    }, [period, on, read, panel.version]);
 
     const say = (id: string, note: CardNote) => setNotes((all) => ({ ...all, [id]: note }));
     const mark = (id: string, on: boolean) => setBusy((all) => ({ ...all, [id]: on }));
-    const refreshView = () => void src.models().then(setView).catch(() => undefined);
+    const refreshView = () => void read().then(setView).catch(() => undefined);
+    /** The choice went through: what follows it, and the list as it is after both. */
+    const after = async () => {
+        await taken?.();
+        setView(await read());
+    };
 
     /** The card whose model the window «нужна модель» asked about: the outcome goes there. */
     const askedFor = useRef<string | null>(null);
@@ -224,7 +242,11 @@ export function useModels({ every = 1500, own = false }: { every?: number; own?:
             who: card?.title ?? modelId,
             needs: wanted,
             ownId: card?.own?.id,
-            retry: ({ install, anyway }) => src.activateTts(modelId, voiceId, anyway, install),
+            retry: async ({ install, anyway }) => {
+                const answer = await src.activateTts(modelId, voiceId, anyway, install);
+                await taken?.();
+                return answer;
+            },
         });
     };
 
@@ -234,18 +256,22 @@ export function useModels({ every = 1500, own = false }: { every?: number; own?:
         say(id, { notice: what === 'voice' ? tr.models.guardVoice : tr.models.guardRecognition });
     };
 
-    const activateTts = async (id: string, modelId: string, voiceId?: string) => {
+    /** `install`: its download was agreed to with the press («Скачать 60 МБ»). */
+    const activateTts = async (id: string, modelId: string, voiceId?: string, install = false) => {
         if (!isAdmin) return;
         // The gateway already said what the voice lacks: the window at once, without another request.
         const known = view?.tts.find((entry) => entry.id === id);
-        if (known?.state === 'needs' && known.needs) return askModel(id, modelId, voiceId, known.needs);
+        if (!install && known?.state === 'needs' && known.needs) return askModel(id, modelId, voiceId, known.needs);
         // An own voice raises the server of its model first: up to a minute.
         say(id, modelId.startsWith('own:') ? { notice: tr.models.loadingVoiceModel } : {});
         mark(id, true);
         try {
-            const { needsRestart, pending } = await src.activateTts(modelId, voiceId, tightFor === id);
+            // Alice speaks only where Yandex is: `guardOwn` said so before the second press.
+            if (modelId === 'yandex' && view?.mode === 'own') await src.setMode('gateway');
+            const { needsRestart, pending } = await src.activateTts(modelId, voiceId, tightFor === id, install);
             setTightFor(null);
             if (pending) say(id, { notice: tr.models.voiceWillEnable });
+            else if (farId) say(id, {});
             else if (needsRestart) {
                 // The voice is downloaded, but the server does not know it yet: without a restart it is silent or not it.
                 say(id, { notice: tr.models.restartingVoiceServer });
@@ -259,7 +285,7 @@ export function useModels({ every = 1500, own = false }: { every?: number; own?:
                 const title = view?.tts.find((entry) => entry.id === id)?.title;
                 say(id, { notice: tr.models.speaks(modelId === 'yandex' ? tr.models.speaksAlice : tr.models.quoted(title ?? modelId)) });
             }
-            setView(await src.models());
+            await after();
         } catch (e) {
             // Not a switch but a stop: the voice is not on, and its button becomes «включить всё равно».
             const wanted = needsOf(e);
@@ -285,9 +311,9 @@ export function useModels({ every = 1500, own = false }: { every?: number; own?:
                 say(id, { notice: tr.models.speakerGoingToYandex });
             } else {
                 const { needsRestart } = await src.activateAsr(cardId);
-                say(id, { notice: needsRestart ? tr.models.rememberedRestart : tr.models.working });
+                if (!farId) say(id, { notice: needsRestart ? tr.models.rememberedRestart : tr.models.working });
             }
-            setView(await src.models());
+            await after();
         } catch (e) {
             say(id, { error: problemOf(e) });
         } finally {
@@ -299,7 +325,7 @@ export function useModels({ every = 1500, own = false }: { every?: number; own?:
         if (!isAdmin) return;
         try {
             await src.installVoice(id);
-            setView(await src.models());
+            setView(await read());
         } catch (e) {
             say(id, { error: problemOf(e) });
         }
@@ -309,7 +335,7 @@ export function useModels({ every = 1500, own = false }: { every?: number; own?:
     const cancel = async (id: string) => {
         try {
             await src.cancelVoice(id);
-            setView(await src.models());
+            setView(await read());
         } catch (e) {
             say(id, { error: problemOf(e) });
         }
@@ -323,9 +349,9 @@ export function useModels({ every = 1500, own = false }: { every?: number; own?:
         mark(id, true);
         try {
             await src.uninstallVoice(id);
-            const next = await src.models();
+            const next = await read();
             // A server that reads its voices itself forgot this one already; an old one forgets after a restart.
-            const still = next.tts.find((card) => card.id === id)?.loaded;
+            const still = next?.tts.find((card) => card.id === id)?.loaded;
             say(id, { notice: still ? tr.models.removedRestart : tr.models.removed });
             setView(next);
         } catch (e) {
@@ -342,7 +368,7 @@ export function useModels({ every = 1500, own = false }: { every?: number; own?:
         say(id, { notice: which === 'asr' ? tr.models.restartingAsr : tr.models.restartingTts });
         try {
             await src.restartServer(which);
-            setView(await src.models());
+            setView(await read());
         } catch (e) {
             say(id, { error: problemOf(e) });
         } finally {
@@ -362,8 +388,26 @@ export function useModels({ every = 1500, own = false }: { every?: number; own?:
     /** A character voice's sample (the character's greeting): to listen before choosing. */
     const sampleOf = (cardId: string): string | null => characters?.characters.find((character) => character.voice?.cardId === cardId)?.samples?.[0]?.url ?? null;
 
+    /** What waits for a far computer that sleeps is called off. */
+    const callOff = async (what: 'hearing' | 'voice') => {
+        if (!farId) return;
+        try {
+            await api.callOffComputer(farId, what);
+            setView(await read());
+        } catch (e) {
+            say(what, { error: problemOf(e) });
+        }
+    };
+
     return {
         view,
+        at,
+        /** Another computer of the home: how it can be led now, and what waits for it. */
+        far,
+        isFar: !!farId,
+        // The mode «Алиса» is the home's: a computer that only helps has a mode of its own, and it says nothing of its models.
+        relays: at === 'hub' && panel.role.role !== 'helper' && view?.mode === 'relay',
+        callOff,
         absent,
         loadError,
         notes,
@@ -391,9 +435,10 @@ export function useModels({ every = 1500, own = false }: { every?: number; own?:
 
 /**
  * A voice that waits for its model or file («Скачать и включить»): it installs; memory tight, «всё равно?»; it failed,
- * once more. «Отменить» forgets the pending choice (DELETE /api/v1/models/tts/pending).
+ * once more. «Отменить» forgets the pending choice (DELETE /api/v1/models/tts/pending). `row`: under the voice's own row
+ * in place of a section, for one that stopped on its way.
  */
-function PendingVoice({ m, pending, title }: { m: Models; pending: TtsPending; title: string }) {
+export function PendingVoice({ m, pending, title, row = false }: { m: Models; pending: TtsPending; title: string; row?: boolean }) {
     const t = tr.models;
     const [busy, setBusy] = useState<'cancel' | 'anyway' | 'retry' | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -413,18 +458,17 @@ function PendingVoice({ m, pending, title }: { m: Models; pending: TtsPending; t
     // What it waits for: the gateway says it in waitFor; needs is the way for an older answer.
     const kind = pending.waitFor?.kind ?? pending.needs?.kind ?? 'engine';
     const what = pending.needs ? needsWhat(pending.needs) : kind === 'file' ? t.whatVoice : kind === 'imprint' ? t.whatImprint : t.whatModel;
-    return (
-        <WinSection title={t.pendingTitle} aside={t.quoted(title)}>
-            <Note tone={pending.state === 'tight' || pending.state === 'failed' ? 'warn' : undefined}>
-                {pending.state === 'tight'
-                    ? t.pendingTight(title, pending.reason ?? '')
-                    : pending.state === 'failed'
-                      ? t.pendingFailed(kind === 'file' ? t.verbDownload : kind === 'imprint' ? t.verbImprint : t.verbInstall, what, pending.reason ?? '')
-                      : kind === 'file'
-                        ? t.pendingDownloading(what, title)
-                        : t.pendingInstalling(what, title)}
-            </Note>
-            {pending.state !== 'tight' && pending.state !== 'failed' && pending.progress !== undefined && <Progress value={pending.progress} label={t.installProgress(title)} />}
+    const size = row ? ('sm' as const) : undefined;
+    const said =
+        pending.state === 'tight'
+            ? t.pendingTight(title, pending.reason ?? '')
+            : pending.state === 'failed'
+              ? t.pendingFailed(kind === 'file' ? t.verbDownload : kind === 'imprint' ? t.verbImprint : t.verbInstall, what, pending.reason ?? '')
+              : kind === 'file'
+                ? t.pendingDownloading(what, title)
+                : t.pendingInstalling(what, title);
+    const rest = (
+        <>
             {/* Megabytes and speed (item 66), or the program's last line on a failure (item 68). */}
             {pending.detail && <p class="k-set-voice-note">{pending.detail}</p>}
             {error && (
@@ -435,203 +479,73 @@ function PendingVoice({ m, pending, title }: { m: Models; pending: TtsPending; t
             {m.isAdmin && (
                 <div class="k-chips">
                     {pending.state === 'tight' && (
-                        <Button kind="dark" busy={busy === 'anyway'} disabled={!!busy} onClick={() => void run('anyway', () => m.api.activateTts(pending.modelId, voiceId, true))}>
+                        <Button size={size} kind={row ? undefined : 'dark'} busy={busy === 'anyway'} disabled={!!busy} onClick={() => void run('anyway', () => m.api.activateTts(pending.modelId, voiceId, true))}>
                             {t.enableAnyway}
                         </Button>
                     )}
                     {pending.state === 'failed' && (
-                        <Button kind="dark" busy={busy === 'retry'} disabled={!!busy} onClick={() => void run('retry', () => m.api.activateTts(pending.modelId, voiceId, false, true))}>
+                        <Button size={size} kind={row ? undefined : 'dark'} busy={busy === 'retry'} disabled={!!busy} onClick={() => void run('retry', () => m.api.activateTts(pending.modelId, voiceId, false, true))}>
                             {t.tryAgain}
                         </Button>
                     )}
-                    <Button busy={busy === 'cancel'} disabled={!!busy} onClick={() => void run('cancel', () => m.cancelPending(title))}>
+                    <Button size={size} kind={row ? 'ghost' : undefined} busy={busy === 'cancel'} disabled={!!busy} onClick={() => void run('cancel', () => m.cancelPending(title))}>
                         {t.cancelUpper}
                     </Button>
                 </div>
             )}
+        </>
+    );
+    if (row)
+        return (
+            <div class="k-set-voice-under">
+                <p class={`k-set-voice-note ${pending.state === 'failed' ? 'is-error' : 'is-warn'}`} role="alert">
+                    {said}
+                </p>
+                {rest}
+            </div>
+        );
+    return (
+        <WinSection title={t.pendingTitle} aside={t.quoted(title)}>
+            <Note tone={pending.state === 'tight' || pending.state === 'failed' ? 'warn' : undefined}>{said}</Note>
+            {pending.state !== 'tight' && pending.state !== 'failed' && pending.progress !== undefined && <Progress value={pending.progress} label={t.installProgress(title)} />}
+            {rest}
         </WinSection>
     );
 }
 
 /**
- * «Чей голос отвечает» on the speaker, while a computer gives it its voice: the computer's voice (our answers in it,
- * Yandex's in Alice's) or Alice. The choice is the speaker's own; a move with the helper computer brings the computer's
- * choice. Without a helper computer the choice is there when a cloud voice is set up (docs/plans/speaker-alone.md). An
- * older gateway does not know the route: then there is no row.
+ * What stands over the lists of another computer: that it sleeps, or why it cannot be led from here. `lists`: its lists are
+ * known, so what is chosen now waits for it.
  */
-/** `titled: false` in a window whose title already asks «Чей голос отвечает» (owner 19.12): the row says only what
- * sounds now, framed as a group. */
-/** The speaker's voice as the gateway says it, read again every 30 s and when `revision` changes. */
-function useHomeVoice(revision: number): [HomeVoice | null, (state: HomeVoice) => void] {
-    const [state, setState] = useState<HomeVoice | null>(null);
-    useEffect(() => {
-        let alive = true;
-        const read = () =>
-            api
-                .homeVoice()
-                .then((fresh) => alive && setState(fresh))
-                .catch(() => {});
-        void read();
-        const id = setInterval(read, 30_000);
-        return () => {
-            alive = false;
-            clearInterval(id);
-        };
-    }, [revision]);
-    return [state, setState];
+export function FarNote({ m, word, lists = true }: { m: Models; word: DeviceWord; lists?: boolean }) {
+    const s = tr.setPages.speech;
+    const far = m.far;
+    if (!far || far.state === 'up') return null;
+    if (far.state === 'away') return lists ? <Where at="all" asleep={word} /> : <Note>{pairOf(s.asleepUnknown, word)}</Note>;
+    return <Note tone="warn">{far.state === 'older' ? pairOf(s.olderComputer, word) : (far.why ?? tr.helpers.stateOff)}</Note>;
 }
 
-/**
- * In «Разговор и слух»: one row with what the speaker says in, leading to the speaker's window where it is chosen (owner
- * 19.12: the choice stays in one place). Without a speaker there is no Alice and no choice: no row.
- */
-export function HomeVoiceRow({ name, onOpen }: { name: string; onOpen: () => void }) {
-    const t = tr.models;
-    const [state] = useHomeVoice(0);
-    if (!state?.offered && !state?.cloud) return null;
-    const value = state.chosen === 'alice' ? t.alice : state.chosen === 'cloud' ? t.cloudVoice : (state.voice ?? t.computerVoiceShort);
-    return (
-        <Row
-            icon={
-                <Tile>
-                    <KSound size={16} />
-                </Tile>
-            }
-            title={name}
-            sub={t.whoseVoice}
-            value={value}
-            onClick={onOpen}
-        />
-    );
-}
-
-export function HomeVoiceChoice({ revision = 0, titled = true }: { revision?: number; titled?: boolean }) {
-    const t = tr.models;
-    const [state, setState] = useHomeVoice(revision);
-    const [busy, setBusy] = useState<HomeVoice['chosen'] | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const isAdmin = can('models.manage');
-
-    if (!state?.offered && !state?.cloud) return null;
-    const pick = async (voice: HomeVoice['chosen']) => {
-        if (busy || voice === state.chosen) return;
-        setBusy(voice);
-        setError(null);
-        try {
-            setState(await api.setHomeVoice(voice));
-        } catch (e) {
-            setError(problemOf(e));
-        } finally {
-            setBusy(null);
-        }
-    };
-    const said =
-        state.chosen === 'cloud'
-            ? state.provider === 'own'
-                ? t.allByCloud
-                : t.ourByCloud
-            : state.chosen === 'computer'
-              ? !state.up
-                  ? state.reached
-                      ? t.computerNoVoiceHere
-                      : t.computerDown
-                  : state.provider === 'own'
-                    ? t.allByComputer(state.voice)
-                    : t.ourByComputer(state.voice)
-              : t.aliceAnswers;
-    const ours: HomeVoice['chosen'] = state.offered ? 'computer' : 'cloud';
-    return (
-        <div class={titled ? undefined : 'k-group'}>
-            <div class="k-row k-set-voice-wrap is-seg">
-                <Tile>
-                    <KSound size={16} />
-                </Tile>
-                <span class="k-row-main">
-                    {titled ? (
-                        <>
-                            <span class="k-row-t">{t.whoseVoice}</span>
-                            <span class="k-row-s">{said}</span>
-                        </>
-                    ) : (
-                        <span class="k-row-t is-plain">{said}</span>
-                    )}
-                </span>
-                <span class="k-row-end">
-                    <Segments<HomeVoice['chosen']>
-                        role="group"
-                        size="sm"
-                        label={t.whoseVoice}
-                        value={state.chosen}
-                        onChange={(next) => void pick(next)}
-                        items={[
-                            { id: ours, label: state.offered ? t.computerVoiceShort : t.cloudVoice, disabled: !isAdmin || !!busy },
-                            { id: 'alice', label: t.alice, disabled: !isAdmin || !!busy },
-                        ]}
-                    />
-                </span>
-            </div>
-            {error && (
-                <div class="k-set-voice-under">
-                    <p class="k-set-voice-note is-error" role="alert">
-                        {error}
-                    </p>
-                </div>
-            )}
-        </div>
-    );
-}
-
-/**
- * The gateway on the speaker itself has no own models and no voice lab: hearing and voice go through a cloud (set here,
- * CloudSpeechCard); the own voices live on a computer-Turbo, and the button leads to its page.
- */
-function LocalModelsAbsent({ kind, page = false }: { kind: ModelsTab; page?: boolean }) {
-    const t = tr.models;
-    const [revision, setRevision] = useState(0);
-    const panel = usePanel();
-    const devices = useHomeDevices();
-    // A Turbo's voices and hearing are chosen on its page «Этот компьютер» (the 18.11 check, item 28).
-    const turbo = devices.view?.devices.find((device) => device.kind === 'computer' && device.roles.includes('turbo'));
-    const openComputer = (): void => (turbo ? panel.go('settings', 'devices', turbo.id, { view: 'computer' }) : panel.go('settings', 'devices'));
-    return (
-        <>
-            {kind === 'voice' && !page && (
-                <RowGroup>
-                    <HomeVoiceChoice revision={revision} />
-                </RowGroup>
-            )}
-            <CloudSpeechCard part={kind === 'voice' ? 'voice' : 'hearing'} onChanged={() => setRevision((n) => n + 1)} />
-            <WinSection title={kind === 'voice' ? t.ownVoicesHere : t.ownRecognitionHere}>
-                <p class="k-set-voice-note">
-                    {kind === 'voice' ? t.absentVoiceNote : t.absentAsrNote}
-                    {page && kind === 'voice' ? ` ${tr.voiceHome.ownHereOnly}` : ''}
-                </p>
-                {!page && (
-                    <div class="k-chips">
-                        <Button icon={<KComputer size={16} />} onClick={openComputer}>
-                            {kind === 'voice' ? t.openComputerVoices : t.openComputerHearing}
-                        </Button>
-                    </div>
-                )}
-            </WinSection>
-        </>
-    );
+/** The lists of a computer are not here yet, or will not be: why. */
+function NoLists({ m, word, rows }: { m: Models; word: DeviceWord; rows: number }) {
+    if (m.loadError) return <Note tone="danger">{m.loadError}</Note>;
+    if (m.far) return <FarNote m={m} word={word} lists={false} />;
+    return <SkeletonRows rows={rows} label={tr.models.readingCatalog} />;
 }
 
 /** The models of hearing: what works now (or waits for a restart), the advised ones for the home's language, the rest. */
-export function HearingList({ m }: { m: Models }) {
+export function HearingList({ m, word = 'computer' }: { m: Models; word?: DeviceWord }) {
     const t = tr.models;
     const [browse, setBrowse] = useState(false);
-    // The Turbo's panel (a computer that only helps): the speaker's mode is not about its hearing.
-    const turboPanel = usePanel().role.role === 'helper';
     const view = m.view;
-    if (m.absent) return <LocalModelsAbsent kind="recognition" page />;
-    if (!view) return m.loadError ? <Note tone="danger">{m.loadError}</Note> : <SkeletonRows rows={3} label={t.readingCatalog} />;
+    if (m.absent) return <Note>{t.absentAsrNote}</Note>;
+    if (!view) return <NoLists m={m} word={word} rows={3} />;
     const local = view.localAsr;
+    // Chosen while it slept: the hub gives it once the computer is back.
+    const waits = m.far?.waits.hearing;
     // GigaAM v4 is advised (on a computer its RNNT; v3 CTC stays, v4 CTC has no GGUF). A gateway without the mark: at least the badge.
     const advised = (card: AsrCard): boolean => card.recommended ?? card.badge === 'рекомендуем';
     // The mode «Микрофон»: Yandex's hearing is the speaker with Yandex, it is not here (an older base could keep it).
-    const asrCards = onComputer() ? view.asr.filter((card) => card.id !== 'yandex') : view.asr;
+    const asrCards = onComputer() || m.at !== 'hub' ? view.asr.filter((card) => card.id !== 'yandex') : view.asr;
     const currentAsr = asrCards.filter((card) => card.active || card.pending);
     const advisedAsr = asrCards.filter((card) => advised(card) && !currentAsr.includes(card));
     const otherAsr = asrCards.filter((card) => !advised(card) && !currentAsr.includes(card));
@@ -639,14 +553,22 @@ export function HearingList({ m }: { m: Models }) {
     const asrTitle = (model: string | null | undefined): string => view.asr.find((card) => card.model === model)?.title ?? model ?? '';
     // The model the home's language asks for: none here knows it.
     const neededAsr = local?.needs ? view.asr.find((card) => card.model === local.needs) : undefined;
-    const status = view.mode === 'relay' && !turboPanel ? t.hearingRelay : local ? localAsrLine(local) : view.asrLoaded ? t.hearingWorking(view.asrLoaded) : t.serverSilent;
+    // Of a computer that sleeps only what is chosen there is known, not how it works.
+    const status = m.far && m.far.state !== 'up' ? undefined : m.relays ? t.hearingRelay : local ? localAsrLine(local) : view.asrLoaded ? t.hearingWorking(view.asrLoaded) : t.serverSilent;
 
     /** One hearing model: works, waits for a restart, or «Включить». On this computer the chosen model downloads (its
      * size is on the row) and stands up by itself; models without a GGUF file run only on a server. */
     const asrRow = (card: AsrCard) => {
         const note = m.notes[card.id];
         const meta = card.local?.runsHere && !card.local.installed ? [card.license, t.downloadsSize(Math.round(card.local.size / 1_000_000))].filter(Boolean).join(' · ') : card.license;
-        const end = card.active ? (
+        const waiting = waits?.model === card.id ? waits : undefined;
+        const end = waiting ? (
+            m.isAdmin && (
+                <Button size="sm" kind="ghost" onClick={() => void m.callOff('hearing')}>
+                    {t.cancelUpper}
+                </Button>
+            )
+        ) : card.active ? (
             <Chip tone="ok">{t.pillWorking}</Chip>
         ) : card.local && !card.local.runsHere && card.id !== 'yandex' ? (
             <Chip tone="outline">{t.onlyOnServer}</Chip>
@@ -679,9 +601,9 @@ export function HearingList({ m }: { m: Models }) {
                         </Tile>
                     }
                     title={card.title}
-                    sub={subLine(card.description, meta)}
+                    sub={waiting ? (waiting.why ?? pairOf(tr.setPages.speech.waits, word)) : subLine(card.description, meta)}
                     value={card.badge ? <Chip>{card.badge}</Chip> : undefined}
-                    end={end}
+                    end={end || undefined}
                 />
                 {(hasNote(note) || onlyServer) && (
                     <div class="k-set-voice-under">
@@ -695,6 +617,7 @@ export function HearingList({ m }: { m: Models }) {
 
     return (
         <>
+            <FarNote m={m} word={word} />
             <WinSection title={t.hearingTitle} aside={status}>
                 {local?.phase === 'downloading' && <Progress value={localAsrPercent(local)} label={t.recognitionModel} />}
                 {local && (local.phase === 'failed' || local.gpuFailed) && (
@@ -702,7 +625,7 @@ export function HearingList({ m }: { m: Models }) {
                         {local.phase === 'failed' ? (local.error ?? t.recognitionNotStarted) : t.gpuFailedCpu}
                     </Note>
                 )}
-                {local && (local.phase === 'failed' || local.gpuFailed) && m.isAdmin && (
+                {local && (local.phase === 'failed' || local.gpuFailed) && m.isAdmin && !m.isFar && (
                     <div class="k-chips">
                         <Button kind="dark" busy={m.busy['asr-server'] || view.restarting === 'asr'} onClick={() => void m.restart('local-asr', 'asr')}>
                             {t.retry}
@@ -751,20 +674,48 @@ export function HearingList({ m }: { m: Models }) {
 }
 
 /** One voice row: Alice's, an advised one or one of the registry, with its controls on the right. */
-function VoiceRow({ m, card }: { m: Models; card: TtsCard }) {
+function VoiceRow({ m, card, word }: { m: Models; card: TtsCard; word: DeviceWord }) {
     const t = tr.models;
     const view = m.view!;
+    const waits = m.far?.waits.voice;
+    const waiting = waits?.model === card.id ? waits : undefined;
     const download = view.downloads.find((entry) => entry.id === card.id);
     const note = m.notes[card.id];
     const downloading = download?.state === 'downloading';
+    // Chosen, and its server is still on its way or did not start: it is not the one that speaks yet.
+    const coming = card.active ? comingOf(view, 'voice') : null;
+    const comes = coming?.id === card.id ? coming : undefined;
+    const fell = card.active ? fallenOf(view) : null;
     // A download is shown once: the bar under the row with its share and «Отмена» at the right, no chip and no
     // second share on the button.
-    const value = card.active ? <Chip tone="ok">{card.engine === 'yandex' ? t.pillAliceVoice : t.speakingNow}</Chip> : downloading ? null : <VoiceStateChip voice={card} />;
+    const value = comes ? (
+        <Chip tone="outline">{comes.percent === undefined ? t.loadingPill : t.percent(comes.percent)}</Chip>
+    ) : fell ? (
+        <Chip tone="warn">{t.voiceDidNotStart}</Chip>
+    ) : card.active ? (
+        <Chip tone="ok">{card.engine === 'yandex' ? t.pillAliceVoice : t.speakingNow}</Chip>
+    ) : downloading ? null : (
+        <VoiceStateChip voice={card} />
+    );
     // Size and license: a person should see what they take (Piper's voices differ in both).
     const meta = [card.size, card.license].filter(Boolean).join(' · ');
     let end: preact.ComponentChildren = null;
-    if (card.state === 'unsupported' && !card.active) end = null;
-    else if (card.engine === 'yandex') {
+    if (waiting) {
+        end = m.isAdmin && (
+            <Button size="sm" kind="ghost" onClick={() => void m.callOff('voice')}>
+                {t.cancelUpper}
+            </Button>
+        );
+    } else if (card.state === 'unsupported' && !card.active) end = null;
+    else if (m.isFar) {
+        // Another computer takes a voice with the choice of it: nothing is downloaded there alone, or deleted from here.
+        if (!card.active && m.isAdmin && card.state !== 'installing')
+            end = (
+                <Button size="sm" busy={m.busy[card.id]} onClick={() => void m.activateTts(card.id, card.id, undefined, !card.installed)}>
+                    {card.installed ? t.choose : tr.setPages.speech.downloadSize(card.size ?? '')}
+                </Button>
+            );
+    } else if (card.engine === 'yandex') {
         if (!card.active && m.isAdmin)
             end = (
                 <Button
@@ -796,9 +747,12 @@ function VoiceRow({ m, card }: { m: Models; card: TtsCard }) {
                 )}
             </>
         );
-    } else if (!card.loaded) {
+    } else if (comes || fell) {
+        // The section of its server in this window says how far it is, and has «Повторить».
+        end = null;
+    } else if (!card.loaded && (view.ttsUp || card.active)) {
         // The file is here, but the server has not loaded it yet (downloaded after it started): without a restart it
-        // would be silent or not it.
+        // would be silent or not it. Of a server that is down nothing is loaded: there a choice starts it.
         end = m.isAdmin && (
             <>
                 {view.canRestart ? (
@@ -827,6 +781,8 @@ function VoiceRow({ m, card }: { m: Models; card: TtsCard }) {
     const several = card.installed && card.voices.length > 1;
     const installing = !download && card.state === 'installing' && card.progress !== undefined;
     const reason = card.reason && card.state !== 'ready';
+    // Another computer has no such section here.
+    const why = m.isFar ? fell?.why : undefined;
     return (
         <div>
             <Row
@@ -836,11 +792,11 @@ function VoiceRow({ m, card }: { m: Models; card: TtsCard }) {
                     </Tile>
                 }
                 title={card.title}
-                sub={subLine(card.description, meta)}
+                sub={waiting ? (waiting.why ?? pairOf(tr.setPages.speech.waits, word)) : subLine(card.description, meta)}
                 value={value}
                 end={end || undefined}
             />
-            {(several || (download && download.state !== 'done') || installing || reason || hasNote(note)) && (
+            {(several || (download && download.state !== 'done') || installing || reason || why || hasNote(note)) && (
                 <div class="k-set-voice-under">
                     {several && (
                         <Chips label={card.title}>
@@ -854,6 +810,7 @@ function VoiceRow({ m, card }: { m: Models; card: TtsCard }) {
                     {download && download.state !== 'done' && <DownloadBar download={download} />}
                     {installing && <Progress value={card.progress} label={t.installProgress(card.title)} />}
                     {reason && <p class="k-set-voice-note">{card.reason}</p>}
+                    {why && <p class="k-set-voice-note is-error">{sentence(why)}</p>}
                     <NoteLines note={note} />
                 </div>
             )}
@@ -867,7 +824,7 @@ function VoiceRow({ m, card }: { m: Models; card: TtsCard }) {
  * behind «Ещё голоса» with filters and scrolling), the cloud voices for apps. `page` — in «Голос и слух»: the waiting
  * voice stands on the page, and the characters' and the own voices come first.
  */
-export function VoicesList({ m, page = false, onOwn }: { m: Models; page?: boolean; onOwn?: () => void }) {
+export function VoicesList({ m, word = 'computer', page = false, onOwn }: { m: Models; word?: DeviceWord; page?: boolean; onOwn?: () => void }) {
     const t = tr.models;
     const [limit, setLimit] = useState(8);
     const [filter, setFilter] = useState('');
@@ -894,9 +851,9 @@ export function VoicesList({ m, page = false, onOwn }: { m: Models; page?: boole
         tailObserver.current = observer;
     };
 
-    if (m.absent) return <LocalModelsAbsent kind="voice" page={page} />;
+    if (m.absent) return <Note>{t.absentVoiceNote}</Note>;
     const view = m.view;
-    if (!view) return m.loadError ? <Note tone="danger">{m.loadError}</Note> : <SkeletonRows rows={4} label={t.readingCatalog} />;
+    if (!view) return <NoLists m={m} word={word} rows={4} />;
 
     const needle = filter.trim().toLowerCase();
     // The voices under the filters: language and quality from the selects, the text by name, description and language.
@@ -907,14 +864,17 @@ export function VoicesList({ m, page = false, onOwn }: { m: Models; page?: boole
         if (!needle) return true;
         return `${card.title} ${card.description} ${card.voice ?? ''} ${LANGUAGES[code] ?? ''}`.toLowerCase().includes(needle);
     };
-    const yandexCard = onComputer() ? undefined : view.tts.find((card) => card.engine === 'yandex');
+    // Alice's voice and hearing are the speaker's, never a computer's own.
+    const yandexCard = onComputer() || m.at !== 'hub' ? undefined : view.tts.find((card) => card.engine === 'yandex');
     const ownCards = view.tts.filter((card) => card.group === 'own');
     // The characters' voices are voices too, and can be chosen (finding 11 of the 19.11 test). The gateway sends them
     // with the group «character».
     const characterCards = view.tts.filter((card) => card.group === 'character');
-    const recommendedCards = view.tts.filter((card) => card.source === 'builtin');
-    const downloadedCards = view.tts.filter((card) => card.source === 'registry' && card.installed);
-    const registryRest = view.tts.filter((card) => card.source === 'registry' && !card.installed);
+    // For the home's language first; the rest of the ready ones after them.
+    const languageCards = view.tts.filter((card) => card.recommended);
+    const recommendedCards = view.tts.filter((card) => card.source === 'builtin' && !card.recommended);
+    const downloadedCards = view.tts.filter((card) => card.source === 'registry' && card.installed && !card.recommended);
+    const registryRest = view.tts.filter((card) => card.source === 'registry' && !card.installed && !card.recommended);
     const moreAll = registryRest.filter(voiceMatches);
     const more = moreAll.slice(0, limit);
     const pending = view.ttsPending;
@@ -985,11 +945,21 @@ export function VoicesList({ m, page = false, onOwn }: { m: Models; page?: boole
 
     return (
         <>
+            <FarNote m={m} word={word} />
+            {pending && <PendingVoice m={m} pending={pending} title={pendingTitle} />}
+            {languageCards.length > 0 && (
+                <WinSection title={t.languageVoices} aside={t.languageVoicesAbout}>
+                    <RowGroup>
+                        {languageCards.map((card) => (
+                            <VoiceRow key={card.id} m={m} card={card} word={word} />
+                        ))}
+                    </RowGroup>
+                </WinSection>
+            )}
             {page && characterVoices}
             {page && ownVoices}
-            {pending && !page && <PendingVoice m={m} pending={pending} title={pendingTitle} />}
             {!pending && !page && m.canceled && <Note>{m.canceled.stopped ? t.canceledStopped(m.canceled.title) : t.canceled(m.canceled.title)}</Note>}
-            {view.ttsManaged && ['installing', 'starting', 'failed'].includes(view.ttsManaged.phase) && (
+            {!m.isFar && view.ttsManaged && ['installing', 'starting', 'failed'].includes(view.ttsManaged.phase) && (
                 // The server of the own voice the app keeps: installing, starting or fallen.
                 <WinSection
                     title={t.ownVoiceServerLabel}
@@ -1007,23 +977,23 @@ export function VoicesList({ m, page = false, onOwn }: { m: Models; page?: boole
                     <NoteLines note={m.notes['tts-managed']} />
                 </WinSection>
             )}
-            {(yandexCard || view.mode === 'relay') && (
-                <WinSection title={byMode(t.voiceAriaSpeaker, t.voiceAriaComputer)} aside={view.mode === 'relay' ? t.voiceRelay : undefined}>
+            {(yandexCard || m.relays) && (
+                <WinSection title={byMode(t.voiceAriaSpeaker, t.voiceAriaComputer)} aside={m.relays ? t.voiceRelay : undefined}>
                     {yandexCard && (
                         <RowGroup>
-                            <VoiceRow m={m} card={yandexCard} />
+                            <VoiceRow m={m} card={yandexCard} word={word} />
                         </RowGroup>
                     )}
-                    {view.mode === 'relay' && <Note>{t.relayNote}</Note>}
+                    {m.relays && <Note>{t.relayNote}</Note>}
                 </WinSection>
             )}
             {!page && characterVoices}
             {!page && ownVoices}
             <WinSection title={t.readyVoices} aside={t.readyVoicesAbout}>
-                <p class="k-set-voice-note">{view.speaking === 'own' && !view.ttsUp ? t.voiceServerSilent : t.readyVoicesNote}</p>
+                <p class="k-set-voice-note">{view.speaking === 'own' && !view.ttsUp && !comingOf(view, 'voice') ? t.voiceServerSilent : t.readyVoicesNote}</p>
                 <RowGroup>
                     {[...recommendedCards, ...downloadedCards].map((card) => (
-                        <VoiceRow key={card.id} m={m} card={card} />
+                        <VoiceRow key={card.id} m={m} card={card} word={word} />
                     ))}
                 </RowGroup>
             </WinSection>
@@ -1094,7 +1064,7 @@ export function VoicesList({ m, page = false, onOwn }: { m: Models; page?: boole
                             {more.length > 0 && (
                                 <RowGroup>
                                     {more.map((card) => (
-                                        <VoiceRow key={card.id} m={m} card={card} />
+                                        <VoiceRow key={card.id} m={m} card={card} word={word} />
                                     ))}
                                 </RowGroup>
                             )}
@@ -1128,11 +1098,13 @@ export function VoicesList({ m, page = false, onOwn }: { m: Models; page?: boole
 function OwnVoicesPart({ m, onRecord }: { m: Models; onRecord: () => void }) {
     const view = m.view;
     const ownCards = view?.tts.filter((card) => card.group === 'own') ?? [];
+    if (m.isFar && ownCards.length === 0) return null;
     return (
         <WinSection
             title={tr.voiceLab.ownVoice}
             aside={
-                m.isAdmin && (
+                m.isAdmin &&
+                !m.isFar && (
                     <Button size="sm" kind="ghost" onClick={onRecord}>
                         {tr.voiceHome.ownCreate}
                     </Button>
@@ -1149,138 +1121,54 @@ function OwnVoicesPart({ m, onRecord }: { m: Models; onRecord: () => void }) {
                 tightFor={m.tightFor}
                 onChanged={m.refreshView}
                 onRecord={onRecord}
+                fixed={m.isFar}
                 at={m.api}
             />
         </WinSection>
     );
 }
 
-/**
- * The models of the computer for the Turbo's own page (helper-pc.tsx), which keeps its frame until it is drawn (answer 2):
- * hearing and voice, with segments on top unless `bare`. `page` — the frame of «Голос и слух» in the station's window.
- */
-export function ModelsScreen({ tab, onTab, bare = false, page = false }: { tab: ModelsTab; onTab: (tab: ModelsTab) => void; bare?: boolean; page?: boolean }) {
-    const t = tr.models;
-    const m = useModels();
-    return (
-        <div class="k-page">
-            {!bare && (
-                <Segments<ModelsTab>
-                    label={t.tabsLabel}
-                    value={tab}
-                    onChange={onTab}
-                    items={[
-                        { id: 'voice', label: t.tabVoice },
-                        { id: 'recognition', label: t.tabHearing },
-                    ]}
-                />
-            )}
-            {tab === 'recognition' ? <HearingList m={m} /> : <VoicesList m={m} page={page} />}
-        </div>
-    );
+/** Whose lists a window shows, and what a choice in it does (`useModels`). `word`: what that computer is called; `name`: its name. */
+interface ListsOf {
+    at?: ModelsAt;
+    word?: DeviceWord;
+    name?: string;
+    take?: boolean;
+    taken?: () => Promise<void>;
+    onClose: () => void;
 }
 
-/** The window «Модели слуха» of «Голос и слух»: every model of hearing this computer can run, and the cloud's. */
-export function HearingModelsWindow({ onClose, own = false }: { onClose: () => void; own?: boolean }) {
-    const m = useModels({ own });
+/** The window «Модели слуха»: every model of hearing a computer can run. */
+export function HearingModelsWindow({ at, word, name, take, taken, onClose }: ListsOf) {
+    const m = useModels({ at, take, taken });
     return (
-        <Sheet title={tr.models.hearingWindow} about={tr.models.hearingWindowAbout} icon={<KPackage size={20} />} onClose={onClose}>
-            <HearingList m={m} />
+        <Sheet title={tr.models.hearingWindow} about={name ? tr.models.hearingWindowOf(name) : tr.models.hearingWindowAbout} icon={<KPackage size={20} />} onClose={onClose}>
+            <HearingList m={m} word={word} />
             {m.needs.dialog}
         </Sheet>
     );
 }
 
-/** «Послушать» at a voice that is not chosen yet: a phrase said in that voice (`/api/v1/talk/speech` with a voice). */
-export function VoicePlay({ label, voice }: { label: string; voice: SpeechVoice }) {
-    const audio = useAudio();
-    const id = `voice:${'cloud' in voice ? voice.cloud : `${voice.modelId}:${voice.voiceId ?? ''}`}`;
-    const playing = audio.playing === id;
-    return (
-        <IconButton
-            kind="plain"
-            size={16}
-            icon={playing ? KPause : KPlay}
-            label={playing ? tr.voiceLab.stop : tr.voiceLab.listenTo(label)}
-            aria-pressed={playing}
-            onClick={() => void audio.toggle(id, () => talkSpeech(tr.setVoice.samplePhrase, undefined, voice)).catch(() => undefined)}
-        />
-    );
-}
-
 /**
- * The voices of the home's language (the variants' chips, docs/plans/onboarding-computer.md, part F): one press installs
- * the voice with its download and turns it on; a cloud voice gives way to the one chosen here.
+ * The window «Голос ответа»: every voice a computer can answer with, those of the home's language on top; the own ones open
+ * their window, which takes this one's place. Another computer's own voices are only chosen: they are made at it.
  */
-function LanguageVoices({ view, onChanged }: { view: VariantsView; onChanged: () => void }) {
-    const t = tr.models;
-    const [busy, setBusy] = useState<string | null>(null);
-    const [problem, setProblem] = useState<string | null>(null);
-    const pick = async (chip: VariantChipView) => {
-        setBusy(chip.voiceId);
-        setProblem(null);
-        try {
-            if (view.voice.side === 'cloud') await api.setVariant({ voice: 'here' });
-            await api.activateTts(chip.modelId, chip.voiceId, false, true);
-            onChanged();
-        } catch (error) {
-            setProblem(problemOf(error));
-        } finally {
-            setBusy(null);
-        }
-    };
-    return (
-        <WinSection title={t.languageVoices} aside={t.languageVoicesAbout}>
-            <Chips label={t.languageVoices}>
-                {view.voices.map((chip) => (
-                    <span key={chip.voiceId} class="k-set-voice-pair">
-                        <ChipButton selected={chip.active && view.voice.side === 'here'} disabled={!!busy || !can('models.manage')} onClick={() => void pick(chip)}>
-                            {busy === chip.voiceId && <span class="k-spinner" aria-hidden="true" />}
-                            {chip.title}
-                        </ChipButton>
-                        {/* «Послушать» before choosing (stage 10, item 4): the gateway says a phrase in this voice. */}
-                        {chip.installed && <VoicePlay label={chip.title} voice={{ modelId: chip.modelId, voiceId: chip.voiceId }} />}
-                    </span>
-                ))}
-            </Chips>
-            {problem && (
-                <p class="k-set-voice-note is-error" role="alert">
-                    {problem}
-                </p>
-            )}
-        </WinSection>
-    );
-}
-
-/**
- * The window «Голос ответа»: every voice that can answer; the own ones open their window, which takes this one's place.
- * `quick` — the variants of a computer: the voices of the home's language stand on top, one press each.
- */
-export function VoicesWindow({ onClose, quick, own = false }: { onClose: () => void; quick?: { view: VariantsView; onChanged: () => void }; own?: boolean }) {
-    const m = useModels({ own });
+export function VoicesWindow({ at, word, name, take, taken, onClose }: ListsOf) {
+    const m = useModels({ at, whole: true, take, taken });
     const [ownVoice, setOwnVoice] = useState(false);
     return (
         <>
-            <Sheet title={tr.models.voicesWindow} about={tr.models.voicesWindowAbout} icon={<KSound size={20} />} onClose={onClose}>
-                {quick && quick.view.voices.length > 0 && (
-                    <LanguageVoices
-                        view={quick.view}
-                        onChanged={() => {
-                            quick.onChanged();
-                            m.refreshView();
-                        }}
-                    />
-                )}
-                <VoicesList m={m} page onOwn={() => setOwnVoice(true)} />
+            <Sheet title={tr.models.voicesWindow} about={name ? tr.models.voicesWindowOf(name) : tr.models.voicesWindowAbout} icon={<KSound size={20} />} onClose={onClose}>
+                <VoicesList m={m} word={word} page onOwn={m.isFar ? undefined : () => setOwnVoice(true)} />
             </Sheet>
-            {ownVoice && <OwnVoiceWindow own={own} onClose={() => setOwnVoice(false)} />}
+            {ownVoice && <OwnVoiceWindow at={at} taken={taken} onClose={() => setOwnVoice(false)} />}
         </>
     );
 }
 
 /** The window «Свой голос»: the own voices taken here, choose and listen, and «Создать свой голос» opens the wizard. */
-export function OwnVoiceWindow({ onClose, own = false }: { onClose: () => void; own?: boolean }) {
-    const m = useModels({ own });
+export function OwnVoiceWindow({ at, taken, onClose }: Pick<ListsOf, 'at' | 'taken' | 'onClose'>) {
+    const m = useModels({ at, taken });
     const [wizard, setWizard] = useState(voiceWizardOpen);
     const ownCards = m.view?.tts.filter((card) => card.group === 'own') ?? [];
     return (
@@ -1337,20 +1225,3 @@ export function OwnVoiceWindow({ onClose, own = false }: { onClose: () => void; 
         </>
     );
 }
-
-/** «Послушать» at the voice that answers: its sample when it has one (an own voice, a character's), else a phrase. */
-export function listenOf(m: Models, phrase: () => Promise<Blob>): { id: string; load: () => Promise<Blob> } | null {
-    const view = m.view;
-    if (!view) return null;
-    const card = view.tts.find((entry) => entry.active);
-    if (card?.own && card.own.samples > 0) {
-        const own = card.own;
-        return { id: `sample:${card.id}`, load: () => m.api.sampleAudio(own.id, 1) };
-    }
-    const sample = card ? m.sampleOf(card.id) : null;
-    if (sample) return { id: `media:${card!.id}`, load: () => m.api.media(sample) };
-    // No sample: a phrase through `/api/v1/talk/speech`, which speaks in the voice that answers now; Alice's cannot.
-    if (view.voice !== 'own' || !card || card.engine === 'yandex') return null;
-    return { id: `phrase:${card.id}`, load: phrase };
-}
-

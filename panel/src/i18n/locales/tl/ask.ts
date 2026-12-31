@@ -31,6 +31,7 @@ const tl: PartialTranslation<typeof ru> = {
         always: 'Palaging payag',
         alwaysNote: 'Hindi na tatanong ulit ang ganitong hakbang.',
         savedHere: 'Na-save sa computer na ito',
+        savedHere__mac: 'Na-save sa Mac na ito',
         allowed: 'Pinayagan',
         declined: 'Tinanggihan',
         failed: 'Hindi nagtagumpay',

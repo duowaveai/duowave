@@ -10,6 +10,7 @@ const es: PartialTranslation<typeof ru> = {
         jokes: 'Con chistes',
         stricter: 'Más estricto',
     },
+    mannersNote: 'Un botón cambia a la vez los tres ajustes de abajo. Cualquiera se puede cambiar por separado.',
     path: 'Ruta',
     allTitle: 'Todos los personajes',
     allLead: 'Quién puede responder. El elegido responde a partir de la siguiente pregunta.',

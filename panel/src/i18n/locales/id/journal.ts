@@ -39,9 +39,9 @@ const id: PartialTranslation<typeof ru> = {
     emptyComputer: 'Belum ada apa-apa. Tekan “Ucapkan” dan bertanyalah, dan permintaannya muncul di sini saat DuoWave menjawab.',
     loading: 'Memuat…',
     more: 'Lainnya',
+    noRightStation: 'Yang dikatakan ke speaker terlihat oleh siapa pun yang diberi hak jurnal oleh pemilik.',
+    noRightComputer: 'Yang dikatakan ke DuoWave terlihat oleh siapa pun yang diberi hak jurnal oleh pemilik.',
 
-    noRightStation: 'Yang dikatakan ke speaker terlihat oleh siapa pun yang diberi hak jurnal oleh administrator.',
-    noRightComputer: 'Yang dikatakan ke DuoWave terlihat oleh siapa pun yang diberi hak jurnal oleh administrator.',
     unsupported: 'Belum didukung',
     unsupportedEmpty: 'Kosong: semua yang diminta sudah ditangani pihak lain.',
     opened: (activator: 'word' | 'button' | 'answer' | 'text', name?: string) =>

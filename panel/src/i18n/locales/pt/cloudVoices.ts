@@ -6,25 +6,17 @@ const pt: PartialTranslation<typeof ru> = {
     title: 'Vozes na nuvem',
     forApps: 'para apps',
     intro: 'Os apps falam suas falas com as vozes do computador e, com uma chave, também com as da nuvem. O texto das falas vai para o provedor e gasta o seu plano, então cada app primeiro pede o seu «sim».',
-    keySet: (hint: string) => `chave …${hint}`,
     noKey: 'sem chave',
-    cloud: 'nuvem',
-    paid: 'pago',
+    none: 'Conecte um serviço que tenha voz, e os apps vão poder falar com as vozes dele.',
     connected: 'conectado',
     check: 'Verificar',
     works: (voices: number) => `Funciona. Vozes: ${voices}`,
     left: (left: string, limit: string, unit: string, tier: string | null) =>
         `Restam ${left} ${unit} de ${limit}${tier ? `, plano ${tier}` : ''}`,
-    newKey: 'Nova chave',
-    keyOf: (title: string) => `Chave do ${title}`,
-    save: 'Salvar',
     removeKey: 'Remover a chave',
-    whereKey: 'Onde pegar uma chave',
-    keyByPeople: 'Uma pessoa com direito a conexões cola a chave.',
     removeTitle: (title: string) => `Remover a chave do ${title}?`,
     removeText: 'Os apps vão parar de falar com as vozes dela.',
     remove: 'Remover',
-    removed: 'A chave foi removida.',
 };
 
 export default pt;

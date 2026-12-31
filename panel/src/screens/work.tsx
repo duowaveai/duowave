@@ -33,7 +33,7 @@ import { useFolderRuns } from './work-journal';
 import { goes, useDeals, useSteps, useTask, useVersions, useWork } from './work-read';
 import { Story } from './work-story';
 import { Tech, techPart } from './work-tech';
-import { dollars, endWord, gatewayNow, kindWord, progressLine, systemTitle, takeThemeOn, useSystems, waitLine } from './works';
+import { dollars, endLine, endWord, gatewayNow, kindWord, progressLine, systemTitle, takeThemeOn, useSystems, waitLine } from './works';
 import '../kit/areas/chat.css';
 import '../kit/areas/face.css';
 import '../kit/areas/tasks.css';
@@ -186,7 +186,7 @@ function Head({ work, row, runs, state, title, children, onChanged }: HeadProps)
     const time = over ? tr.tasks.tookFor(ranFor(tookInAll(runs))) : state === 'going' ? ranFor(goingFor({ at: row?.at ?? work.startedAt }, gatewayNow(panel.feed.skew, tick))) : null;
     const ended = over ? (row?.endedAt ?? work.endedAt) : undefined;
     // What went wrong is the first thing to know of a task that did not come out.
-    const why = state === 'failed' || state === 'unfinished' || state === 'stopped' ? (row?.line ?? work.result?.line) : undefined;
+    const why = state === 'failed' || state === 'unfinished' || state === 'stopped' ? (row?.line ?? endLine(work)) : undefined;
     const sheet = work.question ? sheetCardOf(work, work.question) : null;
     return (
         <header class="k-run-head">

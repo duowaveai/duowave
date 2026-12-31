@@ -1,45 +1,31 @@
-// The window «Этот компьютер» on a second computer (docs/plans/one-interface-devices.md, stage D7;
-// docs/plans/settings-simple.md): the same window as a Turbo's, opened on the computer itself. In sight: whether it helps
-// the hub («Помогать хабу», «Что давать») and what the hub takes from it. In «Дополнительно»: its own things, its
-// connection with the home and «Выйти из дома», which lets the hub go. What the hub takes is the hub's (through the
-// pass); its own things are set at its own gateway past the pass (`ownApi`): its models and voices, the microphone and the
-// key, keep-awake, what is plugged into it and what it shares, its version, its name, the connection key and the other
-// homes it helps. RAM and storage are not shown (the note for later, section 3, item 3).
+// The windows of this computer's page about what is its own gateway's (docs/plans/hub-and-devices.md; device-computer.tsx):
+// the homes it helps, what is plugged into it and what it shares, its models and voices, its own model for answers, the
+// report for the developer. On a computer whose hub is another device they are asked past the pass (`ownApi`).
 
 import { useState } from 'preact/hooks';
 
 import { ApiError, api, can, ownApi, problemOf } from '../api';
-import type { Ability, BrainView, ClientView, HomeDevice, HomeDevices, ShareKind, SharesView } from '../api';
-import { abilityTitle, applyHelpers, readHelpers, useHelpers } from '../helpers';
-import { useOwnHealth, usePluggedTurn } from '../home-devices';
+import type { BrainView, ClientView, ShareKind, SharesView } from '../api';
+import { abilityTitle } from '../helpers';
+import { usePluggedTurn } from '../home-devices';
 import { formatList, tr } from '../i18n';
 import { KHomeIcon } from '../kit/areas/set-home';
-import { KKey } from '../kit/icons';
-import { More } from '../kit/more';
-import { Button, DangerRow, Note, Row, Section, SkeletonRows, State, Tile, Toggle } from '../kit/parts';
+import { Button, Note, Row, Section, SkeletonRows, State, Tile, Toggle } from '../kit/parts';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
 import { since } from '../time';
 import { ask } from '../ui/confirm';
-import { VIA } from '../via';
-import { keyLabel, useTalkKeyChoice } from '../voice/talk-key';
-import { DevDanger, DevSection, DevSub, DevWindow, helperOfDevice, useSub } from './device-parts';
-import { TakesRows } from './device-turbo';
-import { DialHubsWindow, useDialHubs } from './dial';
-import { WithoutSheet, useHelpersChange } from './helpers';
-import { useKeepAwake } from './this-computer';
-import { ClientSheet, GatewayNameSheet, KeySheet } from './helper-pc';
-import { Updates } from './house';
-import { ComputerEar } from './places';
+import { DevSub } from './device-parts';
+import { ClientSheet } from './helper-pc';
+import type { ModelsAt } from './far-models';
 import { HearingList, VoicesList, useModels } from './models';
 
-type Sub = 'more' | 'models' | 'mic' | 'shares' | 'version' | 'hub' | 'homes' | 'key' | 'name' | 'report' | 'gives' | 'dials';
-
 /** The homes this computer helps, at its own gateway; null — an older gateway without the list. */
-function useClients(): [ClientView[] | null | undefined, (next: ClientView[]) => void, () => void] {
+export function useClients(on = true): [ClientView[] | null | undefined, (next: ClientView[]) => void, () => void] {
     const panel = usePanel();
     const [clients, setClients] = useState<ClientView[] | null>();
     const reread = usePoll({
+        on,
         every: 30_000,
         version: panel.version,
         read: (signal) =>
@@ -49,180 +35,6 @@ function useClients(): [ClientView[] | null | undefined, (next: ClientView[]) =>
             ),
     });
     return [clients, setClients, reread];
-}
-
-export function ThisWindow({ device, devices, sub, onClose }: { device?: HomeDevice; devices?: HomeDevices; sub?: string; onClose: () => void }) {
-    const panel = usePanel();
-    const t = tr.device;
-    const own = useOwnHealth();
-    const { view } = useHelpers();
-    const change = useHelpersChange();
-    const awake = useKeepAwake(true);
-    const key = keyLabel(useTalkKeyChoice());
-    const [clients, setClients] = useClients();
-    const [dials] = useDialHubs();
-    const [open, setOpen] = useSub<Sub>((sub as Sub) ?? null);
-    const [leaveError, setLeaveError] = useState<string | null>(null);
-    const [helpBusy, setHelpBusy] = useState(false);
-    const [helpError, setHelpError] = useState<string | null>(null);
-    const helper = device ? helperOfDevice(device, view) : undefined;
-    const name = own?.gateway?.name ?? device?.name ?? t.thisComputer;
-    const hub = devices?.devices.find((entry) => entry.id === devices.centre);
-    const hubName = hub?.name ?? devices?.home.name;
-    // The home the panel shows is the client this computer helps first; the others are «Другие дома».
-    const home = clients?.find((entry) => (devices?.home.id ? entry.home?.id === devices.home.id : false)) ?? null;
-    // Its home by another road (dialed from outside, 2.7) is the same home, not another.
-    const others = (clients ?? []).filter((entry) => entry !== home && !(home?.home && entry.home?.id === home.home.id));
-    const away = VIA && hub?.state !== 'online' && !!hub;
-    const settable = !!helper && can('connectors.manage') && !helper.builtin;
-    const give = (ability: Ability, on: boolean): void => {
-        if (!helper) return;
-        void change.run(() => api.updateHelper(helper.id, { without: on ? helper.without.filter((entry) => entry !== ability) : [...helper.without, ability] }));
-    };
-    // «Помогать хабу» (docs/plans/self-host.md, 2.1): at this computer's own gateway, for the hub it helps over the
-    // link. A gateway without the mark (`window`) does not know the switch.
-    const switchable = !!home && home.via === 'link' && home.window !== undefined && can('connectors.manage');
-    const helping = !!home && !home.window;
-    const helpLine = !helping
-        ? t.helpHubOff
-        : home && home.gives.length > 0
-          ? t.helpHubOn(formatList(home.gives.map((id) => abilityTitle(id).toLowerCase())))
-          : t.helpHubNothing;
-    const setHelping = async (on: boolean): Promise<void> => {
-        if (!home) return;
-        setHelpBusy(true);
-        setHelpError(null);
-        try {
-            setClients((await ownApi.setClientHelping(home.id, on)).clients);
-        } catch (e) {
-            setHelpError(problemOf(e));
-        } finally {
-            setHelpBusy(false);
-        }
-    };
-    const leave = async (): Promise<void> => {
-        if (!home) return;
-        if (!(await ask({ title: t.leaveTitle, text: t.leaveText, ok: t.leaveOk, danger: true }))) return;
-        try {
-            setClients((await ownApi.removeClient(home.id)).clients);
-            onClose();
-        } catch (e) {
-            setLeaveError(problemOf(e));
-        }
-    };
-    const shown = device ?? ({ id: 'this', kind: 'computer', name, roles: ['turbo'], hears: false, state: 'online', copy: false } as HomeDevice);
-    return (
-        <>
-            <DevWindow
-                device={shown}
-                name={t.thisComputer}
-                about={name}
-                mine
-                chip={tr.setHome.chipTurbo}
-                stateWords={away ? t.hubAway : t.onLineWithHub}
-                tone={away ? 'warn' : 'ok'}
-                menu={[
-                    ...(can('settings.edit') ? [{ label: t.rename, act: () => setOpen('name') }] : []),
-                    { label: t.checkLink, act: () => void readHelpers(true) },
-                    ...(can('users.manage') ? [{ label: tr.helperPc.reportTitle, act: () => setOpen('report') }] : []),
-                ]}
-                onClose={onClose}
-            >
-                {switchable && (
-                    <Section group>
-                        <Row
-                            title={t.helpHub}
-                            sub={helpLine}
-                            end={<Toggle checked={helping} label={t.helpHub} busy={helpBusy} onChange={(on) => void setHelping(on)} />}
-                        />
-                        <Row title={tr.helpers.clientGives} onClick={() => setOpen('gives')} />
-                    </Section>
-                )}
-                {helpError && <Note tone="danger">{helpError}</Note>}
-                {helper && view && (
-                    <DevSection title={t.takes}>
-                        <TakesRows helper={helper} settable={settable} busy={change.busy} onGive={give} onMore={() => setOpen('more')} />
-                    </DevSection>
-                )}
-                {change.error && <Note tone="danger">{change.error}</Note>}
-                <More id="this" inside={t.foldThis} open={!!sub}>
-                    <DevSection title={t.ownComputer}>
-                        {can('models.manage') && <Row title={t.models} onClick={() => setOpen('models')} />}
-                        <Row title={t.micKey} value={key} onClick={() => setOpen('mic')} />
-                        {awake.shown && (
-                            <Row
-                                title={tr.setHome.keepAwake}
-                                sub={t.keepAwakeTurboSub}
-                                end={<Toggle checked={awake.on} label={tr.setHome.keepAwake} busy={awake.busy} disabled={!can('settings.edit')} onChange={awake.set} />}
-                            />
-                        )}
-                        {can('connectors.view') && <Row title={t.pluggedShares} onClick={() => setOpen('shares')} />}
-                        {can('station.view') && <Row title={t.version} value={own?.build?.version ? `DuoWave ${own.build.version}` : undefined} onClick={() => setOpen('version')} />}
-                    </DevSection>
-                    <DevSection title={t.homeLink}>
-                        {hubName && <Row title={t.hub} value={hubName} onClick={() => setOpen('hub')} />}
-                        {can('users.manage') && (
-                            <Row
-                                icon={
-                                    <Tile>
-                                        <KKey size={16} />
-                                    </Tile>
-                                }
-                                title={t.key}
-                                value={t.keyShow}
-                                onClick={() => setOpen('key')}
-                            />
-                        )}
-                        {clients !== null && <Row title={t.otherHomes} value={others.length ? t.helpsCount(others.length) : t.helpsNobody} onClick={() => setOpen('homes')} />}
-                        {dials && can('users.manage') && <Row title={tr.dial.hubsRow} value={dials.length ? tr.dial.hubsCount(dials.length) : tr.dial.hubsNone} onClick={() => setOpen('dials')} />}
-                    </DevSection>
-                    {leaveError && <Note tone="danger">{leaveError}</Note>}
-                    {home && can('connectors.manage') && (
-                        <DevDanger>
-                            <DangerRow onClick={() => void leave()}>{t.leaveHome}</DangerRow>
-                        </DevDanger>
-                    )}
-                </More>
-            </DevWindow>
-            {open === 'more' && helper && <WithoutSheet helper={helper} onClose={() => setOpen(null)} />}
-            {open === 'models' && <ComputerModels own onClose={() => setOpen(null)} />}
-            {open === 'mic' && (
-                <DevSub title={t.micKey} onClose={() => setOpen(null)}>
-                    {/* The app's ear of this computer and its talk key (the trial of main 27.11): at its own gateway. */}
-                    <ComputerEar />
-                    <Section group>
-                        <Row
-                            title={tr.one.pages.talk.title}
-                            onClick={() => {
-                                onClose();
-                                panel.go('settings', 'talk');
-                            }}
-                        />
-                    </Section>
-                </DevSub>
-            )}
-            {open === 'shares' && <SharesWindow onClose={() => setOpen(null)} />}
-            {open === 'version' && (
-                <DevSub title={t.version} onClose={() => setOpen(null)}>
-                    <Updates own />
-                </DevSub>
-            )}
-            {open === 'hub' && hub && (
-                <DevSub title={t.hub} about={t.hubWindowLead} onClose={() => setOpen(null)}>
-                    <Section group>
-                        <Row title={hubName ?? hub.name} value={<State tone={hub.state === 'online' ? 'ok' : 'warn'}>{hub.state === 'online' ? t.speakerOnLine : t.offline}</State>} />
-                        {home && home.via === 'link' && <Row title={t.hubState} value={tr.helpers.viaLink} />}
-                    </Section>
-                </DevSub>
-            )}
-            {open === 'homes' && <OtherHomesWindow except={home?.id} onClose={() => setOpen(null)} />}
-            {open === 'dials' && <DialHubsWindow onClose={() => setOpen(null)} />}
-            {open === 'gives' && home && <ClientSheet client={home} onClose={() => setOpen(null)} onSaved={setClients} />}
-            {open === 'report' && <ReportWindow onClose={() => setOpen(null)} />}
-            {open === 'key' && <KeySheet onClose={() => setOpen(null)} />}
-            {open === 'name' && <GatewayNameSheet name={name} onClose={() => setOpen(null)} />}
-        </>
-    );
 }
 
 /**
@@ -268,7 +80,7 @@ export function OtherHomesWindow({ except, onClose }: { except?: string; onClose
  * «Отчёт для разработчика»: something does not work on this computer — the report is copied and sent to us. Secrets,
  * the home folder, the name and the mail are taken out of it (the Windows test 21.11).
  */
-function ReportWindow({ onClose }: { onClose: () => void }) {
+export function ReportWindow({ onClose }: { onClose: () => void }) {
     const t = tr.helperPc;
     const [text, setText] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
@@ -353,7 +165,7 @@ function ClientRow({ client, onOpen, onRemoved }: { client: ClientView; onOpen: 
  * home gets it and what is plugged in now. A camera, a microphone and keyboard-like devices go to the home only when
  * turned on here. Read at this computer's own gateway; all the ticks go at once.
  */
-function SharesWindow({ onClose }: { onClose: () => void }) {
+export function SharesWindow({ title, onClose }: { title: string; onClose: () => void }) {
     const t = tr.helperPc;
     const turn = usePluggedTurn();
     const manage = can('connectors.manage');
@@ -389,7 +201,7 @@ function SharesWindow({ onClose }: { onClose: () => void }) {
         }
     };
     return (
-        <DevSub title={tr.device.pluggedShares} onClose={onClose}>
+        <DevSub title={title} onClose={onClose}>
             {view === undefined && !error && <SkeletonRows rows={2} label={tr.device.reading} />}
             {view === null && <Note>{tr.device.nothingPluggedHere}</Note>}
             {view && view.kinds.length === 0 && <Note>{tr.device.nothingPluggedHere}</Note>}
@@ -416,46 +228,34 @@ function SharesWindow({ onClose }: { onClose: () => void }) {
     );
 }
 
-export { applyHelpers };
-
-/**
- * «Модели и голоса на нём» of the computer the panel is opened on (board `DevSub`, the first column): its hearing and
- * its voices, each downloaded or removed here; the models for answers stand in «Модель». `own` — at its own gateway
- * past the pass (a second computer).
- */
-export function ComputerModels({ own = false, onClose }: { own?: boolean; onClose: () => void }) {
-    const panel = usePanel();
-    const t = tr.device;
-    const m = useModels({ own });
+/** «Модели на этом Маке»: the hearing and the voices of a computer, each downloaded, chosen or removed here. */
+export function ComputerModels({ title, at, onClose }: { title: string; at?: ModelsAt; onClose: () => void }) {
+    const m = useModels({ at });
     return (
-        <DevSub title={t.modelsTurboTitle} onClose={onClose}>
-            <CharacterVoiceSection />
+        <DevSub title={title} onClose={onClose}>
             <HearingList m={m} />
             <VoicesList m={m} />
-            {own ? (
-                <OwnAnswerModels />
-            ) : (
-                <Section group>
-                    <Row
-                        title={t.modelsForAnswers}
-                        onClick={() => {
-                            onClose();
-                            panel.go('settings', 'thinking');
-                        }}
-                    />
-                </Section>
-            )}
             {m.needs.dialog}
         </DevSub>
     );
 }
 
+/** The model for answers this computer runs itself, by its own gateway's last check; nothing when it runs none. */
+export function useOwnAnswer(on: boolean): string | undefined {
+    const [brain, setBrain] = useState<BrainView | null>(null);
+    usePoll({
+        on,
+        every: 60_000,
+        read: (signal) => ownApi.brain().then((view) => !signal.aborted && setBrain(view)),
+    });
+    return (brain?.providers ?? []).find((provider) => provider.local && provider.check?.ok && provider.check.model)?.check?.model;
+}
+
 /**
  * «Модели для ответов» on a second computer: its own Ollama or LM Studio, at its own gateway past the pass. A model
- * that answers here is what the hub may give its answers to (the switch «Модель» in this computer's window on the hub).
- * Before, the row led to the hub's «Модель», and a Turbo had no way to offer its model (owner's hand check 01.12).
+ * that answers here is what the hub may give its answers to (the switch of «Думает без облака»).
  */
-function OwnAnswerModels() {
+export function OwnAnswerModels() {
     const t = tr.device;
     const [brain, setBrain] = useState<BrainView | null>(null);
     const [busy, setBusy] = useState(false);
@@ -517,12 +317,4 @@ function OwnAnswerModels() {
             </Button>
         </Section>
     );
-}
-
-/** The character's voice model, where a Turbo makes it. */
-function CharacterVoiceSection() {
-    const { view } = useHelpers();
-    const turbo = view?.helpers.some((helper) => !helper.builtin && helper.abilities.some((entry) => entry.id === 'voice'));
-    if (!turbo) return null;
-    return <Note>{tr.device.modelsTurboNote}</Note>;
 }

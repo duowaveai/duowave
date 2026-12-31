@@ -77,7 +77,7 @@ pub struct Sources {
     pub alice_url: Option<String>,
     /// «Мозг»: `(id, title, preset, base_url)` of each provider; `env` — the model of .env.
     pub providers: Vec<(String, String, String, Option<String>)>,
-    /// Cloud hearing and voice: `(id, title, url)` — only those not at home.
+    /// Cloud hearing and voice: `(id, title, url)` — only those not at home. The same id again: one more address.
     pub voices: Vec<(String, String, String)>,
     /// MCP servers: `(id, title, url)` of those that go over the network.
     pub mcp: Vec<(String, String, Option<String>)>,
@@ -144,6 +144,13 @@ pub fn gather(sources: &Sources) -> Vec<Goer> {
     }
     for (id, title, url) in &sources.voices {
         let Some(host) = host_of(url).filter(|host| !is_local(host)) else { continue };
+        // A service that is asked at several addresses is one row: its key goes to all of them by one way.
+        if let Some(row) = rows.iter_mut().find(|row| row.id == *id) {
+            if !row.hosts.contains(&host) {
+                row.hosts.push(host);
+            }
+            continue;
+        }
         rows.push(Goer {
             id: id.clone(),
             name: title.clone(),
@@ -268,6 +275,18 @@ mod tests {
             ],
             custom: vec!["example.org".into()],
         }
+    }
+
+    #[test]
+    fn a_service_asked_at_several_addresses_is_one_row() {
+        let mut home = sources();
+        for url in ["https://stt.example.com", "https://api.example.com/v1/models", "https://api.example.com/v1"] {
+            home.voices.push(("hearing:cloud".into(), "Слух".into(), url.into()));
+        }
+        let rows = gather(&home);
+        let hearing: Vec<&Goer> = rows.iter().filter(|row| row.id == "hearing:cloud").collect();
+        assert_eq!(hearing.len(), 1);
+        assert_eq!(hearing[0].hosts, ["stt.example.com", "api.example.com"]);
     }
 
     #[test]

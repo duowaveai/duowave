@@ -56,7 +56,7 @@ const id: PartialTranslation<typeof ru> = {
     appMissing: 'Tidak ada di katalog rumah ini',
     appWaits: 'Belum dipasang',
     appThere: 'Sudah ada di sini',
-    appAdmin: 'Aplikasi dipasang oleh admin',
+    appAdmin: 'Aplikasi dipasang oleh pemilik',
     update: 'Perbarui',
 
     stepSet: (name: string) => `Menambahkan set ${name}`,
@@ -111,6 +111,7 @@ const id: PartialTranslation<typeof ru> = {
     importZipNote: 'Arsip plugin dengan .claude-plugin/plugin.json di dalamnya.',
     importZipPick: 'Pilih arsip',
     importFolder: 'Folder di komputer ini',
+    importFolder__mac: 'Folder di Mac ini',
     importFolderPlaceholder: '/jalur/ke/plugin',
     importFolderNote: 'Jalur lengkap ke folder plugin.',
     importReading: 'Membaca plugin…',

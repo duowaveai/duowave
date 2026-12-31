@@ -60,6 +60,7 @@ url=
 while [ $# -gt 0 ]; do
     case $1 in
         -O) out=$2; shift ;;
+        -T) shift ;;
         -q) ;;
         *) url=$1 ;;
     esac
@@ -67,6 +68,11 @@ while [ $# -gt 0 ]; do
 done
 echo "wget $url" >>"$FAKE_LOG"
 path=${url#http://*/}
+# FAKE_DROPS: how many downloads break off half way before one goes through.
+if [ "$(grep -c '^wget ' "$FAKE_LOG")" -le "${FAKE_DROPS:-0}" ]; then
+    echo half >"$out"
+    exit 1
+fi
 [ -f "$FAKE_SERVER/$path" ] || exit 1
 cp "$FAKE_SERVER/$path" "$out"
 EOF
@@ -103,7 +109,7 @@ EOF
     echo "MemAvailable:     150000 kB" >"$C/meminfo"
     : >"$C/log"
     : >"$C/answers"
-    unset FAKE_MACHINE FAKE_UID FAKE_DATA_KB FAKE_TMP_KB FAKE_INSTALL_FAILS DUOWAVE_FILE
+    unset FAKE_MACHINE FAKE_UID FAKE_DATA_KB FAKE_TMP_KB FAKE_INSTALL_FAILS FAKE_DROPS DUOWAVE_FILE
     SUM=$SHA
     WANT=$VERSION
     TTY=$C/answers
@@ -115,7 +121,7 @@ station() {
     env PATH="$WORK/stub:$PATH" FAKE_LOG="$C/log" FAKE_SERVER="$WORK/server" FAKE_DIR="$C/data/opt/duowave" \
         DUOWAVE_BASE=http://mirror.test DUOWAVE_VERSION="$WANT" DUOWAVE_SHA256="$SUM" \
         DUOWAVE_CFG="$C/system/vendor/quasar/quasar.cfg" DUOWAVE_DIR="$C/data/opt/duowave" DUOWAVE_TMP="$C/ram" \
-        DUOWAVE_MEMINFO="$C/meminfo" DUOWAVE_TTY="$TTY" LANG= LC_ALL= LC_MESSAGES= \
+        DUOWAVE_MEMINFO="$C/meminfo" DUOWAVE_TTY="$TTY" DUOWAVE_TRY_PAUSE=0 LANG= LC_ALL= LC_MESSAGES= \
         sh "${RUN:-$SCRIPT}" "$@" >"$C/out" 2>&1
 }
 logged() { grep -q -- "$1" "$C/log"; }
@@ -227,10 +233,22 @@ fresh nodownload
 WANT=1.0.0
 station --yes
 code=$?
-if [ $code != 0 ] && [ ! -e "$C/data/opt/duowave/bin/duowave" ] && nothing_left && said "Не скачалось"; then
-    ok "no download: said so, nothing installed"
+if [ $code != 0 ] && [ ! -e "$C/data/opt/duowave/bin/duowave" ] && nothing_left && said "Не скачалось" &&
+    [ "$(grep -c '^wget ' "$C/log")" = 4 ] &&
+    said "curl -LO https://github.com/duowaveai/duowave/releases/download/v1.0.0/duowave-station-aarch64.tar.gz" &&
+    said "DUOWAVE_FILE=/tmp/duowave.tar.gz sh"; then
+    ok "no download in four tries: said so with the way through a computer, nothing installed"
 else
     fail "no download" "$(why $code)"
+fi
+fresh drops
+export FAKE_DROPS=2
+station --yes
+code=$?
+if [ $code = 0 ] && installed && [ "$(grep -c '^wget ' "$C/log")" = 3 ] && said "попытка 3 из 4"; then
+    ok "a download that broke off twice: the third try goes through"
+else
+    fail "a download that broke off" "$(why $code)"
 fi
 
 # 11. Over an earlier install that runs: its gateway stopped before the download (its memory is the build's room), the
@@ -304,6 +322,47 @@ if [ $code = 0 ] && installed && kept && ! logged wget && [ -f "$DUOWAVE_FILE" ]
 else
     fail "DUOWAVE_FILE" "$(why $code)"
 fi
+
+# The build brought by hand lies in /tmp already: room for it is not asked for twice.
+over_running overfileroom
+export DUOWAVE_FILE="$WORK/server/$VERSION/duowave-station-aarch64.tar.gz" FAKE_TMP_KB=40000
+station --yes
+code=$?
+if [ $code = 0 ] && installed && nothing_left && [ -f "$DUOWAVE_FILE" ]; then
+    ok "a build on the station: 39 MB free in /tmp are enough"
+else
+    fail "DUOWAVE_FILE with little room" "$(why $code)"
+fi
+
+# 11a. An update was cut: DuoWave is installed, its program is gone, half of the new one lies there (29.12.2026: the
+# room it takes was not counted, and the installer refused with 30 MB free).
+cut_update() {
+    over_running "$1"
+    rm "$C/data/opt/duowave/bin/duowave"
+    # 12 MB each, with nothing written: the room counted is the files' length.
+    for left in duowave.new duowave.failed .duowave.kept.new; do
+        dd if=/dev/zero of="$C/data/opt/duowave/bin/$left" bs=1024 seek=12287 count=1 2>/dev/null
+    done
+    export FAKE_DATA_KB=30000
+}
+cut_update cutupdate
+station --yes
+code=$?
+if [ $code = 0 ] && installed && kept && said "его программы нет" && [ "$(ls -A "$C/data/opt/duowave/bin")" = duowave ]; then
+    ok "after a cut update: the program comes back, what the update left goes, the data kept"
+else
+    fail "after a cut update" "$(why $code) $(ls -A "$C/data/opt/duowave/bin")"
+fi
+cut_update cutlost
+WANT=1.0.0
+station --yes
+code=$?
+if [ $code != 0 ] && kept && [ -e "$C/data/opt/duowave/bin/duowave.new" ] && said "Не скачалось"; then
+    ok "after a cut update, no download: nothing there is touched"
+else
+    fail "a cut update, no download" "$(why $code)"
+fi
+unset FAKE_DATA_KB
 
 # 12. A YAM package's gateway: left to YAM.
 fresh yam

@@ -29,33 +29,15 @@ const id: PartialTranslation<typeof ru> = {
     canceled: (title: string) => `Dibatalkan: “${title}” tidak lagi menunggu.`,
     canceledStopped: (title: string) => `Dibatalkan: unduhan model untuk “${title}” dihentikan.`,
 
-    tabVoice: 'Suara',
-    tabHearing: 'Pendengaran',
-    tabsLabel: 'Suara dan pengenalan',
 
-    computerVoiceShort: 'Suara komputer',
-    whoseVoice: 'Suara siapa yang menjawab',
     computerDown: 'Komputer sedang luring. Sampai kembali, suara speaker yang menjawab.',
-    allByComputer: (voice?: string) => (voice ? `Semua jawaban berbunyi dengan suara komputer “${voice}”.` : 'Semua jawaban berbunyi dengan suara komputer.'),
-    ourByComputer: (voice?: string) =>
-        voice ? `Jawaban kami berbunyi dengan suara “${voice}”, jawaban cloud speaker berbunyi dengan suara speaker.` : 'Jawaban kami berbunyi dengan suara komputer, jawaban cloud speaker berbunyi dengan suara speaker.',
-    aliceAnswers: 'Suara speaker yang menjawab.',
-    alice: 'Speaker',
-    cloudVoice: 'Suara cloud',
-    allByCloud: 'Semua jawaban berbunyi dengan suara cloud.',
-    ourByCloud: 'Jawaban kami berbunyi dengan suara cloud, dan jawaban speaker sendiri berbunyi dengan suara speaker. Di “AI Anda” semua jawaban berbunyi dengan suara cloud.',
 
-    ownVoicesHere: 'Suara sendiri berada di komputer',
-    ownRecognitionHere: 'Pengenalan sendiri berada di komputer',
     absentVoiceNote: 'Suara sendiri dipasang di komputer Turbo dan berbunyi lewat speaker. Tanpa itu, suara cloud atau suara speaker yang menjawab.',
     absentAsrNote: 'Pengenalan sendiri dipasang di komputer Turbo. Tanpa itu, cloud atau cloud speaker yang mendengarkan.',
-    openComputerVoices: 'Buka suara komputer',
-    openComputerHearing: 'Buka pendengaran komputer',
-    computerNoVoiceHere: 'Komputer daring, tapi belum punya suara, jadi suara speaker yang menjawab. Suara dipasang di antara suara komputer.',
 
     readingCatalog: 'Membaca katalog…',
+    guardVoice: 'Anda sedang di “AI Anda”, yang bekerja tanpa cloud speaker. Suara speaker mengalihkan mode ke “Speaker + AI Anda”, dan cloud speaker akan mengucapkan jawaban di speaker. Tekan lagi untuk setuju.',
 
-    guardVoice: 'Anda sedang di “AI Anda”, tanpa cloud speaker. Suara speaker mengembalikannya, dan cloud speaker akan mengucapkan jawaban Anda. Tekan lagi untuk setuju.',
     guardRecognition: 'Anda sedang di “AI Anda”. Pendengaran oleh cloud speaker menyerahkan seluruh speaker ke pembantunya sendiri, di mode “Speaker”. Tekan lagi untuk setuju.',
 
     loadingVoiceModel: 'Memuat model suara. Ini butuh sampai satu menit…',
@@ -98,10 +80,13 @@ const id: PartialTranslation<typeof ru> = {
     choose: 'Pilih',
     delete: 'Hapus',
     speakingNow: 'sedang berbicara',
+    voiceDidNotStart: 'gagal dimulai',
 
     hearingTitle: 'Mendengarkan sekarang',
     hearingWindow: 'Model pendengaran',
     hearingWindowAbout: 'Yang dipakai komputer ini untuk mengenali ucapan',
+    hearingWindowAbout__mac: 'Yang dipakai Mac ini untuk mengenali ucapan',
+    hearingWindowOf: (name: string) => `Dengan apa ${name} mengenali ucapan`,
     hearingRelay: 'di mode “Speaker”, cloud speaker yang mengenali ucapan',
     hearingWorking: (model: string) => `${model} berjalan`,
     serverSilent: 'server diam',
@@ -125,6 +110,7 @@ const id: PartialTranslation<typeof ru> = {
     languageVoicesAbout: 'unduh dan nyalakan sekaligus',
     voicesWindow: 'Suara jawaban',
     voicesWindowAbout: 'Suara yang dipakai DuoWave untuk menjawab',
+    voicesWindowOf: (name: string) => `Dengan suara apa ${name} menjawab`,
     ownVoiceServerLabel: 'Server suara sendiri',
     characterVoicesTitle: 'Suara karakter',
     ownOnTop: (own: string, character: string) => `Sekarang suara Anda “${own}” yang berbunyi menggantikan “${character}”.`,
@@ -151,7 +137,7 @@ const id: PartialTranslation<typeof ru> = {
     searchLabel: 'Cari suara',
     scrollMore: (n: number) => `${n} lagi, gulir ke bawah`,
     nothingFound: 'Tidak ada hasil. Atur ulang filter atau pencarian.',
-    adminOnly: 'Hanya administrator yang bisa mengunduh dan mengganti model.',
+    adminOnly: 'Hanya pemilik yang bisa mengunduh dan mengganti model.',
     noOwnServerSpeaker: 'Server suara sendiri belum diatur (TTS_OWN_URL), jadi hanya suara speaker yang bisa dipilih.',
     noOwnServerComputer: 'Server suara sendiri belum diatur (TTS_OWN_URL), jadi tidak ada yang bisa berbicara.',
 };

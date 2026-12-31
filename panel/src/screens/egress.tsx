@@ -18,7 +18,7 @@
 // delay and the subscription's host. What the kit has no part for is in kit/areas/set-home-vpn.css.
 
 import type { ComponentChildren } from 'preact';
-import { useCallback, useEffect, useId, useMemo, useState } from 'preact/hooks';
+import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 
 import { EgressConnection, EgressOnDownAll, EgressPick, EgressRow, EgressView, api, can, problemOf } from '../api';
 import { useNarrow } from '../chat/state';
@@ -48,6 +48,7 @@ import {
     Toggle,
     type Tone,
 } from '../kit/parts';
+import { useUid } from '../kit/uid';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
 import { SaveBar, Sheet, WinSection } from '../ui/sheet';
@@ -413,7 +414,7 @@ function mainConnection(vpn: Vpn): VpnConnection | undefined {
 function HomeTab({ vpn, go }: { vpn: Vpn; go: (tab: Tab) => void }) {
     const locale = useLanguage();
     const panel = usePanel();
-    const heading = useId();
+    const heading = useUid();
     const { view } = vpn;
     const connections = vpn.status?.connections ?? [];
     const main = mainConnection(vpn);
@@ -1303,7 +1304,7 @@ export function EgressScreen() {
  * вкладок: без программы ни места, ни подписки не поменять, а «Нет подписки» пугало, будто подписка пропала.
  */
 function AppOff({ vpn, problem }: { vpn: Vpn; problem: string | null }) {
-    const heading = useId();
+    const heading = useUid();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const may = can('plugins.manage');

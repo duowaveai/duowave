@@ -24,11 +24,11 @@ const tr: PartialTranslation<typeof ru> = {
     screenRecording: 'Ekran kaydı',
     screenRecordingWhy: 'Ekranı sesle yönetmek için: DuoWave nereye tıklanacağını görür.',
     firewall: 'Güvenlik duvarı',
-    firewallWhy: 'Windows Güvenlik Duvarı, Hoparlörün bu bilgisayara ulaşmasını engelliyor.',
+    firewallWhy: 'Windows Güvenlik Duvarı, diğer cihazların bu bilgisayara ulaşmasını engelliyor: Hoparlör, telefon, ikinci bilgisayar.',
     firewallWhyLinux: 'Güvenlik duvarı (ufw veya firewalld), Hoparlörün, telefonun ve Hub’ın bu bilgisayara ulaşmasını ve bulunmasını engelliyor.',
     networkProfile: 'Genel ağ',
     networkProfileWhy: (names: string) =>
-        `Windows, «${names}» ağını genel olarak işaretlemiş. Böyle bir ağda Windows kimseyi bilgisayara ulaşamaz.`,
+        `Windows, «${names}» ağını genel olarak işaretlemiş. Böyle bir ağda Windows kimsenin bilgisayara ulaşmasına izin vermez.`,
 
     granted: 'İzin verildi',
     waiting: 'Yanıtınız bekleniyor',
@@ -42,6 +42,7 @@ const tr: PartialTranslation<typeof ru> = {
     stepsFirewall: 'Windows yönetici izni isteyecek.',
     stepsFirewallLinux: 'Sistem sizden parola isteyecek. DuoWave, kendi portunu ve cihaz aramasını yalnızca ev ağları için açar.',
     notHere: 'Düğmeler yalnızca bu bilgisayardaki DuoWave uygulamasında çalışır.',
+    notHere__mac: 'Düğmeler yalnızca bu Mac’teki DuoWave uygulamasında çalışır.',
     failed: 'Olmadı. Yeniden deneyin.',
 
     pictureCaption: 'macOS penceresi böyle görünür. İçinde «İzin Ver»e basın.',
@@ -64,6 +65,7 @@ const tr: PartialTranslation<typeof ru> = {
     guideClose: 'İpucunu kapat',
 
     sectionTitle: 'Bu bilgisayardaki izinler',
+    sectionTitle__mac: 'Bu Mac’teki izinler',
     sectionAbout: 'Sistemin DuoWave’e vermesi gereken izinler. İşaretler kendi kendine güncellenir.',
     sectionEmpty: 'Bu bilgisayarda izin verilecek bir şey yok.',
 

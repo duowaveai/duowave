@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use crate::core::events::EventBus;
 use crate::core::events::GatewayEvent;
 use crate::core::identity::home::Identity;
-use crate::core::identity::permissions::{CONNECTORS_MANAGE, CONNECTORS_VIEW, USERS_MANAGE};
+use crate::core::identity::permissions::{CONNECTORS_MANAGE, CONNECTORS_VIEW};
 use crate::core::identity::principal::PrincipalKind;
 use crate::core::identity::roles::Role;
 use crate::helpers::clients::ClientView;
@@ -21,6 +21,8 @@ use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses, Zone};
 use crate::settings::definitions::{HelperOutside, HELPER_OUTSIDE};
 use crate::settings::SettingsService;
 use crate::stations::connect::station_connect::{home_ranked, host_interfaces, Iface};
+
+pub(crate) use super::password_admin;
 
 /// The key sheet («Подключить шлюз»).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -56,15 +58,6 @@ fn admin(link: &Arc<crate::helpers::link_serve::LinkServer>, caller: &Caller) ->
         return Err(not_here());
     }
     password_admin(caller)
-}
-
-/// An administrator signed in by password: a connection key — and whatever pairs with one — is no one else's.
-pub(crate) fn password_admin(caller: &Caller) -> Result<(), ApiError> {
-    let principal = caller.permitted(USERS_MANAGE)?;
-    if principal.kind != PrincipalKind::User || principal.role != Some(Role::Admin) || principal.id == "helper" {
-        return Err(ApiError::forbidden(crate::tr!(placement::connection_key_is_shown)));
-    }
-    Ok(())
 }
 
 /// This computer's home IPv4 addresses with the link's port, always written: the likeliest first, as the station

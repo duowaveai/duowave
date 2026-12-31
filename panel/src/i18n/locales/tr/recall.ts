@@ -179,7 +179,7 @@ const words: PartialTranslation<typeof ru> = {
     keepWho: 'Kim biliyor',
     keepWhoAbout: 'Şimdilik evin tamamı. Her kayıt kimin söylediğini hatırlar ve ileride hafıza kişilere göre bölünür.',
     voiceLock:
-        'Hafıza sesle kapatılamaz veya silinmez. Bu yalnızca buradan ve yalnızca «Hafızayı değiştir» hakkıyla yapılabilir. Hakları yönetici «İnsanlar ve erişim» sayfasında verir.',
+        'Hafıza sesle kapatılamaz ve silinemez. Bu yalnızca buradan ve yalnızca “Hafızayı değiştir” hakkıyla yapılabilir. Hakları evin sahibi “Kişiler ve erişim” sayfasında verir.',
 
     widgetOff: 'Kapalı',
     widgetPausedUntil: (time: string) => `${time} saatine kadar duraklatıldı`,

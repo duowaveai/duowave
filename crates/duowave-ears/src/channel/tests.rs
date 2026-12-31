@@ -9,20 +9,32 @@ use serde_json::{json, Value};
 
 use super::*;
 use crate::core::events::EventBus;
-use crate::core::requests::{RequestKind, RequestStart, RequestView};
+use crate::core::requests::{monotonic_clock, RequestHooks, RequestKind, RequestView};
 use crate::door::script::{Script, Step as Does};
 use crate::door::{Expects, NoticeWhy, Outside, Urgency};
+use crate::ear::player::ComputerPlayer;
 use crate::ear::port::fake::FakePort;
 use crate::ear::port::{Canceller, Echo};
 use crate::speech::test_audio;
 use crate::storage::db::Db;
 
+/// A live model that hears and speaks in the call (channel/live.rs).
+mod live;
 /// A phone's talk on this channel (phone.rs).
 mod phone;
+/// A live model's call on a phone (docs/plans/phone-live-voice.md).
+mod phone_live;
+mod phone_live_sample;
 
 /// «Слух» that hears these texts, one a piece, each with the language it reports (none: it tells none).
 /// `FAILS` for a text: it does not answer.
-struct FakeHear(Mutex<VecDeque<(String, Option<String>)>>, Mutex<Option<Arc<dyn VadEngine>>>);
+struct FakeHear {
+    texts: Mutex<VecDeque<(String, Option<String>)>>,
+    voices_by: Mutex<Option<Arc<dyn VadEngine>>>,
+    line: Mutex<Option<Line>>,
+    /// It is not set up.
+    deaf: std::sync::atomic::AtomicBool,
+}
 
 const FAILS: &str = "<no answer>";
 /// It takes a second to hear the text after this.
@@ -30,27 +42,48 @@ const SLOWLY: &str = "<slowly>";
 
 impl FakeHear {
     fn of(texts: &[&str]) -> Arc<FakeHear> {
-        Arc::new(FakeHear(Mutex::new(texts.iter().map(|text| (text.to_string(), None)).collect()), Mutex::new(None)))
+        let texts = Mutex::new(texts.iter().map(|text| (text.to_string(), None)).collect());
+        Arc::new(FakeHear { texts, voices_by: Mutex::new(None), line: Mutex::new(None), deaf: Default::default() })
     }
 
     /// It tells a voice from any other sound by this model.
     fn tells_voices_by(&self, model: impl VadEngine + 'static) {
-        *self.1.lock().unwrap() = Some(Arc::new(model));
+        *self.voices_by.lock().unwrap() = Some(Arc::new(model));
+    }
+
+    /// The next ear is heard while one speaks: the recognizer's end of its line.
+    fn hears_as_said(&self) -> line::Hearing {
+        let (line, hearing) = Line::open();
+        *self.line.lock().unwrap() = Some(line);
+        hearing
     }
 
     fn more(&self, text: &str) {
-        self.0.lock().unwrap().push_back((text.to_string(), None));
+        self.texts.lock().unwrap().push_back((text.to_string(), None));
     }
 
     /// A piece it hears in a language it reports.
     fn more_in(&self, text: &str, language: &str) {
-        self.0.lock().unwrap().push_back((text.to_string(), Some(language.to_string())));
+        self.texts.lock().unwrap().push_back((text.to_string(), Some(language.to_string())));
+    }
+}
+
+/// The recognizer's end of a line takes the sound up to the end of a piece, and settles its words.
+pub(super) async fn settle(hearing: &mut line::Hearing, text: &str) {
+    loop {
+        match hearing.next().await.expect("the ear is open") {
+            line::Order::Sound(_) => {}
+            line::Order::End(settled) => {
+                let heard = crate::speech::heard::Heard { text: text.to_string(), ..Default::default() };
+                return settled.send(Ok(heard)).unwrap_or_else(|_| panic!("nobody waits for «{text}»"));
+            }
+        }
     }
 }
 
 impl Hear for FakeHear {
     fn ready(&self) -> bool {
-        true
+        !self.deaf.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     fn at_home(&self) -> bool {
@@ -58,11 +91,15 @@ impl Hear for FakeHear {
     }
 
     fn voice_check(&self) -> Option<Arc<dyn VadEngine>> {
-        self.1.lock().unwrap().clone()
+        self.voices_by.lock().unwrap().clone()
+    }
+
+    fn line(&self) -> Option<Line> {
+        self.line.lock().unwrap().take()
     }
 
     fn recognize(&self, _pcm: Vec<i16>) -> BoxFuture<'static, Result<Recognized, String>> {
-        let (text, language) = self.0.lock().unwrap().pop_front().unwrap_or_default();
+        let (text, language) = self.texts.lock().unwrap().pop_front().unwrap_or_default();
         Box::pin(async move {
             if text == FAILS {
                 return Err("no answer".to_string());
@@ -80,9 +117,9 @@ impl Hear for FakeHear {
 }
 
 /// A voice: every phrase is 100 ms of quiet sound; how many were made. Beside them the private ones, which the voice of
-/// one answer said, each with whether only a voice of the home might.
+/// one answer said, each with whether only a voice of the home might. The last: it stands there and makes no sound.
 #[derive(Default)]
-struct FakeSpeak(Mutex<Vec<String>>, Arc<Mutex<Vec<(String, bool)>>>);
+struct FakeSpeak(Mutex<Vec<String>>, Arc<Mutex<Vec<(String, bool)>>>, std::sync::atomic::AtomicBool);
 
 impl Speak for FakeSpeak {
     fn ready(&self) -> bool {
@@ -91,7 +128,8 @@ impl Speak for FakeSpeak {
 
     fn synthesize(&self, text: &str, _cancel: &CancellationToken) -> BoxFuture<'static, Option<(Vec<i16>, u32)>> {
         self.0.lock().unwrap().push(text.to_string());
-        Box::pin(async { Some((vec![1; 1600], 16_000)) })
+        let sound = (!self.2.load(std::sync::atomic::Ordering::Relaxed)).then(|| (vec![1; 1600], 16_000));
+        Box::pin(async { sound })
     }
 
     fn for_private(&self, only_home: bool) -> Arc<dyn Speak> {
@@ -113,30 +151,37 @@ impl Speak for FakePrivate {
     }
 }
 
-/// The journal as a gateway keeps it, and the trips the ear offered to Thinking.
+/// The trips the ear began, the oldest first, and those of them it offered to Thinking.
+#[derive(Default)]
 struct TestTrips {
-    journal: Arc<crate::requests::RequestsService>,
+    begun: Mutex<Vec<Arc<RequestHandle>>>,
     offered: Mutex<Vec<String>>,
 }
 
-struct OwnMode;
+/// The journal's own part of a trip: none here, a test looks at the trips itself.
+struct NoJournal;
 
-impl crate::requests::ModeSource for OwnMode {
-    fn current(&self) -> crate::settings::definitions::PanelMode {
-        crate::settings::definitions::PanelMode::Own
-    }
+impl RequestHooks for NoJournal {
+    fn changed(&self, _trip: &RequestHandle) {}
+
+    fn ended(&self, _trip: &RequestHandle) {}
 }
 
 impl Trips for TestTrips {
     fn begin(&self) -> Option<Arc<RequestHandle>> {
-        let start = RequestStart {
-            device: DEVICE.to_string(),
-            session: None,
-            kind: RequestKind::Voice,
-            text: None,
-            parent: None,
-        };
-        Some(self.journal.begin_in(start, "own"))
+        let mut begun = self.begun.lock().unwrap();
+        let view = json!({
+            "id": format!("trip-{}", begun.len() + 1),
+            "device": DEVICE,
+            "kind": "voice",
+            "mode": "own",
+            "status": "active",
+            "startedAt": "2026-12-30T12:00:00.000Z",
+        });
+        let view: RequestView = serde_json::from_value(view).unwrap();
+        let trip = Arc::new(RequestHandle::new(view, Arc::new(NoJournal), monotonic_clock()));
+        begun.push(trip.clone());
+        Some(trip)
     }
 
     fn offer(&self, trip: Arc<RequestHandle>) {
@@ -147,11 +192,47 @@ impl Trips for TestTrips {
 impl TestTrips {
     /// Every trip, going or ended, the newest first.
     fn all(&self) -> Vec<RequestView> {
-        let mut all = self.journal.active_views();
-        all.extend(self.journal.recent_views(50));
-        all
+        self.begun.lock().unwrap().iter().rev().map(|trip| trip.snapshot()).collect()
     }
 }
+
+/// The computer's own player: how the channel ducked it, and the hands it was given. It is the computer's only.
+#[derive(Default)]
+struct TestPlayer {
+    holds: std::sync::atomic::AtomicBool,
+    ducked: Mutex<Vec<bool>>,
+    hands: Mutex<Vec<Value>>,
+}
+
+impl ComputerPlayer for TestPlayer {
+    fn duck(&self, on: bool) {
+        self.ducked.lock().unwrap().push(on);
+    }
+
+    fn holds(&self) -> bool {
+        self.holds.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn hand(&self, device: &str, args: &Value) -> Option<Result<(), String>> {
+        (device == DEVICE).then(|| {
+            self.hands.lock().unwrap().push(args.clone());
+            Ok(())
+        })
+    }
+}
+
+/// Thinking that pauses the computer's player and says so, and the hand it sends.
+fn pauses_the_player() -> (Script, Value) {
+    let (hand, args) = crate::ear::hands::hand_of(&crate::ear::Command::PausePlayer);
+    let sent = What::Hands { call: "h-1".into(), device: DEVICE.into(), hand, args: args.clone() };
+    let script = Script::answering(move |_| {
+        vec![Does::Event(sent.clone()), Does::say("Поставила на паузу."), Does::end(Outcome::Answered)]
+    });
+    (script, args)
+}
+
+/// The home's clock in a test: 23:00.
+const MINUTE: u16 = 23 * 60;
 
 struct Rig {
     port: Arc<FakePort>,
@@ -161,6 +242,7 @@ struct Rig {
     settings: Arc<SettingsService>,
     channel: Arc<VoiceChannel>,
     trips: Arc<TestTrips>,
+    player: Arc<TestPlayer>,
     /// What the channel wrote to the event log.
     course: Arc<Mutex<Vec<crate::course::Event>>>,
 }
@@ -237,6 +319,17 @@ fn rig_with(script: Script, heard: &[&str], turn_model: Option<TurnModel>) -> Ri
 }
 
 fn rig_of(script: Script, heard: &[&str], turn_model: Option<TurnModel>, voice_model: Option<VoiceModel>) -> Rig {
+    rig_live(script, heard, turn_model, voice_model, None)
+}
+
+/// A rig of a home that may have a live model (live.rs).
+fn rig_live(
+    script: Script,
+    heard: &[&str],
+    turn_model: Option<TurnModel>,
+    voice_model: Option<VoiceModel>,
+    live: Option<Arc<dyn LiveTalks>>,
+) -> Rig {
     let port = Arc::new(FakePort::default());
     let script = Arc::new(script);
     let hear = FakeHear::of(heard);
@@ -245,15 +338,8 @@ fn rig_of(script: Script, heard: &[&str], turn_model: Option<TurnModel>, voice_m
     let settings = Arc::new(SettingsService::new(Arc::new(Db::memory()), EventBus::new()));
     // No quiet hours in a test: the clock of the day is not the test's.
     settings.set(&QUIET_HOURS, &QuietHours { from: 0, to: 0 }, None).unwrap();
-    let trips = Arc::new(TestTrips {
-        journal: crate::requests::RequestsService::new(
-            Arc::new(Db::memory()),
-            EventBus::new(),
-            settings.clone(),
-            Arc::new(OwnMode),
-        ),
-        offered: Mutex::new(Vec::new()),
-    });
+    let trips = Arc::new(TestTrips::default());
+    let player = Arc::new(TestPlayer::default());
     let channel = VoiceChannel::start(Deps {
         port: port.clone(),
         thinking: script.clone(),
@@ -270,12 +356,15 @@ fn rig_of(script: Script, heard: &[&str], turn_model: Option<TurnModel>, voice_m
         },
         says_work: Arc::new(|work: &str| work != "w-quiet"),
         place: computer_place(),
+        player: player.clone(),
+        home_minute: Arc::new(|| MINUTE),
         own: None,
         took: Arc::new(|_| {}),
         turn_model,
         voice_model,
+        live,
     });
-    Rig { port, script, hear, speak, settings, channel, trips, course }
+    Rig { port, script, hear, speak, settings, channel, trips, player, course }
 }
 
 fn silence(ms: u64) -> Vec<i16> {
@@ -349,6 +438,34 @@ async fn a_press_hears_a_thought_and_the_answer_is_said_through_the_port() {
     );
     assert_eq!(rig.port.capturing(), None, "the microphone is closed when the talk is over");
     assert!(rig.port.played().iter().any(|(samples, _)| samples.len() == 1600), "the phrase went out through the port");
+}
+
+/// 31.12: the Mac was busy, its voice made a phrase in half a minute, and two answers of a call went by in silence. The
+/// person is told once that the words are in the chat, and hears a soft sound; the talk goes on.
+#[tokio::test(start_paused = true)]
+async fn an_answer_its_voice_made_no_sound_of_is_told_of_not_passed_in_silence() {
+    let script = Script::answering(|_| {
+        vec![Does::say("Сейчас пять часов."), Does::say("Завтра дождь."), Does::end(Outcome::Answered)]
+    });
+    let rig = rig(script, &["который час"]);
+    rig.speak.2.store(true, std::sync::atomic::Ordering::Relaxed);
+    // Every view: a problem is in one of them only.
+    let mut views = rig.channel.follow();
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing() == Some(true)).await;
+    rig.port.hear(&said(900));
+    until("both phrases are given up", || rig.lines().len() == 2).await;
+    until("the channel is quiet again", || rig.channel.view().state == State::Quiet).await;
+    let unsaid = ("answer".to_string(), "unsaid".to_string(), Some("voice".to_string()));
+    assert_eq!(rig.lines(), [unsaid.clone(), unsaid]);
+    let told = ("voice".to_string(), Some("Голос не ответил вовремя. Ответ написан в чате.".to_string()));
+    let mut problems = Vec::new();
+    while let Ok(view) = views.try_recv() {
+        problems.extend(view.problem.map(|problem| (problem, view.problem_why)));
+    }
+    assert_eq!(problems, [told], "once in an answer");
+    // The next answer is said as ever.
+    rig.speak.2.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[tokio::test(start_paused = true)]
@@ -666,6 +783,34 @@ async fn the_words_heard_so_far_show_while_the_person_still_speaks() {
     rig.channel.release(6_000);
     until_in(&rig, "the whole thought reaches Thinking", || rig.script.phrases().len() == 1).await;
     assert_eq!(rig.channel.view().heard, None, "the words go with the thought");
+}
+
+/// «Слух» that hears while one speaks: the words are in the pill as they are said, and what is settled is the thought.
+/// A piece its line loses is recognized whole.
+#[tokio::test(start_paused = true)]
+async fn the_words_show_as_they_are_said_and_a_piece_the_line_loses_is_heard_whole() {
+    let rig = rig(Script::saying("Делаю."), &["показывал курс доллара"]);
+    let shows = |text: &'static str| {
+        let channel = rig.channel.clone();
+        async move { until(text, || channel.view().heard.as_deref() == Some(text)).await }
+    };
+    let mut hearing = rig.hear.hears_as_said();
+    rig.channel.press_held();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&[silence(400), voice(1200)].concat());
+    assert!(matches!(hearing.next().await, Some(line::Order::Sound(_))));
+    hearing.say("сделай виджет".into());
+    shows("сделай виджет").await;
+    rig.port.hear(&[silence(600), voice(1000)].concat());
+    settle(&mut hearing, "Сделай виджет, чтобы").await;
+    shows("Сделай виджет, чтобы").await;
+    hearing.say("показывал".into());
+    shows("Сделай виджет, чтобы показывал").await;
+    assert!(rig.script.phrases().is_empty(), "words not settled go nowhere");
+    drop(hearing);
+    rig.channel.release(6_000);
+    until_in(&rig, "the whole thought reaches Thinking", || rig.script.phrases().len() == 1).await;
+    assert_eq!(rig.script.phrases()[0].text, "Сделай виджет, чтобы показывал курс доллара");
 }
 
 /// The pill underlines the answer's phrase that sounds now.
@@ -1018,8 +1163,7 @@ async fn at_night_what_the_person_waits_for_is_said() {
         notice
     };
     let rig = rig(Script::saying("—"), &[]);
-    let minute = crate::outbox::local_minute(now_ms(), crate::talk::chat::home_zone());
-    let hours = QuietHours { from: minute, to: (minute + 120) % (24 * 60) };
+    let hours = QuietHours { from: MINUTE, to: MINUTE + 120 };
     rig.settings.set(&QUIET_HOURS, &hours, None).unwrap();
     until("the channel listens to notices", || rig.channel.view().state == State::Quiet).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -1504,6 +1648,26 @@ async fn thinking_on_another_gateway_is_named_by_the_ear_s_trip() {
     let think = trip.steps.iter().find(|step| step.phase == RequestPhase::Think).unwrap();
     assert_eq!(think.by, Some(journal::Place::Cloud));
     assert_eq!(trip.status, RequestStatus::Answered);
+}
+
+/// The computer's own player, as the program hands it in (`Deps::player`): quieter while the computer listens and
+/// speaks, its keys among the computer's hands while it holds something, and a hand Thinking sends is done there.
+#[tokio::test(start_paused = true)]
+async fn the_computer_s_player_goes_quieter_in_a_talk_and_takes_the_hands_sent_to_it() {
+    let (script, pause) = pauses_the_player();
+    let rig = rig(script, &["поставь на паузу"]);
+    rig.player.holds.store(true, std::sync::atomic::Ordering::Relaxed);
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    assert_eq!(rig.player.ducked.lock().unwrap().last(), Some(&true), "quieter while it listens");
+    rig.port.hear(&said(900));
+    until("the answer is said", || spoken(&rig) == ["Поставила на паузу."]).await;
+    until("the channel is quiet again", || rig.channel.view().state == State::Quiet).await;
+    assert_eq!(rig.player.ducked.lock().unwrap().last(), Some(&false), "and back after");
+    assert_eq!(rig.script.phrases()[0].hands, ["timers", "playback", "volume"]);
+    assert_eq!(*rig.player.hands.lock().unwrap(), [pause]);
+    let done = Told::HandsDone { call: "h-1".into(), ok: true, note: None, error: None };
+    assert!(rig.script.news().iter().any(|news| news.what == done), "Thinking hears it is done");
 }
 
 /// A timer the gateway keeps on this computer, as the skill's scheduler shows it to the channel.
@@ -2061,6 +2225,86 @@ async fn the_call_s_microphone_goes_off_and_on_and_the_session_stands() {
     );
 }
 
+/// Off is off for every way the microphone opens by itself (the owner's talk of 29.12: a work's question and its last
+/// line opened it though it was turned off): the window under a notice's question, the one under our own question, a
+/// session's listening on. The question stands, and once the microphone is on again what is said reaches the home.
+#[tokio::test(start_paused = true)]
+async fn nothing_opens_a_microphone_the_person_turned_off() {
+    let script = Script::answering(|_| {
+        vec![Does::Pause(Duration::from_secs(3)), Does::say("В какой папке?"), Does::end(Outcome::Asked)]
+    });
+    let rig = rig(script, &["спроси меня", "в первой"]);
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until("it thinks", || rig.script.phrases().len() == 1).await;
+    rig.channel.mute_session(true);
+    let off = |what: &str| {
+        let view = rig.channel.view();
+        assert!(view.muted && rig.port.capturing().is_none(), "{what}: {:?}, {:?}", view.state, rig.port.capturing());
+    };
+    until("our own question is said", || spoken(&rig).iter().any(|line| line.contains("папке"))).await;
+    for _ in 0..20 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        off("after our own question");
+    }
+    rig.script.notice(ready_notice());
+    until("a work's question is said", || spoken(&rig).iter().any(|line| line.starts_with("Курс валют"))).await;
+    for _ in 0..20 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        off("after a work's question");
+    }
+    assert_eq!(rig.channel.view().state, State::Quiet);
+    assert!(rig.script.news().iter().any(|news| news.what == Told::NoAnswer { question: "ready".into() }));
+
+    rig.channel.mute_session(false);
+    until_in(&rig, "it listens again", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until("the answer reaches Thinking", || rig.script.phrases().len() == 2).await;
+}
+
+/// The window under a question is open when the person turns the microphone off: it closes at once, as a session's ear.
+#[tokio::test(start_paused = true)]
+async fn turning_the_microphone_off_closes_a_question_s_window() {
+    let rig = rig(Script::saying("Хорошо."), &["да"]);
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.script.notice(ready_notice());
+    until_in(&rig, "the window opens for the answer", || rig.channel.view().why.as_deref() == Some("ready")).await;
+    rig.channel.mute_session(true);
+    until_in(&rig, "it closes", || rig.port.capturing().is_none()).await;
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    assert_eq!((rig.channel.view().state, rig.port.capturing()), (State::Quiet, None));
+    assert!(rig.script.phrases().is_empty());
+}
+
+/// «Слушать слово» keeps the microphone open all the time, but not over the person's own «off»: it hears again once the
+/// microphone is on or the call is over. The person's press is heard, for one thought.
+#[tokio::test(start_paused = true)]
+async fn a_microphone_turned_off_hears_no_word_and_only_the_person_s_press() {
+    let rig = rig(Script::saying("Сейчас пять."), &["который час"]);
+    rig.settings.set(&TALK_VOICE, &TalkVoice { word: true, ..TalkVoice::default() }, None).unwrap();
+    until("the word is listened for", || rig.port.capturing() == Some(false)).await;
+    rig.channel.session(TALK);
+    until("the call listens", || rig.port.capturing() == Some(true)).await;
+    rig.channel.mute_session(true);
+    until_in(&rig, "the microphone is off", || rig.port.capturing().is_none()).await;
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(rig.port.capturing(), None, "for the word neither");
+
+    rig.channel.press();
+    until("the press opens it", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until("the phrase reaches Thinking", || rig.script.phrases().len() == 1).await;
+    until_in(&rig, "it is answered", || spoken(&rig).iter().any(|line| line.contains("пять"))).await;
+    until_in(&rig, "off again", || rig.port.capturing().is_none()).await;
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    assert!(rig.channel.view().muted && rig.port.capturing().is_none());
+
+    rig.channel.end_session();
+    until_in(&rig, "the word is listened for again", || rig.port.capturing() == Some(false)).await;
+}
+
 /// A call left with its microphone off ends by itself after half an hour, and the log says why.
 #[tokio::test(start_paused = true)]
 async fn a_call_left_with_its_microphone_off_ends_after_half_an_hour() {
@@ -2169,7 +2413,7 @@ async fn a_sound_or_fillers_while_it_thinks_change_nothing() {
     rig.say_in_time([silence(1_200), voice(700), silence(800)].concat()).await;
     rig.say_in_time([silence(300), voice(700), silence(800)].concat()).await;
     until_in(&rig, "the answer is said", || spoken(&rig).iter().any(|line| line == "Сейчас пять.")).await;
-    assert!(rig.hear.0.lock().unwrap().is_empty(), "both were heard");
+    assert!(rig.hear.texts.lock().unwrap().is_empty(), "both were heard");
     assert_eq!(rig.script.phrases().len(), 1, "nothing more went");
     assert!(!rig.script.news().iter().any(|news| matches!(news.what, Told::Stop { .. })), "the turn went on");
     assert!(rig.joined().is_empty());
@@ -2729,6 +2973,17 @@ async fn the_talk_ended_in_words_ends_the_session_and_the_answer_is_said() {
     );
 }
 
+/// A goodbye in a talk is answered, and the session ends with it, as it does with «спасибо».
+#[tokio::test(start_paused = true)]
+async fn a_goodbye_ends_the_talk_once_it_is_answered() {
+    let rig = rig(Script::saying("Пока!"), &["ну всё спасибо до связи"]);
+    rig.channel.session(TALK);
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(900));
+    until_in(&rig, "the session is over", || rig.channel.view().session.is_none()).await;
+    assert_eq!((spoken(&rig), rig.channel.view().over.as_deref()), (vec!["Пока!".to_string()], Some("closing")));
+}
+
 /// «Разговор после ответа» on: an answer to the key begins the talk, which listens with no key; off (the default),
 /// the channel goes quiet as before.
 #[tokio::test(start_paused = true)]
@@ -3133,7 +3388,7 @@ async fn a_microphone_turned_off_lets_the_waiting_word_go() {
     rig.channel.session(TALK);
     until("the talk stands", || rig.channel.view().session.is_some()).await;
     until_in(&rig, "it listens", || rig.channel.view().state == State::Listening).await;
-    rig.hear.0.lock().unwrap().clear();
+    rig.hear.texts.lock().unwrap().clear();
     rig.hear.more("расскажи ещё");
     rig.port.hear(&said(900));
     until_in(&rig, "it speaks and listens over itself", || {

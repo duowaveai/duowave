@@ -20,7 +20,9 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { api } from '../api';
 import { appVoice, appVoiceHere, appVoiceLast, onAppVoice, pressAppVoice, readAppVoice } from './app-voice';
+import { liveOver } from './live-over';
 import { cancelListening, finishNow, listenInCall, micLevel, micOn, onMic, setCallQuiet } from './mic';
+import { PROBLEM_FOR_MS } from './pill-model';
 import { answerSpeaking, answering, onAnswering, stopAnswer } from './speak';
 import { type StripMessage, hideStrip, onStrip, stripNow } from './strip';
 import { playTone } from './tones';
@@ -70,6 +72,8 @@ const GONE_MS = 3000;
 let gone = 0;
 /** Which call this is: an answer to the start of an earlier one is not this one's. */
 let begun = 0;
+/** The live model does not talk in this call any more. The ear tells it once, and it stands as long as on the island. */
+let trouble: { text: string; until: number } | null = null;
 
 function set(change: Partial<CallState>): void {
     state = { ...state, ...change };
@@ -107,13 +111,15 @@ export function stripWords(message: StripMessage | null): CallWords | undefined 
 }
 
 /** The words of the ear's session: the pieces heard while the person speaks, then the phrase that sounds. The last ones
- * stay while it thinks and listens again, so the panel does not blink. */
+ * stay while it thinks and listens again, so the panel does not blink. Between them, why the live model is gone. */
 function appWords(): CallWords | undefined {
     const heard = appVoiceLast();
     if (heard?.state === 'speaking' && heard.saying) return { who: 'divi', text: heard.saying };
     if (heard?.shown) return { who: 'divi', text: heard.shown };
     const said = heard?.heard ?? heard?.parked;
-    return said ? { who: 'you', text: said } : state.words;
+    if (said) return { who: 'you', text: said };
+    if (trouble && trouble.until > Date.now()) return { who: 'note', text: trouble.text };
+    return state.words?.who === 'note' ? undefined : state.words;
 }
 
 /** The phase of the panel's own loop, from its microphone and its answer. */
@@ -189,12 +195,15 @@ export async function startCall(): Promise<void> {
 /** The call follows the ear's session: its phases, and its end when the gateway ends it («хватит», a minute of quiet).
  * `seen`: the session stands already (taken up, not started here). */
 function followApp(seen: boolean): void {
+    trouble = null;
     undo.push(
         onAppVoice(() => {
             if (!state.on || state.where !== 'app') return;
             const session = appVoice()?.state.session;
             if (session) seen = true;
             else if (seen) return void endLocally();
+            const over = liveOver(appVoiceLast() ?? {});
+            if (over) trouble = { text: over, until: Date.now() + PROBLEM_FOR_MS };
             // A command said in the talk runs ScreenWave's session, and the talk may come back after it.
             const part = session ? partOf(session) : state.part;
             const phase = appPhase();

@@ -9,6 +9,7 @@ const es: PartialTranslation<typeof ru> = {
     more: 'Hay más personajes en el catálogo: instálalos con un toque y quítalos igual.',
     noteStation: 'El personaje elegido responde a lo que le dices al altavoz. La música y las alarmas se quedan con el altavoz.',
     noteComputer: 'El personaje habla a través del ordenador: sus altavoces o tus auriculares.',
+    noteComputer__mac: 'El personaje habla a través del Mac: sus altavoces o tus auriculares.',
     listen: 'Escuchar',
     playing: 'Sonando…',
     listenTo: (name: string) => `Escuchar: ${name}`,
@@ -26,6 +27,7 @@ const es: PartialTranslation<typeof ru> = {
     stationMissed: (problem: string) => `La voz está elegida, pero el altavoz conservó su personaje: ${problem}`,
 
     stationNotCentre: 'El altavoz está conectado, pero DuoWave todavía no se ha trasladado a él; por ahora este ordenador es el hub. Lo que elijas aquí se traslada también.',
+    stationNotCentre__mac: 'El altavoz está conectado, pero DuoWave todavía no se ha trasladado a él; por ahora este Mac es el hub. Lo que elijas aquí se traslada también.',
     moveNow: 'Trasladar ahora',
     moveNoStation: 'El altavoz no está en línea; conéctalo en el paso «Altavoz». Hasta entonces este ordenador es el hub; lo que elijas se traslada también.',
     moveLost: 'El traslado se interrumpió y no continuó; pulsa «Trasladar ahora» en el paso «Personaje».',

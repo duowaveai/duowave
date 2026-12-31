@@ -56,6 +56,7 @@ const tr: PartialTranslation<typeof ru> = {
     weatherCity: 'Şehir',
     weatherCityPlaceholderSpeaker: 'Boş: Hoparlörün saat dilimindeki şehir',
     weatherCityPlaceholderOwn: 'Boş: bilgisayarın saat dilimindeki şehir',
+    weatherCityPlaceholderOwn__mac: 'Boş: Mac’in saat dilimindeki şehir',
     check: 'Kontrol et',
     checkedOk: (ago: string, text: string) => `Kontrol edildi ${ago}: ${text}`,
     checkedFail: (ago: string, text: string) => `Çalışmıyor: ${text}. Kontrol edildi ${ago}.`,
@@ -157,6 +158,7 @@ const tr: PartialTranslation<typeof ru> = {
     systemReady: 'hazır',
     systemNotReady: 'hazır değil',
     systemsAbout: 'DuoWave’in yanında bu bilgisayardaki başka sistemler de İş yapabilir, örneğin bb ve T3 Code. DuoWave onları kuruluyken kendisi bulur.',
+    systemsAbout__mac: 'DuoWave’in yanında bu Mac’teki başka sistemler de İş yapabilir, örneğin bb ve T3 Code. DuoWave onları kuruluyken kendisi bulur.',
     systemCanTitle: 'Neler yapabilir',
     systemCan: (list: string) => `Şunları yapabilir: ${list}.`,
     toolReady: 'hazır',
@@ -226,6 +228,13 @@ const tr: PartialTranslation<typeof ru> = {
     byHandInstall: 'Eklentiyi kur',
     byHandRemove: 'Eklentiyi kaldır',
     byHandElsewhere: (title: string, path: string) => `${title}, ${path} klasöründen başka bir DuoWave eklentisini zaten biliyor. Önce “Eklentiyi kaldır” komutlarıyla onu kaldırın, sonra bunu kurun.`,
+    byHandElsewhereLine: 'Başka bir DuoWave’e bağlı',
+    byHandElsewhereAbout: (title: string) =>
+        `Bu bilgisayarda bir DuoWave daha var ve ${title} oturumlarını şimdi ona bildiriyor. Burada duyulmuyorlar: göreve ekleme yapılamaz, soru yanıtlanamaz, oturum durdurulamaz.`,
+    byHandElsewhereAbout__mac: (title: string) =>
+        `Bu Mac’te bir DuoWave daha var ve ${title} oturumlarını şimdi ona bildiriyor. Burada duyulmuyorlar: göreve ekleme yapılamaz, soru yanıtlanamaz, oturum durdurulamaz.`,
+    byHandMove: 'Buraya bağla',
+    byHandMoved: (title: string) => `Tamam. DuoWave bundan sonra başlatılan ${title} oturumlarını duyar.`,
     byHandOldLine: 'DuoWave eklentisinin güncellenmesi gerekli',
     byHandOld: (title: string, heard: string, need: string) =>
         `${title} için DuoWave eklentisi eski: ${heard} sürümü kurulu, ${need} gerekli. Güncellenene kadar DuoWave terminal oturumlarındaki adımları göremez ve tehlikeli bir adımı çalışmadan önce durduramaz.`,

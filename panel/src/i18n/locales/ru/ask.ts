@@ -30,6 +30,7 @@ export default {
         always: 'Всегда можно',
         alwaysNote: 'Такой шаг больше не будет спрашивать.',
         savedHere: 'Сохранено на этом компьютере',
+        savedHere__mac: 'Сохранено на этом Маке',
         allowed: 'Разрешено',
         declined: 'Отклонено',
         failed: 'Не вышло',

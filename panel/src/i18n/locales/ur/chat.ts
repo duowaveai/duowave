@@ -91,6 +91,7 @@ const ur: PartialTranslation<typeof ru> = {
     stateFailed: 'نہیں ہوا',
     stateStopped: 'روک دیا گیا',
     statePaused: 'روکا ہوا',
+    stateUnchanged: 'کوئی تبدیلی نہیں',
     stateUnfinished: 'مکمل نہیں ہوا',
     progressLabel: (title: string) => `«${title}» کیسے چل رہا ہے`,
     foldedWorking: 'سپرد کر دیا',
@@ -120,6 +121,7 @@ const ur: PartialTranslation<typeof ru> = {
     keyPlaceholder: 'کلید پیسٹ کریں',
     keySave: 'محفوظ کریں',
     keyNote: 'کلید اسی کمپیوٹر پر رہتی ہے۔ یہ بات چیت یا ماڈل تک کبھی نہیں جاتی۔',
+    keyNote__mac: 'کلید اسی Mac پر رہتی ہے۔ یہ بات چیت یا ماڈل تک کبھی نہیں جاتی۔',
     keySaved: (title: string) => `کلید ${title} محفوظ ہو گئی`,
     // The sentence that took back what the answer said was done (docs/plans/agent-first-decisions.md, stage 6).
     correction: 'اصلاح: یہ کیا نہیں گیا',

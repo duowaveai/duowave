@@ -62,8 +62,8 @@ export function Scene({
             whoOpen={whoOpen}
             onToggleWho={toggleWho}
             room={room}
-            onOpenHome={() => panel.go('settings', 'helpers')}
-            onOpenTurbo={(id) => panel.go('settings', 'devices', `turbo:${id}`, { view: 'computer' })}
+            onOpenHome={() => panel.go('home', 'devices')}
+            onOpenTurbo={(id) => panel.go('settings', 'devices', `turbo:${id}`)}
             notesFolded={notesFolded}
             orbit={ways?.orbit}
             figure={ways?.figure}
@@ -88,10 +88,10 @@ export function Scene({
     );
 }
 
-/** The hub's mark in «Новый виджет»: the glyph of the figure it shows (the speaker, or DiVi without one). */
+/** The hub's mark in «Новый виджет»: the figure it shows (the speaker, or DiVi without one). */
 export function HubIcon({ size }: { size?: number }) {
-    const { Glyph, color } = usePanel().drawing;
-    return <Glyph color={color} size={size} />;
+    const { Small, color } = usePanel().drawing;
+    return <Small color={color} size={size} />;
 }
 
 /** The hub's warning lines alone, in the top line of a desk the hub was taken off. */

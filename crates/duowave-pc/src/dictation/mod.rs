@@ -58,7 +58,7 @@ const PAUSE_FOR: Duration = Duration::from_secs(60);
 /// How long the pill shows a result, and a dictation that put nothing in.
 const RESULT_SHOWN: Duration = Duration::from_secs(2);
 const PROBLEM_SHOWN: Duration = Duration::from_secs(4);
-/// The same for one whose sound was kept: the pill has «Ещё раз».
+/// The same for a line with a button: «Ещё раз» for a kept sound, «Разрешить» where macOS let nothing be typed.
 const KEPT_SHOWN: Duration = Duration::from_secs(10);
 /// The sound taken after the key is let go, from a Bluetooth microphone: the air and the headset's own buffers hold the
 /// last syllable longer than a wire does. An estimate with a margin, not a measurement.
@@ -139,6 +139,8 @@ pub enum Ending {
     NotReady,
     /// «В облаке» is chosen, and no cloud is set up for hearing.
     NoCloud,
+    /// «В облаке» is DuoWave's hearing, closed by its budget or its plan: «DuoWave сейчас не слышит».
+    CloudClosed,
     NoMicrophone,
     RecognitionFailed,
     /// Not recognised, and its sound is kept for a day: «Распознать ещё раз».
@@ -167,6 +169,7 @@ impl From<Deaf> for Ending {
             Deaf::NoHome => Ending::NoHome,
             Deaf::NotReady => Ending::NotReady,
             Deaf::NoCloud => Ending::NoCloud,
+            Deaf::CloudClosed => Ending::CloudClosed,
         }
     }
 }
@@ -202,6 +205,7 @@ impl Ending {
             Ending::NoHome => "no recognition on this computer",
             Ending::NotReady => "recognition not ready",
             Ending::NoCloud => "no cloud hearing",
+            Ending::CloudClosed => "the cloud's hearing is closed",
             Ending::NoMicrophone => "no microphone",
             Ending::RecognitionFailed => "recognition failed",
             Ending::Kept => "recognition failed, the sound is kept",
@@ -940,6 +944,7 @@ impl DictationService {
         }
         let shown_for = match ending {
             Ending::Kept => KEPT_SHOWN,
+            Ending::NoPermission if cfg!(target_os = "macos") => KEPT_SHOWN,
             ending if ending.delivered() => RESULT_SHOWN,
             _ => PROBLEM_SHOWN,
         };
@@ -1054,8 +1059,9 @@ impl DictationService {
     ) {
         let started = Instant::now();
         let mut session = self.session(&settings, &chosen);
-        // All of it is there already: it has no ceiling of its own.
+        // All of it is there already: it has no ceiling of its own, and no words to show while they are said.
         session.ceiling = Duration::from_secs(24 * 60 * 60);
+        session.as_said = false;
         let (events, mut told) = mpsc::unbounded_channel();
         let me = self.clone();
         let forward = tokio::spawn(async move {

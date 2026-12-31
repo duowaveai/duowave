@@ -51,7 +51,7 @@ const en: Translation<typeof ru> = {
     appOffTitle: 'VPN is off',
     appOffAbout: 'Your subscriptions and settings are still here. Turn the VPN on and it works as before.',
     appOffTurnOn: 'Turn the VPN on',
-    appOffAdmin: 'A home admin can turn the VPN on.',
+    appOffAdmin: 'The home’s owner can turn the VPN on.',
 
     placesSearch: 'Find a country or a city',
     sortLabel: 'Order of the servers',
@@ -106,6 +106,7 @@ const en: Translation<typeof ru> = {
     customRemoveOf: (host: string) => `Remove ${host}`,
     customEmpty: 'No own addresses.',
     always: 'The home, this computer and the speakers always open directly.',
+    always__mac: 'The home, this Mac and the speakers always open directly.',
 
     subscriptions: 'Subscriptions',
     aboutTitle: 'What you can connect',

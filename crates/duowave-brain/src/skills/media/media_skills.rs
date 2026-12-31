@@ -32,17 +32,18 @@ impl RadioSkill {
     async fn play(&self, intent: &Intent, context: &ExecutionContext) -> anyhow::Result<Outcome> {
         let query = js::string_param(&intent.params, "station").map(str::to_string);
         let base = context.media_base_url.clone();
+        let no_station = || Outcome::handed_on(context, say(&context.language, "media.no_station", &[]));
         let Some((source, found)) = self.sources.find(MediaKind::Radio, query, base.clone()).await else {
-            return Ok(Outcome::speech(say(&context.language, "media.no_station", &[])));
+            return Ok(no_station());
         };
         let Some(first) = found.into_iter().next() else {
-            return Ok(Outcome::speech(say(&context.language, "media.no_station", &[])));
+            return Ok(no_station());
         };
         // The rest of that source's list after the match: "дальше" switches the station.
         let all = source.search(None, base).await;
         let mut queue = vec![first.clone()];
         queue.extend(all.into_iter().filter(|item| item.id != first.id));
-        Ok(Outcome::commands(self.player.play(&context.device_tag, queue, 0, 0)))
+        Ok(Outcome::commands(self.player.play_for(&context.device_tag, queue, 0, 0, context.asked.as_ref())))
     }
 }
 
@@ -96,7 +97,7 @@ impl MusicSkill {
                 .filter(|item| liked.contains(&item.id))
                 .collect();
             if items.is_empty() {
-                return Ok(Outcome::speech(say(&context.language, "media.no_favorites", &[])));
+                return Ok(Outcome::handed_on(context, say(&context.language, "media.no_favorites", &[])));
             }
         } else if let (None, Some(favorites)) = (query.as_ref().filter(|query| !query.is_empty()), &self.favorites) {
             // Asked for anything: what was disliked stays out; asked by name, it plays.
@@ -105,24 +106,27 @@ impl MusicSkill {
         }
         if items.is_empty() {
             let Some(query) = query.filter(|query| !query.is_empty()) else {
-                // Nothing of one's own: Yandex plays music, when it is there.
-                return Ok(Outcome {
-                    to_yandex: true,
-                    ..Outcome::speech(say(&context.language, "media.no_music", &[]))
-                });
+                return Ok(Outcome::handed_on(context, say(&context.language, "media.no_music", &[])));
             };
-            // Not in one's own music, but asked by mood or genre («что-нибудь спокойное»): the radio may have it.
+            let not_found = say(&context.language, "media.not_found", &[("query", &query)]);
+            // «Свой + Яндекс»: what is not in one's own music is Yandex's to play, by name and by mood alike
+            // (29.12.2026: a person's «расслабляющая музыка» ended here in «ничего не нашлось», and in the radio).
+            if context.yandex_next {
+                return Ok(Outcome::handed_on(context, not_found));
+            }
+            // Without Yandex, asked by mood or genre («что-нибудь спокойное»): the radio may have it.
             let radio = self.sources.find(MediaKind::Radio, Some(query.clone()), context.media_base_url.clone()).await;
             if let Some((_, stations)) = radio.filter(|(_, stations)| !stations.is_empty()) {
                 let title = stations[0].title.clone();
-                let mut outcome = Outcome::commands(self.player.play(&context.device_tag, stations, 0, 0));
+                let asked = context.asked.as_ref();
+                let mut outcome = Outcome::commands(self.player.play_for(&context.device_tag, stations, 0, 0, asked));
                 outcome.speech = Some(say(&context.language, "media.radio_instead", &[("title", &title)]));
                 return Ok(outcome);
             }
-            return Ok(Outcome::speech(say(&context.language, "media.not_found", &[("query", &query)])));
+            return Ok(Outcome::speech(not_found));
         }
         items.truncate(50);
-        Ok(Outcome::commands(self.player.play(&context.device_tag, items, 0, 0)))
+        Ok(Outcome::commands(self.player.play_for(&context.device_tag, items, 0, 0, context.asked.as_ref())))
     }
 }
 
@@ -175,15 +179,17 @@ impl TalesSkill {
             _ => 1,
         });
         if let Some(recorded) = found.into_iter().next() {
-            return Ok(Outcome::commands(self.player.play(&context.device_tag, vec![recorded], 0, 0)));
+            let asked = context.asked.as_ref();
+            return Ok(Outcome::commands(self.player.play_for(&context.device_tag, vec![recorded], 0, 0, asked)));
         }
         let language = &context.language;
-        Ok(Outcome::speech(match (intent.action.as_str(), topic) {
+        let words = match (intent.action.as_str(), topic) {
             ("audiobook", Some(topic)) => say(language, "media.no_audiobook", &[("topic", &topic)]),
             ("audiobook", None) => say(language, "media.no_audiobooks", &[]),
             (_, Some(topic)) => say(language, "media.not_found", &[("query", &topic)]),
             (_, None) => say(language, "media.no_tales", &[]),
-        }))
+        };
+        Ok(Outcome::handed_on(context, words))
     }
 }
 
@@ -269,9 +275,9 @@ impl PlayerControl for MediaControl {
     }
 
     fn control(&self, action: PlayerAction, context: &ExecutionContext) -> Option<Outcome> {
-        let device = context.device_tag.as_str();
+        let (device, asked) = (context.device_tag.as_str(), context.asked.as_ref());
         match action {
-            PlayerAction::Replay => self.player.step(device, 0, 0).map(Outcome::commands),
+            PlayerAction::Replay => self.player.step_for(device, 0, 0, asked).map(Outcome::commands),
             PlayerAction::Resume => {
                 let current = self.player.current(device);
                 let reported = context.device_state.as_ref().and_then(|state| state.player.as_ref());
@@ -285,11 +291,11 @@ impl PlayerControl for MediaControl {
                     _ => 0,
                 };
                 let radio = current.as_ref().is_some_and(|(item, _)| item.r#type == "FmRadio");
-                self.player.step(device, 0, if radio { 0 } else { offset }).map(Outcome::commands)
+                self.player.step_for(device, 0, if radio { 0 } else { offset }, asked).map(Outcome::commands)
             }
             PlayerAction::Next | PlayerAction::Previous => {
                 let delta = if action == PlayerAction::Next { 1 } else { -1 };
-                Some(match self.player.step(device, delta, 0) {
+                Some(match self.player.step_for(device, delta, 0, asked) {
                     Some(directives) => Outcome::commands(directives),
                     None => Outcome::speech(say(
                         &context.language,
@@ -440,12 +446,40 @@ mod tests {
         assert_eq!(jazz.speech.as_deref(), Some("В своей музыке такого нет. Включаю радио «Джаз ФМ»."));
         let none = skill.execute(&intent(CapabilityName::Music, json!({"query": "опера"})), &context()).await.unwrap();
         assert_eq!(none.speech.as_deref(), Some("По запросу «опера» ничего не нашлось."));
-        assert!(!none.to_yandex, "asked by name and not found: said so");
-
-        // Nothing of one's own at all: Yandex plays music when it is up (docs/plans/speaker-alone.md, stage 2).
+        assert!(!none.to_yandex, "no Yandex to go on to: said so");
         let nothing = MusicSkill::new(MediaSources::new(Vec::new()), player.clone(), None);
         let empty = nothing.execute(&intent(CapabilityName::Music, json!({})), &context()).await.unwrap();
-        assert!(empty.to_yandex && empty.speech.as_deref() == Some("Музыки пока нет."));
+        assert!(!empty.to_yandex && empty.speech.as_deref() == Some("Музыки пока нет."));
+    }
+
+    /// «Свой + Яндекс» (29.12.2026, a person's «включи расслабляющую музыку»): ours plays what it has, and everything
+    /// else — by name, by mood, unnamed, the liked — goes on to Yandex, with nothing of ours started in its place. The
+    /// radio's station we do not have and the tale nobody recorded go the same way.
+    #[tokio::test]
+    async fn what_is_not_ours_goes_on_to_yandex_where_the_route_has_it_next() {
+        let content = Content::new();
+        let next = ExecutionContext { yandex_next: true, ..context() };
+        let player = Arc::new(MediaPlayer::new());
+        let both = MediaSources::new(vec![content.music(), content.radio()]);
+        let music = MusicSkill::new(both.clone(), player.clone(), Some(favorites()));
+        for asked in [json!({"query": "джаз"}), json!({"query": "опера"}), json!({"favorites": true})] {
+            let outcome = music.execute(&intent(CapabilityName::Music, asked.clone()), &next).await.unwrap();
+            assert!(outcome.to_yandex && outcome.commands.is_empty(), "{asked}: {outcome:?}");
+            assert_eq!(outcome.kept.as_deref(), Some(crate::skills::skill::YANDEX_TOOK_IT), "{asked}");
+        }
+        assert!(player.current("h:test").is_none(), "the radio was not started in Yandex's place");
+        let nothing = MusicSkill::new(MediaSources::new(Vec::new()), player.clone(), None);
+        assert!(nothing.execute(&intent(CapabilityName::Music, json!({})), &next).await.unwrap().to_yandex);
+        let radio = RadioSkill::new(both.clone(), player.clone());
+        let missing = radio.execute(&intent(CapabilityName::Radio, json!({"station": "нет такой"})), &next).await;
+        assert!(missing.unwrap().to_yandex);
+        let tales = TalesSkill::new(MediaSources::new(Vec::new()), player.clone());
+        assert!(
+            tales.execute(&intent(CapabilityName::Tales, json!({"topic": "Колобок"})), &next).await.unwrap().to_yandex
+        );
+        // Ours is ours.
+        let ours = music.execute(&intent(CapabilityName::Music, json!({"query": "кино"})), &next).await.unwrap();
+        assert!(!ours.to_yandex && !ours.commands.is_empty());
     }
 
     #[tokio::test]

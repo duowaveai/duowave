@@ -1,7 +1,7 @@
 # The voice gateway in Rust (gateway/) and, once it runs the Rust engine inside, the desktop app.
 [workspace]
 resolver = "2"
-members = ["gateway", "crates/duowave-door", "crates/duowave-hearing", "crates/duowave-capture", "crates/duowave-dictation", "crates/duowave-meetings", "crates/duowave-base", "crates/duowave-sense", "crates/duowave-rights", "crates/duowave-files", "crates/duowave-search", "crates/duowave-voice", "crates/duowave-brain", "crates/duowave-ears", "crates/duowave-apps", "crates/duowave-home", "crates/duowave-pc", "crates/duowave-screen", "crates/duowave-line"]
+members = ["gateway", "crates/duowave-door", "crates/duowave-hearing", "crates/duowave-speech", "crates/duowave-capture", "crates/duowave-dictation", "crates/duowave-meetings", "crates/duowave-base", "crates/duowave-sense", "crates/duowave-rights", "crates/duowave-files", "crates/duowave-search", "crates/duowave-voice", "crates/duowave-brain", "crates/duowave-ears", "crates/duowave-request-logs", "crates/duowave-yandex-station", "crates/duowave-apps", "crates/duowave-home", "crates/duowave-pc", "crates/duowave-screen", "crates/duowave-line"]
 # yam: YAM's own repository, checked out there by the release to pack the station's package (release.yml,
 # yam-registry.yml) — a package of its own, not a member. apps/own-server: the «VPN» app's program with shoes inside,
 # a project of its own so that shoes' dependencies never reach the gateway's builds; apps/youtube-lite: «YouTube
@@ -9,7 +9,7 @@ members = ["gateway", "crates/duowave-door", "crates/duowave-hearing", "crates/d
 exclude = ["desktop/src-tauri", "yam", "apps/own-server", "apps/youtube-lite"]
 
 [workspace.package]
-version = "0.46.0"
+version = "0.47.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
@@ -49,6 +49,7 @@ regex = { version = "1.13.1", default-features = false, features = ["std", "unic
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json", "stream", "multipart", "charset", "query", "form"] }
 rpassword = "7.5.4"
 rusqlite = { version = "0.41.1", features = ["bundled", "serde_json"] }
+if-addrs = "0.15.0"
 ring = "0.17.14"
 rust-embed = { version = "8.13.0", features = ["include-exclude", "mime-guess"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
@@ -56,7 +57,7 @@ scrypt = "0.12.0"
 security-framework = "3.7.0"
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 serde_path_to_error = "0.1.20"
 sha1 = "0.11.0"
 sha2 = "0.11.1"
@@ -72,7 +73,7 @@ tokio-util = { version = "0.7.20", features = ["rt"] }
 tower = { version = "0.5.3", features = ["util"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
-url = "2.5.8"
+url = "2.5.9"
 uuid = { version = "1.29.0", features = ["v4", "serde"] }
 webpki-roots = "1.0.11"
 # The language of a typed or heard phrase by its text (crates/duowave-base/src/locale/phrase.rs). MIT.
@@ -128,7 +129,7 @@ opt-level = 3
 # station's own script (station-client/gateway.sh) starts the gateway again, and its safety net steps in when that keeps
 # happening.
 # Our own code is built for size alone ("z"): it waits for people, networks and models. What works hard stays on "s":
-# the libraries (Opus, QuickJS, SQLite, TLS, JSON, regexes) and our two crates that every piece of sound goes through.
+# the libraries (Opus, QuickJS, SQLite, TLS, JSON, regexes) and our crates that every piece of sound goes through.
 # Measured: docs/plans/core-diet-measurements.md, 28.12.2026.
 [profile.station]
 inherits = "release"
@@ -140,10 +141,16 @@ panic = "abort"
 [profile.station.package."*"]
 opt-level = "s"
 
+[profile.station.package.duowave-speech]
+opt-level = "s"
+
 [profile.station.package.duowave-voice]
 opt-level = "s"
 
 [profile.station.package.duowave-ears]
+opt-level = "s"
+
+[profile.station.package.duowave-yandex-station]
 opt-level = "s"
 
 # The apps' JavaScript engine (QuickJS, C) optimised in debug and test builds too, as in the program people run: its

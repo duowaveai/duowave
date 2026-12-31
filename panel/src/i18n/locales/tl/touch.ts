@@ -35,6 +35,7 @@ const tl: PartialTranslation<typeof ru> = {
     cancel: 'Kanselahin',
     retry: 'Subukan ulit',
     stepChecking: 'Tinitingnan ang computer',
+    stepChecking__mac: 'Tinitingnan ang Mac',
     stepServer: 'Binubuo ang environment ng Dexter server',
     stepClient: 'Binubuo ang environment ng Dexter client',
     stepModel: (got: string, total: string) => `Dina-download ang Model: ${got} sa ${total}`,
@@ -49,6 +50,7 @@ const tl: PartialTranslation<typeof ru> = {
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB na memory ng graphics card, ${memory} GB na RAM`,
     machineNoCard: (chip: string, memory: number) => `${chip}, walang NVIDIA card, ${memory} GB na RAM`,
     machineOther: 'Ang computer na ito',
+    machineOther__mac: 'Ang Mac na ito',
     checkAgain: 'Suriin ulit',
     // What this computer lacks (docs/plans/touch-windows-linux.md, «What the others are told»)
     lack: {
@@ -72,13 +74,9 @@ const tl: PartialTranslation<typeof ru> = {
 
     // Permissions
     permissionsSection: 'Mga pahintulot ng macOS',
-    accessibility: 'Accessibility',
     accessibilitySub: 'Mag-click at mag-type sa iba pang program.',
-    screen: 'Screen Recording',
     screenSub: 'Makita ang screen para malaman kung saan mag-click.',
-    allowed: 'Pinayagan',
-    allow: 'Payagan',
-    permissionHint: 'Kung hindi nagtanong ang system, i-on ang DuoWave sa mga System Setting na nagbukas. Baka gumana lang ang Screen Recording pagkatapos i-restart ang DuoWave.',
+    permissionHint: 'Baka gumana lang ang Screen Recording pagkatapos i-restart ang DuoWave.',
 
     // Shared with DuoWave
     thinkingTitle: 'Pag-iisip para sa screen',
@@ -120,10 +118,13 @@ const tl: PartialTranslation<typeof ru> = {
     whoValue: 'Ikaw lang',
     whoStations: 'Ikaw at ang mga Speaker ng Home',
     whoSub: 'Mula sa computer na ito: sariling Key, ang button at ang mga salitang «Sa computer …» o «ScreenWave …». Hindi mula sa mga Speaker.',
+    whoSub__mac: 'Mula sa Mac na ito: sariling Key, ang button at ang mga salitang «Sa computer …» o «ScreenWave …». Hindi mula sa mga Speaker.',
     whoStationsSub: 'Mula sa computer na ito at sa mga Speaker ng Home: «Alice, sa computer …».',
+    whoStationsSub__mac: 'Mula sa Mac na ito at sa mga Speaker ng Home: «Alice, sa computer …».',
     whoStationsWarn: 'Hindi pa iniiba ang mga Boses: kahit sino malapit sa Speaker ay pwedeng magbigay ng utos sa screen.',
     phonesTitle: 'Mga Telepono',
     phonesSub: 'Mga utos sa Boses sa screen mula sa mga telepono ng Home, sa loob at labas ng bahay. Ang pagpapadala, pagbili o pag-delete ay sa computer na ito lang.',
+    phonesSub__mac: 'Mga utos sa Boses sa screen mula sa mga telepono ng Home, sa loob at labas ng bahay. Ang pagpapadala, pagbili o pag-delete ay sa Mac na ito lang.',
 
     // A work acts
     actingTitle: 'Kontrolado ni DuoWave ang screen',
@@ -141,6 +142,7 @@ const tl: PartialTranslation<typeof ru> = {
     rightDangerousSub: 'Kapag pinayagan lang. Kung sino ang puwedeng pumayag ay pinipili sa “Mga Setting” → “Mga tao at access”.',
     rightOnline: 'Ipakita ang screen sa Model sa internet',
     rightOnlineSub: 'Kapag hindi sa computer na ito nangyayari ang pag-iisip, pumupunta roon ang mga screenshot.',
+    rightOnlineSub__mac: 'Kapag hindi sa Mac na ito nangyayari ang pag-iisip, pumupunta roon ang mga screenshot.',
     passwords: 'Mga password at detalye ng card',
     passwordsSub: 'Ikaw lang ang nagta-type ng mga ito.',
     never: 'Hindi kailanman',
@@ -183,6 +185,7 @@ const tl: PartialTranslation<typeof ru> = {
     setupStepOf: (step: number, of: number) => `Hakbang ${step} sa ${of}`,
     setupModelTitle: (model: string) => `I-download ang Model na ${model}`,
     setupModelSub: 'Tumitingin ito sa screen at hanapin kung saan pipindutin. Tumatakbo ito sa computer na ito.',
+    setupModelSub__mac: 'Tumitingin ito sa screen at hanapin kung saan pipindutin. Tumatakbo ito sa Mac na ito.',
     setupModelGoOn: 'Puwede kang magpatuloy habang dina-download ang Model.',
     setupShareNote: 'Sa unang utos, itatanong ng Linux kung ibabahagi ang screen at papayagan ang pagkontrol. Piliin ang screen at payagan ang dalawa.',
     setupScreenTitle: 'Payagan ang Screen Recording',

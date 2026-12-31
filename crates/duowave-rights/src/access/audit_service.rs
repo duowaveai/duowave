@@ -154,11 +154,12 @@ impl AuditService {
         if let GatewayEvent::SleepChanged { actor: None, .. } = event {
             return;
         }
-        // What a helper says of itself — its contract read at a look, the first after a start too, its readiness — is
-        // the helper's own: the panels and «Мозг» hear it live, the log does not (a helper whose readiness flaps
-        // would fill it). Its comings and goings are rows (`helpers.up`, `helpers.down`).
+        // What a helper says of itself — its contract read at a look, the first after a start too, its readiness, the
+        // model it works with — is the helper's own: the panels and «Мозг» hear it live, the log does not (a helper
+        // whose readiness flaps would fill it). Its comings and goings are rows (`helpers.up`, `helpers.down`), and a
+        // model chosen from here has a row of its own.
         if let GatewayEvent::HelpersChanged { actor: None, change, .. } = event {
-            if change == "contract" {
+            if change == "contract" || change == "models" {
                 return;
             }
         }

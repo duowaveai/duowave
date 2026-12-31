@@ -34,7 +34,8 @@ use tokio_util::sync::CancellationToken;
 use crate::config::ModelProfile;
 use crate::core::identity::Principal;
 use crate::core::settings::{SettingDefinition, SettingScope};
-use crate::dialog::llm::{LlmTool, ToolCall, ToolCallCut};
+use crate::dialog::llm::limits::asks_first;
+use crate::dialog::llm::{LlmTool, SpokenFailure, ToolCall, ToolCallCut};
 use crate::dialog::{AsWritten, DialogContext, DialogService, ToolBox, ToolOutcome, Writing};
 use crate::mcp::home_line::HomeLine;
 use crate::platform::http::{Caller, Provides, RouteState, Uses};
@@ -389,7 +390,8 @@ impl SimpleAgent {
         toolbox.thought_away = Some(thought_away.clone());
         // The person's words said while it works, at its next round (М3 of docs/plans/continuous-talk-b9-fixes.md).
         let (inbox_key, inbox_work) = (principal.id.clone(), asked.work.clone());
-        toolbox.inbox = Some(Arc::new(move || links.words_now(&inbox_key, &inbox_work)));
+        let inbox_links = links.clone();
+        toolbox.inbox = Some(Arc::new(move || inbox_links.words_now(&inbox_key, &inbox_work)));
         let mut phrases = self.dialog.answer(&key, &asked.question, context, cancel.clone(), Some(toolbox));
         let (mut writing, mut sent) = (Writing::new(Some(written)), String::new());
         let mut ended = super::runs::STOPPED;
@@ -418,7 +420,14 @@ impl SimpleAgent {
                 }
                 Some(Err(error)) => {
                     tracing::info!(target: "agents", "the simple agent's task {} failed: {error:#}", asked.work);
-                    let _ = send.send(line(json!({ "error": { "message": error.to_string() } }))).await;
+                    // DuoWave's budget is used up: the task is held and asks the person (stage 3 of
+                    // docs/plans/cloud-subscription.md).
+                    let held = error.downcast_ref::<SpokenFailure>().filter(|_| asks_first(&error));
+                    if held.is_some() {
+                        links.refused_at_step(&principal.id, &asked.work);
+                    }
+                    let words = held.map(|held| held.phrase.clone()).unwrap_or_else(|| error.to_string());
+                    let _ = send.send(line(json!({ "error": { "message": words } }))).await;
                     ended = super::runs::FAILED;
                     break;
                 }

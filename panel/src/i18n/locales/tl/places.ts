@@ -23,7 +23,8 @@ const tl: PartialTranslation<typeof ru> = {
     backBusy: 'Ibinabalik…',
 
     copiesTitle: 'Mga Backup at safety net',
-    stationUpdatesLead: 'Ang computer na ito ang nag-a-update sa Speaker: dito ini-install ang bagong version nito, sa “I-update sa …”. Dito rin kinukuha ang kopya ng mga setting nito.',
+    stationUpdatesLead: 'Ang computer na ito ang nagbibigay sa Speaker ng bagong version nito. Dito rin ginagawa ang kopya ng mga setting nito.',
+    stationUpdatesLead__mac: 'Ang Mac na ito ang nagbibigay sa Speaker ng bagong version nito. Dito rin ginagawa ang kopya ng mga setting nito.',
 
     devTitle: 'Para sa mga developer',
     workshop: 'Workshop',
@@ -49,6 +50,8 @@ const tl: PartialTranslation<typeof ru> = {
     showHiddenPackagesAbout: 'mga package na itinatago ng mga feed: sa catalog, sa pagpili ng mga character at sa pamamagitan ng boses, mula sa lahat ng source',
     hiddenPackagesNow: (titles: string) => `Ipakita ngayon ang mga hidden: ${titles}.`,
     hiddenPackagesNone: 'Walang itinatagong package ang mga feed ngayon.',
+    duowaveSubscription: 'Subscription ng DuoWave',
+    duowaveSubscriptionAbout: 'ang plan at mga budget nito, ang pandinig at boses ng DuoWave. Habang naka-off ito, gumagana ang bahay gaya ng dati at walang ipinapakita sa mga ito',
     hiddenClose: 'Itago ang mga hidden na opsyon',
     thinkingTitle: 'Pag-iisip',
     thinkingAbout: 'Lahat ng variant at bilang ng Pag-iisip sa iisang setting. Mag-e-ekto ito simula sa susunod na phrase.',
@@ -111,6 +114,7 @@ const tl: PartialTranslation<typeof ru> = {
     firstSmall: (model: string) => `Maliit na Model: ${model}`,
     firstSmallPick: 'Maliit na Model',
     firstSmallPickAbout: 'Isang mabilis na Model, ang pinakamainam sa computer na ito. Nagdedesisyon lamang ito pagkatapos pumasa sa check.',
+    firstSmallPickAbout__mac: 'Isang mabilis na Model, ang pinakamainam sa Mac na ito. Nagdedesisyon lamang ito pagkatapos pumasa sa check.',
     firstSmallOff: 'Walang maliit na Model',
     firstSmallNone: 'Walang napiling maliit na Model: ang pangunahin ang sumasagot',
     firstPassed: (right: number, total: number) => `Pumasa sa check: ${right} sa ${total}`,
@@ -120,7 +124,7 @@ const tl: PartialTranslation<typeof ru> = {
     firstCheck: 'I-check',
     firstAim: 'Mga parirala habang tumatakbo ang gawain',
     firstAimAbout:
-        'Habang tumatakbo ang mga gawain, ang maliit na Model ang nagpapasya kung para saang gawain ang isang parirala at ano ang gagawin dito. Bawat ganitong parirala ay isang tawag sa Model. Ang parirala at ang mga pangalan ng gawain ay napupunta sa provider nito. Ang lokal na Model sa isang Mac o Turbo ay itinatago ang mga ito sa bahay. Sa shadow, isinusulat lang ng Model ang mga sagot nito para ihambing. Maaari itong buksan pagkatapos ng check.',
+        'Habang tumatakbo ang mga gawain, ang maliit na Model ang nagpapasya kung para saang gawain ang isang parirala at ano ang gagawin dito. Bawat ganitong parirala ay isang tawag sa Model. Ang parirala at ang mga pangalan ng gawain ay napupunta sa provider nito. Ang lokal na Model sa Hub o sa isang Turbo ay itinatago ang mga ito sa bahay. Sa shadow, isinusulat lang ng Model ang mga sagot nito para ihambing. Maaari itong buksan pagkatapos ng check.',
     firstAimOff: 'Patay',
     firstAimShadow: 'Sa shadow',
     firstAimOn: 'Bukas',
@@ -181,6 +185,8 @@ const tl: PartialTranslation<typeof ru> = {
     exportTitle: 'Event export',
     exportAbout:
         'Nagpapadala ng event log ng mga Trabaho sa iyong OpenTelemetry collector. Naka-off bilang default. Mula sa computer na ito nagpapadala, nang kaunti, ilang segundo kada beses. Ang nakaraan ay hindi ipinapadala, kundi ang mga mangyayari lang pagkatapos mo itong i-on.',
+    exportAbout__mac:
+        'Nagpapadala ng event log ng mga Trabaho sa iyong OpenTelemetry collector. Naka-off bilang default. Mula sa Mac na ito nagpapadala, nang kaunti, ilang segundo kada beses. Ang nakaraan ay hindi ipinapadala, kundi ang mga mangyayari lang pagkatapos mo itong i-on.',
     exportOn: 'I-export ang mga event',
     exportUrl: 'Address ng collector',
     exportUrlNote: 'Isang OTLP sa HTTP na address. Idinaragdag ang /v1/logs kapag wala ito sa dulo.',

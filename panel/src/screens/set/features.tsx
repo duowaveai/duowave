@@ -1,21 +1,19 @@
 // «Возможности» (docs/plans/settings-simple.md): what DuoWave does on this computer beside the talk, each as a card with its
-// moving picture, its key and its switch. A press on a card opens the feature's page, the switch only turns it on or off.
-// Under them, the apps that keep settings on a page of their own (`contributes.panel.menu.settings`).
+// moving picture, its state and its switch. A press on a card opens the feature's page, the switch only turns it on or off.
+// The three work on the computer the panel is open on, and the label at the head of each page says so (./page.tsx).
 
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 import { type DictationView, type MeetingsView, type TouchView, api, problemOf } from '../../api';
 import { tr } from '../../i18n';
 import { KChevron } from '../../kit/icons';
-import { Chip, Kbd, Row, Section, Toggle } from '../../kit/parts';
+import { Chip, Kbd, State, Toggle } from '../../kit/parts';
 import { usePanel } from '../../shell/context';
-import { useMenuApps } from '../../shell/menu-apps';
-import { AppIcon } from '../../ui/app-icon';
-import { dictationKeyLabel, dictationShown, useDictation } from '../../voice/dictation';
-import { meetingsShown, saveMeetings, useMeetings } from '../../voice/meetings';
+import { dictationKeyLabel, dictationShown, readDictation, useDictation } from '../../voice/dictation';
+import { meetingsShown, readMeetings, saveMeetings, useMeetings } from '../../voice/meetings';
 import { useTalkKeyChoice } from '../../voice/talk-key';
-import { setTouchView, touchShown, touchStepsLeft, useTouch } from '../../voice/touch';
+import { readTouch, setTouchView, touchShown, touchStepsLeft, useTouch } from '../../voice/touch';
 import { switchDictation } from '../dictation';
 import { HowExample } from '../how-example';
 import { TouchExample, TouchKeyWindow, touchUnready } from '../touch';
@@ -27,31 +25,16 @@ import '../../kit/areas/set-features.css';
 type FeatureId = 'dictation' | 'meetings' | 'touch';
 
 export function FeaturesPage() {
-    const panel = usePanel();
     const dictation = useDictation();
     const meetings = useMeetings();
     const touch = useTouch();
-    const apps = [...useMenuApps().values()].filter((app) => app.settings).sort((one, two) => one.title.localeCompare(two.title));
-    const cards = [
-        dictation && dictationShown() && <DictationCard key="dictation" view={dictation} />,
-        meetings && meetingsShown() && <MeetingsCard key="meetings" view={meetings} />,
-        touch && touchShown() && <TouchCard key="touch" view={touch} />,
-    ].filter(Boolean);
     return (
         <SetPage id="features">
-            {cards.length > 0 && <div class="k-set-feat-cards">{cards}</div>}
-            {apps.length > 0 && (
-                <Section title={tr.setFeatures.apps} group>
-                    {apps.map((app) => (
-                        <Row
-                            key={app.id}
-                            icon={<AppIcon id={app.id} title={app.title} icon={app.icon} image={app.picture} size={32} quiet />}
-                            title={app.title}
-                            onClick={() => panel.go(app.page, app.settings)}
-                        />
-                    ))}
-                </Section>
-            )}
+            <div class="k-set-feat-cards">
+                {dictation && dictationShown() && <DictationCard view={dictation} />}
+                {meetings && meetingsShown() && <MeetingsCard view={meetings} />}
+                {touch && touchShown() && <TouchCard view={touch} />}
+            </div>
         </SetPage>
     );
 }
@@ -70,15 +53,26 @@ function useFlip(): { busy: boolean; problem: string | null; flip: (work: () => 
     return { busy, problem, flip };
 }
 
+/** A state that changes by itself is read again while it stands: a permission is given in the system's own settings, a
+ * recording ends, ScreenWave downloads its model. */
+function useFresh(moving: boolean, read: () => Promise<unknown>): void {
+    useEffect(() => {
+        if (!moving) return;
+        const timer = window.setInterval(() => void read(), 2_000);
+        return () => window.clearInterval(timer);
+    }, [moving]);
+}
+
 /**
  * A feature's card. The title is the button and its press area covers the card; the switch stands above that area, so
- * neither is inside the other. No `onChange`: this computer cannot run the feature, and there is no switch.
+ * neither is inside the other. No `onChange`: this computer cannot run the feature, and there is no switch. `state`: what
+ * it is ready for now; a card that is off says only that.
  */
 function FeatureCard({
     id,
     picture,
     line,
-    chip,
+    state,
     on,
     busy,
     note,
@@ -88,7 +82,7 @@ function FeatureCard({
     id: FeatureId;
     picture: ComponentChildren;
     line: string;
-    chip?: ComponentChildren;
+    state?: ComponentChildren;
     on: boolean;
     busy: boolean;
     note?: string | null;
@@ -112,7 +106,7 @@ function FeatureCard({
             {note && <p class="k-set-voice-note">{note}</p>}
             {problem && <p class="k-set-voice-note is-error">{problem}</p>}
             <div class="k-set-feat-foot">
-                <span class="k-set-feat-chip">{chip}</span>
+                <span class="k-set-feat-state">{on || !onChange ? state : <State>{tr.common.off}</State>}</span>
                 {onChange && <Toggle checked={on} label={title} busy={busy} onChange={onChange} />}
             </div>
         </article>
@@ -124,6 +118,7 @@ function DictationCard({ view }: { view: DictationView }) {
     const talk = useTalkKeyChoice();
     const [moved, setMoved] = useState<string | null>(null);
     const { on, key } = view.settings;
+    useFresh(on && !view.trusted, readDictation);
     const change = (next: boolean): void => {
         setMoved(null);
         flip(async () => setMoved(await switchDictation(next, view, talk)));
@@ -133,7 +128,7 @@ function DictationCard({ view }: { view: DictationView }) {
             id="dictation"
             picture={<HowExample kind="dictation" />}
             line={tr.setFeatures.dictation}
-            chip={on && !view.trusted ? <Chip tone="warn">{tr.setFeatures.needsAccess}</Chip> : <Kbd>{dictationKeyLabel(key, view.os)}</Kbd>}
+            state={view.trusted ? <Kbd>{dictationKeyLabel(key, view.os)}</Kbd> : <Chip tone="warn">{tr.setFeatures.needsAccess}</Chip>}
             on={on}
             busy={busy}
             note={on ? moved : null}
@@ -145,12 +140,13 @@ function DictationCard({ view }: { view: DictationView }) {
 
 function MeetingsCard({ view }: { view: MeetingsView }) {
     const { busy, problem, flip } = useFlip();
+    useFresh(!!view.recording, readMeetings);
     return (
         <FeatureCard
             id="meetings"
             picture={<HowExample kind="meetings" />}
             line={tr.setFeatures.meetings}
-            chip={<Chip>{tr.setFeatures.recordings(view.meetings.length)}</Chip>}
+            state={view.recording ? <State tone="run">{tr.meetings.recording}</State> : <Chip>{tr.setFeatures.recordings(view.meetings.length)}</Chip>}
             on={view.settings.on !== false}
             busy={busy}
             problem={problem}
@@ -165,17 +161,21 @@ function TouchCard({ view }: { view: TouchView }) {
     const [open, setOpen] = useState<{ setup: boolean; key: boolean }>({ setup: false, key: false });
     const { on, key } = view.settings;
     const unfit = view.machine.fit === 'no';
+    const left = on && !unfit && touchUnready(view);
+    useFresh(left, readTouch);
     const change = (next: boolean): void =>
         flip(async () => {
             const fresh = await api.setTouch({ on: next });
             setTouchView(fresh);
             if (next && touchUnready(fresh)) setOpen({ setup: true, key: false });
         });
-    const chip = unfit ? (
+    const state = unfit ? (
         <Chip>{tr.setFeatures.unfit}</Chip>
-    ) : on && touchUnready(view) ? (
+    ) : left ? (
         <Chip tone="warn">{tr.touch.cardLeft(Math.max(touchStepsLeft(view), 1))}</Chip>
-    ) : view.wayland ? undefined : (
+    ) : view.wayland ? (
+        <State tone="ok">{tr.common.on}</State>
+    ) : (
         <Kbd>{dictationKeyLabel(key, view.os)}</Kbd>
     );
     return (
@@ -184,7 +184,7 @@ function TouchCard({ view }: { view: TouchView }) {
                 id="touch"
                 picture={<TouchExample />}
                 line={tr.setFeatures.touch}
-                chip={chip}
+                state={state}
                 on={on}
                 busy={busy || !!view.acting}
                 problem={problem}

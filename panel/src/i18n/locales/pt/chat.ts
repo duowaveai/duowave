@@ -91,6 +91,7 @@ const pt: PartialTranslation<typeof ru> = {
     stateFailed: 'não deu certo',
     stateStopped: 'parado',
     statePaused: 'em pausa',
+    stateUnchanged: 'sem mudanças',
     stateUnfinished: 'não terminado',
     progressLabel: (title: string) => `Como anda «${title}»`,
     foldedWorking: 'repassado',
@@ -120,6 +121,7 @@ const pt: PartialTranslation<typeof ru> = {
     keyPlaceholder: 'Cole a chave',
     keySave: 'Salvar',
     keyNote: 'A chave fica neste computador. Ela nunca vai para a conversa nem para o modelo.',
+    keyNote__mac: 'A chave fica neste Mac. Ela nunca vai para a conversa nem para o modelo.',
     keySaved: (title: string) => `Chave ${title} salva`,
     // The sentence that took back what the answer said was done (docs/plans/agent-first-decisions.md, stage 6).
     correction: 'Correção: isto não foi feito',

@@ -226,6 +226,13 @@ impl PlacementService {
             self.events.emit(GatewayEvent::SafetyFired { what, at });
         }
         let db = self.db.clone();
+        for ended in fs.take_ended() {
+            use crate::course::{kinds, Event, How, DUOWAVE, NONE};
+            tracing::warn!("the gateway ended at {}: code {}, {}", ended.at, ended.code, ended.why);
+            db.course().write(Event::new(NONE, kinds::HUB_ENDED, DUOWAVE, How::Seen).data(json!({
+                "at": ended.at, "code": ended.code, "why": ended.why, "free_mb": ended.free_kb / 1024,
+            })));
+        }
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_secs(600)).await;
             // The program on the disk: a trial runs from memory, and its way back is not a `.previous`.
@@ -269,6 +276,7 @@ impl PlacementService {
                         | "work.path"
                         | "work.doing"
                         | "home.devices.changed"
+                        | "home.updates.changed"
                         | "router.deal"
                 );
             if !busy {
@@ -471,6 +479,9 @@ mod tests {
             enabled,
             without: Vec::new(),
             helper_id: None,
+            os: None,
+            form: None,
+            program: None,
             also: Vec::new(),
             dial: None,
         }

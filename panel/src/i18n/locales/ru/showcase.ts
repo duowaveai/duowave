@@ -43,7 +43,7 @@ export default {
     localSearching: 'Ищу Ollama и LM Studio…',
     localNone: 'Не нашёл Ollama и LM Studio',
     checking: (title: string) => `Проверяю ${title}…`,
-    adminOnly: 'ИИ подключает администратор пульта.',
+    adminOnly: 'ИИ подключает владелец.',
 
     switchTitle: 'Пусть отвечает ваш ИИ',
     cmpHow: '«Алиса, как дела?»',

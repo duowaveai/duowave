@@ -87,6 +87,7 @@ const words: PartialTranslation<typeof ru> = {
         'desk.change': 'Layar utama diubah',
         'card.updated': 'Kartu diperbarui',
         'home.call': 'Agen menghubungi rumah',
+        'home.asked': 'Rumah bertanya tentang permintaan agen',
         'skill.change': 'Keahlian',
         'connection.change': 'Koneksi',
         'set.change': 'Himpunan',

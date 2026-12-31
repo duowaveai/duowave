@@ -32,10 +32,10 @@ const id: PartialTranslation<typeof ru> = {
     speechLabel: 'Bahasa ucapan rumah',
     speechAbout:
         'DuoWave menjawab dalam bahasa ini saat bahasa ucapan tidak jelas. Aplikasi, jadwal, dan notifikasi juga memakainya. Ucapan dalam bahasa lain dari daftar tetap dipahami dan dijawab dalam bahasanya sendiri.',
-    speechOnlyAdmin: (name: string) => `Bahasa ucapan rumah: ${name}. Diubah oleh administrator.`,
+    speechOnlyAdmin: (name: string) => `Bahasa ucapan rumah: ${name}. Diubah oleh pemilik.`,
     speechUnset: 'Belum dipilih',
+    roleAdmin: 'Pemilik',
 
-    roleAdmin: 'Administrator',
     roleMember: 'Anggota rumah',
     roleGuest: 'Tamu',
     people: 'Orang',
@@ -165,12 +165,14 @@ const id: PartialTranslation<typeof ru> = {
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'Jaringan rumah',
     homeNetworksAbout:
-        'Hub menganggap perangkat di jaringan ini sebagai bagian rumah: mereka bisa membuka panel dan bergabung ke rumah. Jaringan pribadi memberi ponsel dan Mac alamat tempat hub terlihat juga saat di luar rumah. Mana pun bisa: Tailscale, NetBird, ZeroTier, WireGuard, atau VPN di router.',
+        'Hub menganggap perangkat di jaringan ini sebagai bagian rumah: mereka bisa membuka panel dan bergabung ke rumah. Jaringan pribadi memberi ponsel dan komputer alamat tempat hub terlihat juga saat di luar rumah. Mana pun bisa: Tailscale, NetBird, ZeroTier, WireGuard, atau VPN di router.',
     homeNetworksBase: 'Dari pengaturan server',
     homeNetworksPrivate: 'jaringan rumah dan komputer ini',
+    homeNetworksPrivate__mac: 'jaringan rumah dan Mac ini',
     homeNetworksRemove: 'Hapus',
     homeNetworksAdd: 'Tambah',
     homeNetworksOffer: (name: string) => `${name} di komputer ini`,
+    homeNetworksOffer__mac: (name: string) => `${name} di Mac ini`,
     homeNetworksOfferWarn: 'Semua perangkat di jaringan yang ditambahkan bisa membuka panel. Tambahkan hanya jaringan pribadi milik Anda.',
     homeNetworksTyped: 'Jaringan lain',
     homeNetworksTypedNote: 'Misalnya 100.64.0.0/10 atau 10.8.0.0/24.',

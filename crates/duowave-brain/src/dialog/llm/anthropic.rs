@@ -755,6 +755,7 @@ impl Message {
             output: self.usage.output,
             cache_read: self.usage.cache_read.filter(|n| *n > 0),
             cache_write: self.usage.cache_write.filter(|n| *n > 0),
+            charged: None,
         };
         Ok(AssistantTurn {
             content: text,
@@ -958,7 +959,10 @@ mod tests {
         assert!(body.get("fallbacks").is_none());
         assert_eq!(out[0], LlmEvent::Text("Привет.".into()));
         let Some(LlmEvent::Turn(turn)) = out.last() else { panic!("no turn: {out:?}") };
-        assert_eq!(turn.usage, Some(LlmUsage { input: 12, output: 3, cache_read: Some(2000), cache_write: None }));
+        assert_eq!(
+            turn.usage,
+            Some(LlmUsage { input: 12, output: 3, cache_read: Some(2000), cache_write: None, charged: None })
+        );
         assert_eq!(turn.content, "Привет.");
         assert_eq!(turn.native, Some(json!([{"type": "text", "text": "Привет."}])));
     }
@@ -1070,7 +1074,10 @@ mod tests {
         assert_eq!(out[0], LlmEvent::Tool(call.clone()));
         let LlmEvent::Turn(turn) = out[1].clone() else { panic!("{out:?}") };
         assert_eq!(turn.tool_calls, vec![call]);
-        assert_eq!(turn.usage, Some(LlmUsage { input: 5, output: 9, cache_read: None, cache_write: Some(7000) }));
+        assert_eq!(
+            turn.usage,
+            Some(LlmUsage { input: 5, output: 9, cache_read: None, cache_write: Some(7000), charged: None })
+        );
         let native = json!([
             {"type": "thinking", "thinking": "Ищу.", "signature": "sig"},
             {"type": "tool_use", "id": "toolu_1", "name": "search", "input": {"q": "кофе"}},

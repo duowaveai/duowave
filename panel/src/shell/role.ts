@@ -71,7 +71,7 @@ export function roleOf(health: Health | null, device?: string | null): RoleInfo 
 
 /**
  * Куда уходит окно помощника (`?via=`): к колонке — всегда (пока её нет на связи, компьютер показывает копии), к центру
- * по связи — пока связь есть: копий там нет, и пульт центра без него не откроется. Свой стол — `?local` и меню.
+ * по связи — пока связь есть: копий там нет, и пульт центра без него не откроется.
  */
 export function homeWindowKey(role: RoleInfo): string | undefined {
     if (role.role !== 'helper') return undefined;

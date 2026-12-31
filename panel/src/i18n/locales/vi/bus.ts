@@ -128,6 +128,8 @@ const vi: PartialTranslation<typeof ru> = {
     cloudAsks: 'Câu hỏi bằng lời qua đám mây',
     cloudAsksNote:
         'Một Ứng dụng có thể hỏi Ứng dụng khác bằng lời (“ngày mai tôi có gì?”). Một Mô hình trả lời, và nếu đó là Mô hình đám mây, những gì các Ứng dụng biết có thể bị gửi lên đám mây. Khi tắt, hỏi bằng lời chỉ được thực hiện bằng Mô hình của riêng bạn trên máy tính này.',
+    cloudAsksNote__mac:
+        'Một Ứng dụng có thể hỏi Ứng dụng khác bằng lời (“ngày mai tôi có gì?”). Một Mô hình trả lời, và nếu đó là Mô hình đám mây, những gì các Ứng dụng biết có thể bị gửi lên đám mây. Khi tắt, hỏi bằng lời chỉ được thực hiện bằng Mô hình của riêng bạn trên máy Mac này.',
     waitingYes: (n: number) => `Đang chờ “có” của bạn: ${n}.`,
 };
 

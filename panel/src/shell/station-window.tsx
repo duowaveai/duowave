@@ -6,7 +6,9 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { Health, api, ownCall, problemOf, viaRefusal } from '../api';
+import { toOwnPanel, useOwnSide } from '../hub-back-run';
 import { tr } from '../i18n';
+import { HubBackSheet } from '../screens/placement';
 import { RelinkFields } from '../ui/relink-fields';
 import { VIA, VIA_LINK } from '../via';
 
@@ -32,6 +34,9 @@ const refusals = () => ({
 /**
  * Окно колонки, которое не пустили (docs/plans/desk.md, этап 4). Вход здесь не спрашивается: он у пульта компьютера, а
  * пароль колонки окну ни к чему. Окно говорит, в чём дело: кончился вход компьютера или колонка не узнала ключ пары.
+ *
+ * The computer's own panel opens from here only to sign in: with a home at the speaker it leads straight back. The hub is
+ * taken back from here instead, except from a speaker without people: it would bring the computer an empty home.
  */
 export function ViaRefused({ setup, top = false }: { setup: boolean; top?: boolean }) {
     const [why, setWhy] = useState<{ kind: keyof ReturnType<typeof refusals>; message?: string; manage?: boolean } | null>(
@@ -46,10 +51,13 @@ export function ViaRefused({ setup, top = false }: { setup: boolean; top?: boole
             alive = false;
         };
     }, [setup]);
+    const own = useOwnSide(why?.kind === 'pair' || why?.kind === 'other');
+    const [back, setBack] = useState(false);
     // Колонка не узнала ключ: её пульт — по адресу из записи компьютера о ней (пароль вводят там или здесь же).
     const pair = why?.kind === 'pair';
+    const atSpeaker = pair || setup;
     useEffect(() => {
-        if (!pair || !VIA) return;
+        if (!atSpeaker || !VIA) return;
         let alive = true;
         void ownCall<Health>('GET', '/health')
             .then((health) => {
@@ -61,7 +69,7 @@ export function ViaRefused({ setup, top = false }: { setup: boolean; top?: boole
         return () => {
             alive = false;
         };
-    }, [pair]);
+    }, [atSpeaker]);
     const said = why && refusals()[why.kind];
     const station = VIA && !VIA_LINK ? VIA : null;
     return (
@@ -77,18 +85,23 @@ export function ViaRefused({ setup, top = false }: { setup: boolean; top?: boole
                                 <button class="w-btn" onClick={() => location.reload()}>
                                     {tr.shell.tryAgain}
                                 </button>
-                                {pair && panel && (
+                                {atSpeaker && panel && (
                                     <a class="w-btn" href={panel} target="_blank" rel="noreferrer">
                                         {tr.shell.openStationPanel}
                                     </a>
                                 )}
-                                {/* Во всё окно (этап 4) — путь в пульт самого компьютера: войти, связать заново. */}
-                                {top && (
-                                    <button class="w-btn" onClick={() => location.replace(`${location.pathname}?local${location.hash}`)}>
+                                {top && why?.kind === 'signed-out' && (
+                                    <button class="w-btn" onClick={toOwnPanel}>
                                         {tr.shell.openComputerPanel}
                                     </button>
                                 )}
+                                {top && own.place === 'here' && (
+                                    <button class="w-btn" onClick={() => setBack(true)}>
+                                        {tr.placement.moveToPc}
+                                    </button>
+                                )}
                             </div>
+                            {back && <HubBackSheet onClose={() => setBack(false)} />}
                         </>
                     ) : (
                         <p class="t-caption m-0">{tr.shell.refusedWhy}</p>

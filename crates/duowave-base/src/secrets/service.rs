@@ -173,13 +173,18 @@ impl SecretsService {
 
     /// Removes every secret under a prefix: a deleted provider or server takes its keys with it.
     pub fn delete_all(&self, prefix: &str) -> Result<(), ApiError> {
+        self.delete_all_but(prefix, None)
+    }
+
+    /// The same, but for one that something else goes by.
+    pub fn delete_all_but(&self, prefix: &str, kept: Option<&str>) -> Result<(), ApiError> {
         self.db.with(|c| {
             c.execute(
-                "DELETE FROM secrets WHERE substr(id, 1, ?1) = ?2",
-                params![prefix.chars().count() as i64, prefix],
+                "DELETE FROM secrets WHERE substr(id, 1, ?1) = ?2 AND id IS NOT ?3",
+                params![prefix.chars().count() as i64, prefix, kept],
             )
         })?;
-        self.values.write().unwrap().retain(|id, _| !id.starts_with(prefix));
+        self.values.write().unwrap().retain(|id, _| !id.starts_with(prefix) || kept == Some(id.as_str()));
         Ok(())
     }
 

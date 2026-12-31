@@ -16,19 +16,25 @@ const de: PartialTranslation<typeof ru> = {
     uninstallReboot: 'Der Lautsprecher startet neu',
     problemNoSsh: 'Der Lautsprecher antwortet, aber SSH läuft nicht auf ihm (Port 2222 ist geschlossen). Öffnen Sie zuerst root und SSH mit dem hackalice-Wiki, das ist dort Schritt 2.',
     problemStationOff: 'Der Lautsprecher antwortet unter dieser Adresse nicht: Ist er eingeschaltet? Sind Computer und Lautsprecher im selben WLAN, nicht im Gäste-WLAN?',
+    problemStationOff__mac: 'Der Lautsprecher antwortet unter dieser Adresse nicht: Ist er eingeschaltet? Sind Mac und Lautsprecher im selben WLAN, nicht im Gäste-WLAN?',
     problemNoRoute:
         'Von diesem Computer gibt es keinen Weg zum Lautsprecher. Er ist aus oder in einem anderen Netz, oder der Computer hält DuoWave vom Heimnetz fern: Ein VPN, eine Firewall oder ein Antivirus stört. Prüfen Sie am Mac „Datenschutz & Sicherheit“ → „Lokales Netzwerk“ → DuoWave.',
+    problemNoRoute__mac:
+        'Von diesem Mac gibt es keinen Weg zum Lautsprecher. Er ist aus oder in einem anderen Netz, oder der Mac hält DuoWave vom Heimnetz fern: Ein VPN, eine Firewall oder ein Antivirus stört. Prüfen Sie am Mac „Datenschutz & Sicherheit“ → „Lokales Netzwerk“ → DuoWave.',
     problemSshSlow:
         'Der Lautsprecher antwortet und sein SSH-Port ist offen, aber SSH hat innerhalb von 5 Sekunden nicht geantwortet: Der Lautsprecher ist beschäftigt. Warten Sie eine Minute und prüfen Sie erneut. Hilft das nicht, starten Sie den Lautsprecher neu.',
     problemSshClosed:
         'Der Lautsprecher antwortet und sein SSH-Port ist offen, aber die Verbindung wurde sofort geschlossen. Warten Sie ein paar Minuten und prüfen Sie erneut. Hilft das nicht, starten Sie den Lautsprecher neu.',
     problemNoConnect:
         'Dieser Computer konnte keine Verbindung zum Lautsprecher öffnen. Vielleicht hält eine Firewall oder ein Antivirus DuoWave fern. Was das System sagte, steht im DuoWave-Log (gateway.log).',
+    problemNoConnect__mac:
+        'Dieser Mac konnte keine Verbindung zum Lautsprecher öffnen. Vielleicht hält eine Firewall oder ein Antivirus DuoWave fern. Was das System sagte, steht im DuoWave-Log (gateway.log).',
     problemNoConfig: 'Auf dem Lautsprecher gibt es kein quasar.cfg dort, wo DuoWave es erwartet: Dieses Modell kennt er noch nicht.',
     problemHostKeyChanged: 'Der SSH-Schlüssel des Lautsprechers ist ein anderer als zuvor: Es ist ein anderer Lautsprecher unter derselben Adresse, oder er wurde neu geflasht. DuoWave hat gestoppt, ohne etwas zu ändern.',
     problemAuthFailed: 'Der Lautsprecher hat SSH abgelehnt: DuoWave meldet sich als root ohne Passwort an, so wie das Wiki es einrichtet. Wenn root auf dem Lautsprecher ein eigenes Passwort hat, geben Sie es ein.',
     rootPasswordLabel: 'Root-Passwort des Lautsprechers',
     rootPasswordAbout: 'DuoWave speichert es verschlüsselt auf diesem Computer und meldet sich ab jetzt damit an. Ein Passwort, das nicht passt, wird nicht gespeichert.',
+    rootPasswordAbout__mac: 'DuoWave speichert es verschlüsselt auf diesem Mac und meldet sich ab jetzt damit an. Ein Passwort, das nicht passt, wird nicht gespeichert.',
     rootPasswordCheck: 'Mit dem Passwort prüfen',
     rootPasswordWrong: 'Falsches Passwort.',
     problemUnreachable: 'Der Lautsprecher antwortet unter dieser Adresse nicht: Gleiches Netz? Kein Gäste-WLAN? Keine Client-Isolation im Router?',
@@ -48,7 +54,7 @@ const de: PartialTranslation<typeof ru> = {
     commandLabel: 'Befehl für den Lautsprecher',
     copied: 'Kopiert',
     copy: 'Kopieren',
-    adminConnects: 'Eine Administratorin oder ein Administrator verbindet den Lautsprecher.',
+    adminConnects: 'Der Besitzer verbindet den Lautsprecher.',
     phoneTitle: 'Steuerzentrale auf Ihrem Telefon',
     phoneText: 'Öffnen Sie diese Adresse auf Ihrem Telefon im selben WLAN und melden Sie sich mit dem Passwort der Steuerzentrale an.',
     phonePrivate: (network: string) => `Über ${network}: Öffnen Sie diese Adresse auf einem Telefon mit eingeschaltetem ${network} und melden Sie sich mit dem Passwort der Steuerzentrale an.`,
@@ -57,6 +63,7 @@ const de: PartialTranslation<typeof ru> = {
     findTitle: 'Hallo! Finden wir Ihren Lautsprecher',
     stepOf: (step: number, all: number) => `Schritt ${step} von ${all}`,
     findHint: 'Computer und Lautsprecher müssen im selben Heim-WLAN sein',
+    findHint__mac: 'Mac und Lautsprecher müssen im selben Heim-WLAN sein',
     next: 'Weiter',
     cancel: 'Abbrechen',
     searching: 'Suche Lautsprecher im Netz…',
@@ -101,8 +108,7 @@ const de: PartialTranslation<typeof ru> = {
     planReboot: 'Das dauert etwa eine Minute, dann erreicht er den Hub. Wenn nicht innerhalb von 3 Minuten, bietet der Hub an, den alten Zustand wiederherzustellen.',
     otherGatewayBefore: 'Der Lautsprecher arbeitet bereits mit einem anderen Hub:',
     otherGatewayAfter: '. Nach dem Umstellen verliert dieser Hub ihn, und „Wiederherstellen“ gibt ihn dorthin zurück.',
-    voiceGoes: (where: string) =>
-        `Die Stimme geht derzeit ${where}. Nach dem Verbinden arbeitet der Lautsprecher wie zuvor, im Modus „Lautsprecher“. Schalten Sie Ihre eigenen Funktionen einzeln ein: „Einstellungen“ → „Geräte“ → der Lautsprecher → „Wer antwortet“.`,
+    voiceGoes: (where: string) => `Die Stimme geht derzeit ${where}. Nach dem Verbinden arbeitet der Lautsprecher wie zuvor, im Modus „Lautsprecher“. Schalten Sie Ihre eigenen Funktionen einzeln ein: „Einstellungen“, der Lautsprecher in der Liste, „Wer antwortet“.`,
     updatesBefore: 'Firmware-Updates sind nicht deaktiviert. Ein Update würde den Lautsprecher auf Standard zurücksetzen und könnte root schließen.',
     updatesLink: 'Deaktivieren Sie sie wie im Wiki beschrieben',
     firmwareChanged: 'Der Lautsprecher hat ein Update bekommen: Die Firmware hat ihr quasar.cfg ersetzt, und unsere Kopie wurde beim Start nicht eingebunden. Er ist jetzt der Standard-Lautsprecher. „Verbinden“ erstellt die Kopie neu.',

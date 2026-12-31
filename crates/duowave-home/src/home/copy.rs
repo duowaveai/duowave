@@ -404,7 +404,7 @@ impl Keeper<'_> {
         }
         // Its own access keys stay — the centre reaches this computer as Турбо with one of them —, and so do its own
         // models, programs and, while the home has none, its bot.
-        let keep = transfer::Keep { tables: &["api_keys"], own: true, telegram: keep_bot };
+        let keep = transfer::Keep { tables: &["api_keys"], own: true, programs: true, telegram: keep_bot };
         let imported = transfer::import_keeping(self.db, self.secrets, &bundle, false, keep)?;
         transfer::note_sync(self.db, "copied");
         state.revision = Some(bundle.revision.max(revision));

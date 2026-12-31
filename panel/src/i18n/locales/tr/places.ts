@@ -23,7 +23,8 @@ const tr: PartialTranslation<typeof ru> = {
     backBusy: 'Geri veriliyor…',
 
     copiesTitle: 'Yedekler ve güvence',
-    stationUpdatesLead: 'Hoparlörü bu bilgisayar günceller: yeni sürümü burada, “Şuna güncelle …” ile kurulur. Ayarlarının kopyası da buradan alınır.',
+    stationUpdatesLead: 'Hoparlöre yeni sürümünü bu bilgisayar verir. Hoparlörün ayarlarının kopyası da burada alınır.',
+    stationUpdatesLead__mac: 'Hoparlöre yeni sürümünü bu Mac verir. Hoparlörün ayarlarının kopyası da burada alınır.',
 
     devTitle: 'Geliştiriciler için',
     workshop: 'Atölye',
@@ -49,6 +50,8 @@ const tr: PartialTranslation<typeof ru> = {
     showHiddenPackagesAbout: 'akışların gizli tuttuğu paketler: katalogda, karakter seçiminde ve sesle, her kaynaktan',
     hiddenPackagesNow: (titles: string) => `Şu an gizli olanlardan görünenler: ${titles}.`,
     hiddenPackagesNone: 'Akışlarda şu an gizli paket yok.',
+    duowaveSubscription: 'DuoWave aboneliği',
+    duowaveSubscriptionAbout: 'tarife ve bütçeleri, DuoWave’in duyması ve sesi. Kapalıyken ev eskisi gibi çalışır ve bunların hiçbirini göstermez',
     hiddenClose: 'Gizli seçenekleri gizle',
     thinkingTitle: 'Düşünme',
     thinkingAbout: 'Düşünme’nin tüm varyantları ve sayıları tek ayarda. Sonraki ifadeden itibaren geçerli olur.',
@@ -111,6 +114,7 @@ const tr: PartialTranslation<typeof ru> = {
     firstSmall: (model: string) => `Küçük Model: ${model}`,
     firstSmallPick: 'Küçük Model',
     firstSmallPickAbout: 'Hızlı bir Model, bu bilgisayarda en iyisi. Yalnızca kontrolü geçtikten sonra karar verir.',
+    firstSmallPickAbout__mac: 'Hızlı bir Model, bu Mac’te en iyisi. Yalnızca kontrolü geçtikten sonra karar verir.',
     firstSmallOff: 'Küçük Model yok',
     firstSmallNone: 'Küçük Model seçilmemiş: ana Model cevap verir',
     firstPassed: (right: number, total: number) => `Kontrolü geçti: ${right} / ${total}`,
@@ -120,7 +124,7 @@ const tr: PartialTranslation<typeof ru> = {
     firstCheck: 'Kontrol et',
     firstAim: 'Görevler sürerken söylenenler',
     firstAimAbout:
-        'Görevler sürerken küçük Model, bir cümlenin hangi göreve ait olduğuna ve onunla ne yapılacağına karar verir. Böyle her cümle modele bir çağrıdır. Cümle ve görev adları sağlayıcısına gider. Bir Mac ya da Turbo üzerindeki yerel Model bunları evde tutar. Gölgede Model yalnızca karşılaştırmak için cevaplarını yazar. Kontrolden sonra açılabilir.',
+        'Görevler sürerken küçük model, bir cümlenin hangi göreve ait olduğuna ve onunla ne yapılacağına karar verir. Böyle her cümle modele bir çağrıdır. Cümle ve görev adları modelin sağlayıcısına gider. Hub’daki ya da bir Turbo’daki yerel model bunları evde tutar. Gölgede model yalnızca karşılaştırmak için cevaplarını yazar. Kontrolden sonra açılabilir.',
     firstAimOff: 'Kapalı',
     firstAimShadow: 'Gölgede',
     firstAimOn: 'Açık',
@@ -181,6 +185,8 @@ const tr: PartialTranslation<typeof ru> = {
     exportTitle: 'Olay dışa aktarımı',
     exportAbout:
         'İşlerin olay günlüğünü OpenTelemetry toplayıcınıza gönderir. Varsayılan olarak kapalı. Gönderim bu bilgisayardan yapılır, azar azar, birkaç saniyede bir. Geçmiş gönderilmez, yalnızca açtıktan sonra olanlar.',
+    exportAbout__mac:
+        'İşlerin olay günlüğünü OpenTelemetry toplayıcınıza gönderir. Varsayılan olarak kapalı. Gönderim bu Mac’ten yapılır, azar azar, birkaç saniyede bir. Geçmiş gönderilmez, yalnızca açtıktan sonra olanlar.',
     exportOn: 'Olayları dışa aktar',
     exportUrl: 'Toplayıcı adresi',
     exportUrlNote: 'HTTP üzerinden bir OTLP adresi. Sonda /v1/logs yoksa eklenir.',

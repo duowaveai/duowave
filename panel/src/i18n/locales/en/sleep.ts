@@ -92,6 +92,7 @@ const en: Translation<typeof ru> = {
     modelTitle: 'Memory model',
     modelAbout: 'Thinks for memory at night. It is chosen apart from the model of the answers.',
     addHomeModel: 'A model at home is added on the page “Thinking”: Ollama or LM Studio on this computer.',
+    addHomeModel__mac: 'A model at home is added on the page “Thinking”: Ollama or LM Studio on this Mac.',
     optionHome: 'Own, at home',
     optionHomeIs: (title: string, model: string) => `Own, at home: ${title}, ${model}`,
     optionBrain: 'Same as the answers',

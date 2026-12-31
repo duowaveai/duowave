@@ -13,7 +13,7 @@ const tr: PartialTranslation<typeof ru> = {
     reconnecting: 'Hoparlör yeni modda yeniden bağlanıyor…',
     collapse: 'daralt',
     more: 'daha fazla',
-    adminSwitches: ' Bunu bir yönetici değiştirir.',
+    adminSwitches: ' Bunu evin sahibi değiştirir.',
     yandexEar: 'Hoparlörün bulut dinlemesi',
     yandexEarNote: 'Kendi dinlemeniz yokken soruyu Hoparlörün bulutu tanır, sizin yapay zekânız cevap verir. Bu sırada ses Hoparlörün bulutuna gider.',
     autoNow: (mode, reason, since, from) => `Şu an “${mode}”: ${since} beri ${reason}. Tekrar kullanılabilir olduğunda “${from}” moduna döneceğim.`,

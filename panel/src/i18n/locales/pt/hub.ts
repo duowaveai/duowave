@@ -15,6 +15,7 @@ const pt: PartialTranslation<typeof ru> = {
     unpin: 'Desafixar',
     waitsShort: 'espera',
     footHere: 'este computador',
+    footHere__mac: 'este Mac',
     footSpeaker: 'alto-falante',
     footHome: (where: string) => `Casa · ${where}`,
     footNear: (n: number) => (n === 1 ? 'Online, 1 dispositivo' : `Online, ${n} dispositivos`),
@@ -66,15 +67,16 @@ const pt: PartialTranslation<typeof ru> = {
     cardTurnOffTitle: (title: string) => `Desligar “${title}”?`,
     cardTurnOffText: 'Agentes e apps param de usar suas ferramentas. Você pode ligar de novo aqui.',
     // «Дом» (stage 4).
-    thisMac: 'Este Mac',
     hubName: 'Hub',
     hubHere: 'Roda neste computador',
     hubOnSpeaker: 'Roda no alto-falante',
     hubOn: (name: string) => `Roda em “${name}”`,
-    hubTitleHere: 'O hub neste computador',
-    hubTitleSpeaker: 'O hub no alto-falante',
-    hubTitleOn: (name: string) => `O hub em «${name}»`,
-    hubOnline: 'Online',
+    hubLine: (name: string, state: string) => `Hub: ${name}, ${state}`,
+    whoDoesAll: 'Quem faz o quê para todos os dispositivos',
+    whoDoes: 'Quem faz o quê',
+    thinks: 'Pensa',
+    cloud: 'Nuvem',
+    agentOn: 'O agente está ligado',
     allInTasks: 'Tudo em «Tarefas»',
     needsAnswer: 'Precisa de resposta',
     workCopy: (what: string) => `Copiar: ${what}`,
@@ -82,6 +84,7 @@ const pt: PartialTranslation<typeof ru> = {
     agents: 'Agentes',
     agentsAdd: 'Conecte seu próprio agente',
     agentsAddSub: 'Hermes, OpenClaw ou outro que você já tem',
+    agentsSettings: 'Configurações do agente',
     agentsPage: 'Como o agente funciona, suas habilidades e modelos',
     devices: 'Dispositivos',
     // Settings (stage 5).
@@ -95,7 +98,8 @@ const pt: PartialTranslation<typeof ru> = {
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     settingWords: {
         features: 'recursos funções ditado reuniões tela',
-        app: 'app aplicativo aparência tema escuro claro cor fundo início primeiros passos idioma idiomas língua tradução fala atualizações versões',
+        look: 'app aplicativo aparência tema escuro claro cor fundo início primeiros passos idioma idiomas língua tradução fala atualizações versões',
+        updates: 'atualizar atualização atualizações verificar buscar versão versões nova versão novidades',
         persona: 'personagem jeito maneira voz fala hora relógio fuso horário horas de silêncio noite manhã agenda lembretes monitoramentos',
         thinking: 'modelo raciocínio pensamento ia chave openrouter chatgpt gastos dinheiro ollama lm studio nuvem papéis rápido inteligente reserva profundidade',
         memory: 'memória lembra lembranças esquecer',
@@ -115,6 +119,7 @@ const pt: PartialTranslation<typeof ru> = {
     } as Partial<Record<string, string>>,
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     weakComputer: 'Este computador é fraco para rodar modelos nele mesmo: as respostas serão lentas. Melhor usar um modelo na nuvem.',
+    weakComputer__mac: 'Este Mac é fraco para rodar modelos nele mesmo: as respostas serão lentas. Melhor usar um modelo na nuvem.',
 };
 
 export default pt;

@@ -40,6 +40,8 @@ export interface Scenario {
     /** «Слух Яндекса» (docs/plans/yandex-ear.md): во «Вместе» без своего слуха вопрос распознаёт Яндекс, а отвечает
      * выбранный мозг. Шлюз постарше не присылает — как выключен. */
     yandexEar?: boolean;
+    /** Yandex was chosen to recognize what is said to the speaker: it does so first, though a Турбо could too. */
+    yandexChosen?: boolean;
     /** The hub answers in Alice's voice now, though a Турбо or a cloud could speak: no other voice is chosen there. */
     aliceVoice?: boolean;
 }
@@ -206,8 +208,9 @@ export function solve(s: Scenario): Solved {
     const pcEar = pcHelps && s.pcEar !== false;
     // Мозг, который может ответить: облачный, или на ПК, пока ПК помогает.
     const brainOurs = s.brain.where === 'cloud' || (s.brain.where === 'pc' && pcHelps);
-    let earHost: Host | null = pcEar ? 'pc' : s.cloudEar ? 'cloud' : null;
-    if (!earHost && s.yandexEar && mode === 'gateway' && brainOurs) earHost = 'yandex';
+    const yandexHears = !!s.yandexEar && mode === 'gateway' && brainOurs;
+    let earHost: Host | null = yandexHears && s.yandexChosen ? 'yandex' : pcEar ? 'pc' : s.cloudEar ? 'cloud' : null;
+    if (!earHost && yandexHears) earHost = 'yandex';
     if (!earHost) {
         const chosen = s.brain.where === 'cloud' || s.brain.where === 'pc' ? tr.core.brainNotInvolved(s.brain.name) : '';
         const fix = s.placement === 'pc' ? tr.core.fixEarPc : s.placement === 'station' ? tr.core.fixEarStation : tr.core.fixEarOther;

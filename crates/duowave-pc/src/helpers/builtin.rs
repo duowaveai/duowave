@@ -28,6 +28,7 @@ use super::{Local, OwnModel, OwnParts, SELF};
 use crate::config::Config;
 use crate::core::events::{EventBus, GatewayEvent};
 use crate::core::identity::home::Identity;
+use crate::models::models_service::VoiceCalled;
 use crate::operations::networks::is_local_url;
 use crate::secrets::SecretsService;
 use crate::settings::SettingsService;
@@ -83,6 +84,8 @@ pub trait LateParts: Send + Sync {
     fn devices(&self) -> serde_json::Value;
     /// Its home folder is there to give.
     fn folders(&self) -> bool;
+    /// The voice it speaks with, as people name it.
+    fn voice_called(&self) -> Option<VoiceCalled>;
 }
 
 /// The computer's heavy part as a helper.
@@ -441,6 +444,10 @@ impl OwnParts for BuiltinHelper {
                 if let Some(known) = crate::speech::asr::local::catalog::find(&model) {
                     state.details.insert("languages".into(), json!(known.languages));
                 }
+                // The name people see in the hub's panel (docs/plans/hub-and-devices.md, stage 4).
+                if let Some(title) = crate::models::asr_title(&model) {
+                    state.details.insert("title".into(), json!(title));
+                }
                 state.details.insert("model".into(), json!(model));
                 abilities.push(state);
             }
@@ -465,6 +472,13 @@ impl OwnParts for BuiltinHelper {
                     state.details.insert("languages".into(), json!([language]));
                 }
                 state.details.insert("voice".into(), json!(pair));
+                // The names people see in the hub's panel (docs/plans/hub-and-devices.md, stage 5).
+                if let Some(called) = self.late.get().and_then(|late| late.voice_called()) {
+                    state.details.insert("title".into(), json!(called.title));
+                    if let Some(name) = called.name {
+                        state.details.insert("name".into(), json!(name));
+                    }
+                }
             }
             abilities.push(state);
         }

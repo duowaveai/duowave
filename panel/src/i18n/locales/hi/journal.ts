@@ -39,9 +39,9 @@ const hi: PartialTranslation<typeof ru> = {
     emptyComputer: 'अभी कुछ नहीं। “बोलें” दबाकर पूछें, और जवाब देते समय रिक्वेस्ट यहाँ दिखेगी।',
     loading: 'लोड हो रहा है…',
     more: 'और',
+    noRightStation: 'स्पीकर से जो कहा गया, वह सिर्फ़ वही देख सकता है जिसे मालिक ने जर्नल का हक़ दिया है।',
+    noRightComputer: 'DuoWave से जो कहा गया, वह सिर्फ़ वही देख सकता है जिसे मालिक ने जर्नल का हक़ दिया है।',
 
-    noRightStation: 'स्पीकर से जो कहा गया, वह सिर्फ़ वही देख सकता है जिसे एडमिन ने जर्नल का हक़ दिया है।',
-    noRightComputer: 'DuoWave से जो कहा गया, वह सिर्फ़ वही देख सकता है जिसे एडमिन ने जर्नल का हक़ दिया है।',
     unsupported: 'अभी सपोर्ट नहीं',
     unsupportedEmpty: 'खाली: जो भी माँगा गया, वह सब किसी ने निपटा दिया।',
     opened: (activator: 'word' | 'button' | 'answer' | 'text', name?: string) =>

@@ -1,39 +1,49 @@
-// Устройства дома без DOM (docs/plans/home-and-devices.md, этап 1): какое из них «это», какие вкладки у страницы
-// устройства, какой точкой его рисовать. Берут home-devices.ts и screens/devices.tsx; проверяет panel-check.
+// Устройства дома без DOM (docs/plans/home-and-devices.md, этап 1): какое из них «это», какое просят адресом, сколько их
+// и какой точкой их рисовать. Берут home-devices.ts и экраны устройств; проверяет panel-check.
 
 import type { CatalogPlace, HomeDevice, HomeDevices } from './api';
 
-/** Вкладки страницы устройства. */
-export type DeviceView = 'overview' | 'room' | 'device' | 'computer' | 'homes';
+/** The names an address may use for a device whose id its writer does not know: this one, the hub, the speaker. */
+export const THIS = 'this';
+export const HUB = 'hub';
+export const SPEAKER = 'speaker';
 
 /**
- * Вкладки по ролям: колонка-центр — «Обзор · Комната · Устройство»; колонка, что только слышит, — «Обзор · Комната»;
- * компьютер, на котором открыт пульт, или компьютер-центр — «Обзор · Этот компьютер · Другие дома · Устройство»; чужой
- * компьютер, сервер, облако — «Обзор · Устройство» (своё у них читается у них самих).
+ * Whether the home has more than one device (docs/plans/hub-and-devices.md, rule 6): a speaker, a computer, a server, a
+ * phone. A cloud and the home's relay are nobody's device. A home with one device sees no label, no «хаб», no «Турбо».
  */
-export function viewsOf(device: HomeDevice, mine: boolean): DeviceView[] {
-    if (device.kind === 'station') return device.roles.includes('centre') ? ['overview', 'room', 'device'] : ['overview', 'room'];
-    if (device.kind === 'computer') return mine || device.roles.includes('centre') ? ['overview', 'computer', 'homes', 'device'] : ['overview', 'device'];
-    return ['overview', 'device'];
+export function severalDevices(view: HomeDevices | undefined): boolean {
+    return (view?.devices ?? []).filter((device) => device.kind !== 'cloud' && !device.relay).length > 1;
+}
+
+/** The devices as the list of the settings has them: the one the person sits at first, then as the hub gives them. */
+export function listedDevices(view: HomeDevices | undefined, mine: string | undefined): HomeDevice[] {
+    const devices = view?.devices ?? [];
+    return [...devices.filter((device) => device.id === mine), ...devices.filter((device) => device.id !== mine)];
 }
 
 /**
- * Какая капсула строки дома светлая (shell/home-bar.tsx): устройство, чья страница открыта
- * (`#/home/devices/<id>`), если оно в доме, иначе — то, на котором открыт пульт. Строка и страница выбирают одно и
- * то же в обе стороны: нажатие на капсулу открывает страницу, а переход на странице переводит свет строки.
+ * The device an address asks for: its id, or one of the names above. `speaker` is the speaker the hub runs on, else the
+ * first one of the home. Nothing when the home has no such device.
  */
-export function chosenDevice(link: { section: string; tab?: string; item?: string }, ids: string[], mine: string | undefined): string | undefined {
-    const opened = link.section === 'home' && link.tab === 'devices' ? link.item : undefined;
-    return opened && ids.includes(opened) ? opened : mine;
+export function askedDevice(asked: string, view: HomeDevices | undefined, mine: string | undefined): string | undefined {
+    if (asked === THIS) return mine;
+    if (asked === HUB) return view?.centre;
+    if (asked !== SPEAKER) return asked;
+    const speakers = (view?.devices ?? []).filter((device) => device.kind === 'station');
+    return (speakers.find((device) => device.id === view?.centre) ?? speakers[0])?.id;
 }
 
 /**
- * Устройство, на котором открыт пульт. В окне дома на компьютере (`?via=`) — компьютер, по id его шлюза (`own` — его
- * /health мимо прохода; пока не прочитан — никакое). Пульт, открытый на самом центре (адрес 127.0.0.1 — окно
- * приложения у компьютера-центра), — центр. В браузере телефона или другого компьютера «этого» устройства нет.
+ * Устройство, на котором открыт пульт. Того, кто спросил по своей связи (телефон в приложении, Турбо), помечает сам
+ * центр (`asking`). В окне дома на компьютере (`?via=`) — компьютер, по id его шлюза (`own` — его /health мимо прохода;
+ * пока не прочитан — никакое). Пульт, открытый на самом центре (адрес 127.0.0.1 — окно приложения у компьютера-центра),
+ * — центр. В браузере телефона или другого компьютера «этого» устройства нет.
  */
 export function thisDeviceOf(view: HomeDevices | undefined, own: string | null | undefined, via: boolean, local = false): HomeDevice | undefined {
     if (!view) return undefined;
+    const asking = view.devices.find((device) => device.asking);
+    if (asking) return asking;
     if (via) return own ? view.devices.find((device) => device.gatewayId === own) : undefined;
     if (!local) return undefined;
     // Сначала — по id своего шлюза, потом — тот, кто ответил: список отдаёт центр, и его строка («itself») идёт первой.

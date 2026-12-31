@@ -6,7 +6,7 @@ import { useState } from 'preact/hooks';
 
 import { type PackageView, api } from '../api';
 import { formatList, language, tr } from '../i18n';
-import { KComputer, KDownload, KGlobe, KHome, KMic, KPower, KShieldCheck, KSpeaker, KTrash, KUser, KWidget, KWindow, KKey, KCode, KInfo, KPalette, KWarn, type KIcon } from '../kit/icons';
+import { KComputer, KDownload, KGlobe, KHome, KMic, KPower, KShieldCheck, KSpeaker, KTrash, KUser, KWidget, KWindow, KKey, KCode, KInfo, KPalette, KSliders, KWarn, type KIcon } from '../kit/icons';
 import { Button, RowGroup } from '../kit/parts';
 import { useHomeDevices } from '../home-devices';
 import { placeDevice } from '../home-model';
@@ -15,7 +15,7 @@ import { BIG_MB, downloadMb, laterMb } from '../magicplace/plan';
 import { canManage, isBlocked, isInstalled, onStationOnly, placeOf, usePackageActions } from '../screens/catalog';
 import { keepsSchedule } from '../screens/plugins';
 import { usePanel } from '../shell/context';
-import { usePlaces } from '../shell/menu-apps';
+import { useMenuApps, usePlaces } from '../shell/menu-apps';
 import { appPageOf } from '../shell/sections';
 import { useWidgets } from '../shell/widgets';
 import { SaveBar } from '../ui/sheet';
@@ -175,6 +175,8 @@ export function PackagePage({ page, onClose, onRemoved }: { page: PageModel; onC
     const { entry, view, first, runs } = page;
     /** Its own window, its settings and history are of this hub; the page of another home's centre only puts it in. */
     const local = !page.station;
+    // The app keeps its settings on a page of its own (`contributes.panel.menu.settings`).
+    const kept = useMenuApps().get(page.id);
     const admin = page.admin && local;
     const form = useSettingsForm(admin && runs ? view : null, page.changed);
     const agent = useAgentProgram(page);
@@ -368,6 +370,11 @@ export function PackagePage({ page, onClose, onRemoved }: { page: PageModel; onC
                     )}
                 </AboutFold>
             </Folds>
+            {kept?.settings && page.here && local && (
+                <RowGroup>
+                    <Line icon={KSliders} title={t.ownSettings} onClick={() => (onClose(), panel.go(kept.page, kept.settings))} />
+                </RowGroup>
+            )}
             {page.kind === 'theme' && page.here && local && (
                 <RowGroup>
                     <Line icon={KPalette} title={t.themesAll} sub={t.themesAllSub} onClick={() => (onClose(), panel.go('settings', 'look'))} />

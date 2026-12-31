@@ -15,6 +15,7 @@ const fr: PartialTranslation<typeof ru> = {
     unpin: 'Désépingler',
     waitsShort: 'attend',
     footHere: 'cet ordinateur',
+    footHere__mac: 'ce Mac',
     footSpeaker: 'enceinte',
     footHome: (where: string) => `Maison · ${where}`,
     footNear: (n: number) => (n === 1 ? 'En ligne, 1 appareil' : `En ligne, ${n} appareils`),
@@ -66,15 +67,16 @@ const fr: PartialTranslation<typeof ru> = {
     cardTurnOffTitle: (title: string) => `Désactiver «${title}» ?`,
     cardTurnOffText: 'Les agents et les applications ne prendront plus ses outils. Vous pourrez le réactiver ici.',
     // «Дом» (stage 4).
-    thisMac: 'Ce Mac',
     hubName: 'Hub',
     hubHere: 'Sur cet ordinateur',
     hubOnSpeaker: 'Sur l’enceinte',
     hubOn: (name: string) => `Sur «${name}»`,
-    hubTitleHere: 'Le hub sur cet ordinateur',
-    hubTitleSpeaker: 'Le hub sur l’enceinte',
-    hubTitleOn: (name: string) => `Le hub sur «${name}»`,
-    hubOnline: 'En ligne',
+    hubLine: (name: string, state: string) => `Hub : ${name}, ${state}`,
+    whoDoesAll: 'Qui fait quoi pour tous les appareils',
+    whoDoes: 'Qui fait quoi',
+    thinks: 'Réfléchit',
+    cloud: 'Cloud',
+    agentOn: 'L’agent est activé',
     allInTasks: 'Tout dans « Tâches »',
     needsAnswer: 'Réponse attendue',
     workCopy: (what: string) => `Copier : ${what}`,
@@ -82,6 +84,7 @@ const fr: PartialTranslation<typeof ru> = {
     agents: 'Agents',
     agentsAdd: 'Connectez votre propre agent',
     agentsAddSub: 'Hermes, OpenClaw ou un autre que vous avez déjà',
+    agentsSettings: 'Réglages de l’agent',
     agentsPage: 'Comment l’agent travaille, ses compétences et ses modèles',
     devices: 'Appareils',
     // Settings (stage 5).
@@ -95,7 +98,8 @@ const fr: PartialTranslation<typeof ru> = {
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     settingWords: {
         features: 'fonctions dictée réunions écran',
-        app: 'application apparence thème sombre clair couleur fond desk premiers pas langue langues traduction mises à jour versions',
+        look: 'application apparence thème sombre clair couleur fond desk premiers pas langue langues traduction mises à jour versions',
+        updates: 'mise à jour mises à jour mettre à jour vérifier versions nouvelle version',
         persona: 'personnage caractère manière voix parle heure horloge fuseau horaire heures calmes nuit matin planning rappels surveillances',
         thinking: 'modèle réflexion ia clé openrouter chatgpt dépenses argent ollama lm studio cloud rôles rapide intelligent secours profondeur',
         memory: 'mémoire souvenirs retenir se souvenir oublier',
@@ -115,6 +119,7 @@ const fr: PartialTranslation<typeof ru> = {
     } as Partial<Record<string, string>>,
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     weakComputer: 'Cet ordinateur est trop juste pour faire tourner les modèles lui-même : les réponses seront lentes. Un modèle dans le cloud est préférable.',
+    weakComputer__mac: 'Ce Mac est trop juste pour faire tourner les modèles lui-même : les réponses seront lentes. Un modèle dans le cloud est préférable.',
 };
 
 export default fr;

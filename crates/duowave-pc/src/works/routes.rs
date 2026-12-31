@@ -204,7 +204,7 @@ async fn plugin_files(
         since: &system.card().since,
     };
     let mut view = system.tongue().write(&to).map_err(ApiError::internal)?;
-    view.elsewhere = system.tongue().elsewhere(&dir);
+    view.elsewhere = system.plugged_elsewhere();
     Ok(view)
 }
 
@@ -243,7 +243,9 @@ fn done_before(text: &str) -> bool {
 
 /// «Поставить плагин» / «Убрать плагин» (docs/plans/onboarding-computer.md, part H, owner decision 12): the two commands
 /// the panel showed, run by the gateway with the program as the panel set it, one after the other. One that fails answers
-/// `done: false` with its last line, and the panel leaves the commands to be run by hand.
+/// `done: false` with its last line, and the panel leaves the commands to be run by hand. `move` («Подключить сюда»):
+/// another DuoWave's plugin goes first. What of it is gone already stops nothing: whether this one stands in its place
+/// is read from the program's records at the end.
 async fn plugin_run(
     Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
     Uses(sessions): Uses<Option<Arc<SessionSystems>>>,
@@ -258,12 +260,13 @@ async fn plugin_run(
     let system = session_system(&sessions, &id)?;
     let view = plugin_files(&works, &system, &secrets, &access.keys, config.app.port, action != "remove").await?;
     let program = system.program_now().map_err(|refusal| ApiError::conflict(refusal.why))?;
-    if !matches!(action.as_str(), "install" | "update" | "remove") {
+    if !matches!(action.as_str(), "install" | "update" | "remove" | "move") {
         return Err(ApiError::bad_request(crate::tr!(works::install_update_or)));
     }
     let Some(commands) = system.tongue().commands(&action, &view.dir) else {
         return Err(ApiError::conflict(crate::tr!(works::session_plugin_by_hand, title = system.title())));
     };
+    let moves = action == "move";
     for args in commands {
         let mut command = crate::utils::process::quiet(&program);
         command.args(&args).stdin(std::process::Stdio::null()).kill_on_drop(true);
@@ -284,14 +287,18 @@ async fn plugin_run(
             }
         };
         let text = format!("{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-        if !output.status.success() && !done_before(&text) {
+        let takes_out = args.iter().any(|word| matches!(word.as_str(), "uninstall" | "remove"));
+        if !output.status.success() && !done_before(&text) && !(moves && takes_out) {
             let last = text.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or_default();
             tracing::warn!(target: "works", "{} {}: {last}", system.program_name(), args.join(" "));
             return Ok(ok(serde_json::json!({ "done": false, "output": last.chars().take(300).collect::<String>() })));
         }
         tracing::info!(target: "works", "{} {}: done", system.program_name(), args.join(" "));
     }
-    if action == "update" {
+    if moves && system.plugged_elsewhere().is_some() {
+        return Ok(ok(serde_json::json!({ "done": false })));
+    }
+    if moves || action == "update" {
         system.plugin_updated();
     }
     // The plugin is gone: its key to the bench goes with it.
@@ -445,7 +452,7 @@ async fn start(
             .ok_or_else(|| ApiError::field("set", crate::tr!(works::there_is_no_such_set)))?;
     }
     let way = super::ways::parse(asked.way.as_deref()).map(str::to_string);
-    let ask = FolderAsk { folder: id, task: asked.task, agent: asked.agent, model: asked.model, set, way };
+    let ask = FolderAsk { folder: id, task: asked.task, title: None, agent: asked.agent, model: asked.model, set, way };
     let (said, work) = talk
         .new_task_in_folder(origin, ask)
         .map_err(|refusal| ApiError::conflict(refusal.for_person(crate::talk::pack::of(lang))))?;
@@ -477,6 +484,9 @@ struct HarnessView {
     /// Claude Code: DuoWave's plugin in its sessions is older than the one written now (plugs/plugin.rs).
     #[serde(skip_serializing_if = "Option::is_none")]
     plugin_old: Option<super::plugs::sessions::PluginOld>,
+    /// Its sessions tell another DuoWave on this computer: that one's folder of the plugin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plugin_elsewhere: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -503,6 +513,7 @@ async fn claude_view(
         card: None,
         description: None,
         plugin_old: sessions.and_then(|sessions| sessions.claude().plugin_old()),
+        plugin_elsewhere: sessions.and_then(|sessions| sessions.claude().plugged_elsewhere()),
     }
 }
 
@@ -530,7 +541,8 @@ async fn agent_view(
         key_set: None,
         card: Some(card.card),
         description: card.description,
-        plugin_old: session_system.and_then(|system| system.plugin_old()),
+        plugin_old: session_system.as_ref().and_then(|system| system.plugin_old()),
+        plugin_elsewhere: session_system.and_then(|system| system.plugged_elsewhere()),
     }
 }
 

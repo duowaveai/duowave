@@ -4616,7 +4616,7 @@ pub mod tests {
         let s = setup();
         let refused = |value: Value| s.mcp.add(&input(value), None).unwrap_err().message;
         assert_eq!(refused(json!({ "preset": "nope" })), "Неизвестный сервер.");
-        assert_eq!(refused(json!({})), "Выберите: программа на Mac или адрес.");
+        assert_eq!(refused(json!({})), "Выберите: программа на этом компьютере или адрес.");
         assert_eq!(refused(json!({ "transport": "http" })), "Укажите адрес сервера.");
         assert_eq!(
             refused(json!({ "transport": "http", "url": "ftp://x" })),

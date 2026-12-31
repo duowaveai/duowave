@@ -271,7 +271,7 @@ In what the person sees or hears (`title`, `panel.js` captions, the speaker's an
   only with a flag.
 - Some servers silently do not play even over https: after 5 s the gateway tries its own path (through itself), then
   tells the plugin with the event `player.silent`. Subscribe to it (`contributes.events`) and return `{play: [...]}`
-  with the next station.
+  with the next station. When nothing a person asked for begins within 20 s, the gateway tells them itself.
 - "Pause", "next", "stop", "louder" are built-in skills; they are not given to plugins. Volume, timers, alarms, "do
   not disturb", Bluetooth, calls: never either.
 - The gateway can run on the speaker itself: memory is short (the plugins' budget is ~80 MB for all of them). Keep

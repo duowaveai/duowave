@@ -182,11 +182,13 @@ pub fn turn_of(phrase: &Phrase) -> Turn {
         language: Some(language_of(phrase)),
         timer: None,
         timed: phrase.context.timed.clone(),
+        call: None,
         role: None,
         household: false,
         // Said at home: as the panel's caller was, or in a station's room.
         home: phrase.context.home || phrase.place.kind == door::Kind::Station,
         place: place_of(phrase, activator),
+        phone: phrase.place.kind == door::Kind::Phone,
         q: None,
         turn: Some(phrase.turn.clone()).filter(|turn| !turn.is_empty()),
         voice: phrase.who.voice.map(|voice| match voice {
@@ -386,7 +388,7 @@ impl Inner {
         let me = Arc::downgrade(self);
         let mut news = self.parts.talk.news_listen();
         handle.spawn(async move {
-            use super::news::{notice_id, notice_of, NewsOut};
+            use super::news::{line_notice, notice_id, notice_of, NewsOut};
             loop {
                 let out = match news.recv().await {
                     Ok(out) => out,
@@ -410,6 +412,12 @@ impl Inner {
                     }
                     NewsOut::Withdraw { device } => {
                         inner.send(Outside::new(Unasked::Withdraw { notice: notice_id(&device) }));
+                    }
+                    NewsOut::Line { id, text, to } => {
+                        if heard_by(&inner.parts.talk, &to, &inner.device) {
+                            let notice = line_notice(&id, &inner.device, &text, speaker(&inner.personas));
+                            inner.send(Outside::new(Unasked::Notice(notice)));
+                        }
                     }
                 }
             }
@@ -605,6 +613,12 @@ impl door::Thinking for TalkThinking {
                 tracing::debug!(target: "talk", "the window for «{question}» closed with no answer");
             }
             Told::Talk { device, on } => inner.parts.talk.talk_stands(&device, on),
+            Told::Aside { phrase, said } => {
+                let principal = (inner.people)(phrase.who.person.as_deref());
+                let turn = turn_of(&phrase);
+                let key = inner.parts.talk.key_of(&turn, &principal);
+                super::keep_aside(&inner.parts, &principal, &turn, key, &said);
+            }
             Told::HandsDone { .. } | Told::Delivered { .. } | Told::Said { .. } | Told::Unknown => {}
         }
     }

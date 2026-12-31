@@ -85,6 +85,8 @@ pub mod sources {
     pub const DISPATCH: &str = "dispatch";
     /// A contact's message from Telegram (talk/messages.rs): each one its own, never «the same» as the one before.
     pub const TELEGRAM: &str = "telegram";
+    /// What a person put on did not begin to sound (talk/unplayed.rs): each time told anew, the words are the same.
+    pub const PLAYER: &str = "player";
 
     /// An agent: a work system `agent-<id>`.
     pub fn agent(id: &str) -> String {
@@ -1060,9 +1062,9 @@ impl Outbox {
         // A question is about its own task, though its words are the same each time («Поручить?» of «Распределитель»,
         // hand check 05.12): only news and results repeat themselves.
         // A message from a contact is its own event: two voice messages have the same line «Голосовое сообщение: …»
-        // (hand check 05.12: four of five were dropped as the same).
+        // (hand check 05.12: four of five were dropped as the same). So is a radio that did not begin once more.
         let same = item.why != Why::Question
-            && item.source != sources::TELEGRAM
+            && ![sources::TELEGRAM, sources::PLAYER].contains(&item.source.as_str())
             && count(
                 "SELECT COUNT(*) FROM agent_outbox WHERE source = ?1 AND text = ?2 AND id != ?3 AND created_at > ?4
                    AND state NOT IN ('dropped', 'merged')",
@@ -1501,13 +1503,14 @@ impl Outbox {
             .unwrap_or_default()
     }
 
-    /// Lines for «Сейчас»: what went to the chat only in the last hours and nobody has heard.
+    /// Lines for «Сейчас»: what went to the chat only in the last hours and nobody has heard. Not what did not begin to
+    /// play: a minute later it means nothing, and an ear may have said it.
     pub fn now_lines(&self, now: u64) -> Vec<String> {
         self.db
             .with(|c| {
                 let mut statement = c.prepare(
                     "SELECT text FROM agent_outbox WHERE state IN ('sent', 'next_talk', 'quiet') AND via = 'chat'
-                       AND created_at > ?1 AND reaction IS NULL AND source != 'system'
+                       AND created_at > ?1 AND reaction IS NULL AND source NOT IN ('system', 'player')
                      ORDER BY created_at DESC, rowid DESC LIMIT ?2",
                 )?;
                 let rows = statement
@@ -1568,6 +1571,11 @@ pub fn local_minute(now: u64, zone: Tz) -> u16 {
             (local.hour() * 60 + local.minute()) as u16
         })
         .unwrap_or_default()
+}
+
+/// The minute of the day by the home's clock now: what an ear reads the quiet hours by.
+pub fn home_minute() -> u16 {
+    local_minute(now_ms(), crate::talk::chat::home_zone())
 }
 
 /// The next time after `now` the home's clock shows this minute of the day.

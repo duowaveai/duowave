@@ -78,6 +78,10 @@ name = "talk"
 required-features = ["yandex-station"]
 
 [[test]]
+name = "ear"
+required-features = ["yandex-station"]
+
+[[test]]
 name = "chat"
 required-features = ["yandex-station"]
 
@@ -98,12 +102,12 @@ default = ["pc", "wasm", "yandex-station"]
 # The Station's adapter to the ear contract (src/gateway: Yandex's protocol, the uniproxy server and sessions, the relay
 # to Yandex, the Station's commands; docs/plans/modular-gateway.md, «Договор уха»). On in every build that serves a
 # Station; a build without it is a home without Yandex's Station — the computer's microphone, the panel, the apps.
-yandex-station = ["duowave-ears/yandex-station", "duowave-apps/yandex-station", "duowave-home/yandex-station", "duowave-pc?/yandex-station"]
+yandex-station = ["duowave-yandex-station/yandex-station", "duowave-apps/yandex-station", "duowave-home/yandex-station", "duowave-pc?/yandex-station"]
 # Everything that builds from source: the station connect over SSH, local model servers, the voice lab, calls.
 # MCP servers as programs on this computer (npx, uvx) too.
-pc = ["dep:duowave-pc", "duowave-pc/pc", "duowave-voice/voices", "dep:libc", "duowave-ears/computer-ear", "regex/perf"]
+pc = ["dep:duowave-pc", "duowave-pc/pc", "duowave-voice/voices", "dep:libc", "regex/perf"]
 # The build for the station itself: none of the PC parts; mimalloc in place of musl's allocator (src/main.rs).
-station = ["yandex-station", "duowave-base/station", "duowave-files/station", "duowave-rights/station", "duowave-search/station", "duowave-voice/station", "duowave-brain/station", "duowave-ears/station", "duowave-apps/station", "duowave-home/station", "dep:mimalloc", "dep:libmimalloc-sys"]
+station = ["yandex-station", "duowave-base/station", "duowave-files/station", "duowave-rights/station", "duowave-search/station", "duowave-voice/station", "duowave-brain/station", "duowave-ears/station", "duowave-request-logs/station", "duowave-yandex-station/station", "duowave-apps/station", "duowave-home/station", "dep:mimalloc", "dep:libmimalloc-sys"]
 # Recognition on this computer itself (src/speech/asr/local): GigaAM, Parakeet and Whisper as GGUF through
 # transcribe.cpp, in a worker process of this same program. The desktop app's build; transcribe.cpp compiles from C++
 # source, so the build needs cmake and a C++ toolchain (docs/plans/speech-servers.md).
@@ -134,6 +138,8 @@ duowave-search = { path = "../crates/duowave-search" }
 duowave-voice = { path = "../crates/duowave-voice" }
 duowave-brain = { path = "../crates/duowave-brain" }
 duowave-ears = { path = "../crates/duowave-ears" }
+duowave-request-logs = { path = "../crates/duowave-request-logs" }
+duowave-yandex-station = { path = "../crates/duowave-yandex-station" }
 duowave-apps = { path = "../crates/duowave-apps" }
 duowave-home = { path = "../crates/duowave-home" }
 # The floor «Только компьютер»: only in a computer's build (feature pc).
@@ -184,7 +190,7 @@ duowave-base = { path = "../crates/duowave-base", features = ["testing"] }
 duowave-rights = { path = "../crates/duowave-rights", features = ["testing"] }
 duowave-voice = { path = "../crates/duowave-voice", features = ["testing"] }
 duowave-brain = { path = "../crates/duowave-brain", features = ["testing"] }
-duowave-ears = { path = "../crates/duowave-ears", features = ["testing"] }
+duowave-yandex-station = { path = "../crates/duowave-yandex-station", features = ["testing"] }
 duowave-apps = { path = "../crates/duowave-apps", features = ["testing"] }
 duowave-home = { path = "../crates/duowave-home", features = ["testing"] }
 # Empty without its feature `pc`: a station's test build takes nothing of a computer's from it.

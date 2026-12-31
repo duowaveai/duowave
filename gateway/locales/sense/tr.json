@@ -1,6 +1,6 @@
 {
   "language": "tr",
-  "version": 6,
+  "version": 7,
   "format": 1,
   "status": "draft",
   "fold": {
@@ -186,6 +186,19 @@
       "sus", "sus artık", "sessiz ol", "konuşma", "artık konuşma", "yeter artık konuşma", "bırak konuşmayı", "sessiz",
       "şşş", "hadi sus", "sus diyorum", "konuşmayı bırak", "sesini kes", "kapa çeneni", "hışşt", "şşt", "çeneni kapa",
       "konuşmak yok"
+    ]
+  },
+  "call": {
+    "end": [
+      "telefonu kapat", "telefonu kapatabilirsin", "aramayı bitir", "aramayı sonlandır", "aramayı kapat",
+      "aramayı kes", "görüşmeyi bitir", "görüşmeyi sonlandır", "görüşmeyi kapat", "konuşmayı bitir",
+      "konuşmayı sonlandır", "sohbeti bitir", "sohbeti sonlandır", "bağlantıyı kes", "görüşme bitti", "konuşma bitti",
+      "dinlemeyi bırak", "dinlemeyi kes", "dinlemeyi durdur", "beni dinlemeyi bırak", "artık dinleme",
+      "daha fazla dinleme"
+    ],
+    "bye": [
+      "güle güle", "hoşça kal", "hoşçakal", "hoşça kalın", "görüşürüz", "sonra görüşürüz", "görüşmek üzere",
+      "kendine iyi bak", "bay bay", "bye", "bye bye"
     ]
   }
 }

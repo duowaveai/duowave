@@ -44,7 +44,7 @@ const uk: PartialTranslation<typeof ru> = {
     localSearching: 'Шукаю Ollama і LM Studio…',
     localNone: 'Не знайшов Ollama ani LM Studio',
     checking: (title: string) => `Перевіряю ${title}…`,
-    adminOnly: 'ШІ підключає адміністратор панелі.',
+    adminOnly: 'ШІ підключає власник.',
 
     switchTitle: 'Нехай відповідає ваш ШІ',
     cmpHow: '«Алісо, як справи?»',

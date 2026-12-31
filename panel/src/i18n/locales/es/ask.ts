@@ -31,6 +31,7 @@ const es: PartialTranslation<typeof ru> = {
         always: 'Siempre permitido',
         alwaysNote: 'Ese paso no volverá a preguntar.',
         savedHere: 'Guardado en este equipo',
+        savedHere__mac: 'Guardado en este Mac',
         allowed: 'Permitido',
         declined: 'Rechazado',
         failed: 'No funcionó',

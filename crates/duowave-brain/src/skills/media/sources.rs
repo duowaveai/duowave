@@ -229,6 +229,17 @@ fn audio_extension(name: &str) -> Option<String> {
     ["mp3", "ogg", "opus", "m4a", "aac", "flac", "wav"].contains(&extension.as_str()).then_some(extension)
 }
 
+/// An audio file of a folder by its name alone; how long it plays is read only for those that are given.
+struct Track {
+    full: PathBuf,
+    /// Its place under CONTENT_DIR.
+    parts: Vec<String>,
+    title: String,
+    /// The artist, or the album (its folder) where the name has none.
+    subtitle: String,
+    codec: Option<&'static str>,
+}
+
 /// Audio files under a folder, served by our /media: `Artist - Title.mp3`, folders as albums.
 #[derive(Clone)]
 pub struct FolderLibrary {
@@ -248,38 +259,67 @@ impl FolderLibrary {
     /// The items for this query, searched off the runtime's threads: a folder of files is read with their headers.
     async fn items(&self, query: Option<String>, media_base: Option<String>) -> Vec<MediaItem> {
         let Some(base) = media_base.filter(|base| !base.is_empty()) else { return Vec::new() };
+        self.off_threads(move |library| library.search_now(query.as_deref(), &base, usize::MAX, |_| true)).await
+    }
+
+    /// The best `limit` for a query, any `limit` of them without one, by their places under CONTENT_DIR: for whoever
+    /// makes the links itself (the home's hub, of a Турбо's music). A place that does not fit them is not counted.
+    pub async fn look(
+        &self,
+        query: Option<String>,
+        limit: usize,
+        fits: impl Fn(&str) -> bool + Send + 'static,
+    ) -> Vec<MediaItem> {
+        self.off_threads(move |library| library.search_now(query.as_deref(), "content:", limit, fits)).await
+    }
+
+    async fn off_threads(
+        &self,
+        search: impl FnOnce(FolderLibrary) -> Vec<MediaItem> + Send + 'static,
+    ) -> Vec<MediaItem> {
         let library = self.clone();
-        let search = move || library.search_now(query.as_deref(), &base);
+        let search = move || search(library);
         match tokio::runtime::Handle::try_current() {
             Ok(_) => tokio::task::spawn_blocking(search).await.unwrap_or_default(),
             Err(_) => search(),
         }
     }
 
-    fn search_now(&self, query: Option<&str>, base: &str) -> Vec<MediaItem> {
-        let mut items = self.scan(base);
-        let Some(query) = query.filter(|query| !query.is_empty()) else {
-            items.shuffle(&mut rand::rng());
-            return items;
-        };
-        let mut scored: Vec<(f64, MediaItem)> = items
-            .into_iter()
-            .map(|item| {
-                (match_score(query, &format!("{} {}", item.title, item.subtitle.as_deref().unwrap_or(""))), item)
-            })
-            .filter(|(score, _)| *score >= 0.5)
-            .collect();
-        scored.sort_by(|a, b| b.0.total_cmp(&a.0));
-        scored.into_iter().map(|(_, item)| item).collect()
+    fn search_now(&self, query: Option<&str>, base: &str, limit: usize, fits: impl Fn(&str) -> bool) -> Vec<MediaItem> {
+        let mut tracks = Vec::new();
+        self.walk(&self.root.join(&self.folder), 0, &mut tracks);
+        tracks.retain(|track| fits(&track.parts.join("/")));
+        match query.filter(|query| !query.is_empty()) {
+            None => tracks.shuffle(&mut rand::rng()),
+            Some(query) => {
+                let mut scored: Vec<(f64, Track)> = tracks
+                    .into_iter()
+                    .map(|track| (match_score(query, &format!("{} {}", track.title, track.subtitle)), track))
+                    .filter(|(score, _)| *score >= 0.5)
+                    .collect();
+                scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+                tracks = scored.into_iter().map(|(_, track)| track).collect();
+            }
+        }
+        tracks.into_iter().take(limit).map(|track| self.item(track, base)).collect()
     }
 
-    fn scan(&self, base: &str) -> Vec<MediaItem> {
-        let mut items = Vec::new();
-        self.walk(&self.root.join(&self.folder), 0, base, &mut items);
-        items
+    fn item(&self, track: Track, base: &str) -> MediaItem {
+        let path = track.parts.iter().map(|part| js::encode_uri_component(part)).collect::<Vec<_>>().join("/");
+        MediaItem {
+            id: track.parts.join("/"),
+            title: track.title,
+            subtitle: Some(track.subtitle),
+            url: format!("{base}/{path}"),
+            format: "MP3".into(),
+            codec: track.codec.map(str::to_string),
+            r#type: self.r#type.clone(),
+            image_url: None,
+            duration_ms: audio_duration_ms(&track.full),
+        }
     }
 
-    fn walk(&self, current: &Path, depth: usize, base: &str, items: &mut Vec<MediaItem>) {
+    fn walk(&self, current: &Path, depth: usize, tracks: &mut Vec<Track>) {
         let Ok(entries) = std::fs::read_dir(current) else { return };
         let mut names: Vec<String> = entries.filter_map(|entry| entry.ok()?.file_name().into_string().ok()).collect();
         names.sort();
@@ -290,7 +330,7 @@ impl FolderLibrary {
             let full = current.join(&name);
             let Ok(meta) = std::fs::metadata(&full) else { continue };
             if meta.is_dir() && depth < 4 {
-                self.walk(&full, depth + 1, base, items);
+                self.walk(&full, depth + 1, tracks);
             }
             let Some(extension) = audio_extension(&name).filter(|_| meta.is_file()) else { continue };
             let Ok(relative) = full.strip_prefix(&self.root) else { continue };
@@ -306,19 +346,12 @@ impl FolderLibrary {
                 (None, stem)
             };
             let album = current.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-            items.push(MediaItem {
-                id: parts.join("/"),
+            tracks.push(Track {
                 title: js::trim(title).to_string(),
-                subtitle: Some(artist.map(|artist| js::trim(artist).to_string()).unwrap_or(album)),
-                url: format!(
-                    "{base}/{}",
-                    parts.iter().map(|part| js::encode_uri_component(part)).collect::<Vec<_>>().join("/")
-                ),
-                format: "MP3".into(),
-                codec: codec(&extension).map(str::to_string),
-                r#type: self.r#type.clone(),
-                image_url: None,
-                duration_ms: audio_duration_ms(&full),
+                subtitle: artist.map(|artist| js::trim(artist).to_string()).unwrap_or(album),
+                codec: codec(&extension),
+                parts,
+                full,
             });
         }
     }
@@ -398,6 +431,11 @@ mod tests {
         assert_eq!((items[2].title.as_str(), items[2].subtitle.as_deref()), ("Без исполнителя", Some("music")));
         assert_eq!(items[2].codec.as_deref(), Some("AacMp4"));
         assert!(library.search(None, None).await.is_empty());
+        let one = library.look(Some("кино".into()), 5, |_| true).await;
+        assert_eq!((one.len(), one[0].id.as_str()), (1, "music/Альбом/Кино - Группа крови.mp3"));
+        assert_eq!(library.look(None, 2, |_| true).await.len(), 2, "no more than asked for");
+        let fitting = library.look(None, 1, |place| place.ends_with(".M4A")).await;
+        assert_eq!(fitting.len(), 1, "what does not fit takes nobody's place");
         let empty = FolderLibrary::new(dir.path().to_path_buf(), "tales", "FairyTale");
         assert!(!empty.available());
         assert_eq!((library.kind(), empty.kind()), (MediaKind::Music, MediaKind::Tales));

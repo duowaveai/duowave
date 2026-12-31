@@ -305,6 +305,13 @@ export const KDevices = make(
         <path d="M2 19h20" />
     </>,
 );
+/** All the devices of the home at once: a screen and a phone in front of it (docs/plans/hub-and-devices.md). */
+export const KAllDevices = make(
+    <>
+        <path d="M20 8V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9h8.5M2 19h9.5" />
+        <rect x="15" y="11" width="6" height="9" rx="1.5" />
+    </>,
+);
 export const KPeople = make(
     <>
         <circle cx="9" cy="8" r="3.5" />

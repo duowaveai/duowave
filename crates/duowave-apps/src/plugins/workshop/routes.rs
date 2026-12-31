@@ -370,7 +370,7 @@ fn draft_mark(draft: &str) -> String {
 
 /// The panel's caller as the origin of what it gives the agent.
 fn origin_of(caller: &Caller) -> Origin {
-    let origin = Origin::computer(Activator::Text);
+    let origin = Origin::computer(Activator::Text).on_phone(caller.phone());
     match caller.principal() {
         Some(principal) => origin.of(principal),
         None => origin,

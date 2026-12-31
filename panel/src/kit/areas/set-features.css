@@ -1,5 +1,5 @@
 /* «Возможности» (screens/set/features.tsx, docs/plans/settings-simple.md): the three cards with their moving pictures, and
-   what the features' own pages share (screens/set/feature.tsx). Tokens only (`--k-*`). */
+   what the features' own pages share (screens/set/feature.tsx, screens/touch.tsx). Tokens only (`--k-*`). */
 
 .k-set-feat-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; min-width: 0; }
 .k-set-feat-card {
@@ -42,10 +42,10 @@
 .k-set-feat-open:focus-visible { outline: none; }
 .k-set-feat-open:focus-visible::after { box-shadow: inset 0 0 0 2px var(--k-text); }
 .k-set-feat-line { margin: 0; font-size: 13px; line-height: 19px; color: var(--k-sub); }
-.k-set-feat-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; margin-top: auto; padding: 8px 14px 8px 16px; }
+.k-set-feat-foot { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 60px; margin-top: auto; padding: 8px 14px 8px 16px; }
 .k-set-feat-foot > .k-toggle { position: relative; z-index: 1; flex: none; }
-.k-set-feat-chip { min-width: 0; display: inline-flex; }
-.k-set-feat-chip > .k-chip { overflow: hidden; text-overflow: ellipsis; }
+.k-set-feat-state { min-width: 0; display: inline-flex; }
+.k-set-feat-state > .k-chip { overflow: hidden; text-overflow: ellipsis; }
 
 /* A picture as narrow as a card in a row of three: smaller parts, so nothing runs over another. */
 @container k-feat-pic (max-width: 300px) {

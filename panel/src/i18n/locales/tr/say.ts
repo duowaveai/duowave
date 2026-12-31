@@ -18,9 +18,11 @@ const tr: PartialTranslation<typeof ru> = {
     voiceAlice: 'Hoparlör',
     onStation: 'Hoparlörde çalacak.',
     onComputer: 'Bu bilgisayarda çalacak.',
+    onComputer__mac: 'Bu Mac’te çalacak.',
     saying: 'Söylüyor…',
     saidHere: 'Söylendi.',
     noOwnVoiceHere: 'Bu bilgisayarın kendi sesi yok. “Ayarlar” → “Deevi” bölümünde bir ses seçin.',
+    noOwnVoiceHere__mac: 'Bu Mac’in kendi sesi yok. “Ayarlar” → “Deevi” bölümünde bir ses seçin.',
     rowTitle: 'Metin söyle',
     rowSub: 'DuoWave yazdığınızı söyler',
 };

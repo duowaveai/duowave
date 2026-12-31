@@ -486,6 +486,7 @@ impl FolderExecutor {
                     output: spent.tokens.output,
                     cache_read: Some(spent.tokens.cache_read),
                     cache_write: Some(spent.tokens.cache_write),
+                    charged: None,
                 };
                 layer.spent(FOLDER_EXECUTOR, &id, &usage);
                 let deal = self.deals.get().and_then(|deals| (deals.close)(&spent));
@@ -749,6 +750,13 @@ fn last_of(told: &FolderTold) -> Option<String> {
         .collect();
     let kept = lines.join("\n").trim().to_string();
     (!kept.is_empty()).then_some(kept)
+}
+
+/// A work that left the folder as it was says why in the agent's own first words (31.12: a page was asked for, the folder
+/// had no site, and the talk said «готово, изменений нет» with a tick). None: something changed, or it wrote nothing.
+fn unchanged_says(told: &FolderTold) -> Option<String> {
+    let last = told.last.as_deref().filter(|_| !told.changed)?;
+    super::task_work::split_summary(&spoken(last)).0
 }
 
 /// Why it ended so, in words.
@@ -1160,12 +1168,45 @@ impl Executor for FolderExecutor {
             WorkState::Failed | WorkState::Unfinished => Some(why_of(words, &told)),
             _ => None,
         };
+        let facts = summary_of(words, &told);
+        let summary = match unchanged_says(&told) {
+            Some(says) => format!("{says} {facts}"),
+            None => facts,
+        };
         Some(Told {
-            summary: Some(summary_of(words, &told)),
+            summary: Some(summary),
             more: last_of(&told),
             data: serde_json::to_string(&told).ok(),
             error,
+            how_far: None,
         })
+    }
+}
+
+/// A task to begin: its words, and the name it got from whoever gives it (31.12: a work an agent began was called by the
+/// first words of its task, «Поправь заголовок в файле README этого проекта. Посмотри…»). Words alone name themselves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NamedTask<'a> {
+    pub words: &'a str,
+    pub title: Option<&'a str>,
+}
+
+impl NamedTask<'_> {
+    /// The work's title: the name given, else the task's own words.
+    pub(super) fn name(&self) -> String {
+        title_of(self.title.map(str::trim).filter(|title| !title.is_empty()).unwrap_or(self.words))
+    }
+}
+
+impl<'a> From<&'a str> for NamedTask<'a> {
+    fn from(words: &'a str) -> Self {
+        Self { words, title: None }
+    }
+}
+
+impl<'a> From<&'a String> for NamedTask<'a> {
+    fn from(words: &'a String) -> Self {
+        Self::from(words.as_str())
     }
 }
 
@@ -1174,6 +1215,8 @@ impl Executor for FolderExecutor {
 pub struct FolderAsk {
     pub folder: String,
     pub task: String,
+    /// The name it got; none: the task's own words (`title_of`).
+    pub title: Option<String>,
     pub agent: Option<String>,
     pub model: Option<String>,
     /// The set chosen for this work: said in the phrase, or the panel's switch.
@@ -1198,7 +1241,7 @@ impl TalkLayer {
         ask: FolderAsk,
         carry: Option<&super::handoff::Carry>,
     ) -> Result<(String, Work), Refusal> {
-        let lang = self.lang(&origin.device);
+        let lang = self.lang_of_origin(&origin);
         let words = &pack::of(lang).work.folder;
         let executor = self.folders().ok_or_else(|| Refusal::Said(words.no_computer.to_string()))?;
         let port = executor.giving().ok_or_else(|| Refusal::Said(words.no_computer.to_string()))?;
@@ -1207,7 +1250,7 @@ impl TalkLayer {
             return Err(Refusal::NoText);
         }
         let folder_name = port.folder_name(&ask.folder).ok_or_else(|| Refusal::Failed(words.why_folder.to_string()))?;
-        let title = title_of(task);
+        let title = NamedTask { words: task, title: ask.title.as_deref() }.name();
         // A phrase heard by ear: the agent is told its words may be misheard (the hand check of 11.12, V2); a work
         // handed over goes on with its carried text.
         let heard = carry.is_none().then(|| self.heard_from(&origin)).flatten();
@@ -1281,16 +1324,17 @@ impl TalkLayer {
 
     /// `start_folder_said`, asked by an agent: `asker` is its own system (`agent-<key id>`). A work it would give
     /// itself only loops: named, it is refused; as the home's agent, the task takes the folder's way.
-    pub fn start_folder_by(
+    pub fn start_folder_by<'a>(
         &self,
         origin: Origin,
-        task: &str,
+        task: impl Into<NamedTask<'a>>,
         folder: Option<&str>,
         agent: Option<&str>,
         asker: Option<&str>,
     ) -> Result<String, Refusal> {
+        let NamedTask { words: task, title } = task.into();
         let itself = |system: &str| asker == Some(system);
-        let pack = pack::of(self.lang(&origin.device));
+        let pack = pack::of(self.lang_of_origin(&origin));
         let words = &pack.work.folder;
         let task = task.trim();
         if task.is_empty() {
@@ -1312,7 +1356,7 @@ impl TalkLayer {
                 if itself(&system) {
                     return Err(Refusal::Failed("a work for yourself is your own task: do it".into()));
                 }
-                return self.start_anywhere(origin, &system, &task);
+                return self.start_anywhere(origin, &system, NamedTask { words: &task, title });
             }
             // No folder and no agent named (docs/plans/agent-first.md, §4): the home's agent takes it, the first ready
             // one of «Кто берёт задачи». One with no computer (the simple agent) cannot open a folder: with folders
@@ -1324,7 +1368,7 @@ impl TalkLayer {
                         .and_then(|executor| executor.giving())
                         .is_some_and(|port| !port.folders().is_empty());
                     if (home.computer || !folders_here) && !itself(&home.id) {
-                        return self.start_anywhere(origin, &home.id, task);
+                        return self.start_anywhere(origin, &home.id, NamedTask { words: task, title });
                     }
                 }
             }
@@ -1332,7 +1376,7 @@ impl TalkLayer {
         let Some(port) = self.folders().and_then(|executor| executor.giving()) else {
             // A station as the hub (stage 9): the folders are a Турбо's, its works led by its own systems over the
             // home link.
-            return self.start_on_turbo(origin, task, folder, agent);
+            return self.start_on_turbo(origin, NamedTask { words: task, title }, folder, agent);
         };
         if let Some(refused) = self.agent_refused(&origin, AgentReach::Folder, words.only_admin) {
             return Err(Refusal::Said(refused));
@@ -1344,12 +1388,13 @@ impl TalkLayer {
             let question = fill(words.ask_found, &[("folder", &name)]);
             let pending = super::asked::Pending {
                 text: task.to_string(),
+                title: title.map(str::to_string),
                 thing: Some(folder.clone()),
                 act: agent.map(str::to_string),
                 question: Some(question.clone()),
                 ..Default::default()
             };
-            self.asked.ask_with(&origin.device, "", Kind::Project, pending);
+            self.asked.ask_from(&origin, "", Kind::Project, pending);
             return Ok(question);
         }
         // A set said in the phrase («сделай подешевле …», stage 5 of docs/plans/work-systems.md): the work's own, and
@@ -1413,7 +1458,8 @@ impl TalkLayer {
             if !our_agent && who != super::system::DUOWAVE {
                 let folder_name = port.folder_name(&folder).unwrap_or_default();
                 let folder = remote.map(|remote| remote.folder).unwrap_or(folder);
-                return self.start_in_system(origin, &who, &folder, &folder_name, &task, false);
+                let task = NamedTask { words: &task, title };
+                return self.start_in_system(origin, &who, &folder, &folder_name, task, false);
             }
         }
         let task = task.as_str();
@@ -1421,7 +1467,8 @@ impl TalkLayer {
             Some(said) => Some(find_agent(&port.agents(), said, pack)?),
             None => None,
         };
-        let ask = FolderAsk { folder, task: task.to_string(), agent, model: None, set, way };
+        let title = title.map(str::to_string);
+        let ask = FolderAsk { folder, task: task.to_string(), title, agent, model: None, set, way };
         self.start_folder(origin, ask).map(|(said, _)| said)
     }
 
@@ -1431,11 +1478,12 @@ impl TalkLayer {
     fn start_on_turbo(
         &self,
         origin: Origin,
-        task: &str,
+        task: NamedTask<'_>,
         folder: Option<&str>,
         agent: Option<&str>,
     ) -> Result<String, Refusal> {
-        let pack = pack::of(self.lang(&origin.device));
+        let NamedTask { words: task, title } = task;
+        let pack = pack::of(self.lang_of_origin(&origin));
         let words = &pack.work.folder;
         let systems = self.systems().ok_or_else(|| Refusal::Said(words.no_computer.to_string()))?;
         let remote = systems.remote_folders();
@@ -1454,7 +1502,7 @@ impl TalkLayer {
         // A system named in the phrase, of the same Турбо: «а это дай T3» — `t3code@<entry>`.
         let named = said.and_then(|said| systems.named(said)).filter(|id| id.ends_with(&format!("@{}", kept.entry)));
         let who = named.unwrap_or(kept.system.clone());
-        self.start_in_system(origin, &who, &folder, &kept.name, &task, false)
+        self.start_in_system(origin, &who, &folder, &kept.name, NamedTask { words: &task, title }, false)
     }
 
     /// The answer to «Папку … я нашла сама. Работать в ней?»: «да» confirms the card and begins the work that waited,
@@ -1465,7 +1513,7 @@ impl TalkLayer {
         waited: &super::asked::Pending,
         yes: bool,
     ) -> Result<String, Refusal> {
-        let words = &pack::of(self.lang(&origin.device)).work.folder;
+        let words = &pack::of(self.lang_of_origin(&origin)).work.folder;
         let port = self
             .folders()
             .and_then(|executor| executor.giving())
@@ -1479,7 +1527,8 @@ impl TalkLayer {
         if !yes {
             return Ok(fill(words.found_hidden, &[("folder", &name)]));
         }
-        self.start_folder_said(origin, &waited.text, Some(&folder), waited.act.as_deref())
+        let task = NamedTask { words: &waited.text, title: waited.title.as_deref() };
+        self.start_folder_by(origin, task, Some(&folder), waited.act.as_deref(), None)
     }
 
     /// «Подробнее» to a work's «Готово»: a work in a folder — the agent's last message, its beginning, as it reads
@@ -1700,6 +1749,11 @@ impl TalkLayer {
             let ask = fill(pack::of(self.lang_of_work(&work)).work.handoff.offer, &[("system", &offer.title)]);
             (format!("{line} {ask}"), Some(Kind::Hand))
         };
+        let folder: Option<FolderTold> = told.data.as_deref().and_then(|data| serde_json::from_str(data).ok());
+        let unchanged = folder
+            .as_ref()
+            .filter(|_| !matches!(work.state, WorkState::Failed | WorkState::Unfinished))
+            .and_then(unchanged_says);
         let (line, kind) = match work.state {
             WorkState::Failed => {
                 let line = fill(words.failed, &[("title", &title), ("why", &why)]);
@@ -1719,7 +1773,10 @@ impl TalkLayer {
                 }
             }
             _ => {
-                let line = fill(words.ready, &[("title", &title), ("summary", &summary)]);
+                let line = match &unchanged {
+                    Some(says) => fill(words.unchanged, &[("title", &title), ("says", says)]),
+                    None => fill(words.ready, &[("title", &title), ("summary", &summary)]),
+                };
                 if more {
                     (format!("{line} {}", words.more_q), Some(Kind::More))
                 } else {
@@ -1737,9 +1794,10 @@ impl TalkLayer {
         let Some(work) = self.works.update(&work.id, |work| {
             work.result = Some(WorkResult {
                 line: line.clone(),
-                end: None,
                 summary: told.summary.clone(),
                 data: told.data.clone(),
+                unchanged: unchanged.is_some(),
+                ..WorkResult::default()
             });
             work.question = question.clone();
             work.said_at = None;
@@ -2039,6 +2097,74 @@ mod tests {
         assert_eq!(locked(&port.started).len(), 1, "«нет» begins nothing");
     }
 
+    /// The same card, asked for by an agent (29.12): its question stays with the agent's call, where it is seen through
+    /// (docs/plans/home-questions.md), and its yes begins the work as the agent asked.
+    #[tokio::test]
+    async fn an_agents_first_work_in_a_found_folder_asks_on_its_call() {
+        use super::super::ready::Answer;
+        let layer = TalkLayer::new(None, crate::core::events::EventBus::new());
+        let executor = FolderExecutor::new(&layer);
+        let port = Arc::new(Port::default());
+        executor.attach(port.clone());
+        let giver = port.clone();
+        executor.set_giver(Arc::new(move || Some(giver.clone() as Arc<dyn WorksPort>)));
+        *locked(&port.found) = Some("bot".into());
+        let call = layer.asked.begin_call();
+        let origin = Origin { call: Some(call.clone()), ..admin() };
+        let task = NamedTask {
+            words: "обнови зависимости", title: Some("Свежие зависимости")
+        };
+        layer.start_folder_by(origin, task, Some("телеграм бот"), None, None).unwrap();
+        assert!(layer.asked.open(crate::talk::COMPUTER).is_none(), "nobody spoke at the computer");
+        let asks = layer.asks_of_call(&call).unwrap();
+        assert_eq!(asks.text, "Папку «Телеграм-бот» я нашла сама. Работать в ней?");
+        // Whoever reads the person's words knows the folder by all its names, and its neighbours by theirs: «в лендинге»
+        // is said of another one.
+        assert_eq!(asks.known.about, ["Телеграм-бот"]);
+        assert_eq!(asks.known.others, ["Сайт (лендинг)"]);
+        let read = asks.read_in("Обнови зависимости в лендинге.", "ru");
+        let asked = crate::dialog::sense_models::prompt(&read);
+        assert!(asked.contains("Сайт (лендинг)") && !asked.contains("обнови зависимости"), "{asked}");
+        let said = layer.answer_call(&call, Answer::Yes).await.unwrap();
+        assert!(said.contains("Телеграм-бот"), "{said}");
+        let begun = locked(&port.started).last().cloned().expect("begun");
+        assert_eq!((begun.folder.as_str(), begun.task.as_str()), ("bot", "обнови зависимости"));
+        assert_eq!(begun.title, "Свежие зависимости", "the name the agent gave it, past the question");
+        assert!(layer.asks_of_call(&call).is_none(), "nothing more to ask");
+    }
+
+    /// 29.12: «Проекты: a, b, c», and a work could begin in two of the three. The picture tells
+    /// the folders of works from the places of the programs' own sessions.
+    #[tokio::test]
+    async fn the_picture_tells_where_a_work_can_begin_from_where_only_sessions_were() {
+        use super::super::system::stand_in::StandIn;
+        let layer = TalkLayer::new(None, crate::core::events::EventBus::new());
+        let executor = FolderExecutor::new(&layer);
+        let port = Arc::new(Port::default());
+        executor.attach(port.clone());
+        executor.set_giver(Arc::new(move || Some(port.clone() as Arc<dyn WorksPort>)));
+        let systems = super::super::systems::Systems::new();
+        let system = Arc::new(StandIn::full("claude-code"));
+        systems.add(system.clone());
+        let executor_of_systems = super::super::systems::SystemExecutor::new(&layer, &systems, false);
+        system.begin_outside("Анализ видео");
+        let now = || layer.now(crate::talk::COMPUTER, crate::memory::text::Lang::Ru);
+        until("the session shows", || now().contains("Анализ видео")).await;
+        let now = now();
+        let line = |start: &str| now.lines().find(|line| line.contains(start)).map(str::to_string).unwrap_or_default();
+        assert!(line("Проекты: ").contains("Сайт") && line("Проекты: ").contains("Телеграм-бот"), "{now}");
+        assert!(!line("Проекты: ").contains("p1"), "{now}");
+        assert!(line("Работу тут не начать").contains("p1"), "{now}");
+        assert!(!line("Работу тут не начать").contains("Телеграм"), "{now}");
+        // A folder is one place by any of its names, however written: it is never told as a neighbour of itself.
+        let beside = |names: &[&str]| {
+            let names = names.iter().map(|name| name.to_string()).collect();
+            super::super::layer::places_beside(&executor_of_systems, &[("own".to_string(), names)])
+        };
+        assert_eq!(beside(&["Сайт"]), ["p1"]);
+        assert!(beside(&["P1"]).is_empty() && beside(&["Сайт", "p1"]).is_empty());
+    }
+
     /// Section 10 of docs/plans/always-on.md: a work in a folder a stop cut goes on by itself in its agent's session
     /// (`--resume`), as «продолжай» goes on with it. Where it cannot go on (no folder there) it stays interrupted.
     #[tokio::test]
@@ -2135,7 +2261,7 @@ mod tests {
     }
 
     /// The voice at a speaker and a work in a folder (docs/plans/improvements.md, item 1): only at the admin's
-    /// «Всё, как администратору»; «Безопасное» (the default) and «Нельзя» refuse it with their own words.
+    /// «Любые»; «Только безопасные» (the default) and «Нельзя» refuse it with their own words.
     #[tokio::test]
     async fn the_voice_at_a_speaker_begins_a_work_in_a_folder_only_as_the_admin() {
         use crate::core::identity::principal::household_principal;
@@ -2852,6 +2978,45 @@ mod tests {
         assert_eq!(more, "Сделано. Поправила README.md. Тесты прошли.");
         // Without a message of the agent: the details are in the panel, nothing asked.
         assert_eq!(spoken("```\nonly code\n```"), "");
+    }
+
+    /// 31.12: a page was asked for, the folder had no site, the agent said so, and the talk told «готово, изменений нет».
+    /// What it wrote is the news then: aloud, and on the card.
+    #[tokio::test]
+    async fn an_end_that_changed_nothing_says_what_the_agent_wrote() {
+        let layer = TalkLayer::new(None, crate::core::events::EventBus::new());
+        let executor = FolderExecutor::new(&layer);
+        let port = Arc::new(Port::default());
+        executor.attach(port.clone());
+        layer.start_folder_said(admin(), "сделай страницу контактов", Some("сайт"), None).unwrap();
+        *locked(&port.told) = Some(FolderTold {
+            folder: "Сайт".into(),
+            agent: "Claude Code".into(),
+            branch: "duowave/kontakty".into(),
+            fetched: true,
+            usd_micro: Some(300_000),
+            billing: Some("plan".into()),
+            last: Some("Страницу я не сделал: самого сайта в папке нет.\n\n**Что я проверил**\n- Файл один.".into()),
+            ..FolderTold::default()
+        });
+        let listener = locked(&port.listener).clone().expect("the executor listens");
+        listener(PortEvent::Ended { id: "w1".into(), end: FolderEnd::Ready });
+        let id = layer.works.of_target(FOLDER_EXECUTOR, "w1").unwrap().id;
+        until("its end", || layer.works.get(&id).is_some_and(|work| work.result.is_some())).await;
+        let result = layer.works.get(&id).unwrap().result.unwrap();
+        assert!(
+            result.line.starts_with(
+                "Сделай страницу контактов: агент закончил, в папке ничего не изменилось. Он пишет: Страницу я не \
+                 сделал: самого сайта в папке нет."
+            ),
+            "{}",
+            result.line
+        );
+        assert!(!result.line.contains("готово"), "{}", result.line);
+        assert!(result.unchanged, "no tick on its card");
+        let summary = result.summary.unwrap();
+        assert!(summary.starts_with("Страницу я не сделал"), "{summary}");
+        assert!(summary.ends_with("Изменений нет, ≈ $0.30 по подписке."), "{summary}");
     }
 
     #[test]

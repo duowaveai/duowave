@@ -12,6 +12,8 @@
 //!
 //! On a station a character's pictures for a big place stay out (`big_pictures`): the archive is checked whole all the
 //! same, since its hash is taken before anything is unpacked.
+//!
+//! Another program of ours takes in the same packages by the same rules and limits: a change here is made there too.
 use std::collections::BTreeSet;
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};

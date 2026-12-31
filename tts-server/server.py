@@ -52,14 +52,17 @@ import logging
 import math
 import os
 import queue
+import select
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import wave
+import weakref
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 from urllib.parse import urlsplit
@@ -380,6 +383,42 @@ class VoiceWorker:
         self.process = None
 
 
+TURNS: "weakref.WeakKeyDictionary[object, threading.Lock]" = weakref.WeakKeyDictionary()
+TURNS_LOCK = threading.Lock()
+# How long a phrase made for a caller who had hung up is kept, and how many of them.
+LEFT_FOR = 60
+LEFT_AT_MOST = 4
+
+
+def turn_of(engine: object) -> threading.Lock:
+    """An engine says one phrase at a time: whoever waits for it waits here, and may leave before it is their turn."""
+    with TURNS_LOCK:
+        return TURNS.setdefault(engine, threading.Lock())
+
+
+class Left:
+    """Phrases made after their caller had hung up. The gateway gives a phrase eight seconds and asks once more: on a
+    busy computer the phrase is ready a moment later, and the second call takes it instead of making it anew."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.made: "collections.OrderedDict[tuple, tuple]" = collections.OrderedDict()
+
+    def put(self, key: tuple, said: tuple) -> None:
+        with self.lock:
+            self.made[key] = (time.monotonic(), said)
+            while len(self.made) > LEFT_AT_MOST:
+                self.made.popitem(last=False)
+
+    def take(self, key: tuple) -> tuple | None:
+        with self.lock:
+            at, said = self.made.pop(key, (0.0, None))
+            return said if said is not None and time.monotonic() - at < LEFT_FOR else None
+
+
+LEFT = Left()
+
+
 def label(engine: object) -> str:
     return getattr(engine, "file", None) or getattr(engine, "full", None) or engine.name
 
@@ -637,15 +676,40 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {"error": "input is empty"})
             started = time.monotonic()
             engine, voice = self.engines.pick(str(body.get("model", "")), str(body.get("voice", "")))
-            pcm, rate = engine.synthesize(text, voice)
+            key = (label(engine), voice, text)
+            with turn_of(engine):
+                waited = time.monotonic() - started
+                # Asked long ago and given up: made all the same, it would hold every phrase behind it.
+                if self.gone():
+                    log.info("%s %s: nobody waits for this phrase any more, after %.2f s", engine.name, voice, waited)
+                    return
+                pcm, rate = LEFT.take(key) or engine.synthesize(text, voice)
+                # Kept inside the turn: the same phrase asked again waits right behind it.
+                left = self.gone()
+                if left:
+                    LEFT.put(key, (pcm, rate))
             Handler.requests += 1
-            log.info("%s %s: %d chars → %.1f s of audio in %.2f s", engine.name, voice, len(text), len(pcm) / rate, time.monotonic() - started)
+            took = time.monotonic() - started
+            log.info("%s %s: %d chars → %.1f s of audio in %.2f s (waited %.2f s)%s", engine.name, voice, len(text),
+                     len(pcm) / rate, took, waited, ", nobody waited for it" if left else "")
+            if left:
+                return
             if body.get("response_format") == "pcm":
                 return self._send(200, "audio/pcm", pcm.astype("<i2").tobytes(), {"X-Sample-Rate": str(rate)})
             self._send(200, "audio/wav", to_wav(pcm, rate))
+        except (BrokenPipeError, ConnectionResetError):
+            log.info("the caller hung up before the phrase was sent")
         except Exception as error:  # the gateway falls back or says nothing; the reason goes to both logs
             log.exception("synthesis failed")
             self._json(500, {"error": str(error)})
+
+    def gone(self) -> bool:
+        """Whether the caller hung up: its end of the connection is closed, and nothing is left to read there."""
+        try:
+            ready, _, _ = select.select([self.connection], [], [], 0)
+            return bool(ready) and not self.connection.recv(1, socket.MSG_PEEK)
+        except (OSError, ValueError):
+            return True
 
     def state(self) -> dict:
         return {

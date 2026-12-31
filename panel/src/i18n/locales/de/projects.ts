@@ -51,7 +51,7 @@ const de: PartialTranslation<typeof ru> = {
     ruleOffPublish: 'In diesem Projekt pusht der Agent Code ohne zu fragen.',
     ruleOff: 'Ausschalten',
     ruleKeep: 'Behalten',
-    ruleAdminOnly: 'Nur ein Admin kann die Frage ausschalten.',
+    ruleAdminOnly: 'Nur der Besitzer kann die Frage ausschalten.',
     results: 'Ergebnisse',
     soFar: 'Bisher erledigt',
     week: 'Diese Woche',

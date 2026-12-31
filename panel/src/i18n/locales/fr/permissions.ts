@@ -24,7 +24,7 @@ const words: PartialTranslation<typeof ru> = {
     screenRecording: 'Enregistrement de l’écran',
     screenRecordingWhy: 'Pour commander l’écran à la voix : DuoWave voit où cliquer.',
     firewall: 'Pare-feu',
-    firewallWhy: 'Le pare-feu Windows empêche l’enceinte d’atteindre cet ordinateur.',
+    firewallWhy: 'Le pare-feu Windows empêche les autres appareils d’atteindre cet ordinateur : l’enceinte, le téléphone, un deuxième ordinateur.',
     firewallWhyLinux: 'Le pare-feu (ufw ou firewalld) empêche l’enceinte, le téléphone et le hub d’atteindre cet ordinateur et empêche de les trouver.',
     networkProfile: 'Réseau public',
     networkProfileWhy: (names: string) =>
@@ -42,6 +42,7 @@ const words: PartialTranslation<typeof ru> = {
     stepsFirewall: 'Windows demandera l’autorisation de l’administrateur.',
     stepsFirewallLinux: 'Le système demandera votre mot de passe. DuoWave ouvrira son port et la recherche d’appareils pour les réseaux domestiques uniquement.',
     notHere: 'Les boutons fonctionnent uniquement dans l’application DuoWave sur cet ordinateur.',
+    notHere__mac: 'Les boutons fonctionnent uniquement dans l’application DuoWave sur ce Mac.',
     failed: 'Ça n’a pas marché. Réessayez.',
 
     pictureCaption: 'Voici à quoi ressemble la fenêtre macOS. Appuyez sur «Autoriser» dedans.',
@@ -64,6 +65,7 @@ const words: PartialTranslation<typeof ru> = {
     guideClose: 'Fermer l’astuce',
 
     sectionTitle: 'Autorisations sur cet ordinateur',
+    sectionTitle__mac: 'Autorisations sur ce Mac',
     sectionAbout: 'Ce que le système doit autoriser à DuoWave. Les coches se mettent à jour toutes seules.',
     sectionEmpty: 'Rien à autoriser sur cet ordinateur.',
 

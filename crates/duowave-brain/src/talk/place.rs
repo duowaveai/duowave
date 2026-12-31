@@ -96,7 +96,7 @@ pub fn settle_turn(chat: &Chat, principal: &Principal, turn: &mut Turn) {
 }
 
 /// A device in a room that hears whoever is there and tells nobody apart: a speaker.
-fn in_a_room(device: &str) -> bool {
+pub(super) fn in_a_room(device: &str) -> bool {
     device != COMPUTER && !is_phone(device)
 }
 

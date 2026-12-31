@@ -13,7 +13,7 @@ const fr: PartialTranslation<typeof ru> = {
     reconnecting: 'L’enceinte se reconnecte dans le nouveau mode…',
     collapse: 'replier',
     more: 'plus',
-    adminSwitches: ' C’est un administrateur qui fait le changement.',
+    adminSwitches: ' C’est le propriétaire qui fait le changement.',
     yandexEar: 'Écoute cloud de l’enceinte',
     yandexEarNote: 'Sans écoute propre, le cloud de l’enceinte reconnaît la question et votre IA répond. La voix part alors dans le cloud de l’enceinte.',
     autoNow: (mode, reason, since, from) => `Actuellement « ${mode} » : ${reason} depuis ${since}. Je reviendrai à « ${from} » dès que ce sera de nouveau disponible.`,

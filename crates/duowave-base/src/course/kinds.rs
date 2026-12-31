@@ -45,7 +45,21 @@ kinds! {
         p, by, ms, acted, about, detail; for a phrase also device, lang and top (the option the numbers favour when no \
         pick stood).";
     MODEL = "model", Shown => "A model call ended. how=told (the provider's numbers), data: seat, provider, model, place, \
-        tokens in and out, ms, outcome; work when it served a work; ref deals:<id>.";
+        tokens in and out, ms, outcome, use (talk or agent: what the call was for, as an account at DuoWave counts it); \
+        work when it served a work; ref deals:<id>.";
+    BUDGET_STATE = "budget.state", Hidden => "A budget of the home's account at DuoWave crossed a line, or the plan \
+        changed (docs/plans/cloud-subscription.md, stage 1). how=told (the cloud hub's numbers), who=duowave, text: the \
+        pocket and what happened, data: state (near, last, out, full, added: bought tokens came; plan: the plan \
+        changed), pocket, uses, share (percent), resets, plan, plan_state.";
+    BUDGET_CHOICE = "budget.choice", Hidden => "What was chosen when a budget of the home's account at DuoWave ended \
+        (docs/plans/cloud-subscription.md, stage 3). how=said and who the person for an answer of theirs, how=seen and \
+        who=duowave when the home went back by its own rule. text: the use and the choice, data: use, pocket, choice \
+        (topup: the cabinet's page was opened; own: the person's own key takes the use; wait; back: the budget has \
+        room again and the use returned to DuoWave), until, key (whose key pays, for own).";
+    SPEECH_CHANGE = "speech.change", Hidden => "What hears or speaks for the home through the internet was changed \
+        (docs/plans/audio-providers.md, stage 2). how=said and who the person, in the panel; how=seen and who=duowave \
+        when a part became DuoWave's by itself. data: part (hearing, voice), from, to (a service's id; none: as the \
+        .env has it), model, voice.";
     INBOX_IN = "inbox.in", Shown => "An event came into the inbox (a timer, an outside message, a work's result). \
         how=seen, data: key, source, kind.";
     INBOX_TAKEN = "inbox.taken", Shown => "The inbox worker took an event for a turn. how=seen, data: key, executor, tries.";
@@ -182,6 +196,10 @@ kinds! {
     HOME_CALL = "home.call", Shown => "An agent called a tool of the home line (/mcp/home) outside a task. how=seen, \
         who=agent-…, data: tool, mark (read, change, outward), ok; why when it was refused. «Всегда можно» given or \
         taken back: data tool, always.";
+    HOME_ASKED = "home.asked", Shown => "The home had a question about what an agent asked it for (docs/plans/\
+        home-questions.md), and how it ended. how=guessed when «Чутьё» found the answer in what the person had said in \
+        the task, said when the person answered it, seen when nobody did; who=person-…, household or duowave, text: the \
+        question, data: tool, agent, by (words, person, nobody), answer.";
     AGENT_STATE = "agent.state", Hidden => "An agent of «Кто берёт задачи» became ready or away, or was put in or out of the \
         list (docs/plans/agent-first.md, §4). how=seen, who=duowave, data: agent, ready (true, false) and why; or \
         takes (true, false) when the person changed «Брать задачи».";
@@ -325,6 +343,10 @@ kinds! {
         once its trial is over. how=seen, who=person-… or duowave, data: station, from (the computer's), to, way \
         (archive: the speaker took it from the computer; stopped: over SSH with its gateway stopped; trial, beside: \
         the speaker's own word on how it was put in), outcome (done, failed), why.";
+    HUB_ENDED = "hub.ended", Hidden => "The hub's program on a speaker ended without being asked to, told at its next \
+        start (station-client/gateway.sh `tell_end`). how=seen, who=duowave, data: at, code (128 and the signal: 137 \
+        killed, 134 it gave up itself, 139 a bad address), why (memory: the speaker's system killed it for memory; \
+        hung: it did not answer and was restarted; fell: anything else), free_mb (the memory available after it).";
     HUB_COPIES_REMOVED = "hub.copies.removed", Hidden => "An admin removed the copies moves of the hub left on this \
         device: the home's database an old hub set aside, a new hub's own data from before (docs/plans/self-host.md, \
         2.3). how=said, who=person-…, data: count, bytes.";
@@ -344,6 +366,19 @@ kinds! {
     DEVICE_REMOVED = "device.removed", Hidden => "A device that dials the hub was removed and its link key taken back \
         (2.7). how=said with who=person-… (the admin, or the phone's own person), else seen with who=duowave, data: \
         device (its entry), why (removed: in the panel; left: the phone said «bye» itself).";
+    DEVICE_CHANGED = "device.changed", Hidden => "The home changed a computer's model or voice from the hub \
+        (docs/plans/hub-and-devices.md, stage 4). how=said, who=person-…, when it was chosen; how=seen, who=duowave, \
+        when a choice kept while the computer was away came to its end. data: device (its entry), what (hearing, \
+        voice), from, to (the cards' names), waits (chosen while it was away), outcome (taken, later: the one made on \
+        the computer itself after it stays; refused, called_off), why.";
+    DEVICE_UPDATED = "device.updated", Hidden => "A device of the home runs another version of DuoWave (stage 4 there): \
+        a computer that helps the hub, seen by its status. how=seen, who=duowave, data: device (its entry), from, to, \
+        by (hub: the home asked for it; itself: any other way), outcome (done, failed), why.";
+    HOME_UPDATE = "home.update", Hidden => "«Обновить всё» on «Обновления» (docs/plans/hub-and-devices.md, stage 6): \
+        pressed, how=said, who=person-…, with outcome started; over, how=seen, who=duowave, with outcome done, failed (a \
+        device did not get it) or called_off (what waited was called off, or waited a day). data: version, alone (a \
+        speaker without its computer), devices (each its id, from, to, asked, tries, outcome: done, failed, latest: \
+        nothing newer for it, called_off, left: its computer failed; and why).";
     TOUCH_STEP = "touch.step", Shown => "«Управление экраном» (touch) acted on this computer's \
         screen (docs/plans/touch.md): one step of a command — Dexter-1's actions, the typing, an app opened. how=seen, \
         who=duowave, work, text: the step's words for the person, data: what (act, look, type, open), app \
@@ -366,7 +401,14 @@ kinds! {
         data: part (touch; talk — the talk's own session of a phone, docs/plans/phone-ear.md, stage 2), phase (began, \
         ended), why (began: button, command, phrase — asked for in words, answer — «Разговор после ответа», \
         docs/plans/continuous-talk-b.md, Б2; ended: quiet, closing, busy, button, key, stop, microphone, silent, \
-        moved, muted — the call's microphone left off for half an hour, phrase — ended in words), ms (how long it stood, at its end), device (a phone's, turbo:<entry>; none — this computer's).";
+        moved, muted — the call's microphone left off for half an hour, phrase — ended in words, live — the live \
+        model's line broke and nobody of ours hears, long — a live model's call stood for an hour), ms (how long it stood, at its end), device (a phone's, turbo:<entry>; none — this computer's).";
+    TALK_LIVE = "talk.live", Hidden => "A live model of a cloud hears and speaks in a call begun on this computer \
+        (docs/plans/audio-providers.md, stage 4): its line opened or is over. how=seen, who=duowave, data: phase \
+        (opened; failed — it never opened; broke — our own ear and voice went on with the call; left — the call ended \
+        or its microphone went off), service (openai, gemini), model, ms (how long it took to open, or how long it \
+        stood), why (failed, broke: the error), asks (requests it gave to Thinking), asides (what it answered by \
+        itself; the words are the talk's own).";
     TALK_JOINED = "talk.joined", Hidden => "A phrase said while the hub thought, in a session (docs/plans/\
         continuous-talk-b.md, Б1): the turn was stopped. how=seen, who=duowave, data: over (the stopped turn), turn (the new one), how \
         (joined — sent as one with the stopped turn's phrase; alone — that turn had begun a work or said a line; \
@@ -435,9 +477,11 @@ kinds! {
         timer's or the channel's own; said to its end or cut, and by what. Lines go one after another: a line never \
         cuts another, only the person or the channel's stop does. how=seen, who=duowave, work (a notice's), text: the \
         line, data: what (answer; a notice's why: work_ready, work_question, work_step, reminder, schedule, app, \
-        other; ring; own; check), end (said, cut), by (cut: over — the person spoke over it; key; word — an app's \
-        word; session — a part's session began; stop, moved and the other ends of a session; ring — the timer's \
-        ring stopped; timeout; gone — the channel closed; voice — the voice did not play it to its end), began \
+        other; ring; own; check; live — what a live model said, an answer of ours in its words too), end (said, \
+        cut; unsaid — the voice made no sound of it, asked twice, and it never began), by (cut: over — the person spoke over it; key; word — an app's word; session — a part's session began; \
+        stop, moved and the other ends of a session; ring — the timer's ring stopped; ear — our own ear opened over a \
+        live model; live — its line broke; timeout; gone — the channel closed; voice — the voice did not play it to \
+        its end), began \
         (ms since the epoch), ms (how long it sounded), request (an answer's), device (a phone's; none — this \
         computer's).";
     TALK_RETOLD = "talk.retold", Hidden => "A line from outside a work in another language than the work's (layer 6 of \
@@ -462,6 +506,10 @@ kinds! {
     SETTINGS_YES = "settings.yes", Hidden => "«Кто может разрешать» was changed (docs/plans/dangerous-yes.md): which \
         places may allow a dangerous step. how=said, who=person-…, data: from and to, each the rows whole (phone, \
         computer_voice, speaker, outside: none, but_most or all; desk_by_voice).";
+    SETTINGS_DOER = "settings.doer", Hidden => "Who recognises the speech or speaks for all devices of the home was \
+        chosen (docs/plans/hub-and-devices.md, stage 5). how=said, who=person-…, data: what (hearing, voice), from and \
+        to: self (the hub's own computer), a computer's entry in the hub's list, cloud or yandex (from: none while nobody \
+        had chosen), service (the cloud's name, when it is the cloud).";
     LOG_DROPPED = "log.dropped", Hidden => "The writer's queue was full and dropped events (step events first). \
         how=seen, who=duowave, data: count.";
 }

@@ -228,7 +228,7 @@ impl BenchBuilder {
                         break failed(crate::tr!(works::agent_s_plan));
                     }
                     let until = until.filter(|until| *until > now_ms());
-                    self.emit(SystemEvent::Limit { work: work.clone(), until });
+                    self.emit(SystemEvent::Limit { work: work.clone(), until, account: None });
                     until
                         .map(|until| Duration::from_millis(until.saturating_sub(now_ms()) + 5_000))
                         .unwrap_or(LIMIT_RETRY)

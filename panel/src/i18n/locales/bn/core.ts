@@ -95,6 +95,7 @@ const bn: PartialTranslation<typeof ru> = {
     sourceHome: 'বাড়ি',
     sourceHistory: 'ইতিহাস',
     sourceThisComputer: 'এই কম্পিউটার',
+    sourceThisComputer__mac: 'এই Mac',
 
     // app.tsx
     reachWordsOnline: 'অনলাইন',
@@ -107,6 +108,7 @@ const bn: PartialTranslation<typeof ru> = {
     tabStation: (name: string) => `স্পিকার “${name}”`,
     tabStationNoName: 'স্পিকার',
     tabThisComputer: 'এই কম্পিউটার',
+    tabThisComputer__mac: 'এই Mac',
     workshop: 'ওয়ার্কশপ',
     statusNoAnswer: 'সাড়া দিচ্ছে না',
     statusNoStation: 'স্পিকার যুক্ত নেই',
@@ -183,7 +185,7 @@ const bn: PartialTranslation<typeof ru> = {
     whyPcAsleep: 'কম্পিউটার ঘুমিয়ে আছে',
     notePcAsleep: 'কম্পিউটার ঘুমিয়ে আছে বা বন্ধ — স্পিকারের ভয়েস পাঠানোর জায়গা নেই। কম্পিউটার না জাগা পর্যন্ত স্পিকার নীরব থাকবে।',
     titleSilent: 'স্পিকার নীরব',
-    noteOwnNeedsPc: 'শুধু স্পিকারে “আপনার AI”-এর জন্য ক্লাউড শ্রবণশক্তি ও ক্লাউড ভয়েস দরকার (স্পিকারের সেটিংসে “ভয়েস” ও “শ্রবণশক্তি”) বা Turbo দরকার। ততক্ষণে স্পিকার “স্পিকার + আপনার AI” মোডে কাজ করে।',
+    noteOwnNeedsPc: 'শুধু স্পিকারে “আপনার AI”-এর জন্য ক্লাউড শ্রবণশক্তি ও ক্লাউড ভয়েস দরকার (সেটিংসে “কথাবার্তা” ও “Deevi” পাতা) বা Turbo দরকার। ততক্ষণে স্পিকার “স্পিকার + আপনার AI” মোডে কাজ করে।',
     notePcOfflineSwitched: 'Turbo অফলাইন আর ক্লাউড শ্রবণশক্তি ও ভয়েস নেই — স্পিকার নিজেই “আপনার AI” থেকে “স্পিকার + আপনার AI”-এ চলে গেছে। Turbo জাগলে ফিরে আসবে।',
     hopVoiceToYandex: 'ভয়েস স্পিকারের ক্লাউডে যায়, স্পিকার উত্তর দেয়',
     titleAliceAnswers: 'স্পিকার এখন উত্তর দিচ্ছে',

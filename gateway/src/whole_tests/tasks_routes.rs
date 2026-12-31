@@ -17,6 +17,17 @@ use crate::utils::time::now_ms;
 /// The same person when they run the home.
 const ANYA_ADMIN: By = By(ANYA.0, Role::Admin, true);
 
+/// Waits until the gateway has done what it does beside the test.
+async fn until(what: &str, holds: impl Fn() -> bool) {
+    let waits = async {
+        while !holds() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    };
+    let done = tokio::time::timeout(std::time::Duration::from_secs(10), waits).await;
+    assert!(done.is_ok(), "never: {what}");
+}
+
 impl Home {
     /// A line of the task's talk: `side`, said inside it.
     fn line(&self, work: &Work, who: Who, text: &str, side: bool, more: impl FnOnce(&mut NewMessage)) -> i64 {
@@ -287,6 +298,129 @@ async fn a_project_is_made_by_words() {
     let empty = home.app.chat.project_said(Some(ANYA.0), "Ремонт").unwrap();
     let of_named = home.app.talk.works().get(&named.id).unwrap().origin.thread;
     assert!(of_named.is_some_and(|thread| thread != empty.id), "nothing was put into it");
+}
+
+/// An agent that waits for the answer to the home's question ends its turn, and the answer begins the next one in the same
+/// run (docs/plans/home-questions.md): each end says its own words, and what the run came to stands at the last, in the
+/// task and in the chat.
+#[tokio::test]
+async fn a_run_that_ended_twice_has_what_it_came_to_at_the_last_end() {
+    let home = Home::new();
+    let work = home.run("добавь рецепт", ANYA.0);
+    let ends = |state: WorkState, line: &str, whole: &str| {
+        let result = WorkResult { line: line.into(), data: Some(whole.into()), ..WorkResult::default() };
+        let ended = |work: &mut Work| (work.state, work.ended_at, work.result) = (state, Some(now_ms()), Some(result));
+        let work = home.app.talk.works().update(&work.id, ended).unwrap();
+        home.line(&work, Who::Character, line, false, |line| line.card = Some(work_card(&work)));
+    };
+    // Of each line that says an end: the state then, the whole answer, how many things.
+    let said = |talk: &Value| -> Vec<(String, Option<String>, usize)> {
+        let of = |line: &Value, at: &str| line["card"][at].as_str().map(str::to_string);
+        let things = |line: &Value| line["card"]["results"].as_array().map_or(0, Vec::len);
+        let lines = talk["lines"].as_array().unwrap().iter().filter(|line| line["card"]["then"].is_string());
+        lines.map(|line| (of(line, "then").unwrap(), of(line, "answer"), things(line))).collect()
+    };
+    let end = |state: &str, answer: Option<&str>, things| (state.to_string(), answer.map(str::to_string), things);
+    let task = format!("tasks/{}/messages", work.task);
+
+    home.leaves(&work, "files/home/Agent/рецепт.md", "мука");
+    ends(WorkState::Ready, "Жду ответа.", "Жду ответа про папку.");
+    let waits = [end("ready", Some("Жду ответа про папку."), 1)];
+    assert_eq!(said(&home.get(ANYA, &task).await.said()), waits);
+    ends(WorkState::Done, "Начала.", "Начала работу в папке.");
+    let both = [end("ready", None, 0), end("done", Some("Начала работу в папке."), 1)];
+    assert_eq!(said(&home.get(ANYA, &task).await.said()), both);
+    let chat = home.get(ANYA, "threads/main/messages").await.said();
+    assert_eq!(said(&chat), [end("ready", None, 0), end("done", None, 1)], "{chat}");
+
+    // What became of the thing since then changes the run, and not where its answer stands.
+    home.app.talk.works().update(&work.id, |work| work.state = WorkState::Stopped).unwrap();
+    assert_eq!(said(&home.get(ANYA, &task).await.said()), both);
+
+    // Stopped while it waited once more: the stop is no end of its own, in the task and in the chat.
+    let let_go = |work: &mut Work| {
+        work.result.as_mut().unwrap().before_stop = true;
+    };
+    let work = home.app.talk.works().update(&work.id, let_go).unwrap();
+    home.line(&work, Who::Character, "Остановлено.", false, |line| line.card = Some(work_card(&work)));
+    let stop = end("stopped", None, 0);
+    let after = [both[0].clone(), both[1].clone(), stop.clone()];
+    assert_eq!(said(&home.get(ANYA, &task).await.said()), after);
+    let chat = home.get(ANYA, "threads/main/messages").await.said();
+    assert_eq!(said(&chat), [end("ready", None, 0), end("done", None, 1), stop], "{chat}");
+}
+
+/// The phones' check of 30.12 (docs/plans/phone-tasks/README.md, check 18), as both apps read the answers: a task given
+/// on a phone is signed by it, the home's question stands once when the agent leaves its turn to wait for the answer,
+/// and «Остановить» says nothing that was said before it: what the run came to stays where it was said.
+#[tokio::test]
+async fn a_task_of_a_phone_says_each_thing_once() {
+    use crate::talk::system::stand_in::StandIn;
+    use crate::talk::system::{Can, Expects, Question, SystemState};
+    const AGENT: &str = "agent-5a2f9c7d1e30";
+    let home = Home::new();
+    home.app.chat.start();
+    let can = Can { places: false, open: false, anywhere: true, takes: true, build: true, ..StandIn::full("").can };
+    let agent = home.leads(AGENT, "Агент", can);
+    let project = home.phone("POST", "talk/threads", json!({ "title": "Рецепты" })).await["id"].clone();
+    let given = json!({ "text": "добавь рецепт борща", "thread": project, "agent": AGENT });
+    let begun = home.phone("POST", "talk/tasks", given).await["work"].clone();
+    let work = || home.app.talk.works().get(begun.as_str().unwrap()).unwrap();
+    until("the agent has it", || work().target.is_some_and(|target| !target.contains('~'))).await;
+    let first = work();
+    let inside = first.target.clone().unwrap().split_once('/').unwrap().1.to_string();
+    let page = format!("talk/tasks/{}/messages", first.task);
+    let talk = || home.phone("GET", &page, Value::Null);
+    let lines = |talk: &Value| talk["lines"].as_array().unwrap().clone();
+    // Of each line of the run: how it stood, the words a phone draws, what stands under them.
+    let drawn = |talk: &Value| -> Vec<(String, String, usize)> {
+        let runs = lines(talk).into_iter().filter(|line| line["card"]["kind"] == "run");
+        let words = |line: &Value| line["card"]["answer"].as_str().or(line["text"].as_str()).unwrap().to_string();
+        let things = |line: &Value| line["card"]["results"].as_array().map_or(0, Vec::len);
+        runs.map(|line| (line["card"]["then"].as_str().unwrap().into(), words(&line), things(&line))).collect()
+    };
+    let end = |then: &str, words: &str, things| (then.to_string(), words.to_string(), things);
+    let said = talk().await;
+    let person = &lines(&said)[0];
+    assert_eq!((person["text"].as_str(), person["channel"].as_str()), (Some("добавь рецепт борща"), Some("phone")));
+
+    let ask = "Папку «recipes» я нашла сама. Работать в ней?";
+    let question = Question {
+        id: "q-1".into(),
+        text: ask.into(),
+        expects: Expects::YesNo,
+        dangerous: false,
+        danger: None,
+        sheet: None,
+        own: true,
+        wait_ms: None,
+        step: None,
+        aloud_after_ms: None,
+        home: true,
+        about: None,
+    };
+    let count = || threads::work_lines(&home.app.db, &first.id).unwrap().len();
+    let before = count();
+    agent.asks(&inside, question);
+    until("the question in the talk", || count() == before + 1).await;
+    home.leaves(&first, "files/home/Agent/борщ.md", "свёкла");
+    agent.end(&inside, SystemState::Ready, "Жду вашего ответа.");
+    until("the end in the talk", || count() == before + 2).await;
+    let waits = talk().await;
+    let stands = drawn(&waits).split_off(before);
+    assert_eq!(stands.len(), 2, "{waits}");
+    assert_eq!((stands[0].1.as_str(), stands[0].2), (ask, 0), "{waits}");
+    assert_eq!(stands[1], end("ready", "Жду вашего ответа.", 1), "{waits}");
+
+    let stop = json!({ "card": format!("work:{}", first.id), "tap": "stop" });
+    home.phone("POST", "client/tap", stop).await;
+    until("the stop in the talk", || count() == before + 3).await;
+    let stopped = talk().await;
+    let stands = drawn(&stopped).split_off(before + 1);
+    let state = format!("Остановлено: {}.", home.app.talk.works().name_of_task(&first));
+    assert_eq!(stands, [end("ready", "Жду вашего ответа.", 1), end("stopped", &state, 0)], "{stopped}");
+    let row = home.phone("GET", &format!("talk/tasks/{}", first.task), Value::Null).await["row"].clone();
+    assert_eq!((row["state"].as_str(), row.get("line")), (Some("stopped"), None), "{row}");
 }
 
 /// A task is one row; its page has its whole talk with what was done in between, and the chat only the phrase, the row

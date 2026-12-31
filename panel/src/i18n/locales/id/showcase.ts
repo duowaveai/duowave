@@ -44,7 +44,7 @@ const id: PartialTranslation<typeof ru> = {
     localSearching: 'Mencari Ollama dan LM Studio…',
     localNone: 'Ollama atau LM Studio tidak ditemukan',
     checking: (title: string) => `Memeriksa ${title}…`,
-    adminOnly: 'AI dihubungkan oleh admin panel.',
+    adminOnly: 'AI dihubungkan oleh pemilik.',
 
     switchTitle: 'Biarkan AI Anda menjawab',
     cmpHow: '“Apa kabar?”',

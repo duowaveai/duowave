@@ -91,6 +91,7 @@ const words: PartialTranslation<typeof ru> = {
     stateFailed: 'नहीं हुआ',
     stateStopped: 'रुक गया',
     statePaused: 'रुकी हुई',
+    stateUnchanged: 'कोई बदलाव नहीं',
     stateUnfinished: 'पूरा नहीं हुआ',
     progressLabel: (title: string) => `«${title}» कैसा चल रहा है`,
     foldedWorking: 'सौंप दिया',
@@ -120,6 +121,7 @@ const words: PartialTranslation<typeof ru> = {
     keyPlaceholder: 'कुंजी पेस्ट करें',
     keySave: 'सेव करें',
     keyNote: 'कुंजी इसी कंप्यूटर पर रहती है। यह बातचीत में या मॉडल को कभी नहीं जाती।',
+    keyNote__mac: 'कुंजी इसी Mac पर रहती है। यह बातचीत में या मॉडल को कभी नहीं जाती।',
     keySaved: (title: string) => `कुंजी ${title} सेव हुई`,
     // The sentence that took back what the answer said was done (docs/plans/agent-first-decisions.md, stage 6).
     correction: 'सुधार: यह नहीं हुआ था',

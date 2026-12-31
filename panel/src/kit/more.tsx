@@ -2,11 +2,12 @@
 // change stands above it; the rest is inside, and the grey line says what. A page has one fold, never two.
 
 import { createContext, type ComponentChildren } from 'preact';
-import { useContext, useEffect, useId, useState } from 'preact/hooks';
+import { useContext, useEffect, useState } from 'preact/hooks';
 
 import { tr } from '../i18n';
 import { KDown } from './icons';
 import { Chip } from './parts';
+import { useUid } from './uid';
 import './areas/more.css';
 
 /** The address or the search asks for a row inside the fold of the page shown: the fold opens by itself. */
@@ -22,7 +23,7 @@ const opened = new Set<string>();
 export function More({ id, inside, changed = 0, open = false, children }: { id: string; inside: string; changed?: number; open?: boolean; children: ComponentChildren }) {
     const asked = useContext(FoldAsked) || open;
     const [shown, setShown] = useState(asked || opened.has(id));
-    const body = useId();
+    const body = useUid();
     useEffect(() => {
         if (asked) setShown(true);
     }, [asked]);

@@ -3,13 +3,12 @@ import type { ComponentChildren } from 'preact';
 
 import type { WallTime } from './clock';
 import { tr } from '../i18n';
-import { COLORS } from './colors';
-import { sevenSegment } from './digits';
-import type { StationStage } from './types';
+import { dots, segments } from './digits';
+import type { Dial, StationStage } from './types';
 
 // Общие детали рисунков колонок в координатах 240×200: свет Алисы (кольцо, ободок, полоса), передний дисплей
-// (часы или восемь полосок голоса), цвета корпуса и рамка рисунка с тенью. Модели (models.tsx) собирают из них
-// корпус; анимация у всех одна, поэтому дашборд показывает «слушает / думает / говорит» одинаково на любой модели.
+// (часы или восемь полосок голоса) и рамка рисунка с тенью. Модели (models.tsx) кладут их на снимок своего корпуса
+// (photo.tsx); анимация у всех одна, поэтому дашборд показывает «слушает / думает / говорит» одинаково на любой модели.
 
 export const round = (n: number): number => Math.round(n * 10) / 10;
 
@@ -34,51 +33,9 @@ export function luminance(hex: string): number {
     return (0.299 * byte(0) + 0.587 * byte(2) + 0.114 * byte(4)) / 255;
 }
 
-/** Цвета корпуса одной расцветки: свет слева, тень справа, тёмное дно, светодиоды. */
-export interface Skin {
-    light: string;
-    /** Блик на ткани — слабее пластикового. */
-    cloth: string;
-    body: string;
-    /** Основной тон ткани: чуть темнее пластика того же цвета. */
-    mid: string;
-    dark: string;
-    deep: string;
-    topA: string;
-    topB: string;
-    plate: string;
-    edge: string;
-    light_: boolean;
-    led: string;
-    ledGlow: string;
-}
-
-export function skinOf(id: string | undefined | null, fallback = 'graphite'): Skin {
-    const c = (id && COLORS[id]) || COLORS[fallback];
-    const light = luminance(c.body) > 0.68;
-    return {
-        light: shade(c.body, 0.3),
-        cloth: shade(c.body, 0.1),
-        body: c.body,
-        mid: light ? c.body : shade(c.body, -0.1),
-        dark: shade(c.body, -0.22),
-        deep: shade(c.body, -0.45),
-        topA: shade(c.top, 0.12),
-        topB: shade(c.body, 0.16),
-        plate: shade(c.body, light ? -0.55 : -0.6),
-        edge: light ? 'rgba(60, 48, 30, 0.28)' : 'rgba(255, 255, 255, 0.16)',
-        light_: light,
-        led: light ? shade(c.body, -0.7) : '#F4FBFF',
-        ledGlow: light ? shade(c.body, -0.4) : shade(c.top, 0.3),
-    };
-}
-
 /** Эллипс путём: из него собираются кольца (два эллипса, правило evenodd) и ободки. */
 export const ellipse = (cx: number, cy: number, rx: number, ry: number): string =>
     `M${round(cx - rx)} ${round(cy)}A${round(rx)} ${round(ry)} 0 1 0 ${round(cx + rx)} ${round(cy)}A${round(rx)} ${round(ry)} 0 1 0 ${round(cx - rx)} ${round(cy)}Z`;
-
-export const roundedRect = (x: number, y: number, w: number, h: number, r: number): string =>
-    `M${round(x + r)} ${round(y)}H${round(x + w - r)}A${r} ${r} 0 0 1 ${round(x + w)} ${round(y + r)}V${round(y + h - r)}A${r} ${r} 0 0 1 ${round(x + w - r)} ${round(y + h)}H${round(x + r)}A${r} ${r} 0 0 1 ${round(x)} ${round(y + h - r)}V${round(y + r)}A${r} ${r} 0 0 1 ${round(x + r)} ${round(y)}Z`;
 
 /** Пользователь просил меньше движения: SMIL-анимации CSS-правило не гасит, поэтому их просто не рисуем. */
 export function useReducedMotion(): boolean {
@@ -156,8 +113,8 @@ export interface LightSpot {
     cy: number;
     /** Радиус колеса цветов: покрывает область с запасом. */
     r: number;
-    /** Ореол вокруг света. */
-    halo: { rx: number; ry: number };
+    /** Ореол вокруг небольшого света; без него светится сама область: у ободка середина тёмная. */
+    halo?: { rx: number; ry: number };
     /** Серединка кольца: думая, в ней кружатся цвета. */
     core?: string;
 }
@@ -184,7 +141,7 @@ export function Light({ spot, ring, stage, offline, uid, reduced }: { spot: Ligh
                     </clipPath>
                 )}
                 <filter id={id('halo')} x="-100%" y="-100%" width="300%" height="300%">
-                    <feGaussianBlur stdDeviation={Math.max(3, spot.halo.ry * 0.5)} />
+                    <feGaussianBlur stdDeviation={spot.halo ? Math.max(3, spot.halo.ry * 0.5) : 4} />
                 </filter>
                 <filter id={id('mix')} x="-30%" y="-30%" width="160%" height="160%">
                     <feGaussianBlur stdDeviation={Math.max(1.2, r * 0.16)} />
@@ -195,11 +152,19 @@ export function Light({ spot, ring, stage, offline, uid, reduced }: { spot: Ligh
               цветов: видно, чей ответ, но свечение не однотонное. Ждёт — колесо еле поворачивается, в работе — быстрее.
             */}
             <g class={haloClass}>
-                <g filter={url('halo')} opacity={active ? 0.75 : 0.45}>
-                    <g transform={`translate(${round(cx)} ${round(cy)}) scale(1 ${round((spot.halo.ry / spot.halo.rx) * 1000) / 1000})`}>
-                        <Wheel cx={0} cy={0} r={spot.halo.rx * 0.8} colors={haloOf(stage, ring)} turn={HALO_TURN[stage]} reduced={reduced} />
+                {spot.halo ? (
+                    <g filter={url('halo')} opacity={active ? 0.75 : 0.45}>
+                        <g transform={`translate(${round(cx)} ${round(cy)}) scale(1 ${round((spot.halo.ry / spot.halo.rx) * 1000) / 1000})`}>
+                            <Wheel cx={0} cy={0} r={spot.halo.rx * 0.8} colors={haloOf(stage, ring)} turn={HALO_TURN[stage]} reduced={reduced} />
+                        </g>
                     </g>
-                </g>
+                ) : (
+                    <g filter={url('halo')}>
+                        <g clip-path={url('region')}>
+                            <Wheel cx={cx} cy={cy} r={r} colors={haloOf(stage, ring)} turn={HALO_TURN[stage]} reduced={reduced} />
+                        </g>
+                    </g>
+                )}
             </g>
             {active ? (
                 <>
@@ -238,69 +203,89 @@ export function ringSpot(cx: number, cy: number, rx: number, ry: number, thickne
     };
 }
 
-/** Передний дисплей: где он и какого цвета светодиоды. */
-export interface DisplayBox {
-    cx: number;
-    cy: number;
-    /** Ширина и высота цифр «12:35» целиком. */
-    w: number;
-    h: number;
+/** How a model shows the time: digits of seven segments, a matrix of dots, or type on a screen. Sizes in millimetres. */
+export type ClockFace = { kind: 'segments'; w: number; h: number; pen: number; gap: number; colon: number } | { kind: 'dots'; pitch: number } | { kind: 'screen'; size: number };
+
+/** The matrix for a sign that stands `x` millimetres from the middle of the display: a round front turns it with itself. */
+function standing(dial: Dial, x: number): string {
+    const at = (powers: Array<[number, number]>, axis: 0 | 1): number => powers.reduce((sum, one, power) => sum + one[axis] * x ** power, 0);
+    const slope = (axis: 0 | 1): number => dial.a.slice(1).reduce((sum, one, power) => sum + one[axis] * (power + 1) * x ** power, 0);
+    return `matrix(${[slope(0), slope(1), -at(dial.b, 0), -at(dial.b, 1), at(dial.a, 0), at(dial.a, 1)].map((n) => Math.round(n * 1000) / 1000).join(' ')})`;
 }
+
+/** Свет дисплея: белые светодиоды; на светлой ткани вокруг них тень, иначе белое на белом не прочесть. */
+const LED = '#F4FBFF';
+const LED_GLOW = '#BFD8FF';
+const LED_SHADE = '#23262E';
 
 /** Восемь полосок дисплея; вторые от краёв на настоящей колонке не загораются — здесь тоже. */
 const BARS = [0, 1, 2, 3, 4, 5, 6, 7];
 const QUIET = new Set([1, 6]);
+const BAR = { step: 6.1, w: 5.8, h: 3.1 };
 
 /**
- * Дисплей на фасаде. Ждёт и думает — часы (если модель с часами). Слушает — полоски загораются от краёв к центру,
- * как волна внутрь; говорит — от центра наружу, как звук из колонки.
+ * Дисплей на фасаде. Ждёт и думает — часы. Слушает — полоски загораются от краёв к центру, как волна внутрь;
+ * говорит — от центра наружу, как звук из колонки. Знаки стоят в миллиметрах на самом корпусе (`dial`).
  */
-export function FrontDisplay({ box, time, stage, skin, ring, glow, clock, offline }: { box: DisplayBox; time: WallTime; stage: StationStage; skin: Skin; ring: string; glow: string; clock: boolean; offline?: boolean }) {
-    const voice = !offline && (stage === 'listen' || stage === 'speak');
-    if (voice) {
-        const pitch = box.w / 8;
-        const bw = pitch * 0.78,
-            bh = Math.min(box.h * 0.36, bw * 0.56);
-        const x0 = box.cx - box.w / 2 + (pitch - bw) / 2;
+export function FrontDisplay({ face, dial, time, stage, ring, glow, pale, offline }: { face: ClockFace; dial: Dial; time: WallTime; stage: StationStage; ring: string; glow: string; pale: boolean; offline?: boolean }) {
+    if (!offline && (stage === 'listen' || stage === 'speak')) {
+        // A screen is wider than a display behind cloth: the same bars, larger.
+        const k = face.kind === 'screen' ? face.size / 14 : 1;
+        const bar = (grow: number) => <rect x={round((-BAR.w / 2 - grow) * k)} y={round((-BAR.h / 2 - grow) * k)} width={round((BAR.w + 2 * grow) * k)} height={round((BAR.h + 2 * grow) * k)} rx={round((BAR.h / 2 + grow) * k)} />;
         return (
             <g>
                 {BARS.map((index) => {
+                    const place = standing(dial, (index - 3.5) * BAR.step * k);
+                    if (QUIET.has(index)) return <g key={index} transform={place} fill={LED} opacity="0.08">{bar(0)}</g>;
                     const fromEdge = Math.min(index, 7 - index);
                     const delay = stage === 'listen' ? fromEdge * 0.13 : (3 - fromEdge) * 0.13;
-                    const x = round(x0 + index * pitch),
-                        y = round(box.cy - bh / 2);
-                    if (QUIET.has(index)) return <rect key={index} x={x} y={y} width={round(bw)} height={round(bh)} rx={round(bh / 2)} fill={skin.led} opacity="0.05" />;
                     return (
                         <g key={index} class="st2-anim st2-bar" style={{ animationDelay: `${delay}s`, animationDuration: stage === 'listen' ? '1.05s' : '0.8s' }}>
-                            <rect x={x - 1} y={y - 1} width={round(bw + 2)} height={round(bh + 2)} rx={round(bh / 2 + 1)} filter={glow} style={{ fill: ring }} opacity="0.9" />
-                            <rect x={x} y={y} width={round(bw)} height={round(bh)} rx={round(bh / 2)} fill={skin.led} />
+                            <g filter={glow} opacity="0.9">
+                                <g transform={place} style={{ fill: ring }}>{bar(0.6)}</g>
+                            </g>
+                            <g transform={place} fill={LED}>{bar(0)}</g>
                         </g>
                     );
                 })}
             </g>
         );
     }
-    if (!clock) return null;
-    const w = box.w / (4 + 3 * 0.34 + 0.55);
-    const gap = w * 0.34,
-        colon = w * 0.55;
-    const x0 = box.cx - box.w / 2;
-    const xs: [number, number, number, number] = [x0, x0 + w + gap, x0 + 2 * w + 2 * gap + colon, x0 + 3 * w + 3 * gap + colon];
-    const thickness = Math.max(2, w * 0.24);
-    const digits = sevenSegment(xs, { y: box.cy - box.h / 2, w, h: box.h, thickness, gap: thickness * 0.22 }, time);
-    const colonX = x0 + 2 * w + 2 * gap + colon / 2;
-    const dot = Math.max(2, thickness * 0.95);
-    const dy = box.h * 0.22;
+    const text = `${String(time.hours).padStart(2, '0')}:${String(time.minutes).padStart(2, '0')}`;
     const dim = stage === 'think' && !offline ? 0.55 : 1;
+    if (face.kind === 'screen') {
+        return (
+            <text transform={standing(dial, 0)} y={face.size * 0.36} text-anchor="middle" font-size={face.size} opacity={dim} class="st2-screen-time">
+                {text}
+            </text>
+        );
+    }
+    // С ведущим нулём, как на самой колонке: 09:20, 00:15.
+    const digits = [...text.replace(':', '')];
+    let signs;
+    let colon;
+    if (face.kind === 'segments') {
+        const { w, h, pen, gap } = face;
+        const near = (face.colon + w) / 2;
+        signs = digits.map((char, index) => <path key={index} transform={standing(dial, [-near - w - gap, -near, near, near + w + gap][index])} d={segments(char, w, h, pen)} />);
+        colon = <path transform={standing(dial, 0)} d={`M0 ${round(-h * 0.2)}h0.01M0 ${round(h * 0.2)}h0.01`} />;
+    } else {
+        const { pitch } = face;
+        const side = pitch * 0.8;
+        const dot = (y: number): string => `M${round(-side / 2)} ${round(y * pitch - side / 2)}h${round(side)}v${round(side)}h${round(-side)}z`;
+        signs = digits.map((char, index) => <path key={index} transform={standing(dial, [-7, -3, 3, 7][index] * pitch)} d={dots(char, pitch)} />);
+        colon = <path transform={standing(dial, 0)} d={dot(-1) + dot(1)} />;
+    }
+    const pen = face.kind === 'segments' ? { fill: 'none', 'stroke-width': face.pen, 'stroke-linecap': 'round' as const } : { stroke: 'none' };
+    const ink = (color: string) => (face.kind === 'segments' ? { ...pen, stroke: color } : { ...pen, fill: color });
     return (
         <g opacity={dim}>
-            <path d={digits.all} fill={skin.led} opacity="0.045" />
-            <path d={digits.lit} fill={skin.ledGlow} opacity="0.8" filter={glow} />
-            <path d={digits.lit} fill={skin.led} />
-            <g class="st2-anim st2-blink">
-                {[-dy, dy].map((offset) => (
-                    <rect key={offset} x={round(colonX - dot / 2)} y={round(box.cy + offset - dot / 2)} width={round(dot)} height={round(dot)} rx={round(dot * 0.35)} fill={skin.led} />
-                ))}
+            <g filter={glow} opacity={pale ? 1 : 0.8}>
+                <g {...ink(pale ? LED_SHADE : LED_GLOW)}>{signs}</g>
+            </g>
+            <g {...ink(LED)}>
+                {signs}
+                <g class="st2-anim st2-blink">{colon}</g>
             </g>
         </g>
     );
@@ -309,51 +294,10 @@ export function FrontDisplay({ box, time, stage, skin, ring, glow, clock, offlin
 /** Надпись времени для подписи рисунка. */
 export const timeText = (time: WallTime): string => `${time.hours}:${String(time.minutes).padStart(2, '0')}`;
 
-/** Общие для рисунка градиенты и фильтры: блик, размытие, ткань. Имена — через `id`. */
-export function Defs({ id, skin }: { id: (name: string) => string; skin: Skin }) {
+/** Общие для рисунка фильтры: тень под корпусом, свечение дисплея, свет на стене. Имена — через `id`. */
+export function Defs({ id }: { id: (name: string) => string }) {
     return (
         <defs>
-            <linearGradient id={id('body')} x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0" stop-color={skin.light} />
-                <stop offset="0.3" stop-color={skin.body} />
-                <stop offset="0.75" stop-color={skin.body} />
-                <stop offset="1" stop-color={skin.dark} />
-            </linearGradient>
-            {/* Ткань светится меньше пластика: блик слабее, тень глубже. */}
-            <linearGradient id={id('cloth')} x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0" stop-color={skin.light_ ? skin.light : skin.cloth} />
-                <stop offset="0.35" stop-color={skin.mid} />
-                <stop offset="0.75" stop-color={skin.mid} />
-                <stop offset="1" stop-color={skin.deep} />
-            </linearGradient>
-            <linearGradient id={id('side')} x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0" stop-color={skin.dark} />
-                <stop offset="1" stop-color={skin.deep} />
-            </linearGradient>
-            <linearGradient id={id('top')} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color={skin.topA} />
-                <stop offset="1" stop-color={skin.topB} />
-            </linearGradient>
-            <linearGradient id={id('vshade')} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.12" />
-                <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0" />
-                <stop offset="1" stop-color="#000000" stop-opacity="0.24" />
-            </linearGradient>
-            <linearGradient id={id('gloss')} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#3A3F48" />
-                <stop offset="1" stop-color="#0E1014" />
-            </linearGradient>
-            <radialGradient id={id('spec')} cx="0.5" cy="0.5" r="0.5">
-                <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55" />
-                <stop offset="1" stop-color="#FFFFFF" stop-opacity="0" />
-            </radialGradient>
-            {/* Ткань: мелкое плетение; на фото у тканевых моделей это первое, что отличает их от пластиковых. */}
-            <pattern id={id('fabric')} width="3" height="3" patternUnits="userSpaceOnUse">
-                <rect width="3" height="3" fill="#000000" opacity="0.06" />
-                <circle cx="0.75" cy="0.75" r="0.62" fill="#000000" opacity="0.22" />
-                <circle cx="2.25" cy="2.25" r="0.62" fill="#000000" opacity="0.22" />
-                <circle cx="2.25" cy="0.75" r="0.4" fill="#FFFFFF" opacity="0.05" />
-            </pattern>
             <filter id={id('soft')} x="-30%" y="-90%" width="160%" height="280%">
                 <feGaussianBlur stdDeviation="5" />
             </filter>
@@ -367,10 +311,16 @@ export function Defs({ id, skin }: { id: (name: string) => string; skin: Skin })
     );
 }
 
-/** Рамка рисунка: коробка 6:5, SVG 240×200. */
-export function Frame({ label, children, overlay }: { label: string; children: ComponentChildren; overlay?: ComponentChildren }) {
+/** Рамка рисунка: коробка 6:5, SVG 240×200. A photographed speaker (`body`) lies between what is `under` it and the drawing. */
+export function Frame({ label, children, overlay, under, body, waiting }: { label: string; children: ComponentChildren; overlay?: ComponentChildren; under?: ComponentChildren; body?: ComponentChildren; waiting?: boolean }) {
     return (
-        <div class="st2-frame">
+        <div class={waiting ? 'st2-frame st2-waiting' : 'st2-frame'}>
+            {under && (
+                <svg aria-hidden="true" width="100%" height="100%" viewBox="0 0 240 200" class="st2-under">
+                    {under}
+                </svg>
+            )}
+            {body}
             <svg role="img" aria-label={label} width="100%" height="100%" viewBox="0 0 240 200">
                 {children}
             </svg>
@@ -381,6 +331,6 @@ export function Frame({ label, children, overlay }: { label: string; children: C
 }
 
 /** Мягкая тень под колонкой: в светлой теме бледнее (переменная --station-shadow). */
-export function Shadow({ rx, cy = 184, blur }: { rx: number; cy?: number; blur: string }) {
-    return <ellipse cx="120" cy={cy} rx={rx} ry="8" fill="#000000" filter={blur} style={{ opacity: 'var(--station-shadow)' }} />;
+export function Shadow({ rx, ry = 8, cx = 120, cy = 184, blur }: { rx: number; ry?: number; cx?: number; cy?: number; blur: string }) {
+    return <ellipse cx={cx} cy={cy} rx={rx} ry={ry} fill="#000000" filter={blur} style={{ opacity: 'var(--station-shadow)' }} />;
 }

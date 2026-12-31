@@ -16,6 +16,7 @@ const en: Translation<typeof ru> = {
     hearing: 'recognition microphone hears model whisper',
     key: 'hotkey button option shortcut',
     sounds: 'volume ring signal',
+    liveTalk: 'call model openai gemini voice cloud',
     whoDoes: 'music alarms light timers routes',
     agentMay: 'sites files commands rights',
     people: 'users guests family roles',
@@ -30,8 +31,9 @@ const en: Translation<typeof ru> = {
     background: 'colour wallpaper',
     language: 'english russian translation',
     login: 'autostart startup',
-    updates: 'version new update',
+    updates: 'version new update check',
     themes: 'theme glass colours',
+    lightDark: 'light dark night appearance',
 };
 
 export default en;

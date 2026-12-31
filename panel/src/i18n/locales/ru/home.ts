@@ -11,7 +11,7 @@ export default {
     reconnecting: 'Колонка переподключается в новый режим…',
     collapse: 'свернуть',
     more: 'подробнее',
-    adminSwitches: ' Переключает администратор.',
+    adminSwitches: ' Переключает владелец.',
     yandexEar: 'Слух Яндекса',
     yandexEarNote: 'Без своего слуха вопрос распознаёт Яндекс, а отвечает ваш ИИ. Голос при этом уходит в облако Яндекса.',
     autoNow: (mode: string, reason: string, since: string, from: string) => `Сейчас «${mode}»: ${reason} с ${since}. Вернусь в «${from}», когда он появится.`,

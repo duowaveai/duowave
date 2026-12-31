@@ -43,9 +43,12 @@ use crate::helpers::clients::Clients;
 use crate::helpers::contract::{Ability, Contract};
 use crate::helpers::OwnParts;
 use crate::home::character::WITHOUT_VOICE;
+use crate::models::choices;
+use crate::models::models_service::OWN_PREFIX;
 use crate::operations::networks::is_local_url;
 use crate::platform::http::{ApiError, Caller, Uses, Zone};
 use crate::plugins::{PackageCatalog, PluginHost};
+use crate::settings::definitions::TURBO_VOICE_ENGINES;
 use crate::skills::own::calls_skill::MessengerAccess;
 use crate::speech::asr::local::supervisor::LocalAsr;
 use crate::speech::VoiceService;
@@ -298,7 +301,7 @@ fn own_home_only(door: &Door, caller: &Caller) -> Result<(), ApiError> {
 /// the home's proof, or — the station's plain entry, which calls this computer by address, not over the link — an API
 /// key with `home.models` from the home network: the key this computer's administrator made for the home's gateway
 /// (a key client shows in «Помогаю» as the own home). A person's sign-in, whatever their role, is not the home.
-fn speaks_for_own_home(caller: &Caller) -> bool {
+pub(super) fn speaks_for_own_home(caller: &Caller) -> bool {
     match caller.link() {
         Some(link) => link.own_home,
         None => {
@@ -328,6 +331,7 @@ async fn character(
     Uses(plugins): Uses<Arc<PluginHost>>,
     Uses(catalog): Uses<Arc<PackageCatalog>>,
     Uses(models): Uses<Arc<crate::models::ModelsService>>,
+    Uses(settings): Uses<Arc<crate::settings::SettingsService>>,
     caller: Caller,
     body: Bytes,
 ) -> Result<Response, ApiError> {
@@ -340,12 +344,15 @@ async fn character(
     }
     let engine = request.get("engine").and_then(Value::as_str);
     let left_out = engine == Some(WITHOUT_VOICE);
+    let mut another_model = false;
     if let Some(engine) = engine.filter(|_| !left_out) {
         if crate::voice_lab::clone_engines::EngineId::parse(engine).is_none() {
             return Err(ApiError::bad_request(crate::tr!(placement::no_such_voice, engine = engine)));
         }
         // A model that does not fit on the disk here is never downloaded, nor kept.
         super::voice_plan::check_room(&voice_lab, engine).await?;
+        let known = settings.get(&TURBO_VOICE_ENGINES, None).unwrap_or_default();
+        another_model = known.get(&id).map(String::as_str) != Some(engine);
         characters.name_engine(&id, engine)?;
     }
     if let Some(package) = request.get("package").and_then(|package| package.get("id")).and_then(Value::as_str) {
@@ -368,11 +375,21 @@ async fn character(
             }
         }
     }
-    // The owner's own voice put on top of the character's (test 19.11, remark 11) stays when the centre names the same
-    // character again — on every persona save and every reconnect of this computer it does. Another character comes
-    // with its own voice, as decided on 17.11; «Вернуть голос персонажа» in «Голос» takes the character's back.
-    let on_top = models.chosen_voice().is_some_and(|chosen| own_on_top(&chosen.model_id));
-    let same = characters.active_id().as_deref() == Some(id.as_str());
+    // A voice put on top of the character's — the owner's own recording (test 19.11, remark 11), or one a person chose
+    // here or from the hub since (docs/plans/hub-and-devices.md, stage 4) — stays when the centre names the same
+    // character again: on every persona save and every reconnect of this computer it does. Another character, or another
+    // model named for its voice, comes with its own voice, as decided on 17.11; «Вернуть голос персонажа» in «Голос»
+    // takes the character's back.
+    let _turn = models.voice_turn.lock().await;
+    let chosen_here = choices::at(&settings, choices::VOICE).is_some();
+    let on_top = models.chosen_voice().is_some_and(|chosen| match chosen.model_id.strip_prefix(OWN_PREFIX) {
+        Some(_) => own_on_top(&chosen.model_id),
+        None => chosen_here,
+    });
+    let same = characters.active_id().as_deref() == Some(id.as_str()) && !another_model;
+    if !left_out && !same {
+        choices::forget(&settings, choices::VOICE);
+    }
     // The home's words are its centre's: the ones on this computer stay as they are.
     let body = crate::characters::ChooseBody {
         voice: Some(!left_out && !(on_top && same)),
@@ -386,7 +403,7 @@ async fn character(
 
 /// An own voice of the voice lab that is no character's (`own:<id>`, not `own:c-…`): the owner's own recording.
 pub fn own_on_top(model_id: &str) -> bool {
-    model_id.strip_prefix(crate::models::models_service::OWN_PREFIX).is_some_and(|id| !id.starts_with("c-"))
+    model_id.strip_prefix(OWN_PREFIX).is_some_and(|id| !id.starts_with("c-"))
 }
 
 /// How the character's voice would stand on this computer (clean-path check 18.11, item 40): the plan the centre's
@@ -886,6 +903,15 @@ pub fn status_of(
     // read with the status every 15 s; another home over the link is not told it.
     if given.is_none_or(|given| given.own_home) {
         status["device"] = crate::operations::device_state::shared().snapshot();
+    }
+    // The system it runs on, for the word its hub's panel calls it by: «Мак» or «компьютер» (docs/plans/hub-and-devices.md).
+    let leads = given.is_none_or(|given| given.own_home || given.hub == Some(crate::helpers::contract::HubTake::Yes));
+    if let Some(os) = crate::core::build::own_os().filter(|_| leads) {
+        status["os"] = json!(os);
+    }
+    // What it looks like, for its picture on that hub's scheme of the home (docs/plans/home-scheme.md).
+    if let Some(form) = crate::core::build::own_form().filter(|_| leads) {
+        status["form"] = json!(form);
     }
     // The addresses its link answers at, for its own home's hub to try in turn (docs/plans/self-host.md, stage 1).
     if given.as_ref().is_some_and(|given| given.own_home) {

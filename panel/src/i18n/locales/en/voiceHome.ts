@@ -16,6 +16,7 @@ const en: Translation<typeof ru> = {
     waitPillAnyModel: (name: string) => `${name}: installing the voice model`,
     waitPillBackup: (name: string) => `${name}: installing a backup voice`,
     backupCant: (name: string) => `The voice of ${name} won’t run on this computer.`,
+    backupCant__mac: (name: string) => `The voice of ${name} won’t run on this Mac.`,
     backupInstall: (name: string, voice: string) => `Installing the backup voice ${voice}. Here ${name} will speak with it.`,
     backupChip: (name: string) => `${name} · backup voice`,
     waitPillFile: (name: string) => `${name}: downloading the voice`,
@@ -25,7 +26,7 @@ const en: Translation<typeof ru> = {
     waitOn: (computer: string) => `on “${computer}”`,
     waitMeanwhile: 'Until you answer, the previous voice speaks.',
     waitLater: 'Decide later',
-    waitAdminOnly: 'An administrator can answer.',
+    waitAdminOnly: 'The owner can answer.',
 
     modelTitle: (name: string) => `Voice model of “${name}”`,
     modelSub: (computer: string) => `Sounds on “${computer}”`,

@@ -56,7 +56,7 @@ const tr: PartialTranslation<typeof ru> = {
     appMissing: 'Bu evin kataloglarında yok',
     appWaits: 'Kurulu değil',
     appThere: 'Zaten burada',
-    appAdmin: 'Uygulamaları yönetici kurar',
+    appAdmin: 'Uygulamaları evin sahibi kurar',
     update: 'Güncelle',
 
     stepSet: (name: string) => `${name} seti ekleniyor`,
@@ -111,6 +111,7 @@ const tr: PartialTranslation<typeof ru> = {
     importZipNote: "Eklentinin içinde .claude-plugin/plugin.json bulunan arşivi.",
     importZipPick: 'Bir arşiv seçin',
     importFolder: 'Bu bilgisayardaki bir klasör',
+    importFolder__mac: 'Bu Mac’teki bir klasör',
     importFolderPlaceholder: '/klasör/yolu/eklenti',
     importFolderNote: "Eklentinin klasörünün tam yolu.",
     importReading: 'Eklenti okunuyor…',

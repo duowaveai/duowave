@@ -85,11 +85,12 @@ mod eleven {
                 id: ELEVENLABS,
                 title: "ElevenLabs".into(),
                 ready,
-                needs: (!ready).then(|| crate::tr!(services::elevenlabs_key_in)),
+                needs: (!ready).then(|| crate::tr!(services::service_key_in, service = "ElevenLabs")),
                 cloud: true,
                 paid: true,
                 words: true,
                 key: Some(mask),
+                key_shared: false,
                 about: crate::tr!(services::elevenlabs_voices_by),
                 problem: None,
             }

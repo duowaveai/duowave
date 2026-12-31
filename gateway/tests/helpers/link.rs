@@ -948,7 +948,7 @@ async fn the_connection_key_is_shown_to_the_admin_only() {
         message(pc.post("/api/v1/api-keys").header(header.clone(), auth.clone()).json(&made), StatusCode::CREATED)
             .await;
     let script = bearer(made["secret"].as_str().unwrap());
-    let shown = "Ключ подключения показывается только администратору, вошедшему по паролю.";
+    let shown = "Ключ подключения показывается только владельцу, вошедшему по паролю.";
     for (who, (name, value)) in [("member", anya), ("key", script)] {
         let (status, body) = send(pc.get("/api/v1/helpers/key").header(name, value)).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{who}: {body}");
@@ -1197,6 +1197,9 @@ async fn a_computer_never_pairs_with_itself_and_an_entry_that_names_it_is_itself
         enabled: true,
         without: Vec::new(),
         helper_id: Some(me),
+        os: None,
+        form: None,
+        program: None,
         also: Vec::new(),
         dial: None,
     };

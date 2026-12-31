@@ -6,20 +6,20 @@
 // the plan). What a speaker says of itself (model, colour) is the gateway's (gateway/src/stations/looks.rs); a person
 // chooses the rest.
 
-import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { useEgressLine } from './egress';
 import { LookSource, LookVariant, ModeView, PanelMode, SessionSnapshot, Station, StationLook, StationPresence, api, can, problemOf } from '../api';
 import type { HomeDevice } from '../api';
 import { available, here, useAvailability, whyNot, type FeatureId } from '../availability';
-import { IconCheck, IconPlus } from '../icons';
+import { IconCheck, IconEar, IconPlus } from '../icons';
 import { locale, tr } from '../i18n';
 import { deviceTitle } from '../home-devices';
 import { ControlRow, Done, KSpeakerPill } from '../kit/areas/set-home';
-import { KCheck } from '../kit/icons';
+import { KCheck, KUser } from '../kit/icons';
 import { Banner, Button, Chip, ChipButton, Chips, DangerRow, Field, Input, Note, Row, Section, Segments, Tile, Toggle } from '../kit/parts';
 import { Reach, dotClass, isReachable, reachOf } from '../presence';
-import { StationDrawing, colorInfo, drawingOf } from '../stations';
+import { StationDrawing, colorInfo, drawingOf, toneOf } from '../stations';
 import { timeAgo } from '../time';
 import { usePanel } from '../shell/context';
 import { syncStationName } from '../station-name';
@@ -28,6 +28,7 @@ import { Sheet, WinSection, useDialogFocus } from '../ui/sheet';
 import { ConnectSheet, RestoreSheet, UninstallSheet } from './connect';
 import { modeWord } from './room-card';
 import { useFaceName } from '../face/state';
+import { useUid } from '../kit/uid';
 
 /** Имя, с которым колонка приходит в первый раз (StationsService.admit). */
 const DEFAULT_NAME = 'Колонка';
@@ -106,16 +107,14 @@ export function stationOf(device: HomeDevice, stations: Station[] | null, curren
  * «Сделать хабом» (stage 4): at the hub — a speaker with a copy of the home becomes the hub, the present hub hears for
  * it.
  */
-export function MakeHubRow({ device }: { device: HomeDevice }) {
+export function MakeHubRow({ device, hubOnStation, onPlace }: { device: HomeDevice; hubOnStation: boolean; onPlace: () => void }) {
     const t = tr.setHome;
     const [busy, setBusy] = useState(false);
     const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
     const run = async (): Promise<void> => {
         if (!device.device) return;
-        if (!device.copy) {
-            setNote({ ok: false, text: tr.devices.makeCentreNoCopy });
-            return;
-        }
+        // No copy of the home and, as a rule, no DuoWave on it at all: the move brings both. A copy would never come.
+        if (!device.copy) return onPlace();
         if (!(await ask({ title: tr.devices.makeCentreAsk(device.name), text: tr.devices.makeCentreText, ok: tr.devices.makeCentre }))) return;
         setBusy(true);
         setNote(null);
@@ -128,6 +127,8 @@ export function MakeHubRow({ device }: { device: HomeDevice }) {
             setBusy(false);
         }
     };
+    // Only a computer puts DuoWave on a speaker, so a hub that is on another speaker goes back to it first.
+    const about = device.copy ? tr.devices.makeCentreAbout : hubOnStation ? tr.devices.makeCentreBackFirst : tr.devices.makeCentreMove;
     // The speaker is named in its row: «Сделать хабом» says which speaker «эту колонку» is.
     return (
         <Row
@@ -137,7 +138,7 @@ export function MakeHubRow({ device }: { device: HomeDevice }) {
                 </Tile>
             }
             title={deviceTitle(device)}
-            sub={note ? <span class={note.ok ? undefined : 'k-set-home-warn'} role={note.ok ? 'status' : 'alert'}>{note.text}</span> : tr.devices.makeCentreAbout}
+            sub={note ? <span class={note.ok ? undefined : 'k-set-home-warn'} role={note.ok ? 'status' : 'alert'}>{note.text}</span> : about}
             end={
                 <Button size="sm" busy={busy} onClick={() => void run()}>
                     {t.makeHubRow}
@@ -335,12 +336,12 @@ export function StationModeRow({ page = false }: { page?: boolean } = {}) {
                     </div>
                 </Section>
             ) : (
-                <ControlRow title={tr.setHome.whoAnswers} sub={line || undefined}>
+                <ControlRow icon={<Tile><KUser size={16} /></Tile>} title={tr.setHome.whoAnswers} sub={line || undefined}>
                     {segments}
                 </ControlRow>
             )}
             {!page && mode === 'gateway' && yandexEar !== undefined && (
-                <Row title={t.yandexEar} sub={t.yandexEarNote} end={<Toggle checked={yandexEar} label={t.yandexEar} disabled={!mayPick || earBusy} onChange={(on) => void switchEar(on)} />} />
+                <Row icon={<Tile><IconEar size={16} /></Tile>} title={t.yandexEar} sub={t.yandexEarNote} end={<Toggle checked={yandexEar} label={t.yandexEar} disabled={!mayPick || earBusy} onChange={(on) => void switchEar(on)} />} />
             )}
             {(auto && mode === auto.to) || (unavailable && !saidInLine) || warn || error ? (
                 <div class="k-set-home-block">
@@ -478,6 +479,7 @@ export function LookEditor({ station, value, disabled, onChange }: { station: St
                 <div role="radiogroup" aria-label={t.colorLabel} class="k-set-home-swatches">
                     {colors.map((id, index) => {
                         const info = colorInfo(id);
+                        const tone = toneOf(look.family, id);
                         const on = id === color;
                         return (
                             <button
@@ -488,7 +490,7 @@ export function LookEditor({ station, value, disabled, onChange }: { station: St
                                 aria-label={t.colorLabelOf(info.label, look.colorFrom === 'station', index === 0)}
                                 disabled={disabled || colors.length === 1}
                                 class="k-set-home-swatch"
-                                style={{ background: `linear-gradient(160deg, ${info.top} 0%, ${info.body} 75%)` }}
+                                style={{ background: `linear-gradient(160deg, ${tone.top} 0%, ${tone.body} 75%)` }}
                                 onClick={() => !on && onChange({ color: id })}
                             >
                                 {on && <KCheck size={16} />}
@@ -529,7 +531,7 @@ export function StationsPicker({ stations, current, sessions, presence, onPick, 
     // «Выход в интернет»: через какой сервер идут модели и Алиса (egress.tsx); без подключений — ничего.
     const vpnLine = useEgressLine();
     const panel = useRef<HTMLElement>(null);
-    const labelId = useId();
+    const labelId = useUid();
     const [connecting, setConnecting] = useState(false);
     const [restoring, setRestoring] = useState(false);
     const [removing, setRemoving] = useState(false);
@@ -878,12 +880,12 @@ export function SetupBanner({ station, onOpen }: { station: Station; onOpen: () 
     const drawing = drawingOf(station.look, station.deviceModel);
     const pending = station.status === 'pending';
     const mayManage = can('stations.manage');
-    const { Glyph } = drawing;
+    const { Small } = drawing;
     const unknown = station.look && station.look.colorFrom === 'default' ? t.unknownBoth : t.unknownClock;
     return (
         <Banner
             label={pending ? t.newStation : t.setupLabel}
-            icon={<Glyph color={drawing.color} size={22} />}
+            icon={<Small color={drawing.color} />}
             title={pending ? t.newStation : t.whichYours(drawing.title)}
             text={pending ? (mayManage ? `${t.asksConnect}${station.lastAddress ? ` · ${station.lastAddress}` : ''}` : t.waitingAdmin) : t.gatewayCantSee(unknown)}
             actions={

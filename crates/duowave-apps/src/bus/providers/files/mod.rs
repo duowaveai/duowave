@@ -44,6 +44,8 @@ use crate::core::identity::permissions::use_of;
 use crate::core::identity::roles::Role;
 use crate::gateway::media::{self, kind::Kind as MediaKind, Grant, MediaEngine};
 use crate::skills::capabilities::CapabilityName;
+use crate::skills::media::media_types::MediaItem;
+use crate::skills::media::sources::FolderLibrary;
 use drives::Drives;
 use rules::{Folders, Rule};
 
@@ -166,6 +168,8 @@ pub struct Files {
     cloud_model: OnceLock<Arc<dyn Fn() -> bool + Send + Sync>>,
     /// The Турбо whose folders are the home's too, by name (docs/plans/turbo-devices.md, «Папки Турбо»).
     turbo: OnceLock<Arc<dyn Fn() -> Option<String> + Send + Sync>>,
+    /// The Турбо whose music plays as the home's too, by name.
+    music_turbo: OnceLock<Arc<dyn Fn() -> Option<String> + Send + Sync>>,
     /// A project's title by its folder's name, which is for the disk (`talk::folder_names`).
     projects: OnceLock<ProjectTitle>,
     /// The folders' walks for «найди».
@@ -189,6 +193,7 @@ impl Files {
             own_voice: OnceLock::new(),
             cloud_model: OnceLock::new(),
             turbo: OnceLock::new(),
+            music_turbo: OnceLock::new(),
             projects: OnceLock::new(),
             finder: find::Finder::default(),
             media,
@@ -262,6 +267,16 @@ impl Files {
     /// The Турбо whose folders are the home's too, now: its name. None — this gateway's folders alone.
     pub fn turbo(&self) -> Option<String> {
         self.turbo.get().and_then(|turbo| turbo())
+    }
+
+    /// Whose folder «Музыка» plays besides this gateway's own, told by the house.
+    pub fn set_music_turbo(&self, turbo: Arc<dyn Fn() -> Option<String> + Send + Sync>) {
+        let _ = self.music_turbo.set(turbo);
+    }
+
+    /// The Турбо whose music plays as the home's too, now: its name.
+    pub fn music_turbo(&self) -> Option<String> {
+        self.music_turbo.get().and_then(|turbo| turbo())
     }
 
     /// What leaves the house now, for the panel's amber: (the voice is Yandex's, the model is in the cloud).
@@ -487,8 +502,8 @@ impl Files {
     }
 
     /// The household's word stands before any letter: outside the home a folder opens only with «и вне дома»; a
-    /// chain through a model in the cloud reads nothing of a folder without «Модель может читать» — neither names nor
-    /// files (the owner's decision 3, 13.11).
+    /// chain through a model in the cloud reads nothing of a folder without «Читать файлы и отвечать по ним» — neither
+    /// names nor files (the owner's decision 3, 13.11).
     /// What leaves the house, as the household ticked it: a folder kept at home is not there for a chain from afar, and
     /// a model in the cloud reads only a folder ticked for it. Asked for the home's folders at its Турбо too
     /// (`home::turbo_devices::files`).
@@ -524,6 +539,16 @@ impl Files {
             return Err(BusError::NotFound(letter.to.to_string()));
         }
         Ok(())
+    }
+
+    /// The household's music this gateway keeps, for a letter to its folder; no other folder is asked so.
+    fn music_library(&self, letter: &Letter) -> Result<FolderLibrary, BusError> {
+        let spot = self.places.spot(&letter.to).ok_or_else(|| self.unknown(&letter.to))?;
+        self.word(&spot, letter)?;
+        if spot.root != self.places.content.join("music") || !spot.rest.is_empty() {
+            return Err(BusError::NotFound(letter.to.to_string()));
+        }
+        Ok(FolderLibrary::new(self.places.content.clone(), "music", "Track"))
     }
 
     fn act(&self, letter: &Letter) -> Result<Value, BusError> {
@@ -968,9 +993,46 @@ impl Provider for Files {
                 }
             }
         }
+        // What the home's hub asks a Турбо for «Своя музыка» (home::turbo_devices): the music here, found and titled as
+        // this gateway finds its own. No verb of the folder for apps: `handles` does not name it.
+        if letter.handle == MUSIC_ASKED {
+            let library = self.music_library(&letter);
+            return Box::pin(async move {
+                let input = &letter.input;
+                let query = input.get("query").and_then(Value::as_str).filter(|query| !query.trim().is_empty());
+                let limit = input.get("limit").and_then(Value::as_u64).unwrap_or(100).min(PAGE_MOST as u64) as usize;
+                let found = library?.look(query.map(str::to_string), limit, has_address).await;
+                Ok(json!({ "items": found.iter().map(track_of).collect::<Vec<_>>() }))
+            });
+        }
         let result = self.act(&letter);
         Box::pin(async move { result })
     }
+}
+
+/// The home folder of music, at every place of the home.
+pub const MUSIC_FOLDER: &str = "files/home/Music";
+/// The hub's letter to that folder of its Турбо.
+pub const MUSIC_ASKED: &str = "music";
+
+/// Whether a track under CONTENT_DIR has an address in the home folder of music. A name no address takes («P!nk - F**kin'
+/// Perfect.mp3») could be found and never fetched.
+pub fn has_address(content: &str) -> bool {
+    content.strip_prefix("music/").is_some_and(|path| Address::parse(&format!("{MUSIC_FOLDER}/{path}")).is_ok())
+}
+
+/// A file of the household's music as an app's item (`system/content`): its place under CONTENT_DIR, the link is made
+/// by the gateway that plays it.
+pub fn track_of(item: &MediaItem) -> Value {
+    json!({
+        "id": item.id,
+        "content": item.id,
+        "title": item.title,
+        "subtitle": item.subtitle,
+        "type": item.r#type,
+        "codec": item.codec,
+        "durationMs": item.duration_ms,
+    })
 }
 
 /// Whose part of an app's own folder a place is (`people/<id>/…`, plugins/person.rs); none for the rest of it and for

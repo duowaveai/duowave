@@ -30,18 +30,27 @@ const en: Translation<typeof ru> = {
     pages: {
         persona: { title: 'Deevi', lead: 'Who answers, in what voice, and when it keeps quiet.' },
         thinking: { title: 'Thinking', lead: 'Which AI thinks for Deevi and what it costs.' },
-        talk: { title: 'Talk', lead: 'How to talk to Deevi.' },
+        talk: { title: 'Talk', lead: 'Who recognises your speech and how to call Deevi.' },
         journal: { title: 'Log', lead: 'What DuoWave heard, answered and did.' },
         dictation: { title: 'Dictation', lead: 'Speak, and the text goes where the cursor is, in any program.' },
-        meetings: { title: 'Meeting notes', lead: 'Calls and meetings recorded: the transcript and the notes stay on this computer.' },
-        touch: { title: 'Screen control', lead: 'DuoWave clicks and types on this computer’s screen as you speak.' },
+        meetings: {
+            title: 'Meeting notes',
+            lead: 'Calls and meetings recorded: the transcript and the notes stay on this computer.',
+            lead__mac: 'Calls and meetings recorded: the transcript and the notes stay on this Mac.',
+        },
+        touch: {
+            title: 'Screen control',
+            lead: 'DuoWave clicks, types, does long tasks and controls programs on this computer when you ask.',
+            lead__mac: 'DuoWave clicks, types, does long tasks and controls programs on this Mac when you ask.',
+        },
         memory: { title: 'Memory', lead: 'What Deevi remembers about you and the home.' },
         agent: { title: 'Agent', lead: 'Does works on its own: searches, reads, writes.' },
         connections: { title: 'Connections', lead: 'Services and programs DuoWave may use.' },
         sense: { title: 'Sense', lead: 'Decides whether to answer itself or give the task to the agent, and learns from your corrections.' },
         devices: { title: 'Devices', lead: 'What there is in the home and what each one does.' },
         features: { title: 'Features', lead: 'What DuoWave can do besides talking. What is off takes nothing.' },
-        app: { title: 'App', lead: 'How DuoWave looks and updates.' },
+        look: { title: 'Look and language', lead: 'How DuoWave looks and which language it speaks.' },
+        updates: { title: 'Updates', lead: 'Which version of DuoWave you have and what is new.' },
         access: { title: 'People and access', lead: 'Who is here and what each one may do.' },
         menu: { title: 'Menu', lead: 'Which apps you see on the left and at the bottom. Each place has its own apps and its own order.' },
         privacy: { title: 'Privacy', lead: 'What leaves the home and how long it is kept.' },
@@ -83,8 +92,8 @@ const en: Translation<typeof ru> = {
             result: 'Found three options',
         },
     },
-    now: 'Now',
     thisComputer: 'This computer',
+    thisComputer__mac: 'This Mac',
 };
 
 export default en;

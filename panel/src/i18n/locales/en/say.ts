@@ -18,9 +18,11 @@ const en: Translation<typeof ru> = {
     voiceAlice: 'Speaker',
     onStation: 'It plays on the speaker.',
     onComputer: 'It plays on this computer.',
+    onComputer__mac: 'It plays on this Mac.',
     saying: 'Saying…',
     saidHere: 'Said.',
     noOwnVoiceHere: 'This computer has no voice of its own. Choose one in “Settings” → “Deevi”.',
+    noOwnVoiceHere__mac: 'This Mac has no voice of its own. Choose one in “Settings” → “Deevi”.',
     rowTitle: 'Say a text',
     rowSub: 'DuoWave says what you write',
 };

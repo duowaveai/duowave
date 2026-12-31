@@ -49,16 +49,19 @@ struct Family {
     reports: &'static [(&'static str, &'static str)],
 }
 
-/// Firmware code names → families. A new model: its variants here, its drawing in panel/src/stations.
+/// For the models sold in grey beside black. Everywhere else a grey speaker is the dark one (REPORTED_COLORS).
+const GREY: &[(&str, &str)] = &[("gray", "grey"), ("grey", "grey")];
+
+/// Firmware code names → families. A new model: its variants here, its picture in panel/src/stations.
 /// Retail names and the firmware's disagree twice — `yandexstation_2` is the Max, and the retail Station 2 answers
 /// to `yandexmidi`, while the retail Midi is `cucumber`. The colours are the official ones of each model.
 #[rustfmt::skip]
 const FAMILIES: &[(&str, Family)] = &[
-    // Лайт 2 (2024): с часами — синий, фиолетовый, розовый, графит; без — ещё зелёный и коралловый.
+    // Лайт 2 (2024): с часами — все шесть цветов; без часов графитовой нет.
     ("plum", Family { id: "lite2", title: "Лайт 2",
         variants: &[
             LookVariant { id: "clock", title: "Лайт 2 с часами", label: "С часами", clock: true,
-                colors: &["azure", "lilac", "pink", "graphite"] },
+                colors: &["azure", "lilac", "pink", "green", "coral", "graphite"] },
             LookVariant { id: "plain", title: "Лайт 2", label: "Без часов", clock: false,
                 colors: &["azure", "lilac", "green", "pink", "coral"] },
         ],
@@ -76,78 +79,79 @@ const FAMILIES: &[(&str, Family)] = &[
             colors: &["graphite", "white", "azure", "lilac", "red"] }],
         reports: &[],
     }),
-    // Мини 2 (2021): графитовый, фиолетовый, красный гранат, синий, зелёный, розовый.
+    // Мини 2 (2021): графитовый, белый, красный гранат, синий, фиолетовый, зелёный, розовый.
     ("yandexmini_2", Family { id: "mini2", title: "Мини 2",
         variants: &[
             LookVariant { id: "clock", title: "Мини 2 с часами", label: "С часами", clock: true,
-                colors: &["graphite", "lilac", "red", "azure", "green", "pink"] },
+                colors: &["graphite", "white", "red", "azure", "lilac", "green", "pink"] },
             LookVariant { id: "plain", title: "Мини 2", label: "Без часов", clock: false,
-                colors: &["graphite", "lilac", "red", "azure", "green", "pink"] },
+                colors: &["graphite", "white", "red", "azure", "lilac", "green", "pink"] },
         ],
         reports: &[],
     }),
-    // Мини 3 (2024): графит, лиловый, бирюзовый, зелёный, красный; обе версии часов отвечают одним кодом.
+    // Мини 3 (2024): графит, лиловый, бирюзовый, зелёный, красный, серый; обе версии часов отвечают одним кодом.
     ("bergamot", Family { id: "mini3", title: "Мини 3",
         variants: &[
             LookVariant { id: "clock", title: "Мини 3 с часами", label: "С часами", clock: true,
-                colors: &["graphite", "lilac", "teal", "green", "red"] },
+                colors: &["graphite", "lilac", "teal", "green", "red", "grey"] },
             LookVariant { id: "plain", title: "Мини 3", label: "Без часов", clock: false,
-                colors: &["graphite", "lilac", "teal", "green", "red"] },
+                colors: &["graphite", "lilac", "teal", "green", "red", "grey"] },
         ],
-        reports: &[],
+        reports: GREY,
     }),
-    // Мини 3 Про (2025): графитовый, зелёный, красный.
+    // Мини 3 Про (2025): графитовый, зелёный, красный, серый, синий.
     ("pickle", Family { id: "mini3pro", title: "Мини 3 Про",
         variants: &[LookVariant { id: "one", title: "Мини 3 Про", label: "С часами", clock: true,
-            colors: &["graphite", "green", "red"] }],
-        reports: &[],
+            colors: &["graphite", "green", "red", "grey", "azure"] }],
+        reports: GREY,
     }),
-    // Станция (2018): только чёрная.
+    // Станция (2018): чёрная, белая, фиолетовая.
     ("yandexstation", Family { id: "station", title: "Станция",
         variants: &[LookVariant { id: "one", title: "Станция", label: "Без часов", clock: false,
-            colors: &["graphite"] }],
+            colors: &["graphite", "white", "lilac"] }],
         reports: &[],
     }),
-    // Макс (2020, и ревизия с Zigbee 2023 — тот же код): графит, бежевый, изумруд, красный, фиолетовый, бирюзовый.
+    // Макс (2020, и ревизия с Zigbee 2023 — тот же код): графит, бежевый, изумруд, красный, синий,
+    // серый, фиолетовый, бирюзовый.
     ("yandexstation_2", Family { id: "max", title: "Макс",
         variants: &[LookVariant { id: "one", title: "Макс", label: "С дисплеем", clock: true,
-            colors: &["graphite", "sand", "green", "red", "lilac", "teal"] }],
-        reports: &[],
+            colors: &["graphite", "sand", "green", "red", "azure", "grey", "lilac", "teal"] }],
+        reports: GREY,
     }),
-    // Станция 2 (2022): антрацит, кобальт, медный, песочный, красный рубин.
+    // Станция 2 (2022): антрацит, кобальт, медный, песочный, красный рубин. Дисплея нет: светится крышка.
     ("yandexmidi", Family { id: "station2", title: "Станция 2",
-        variants: &[LookVariant { id: "one", title: "Станция 2", label: "С дисплеем", clock: true,
+        variants: &[LookVariant { id: "one", title: "Станция 2", label: "Без часов", clock: false,
             colors: &["graphite", "azure", "copper", "sand", "red"] }],
         reports: &[],
     }),
-    // Миди (2023): графит, изумруд, оранжевый, малиновый.
+    // Миди (2023): графит, изумруд, оранжевый, малиновый, серый; часы на переднем дисплее.
     ("cucumber", Family { id: "midi", title: "Миди",
-        variants: &[LookVariant { id: "one", title: "Миди", label: "Без часов", clock: false,
-            colors: &["graphite", "green", "orange", "red"] }],
-        reports: &[("raspberry", "red")],
+        variants: &[LookVariant { id: "one", title: "Миди", label: "С часами", clock: true,
+            colors: &["graphite", "green", "orange", "pink", "grey"] }],
+        reports: &[("raspberry", "pink"), ("red", "pink"), ("gray", "grey"), ("grey", "grey")],
     }),
-    // Дуо Макс (2023): чёрный, зелёный.
+    // Дуо Макс (2023): чёрный, зелёный, бордовый, бежевый.
     ("chiron", Family { id: "duomax", title: "Дуо Макс",
         variants: &[LookVariant { id: "one", title: "Дуо Макс", label: "С экраном", clock: true,
-            colors: &["graphite", "green"] }],
+            colors: &["graphite", "green", "red", "sand"] }],
         reports: &[],
     }),
-    // Станция 3 (2025): серая.
+    // Станция 3 (2025): чёрная, серая, фиолетовая.
     ("orion", Family { id: "station3", title: "Станция 3",
         variants: &[LookVariant { id: "one", title: "Станция 3", label: "С дисплеем", clock: true,
-            colors: &["graphite"] }],
-        reports: &[],
+            colors: &["graphite", "grey", "lilac"] }],
+        reports: GREY,
     }),
-    // Стрит (2025): оранжевый, чёрный, зелёный, фиолетовый.
+    // Стрит (2025): оранжевый, чёрный, зелёный, фиолетовый, серый.
     ("mango", Family { id: "street", title: "Стрит",
         variants: &[LookVariant { id: "one", title: "Стрит", label: "Без часов", clock: false,
-            colors: &["orange", "graphite", "green", "lilac"] }],
-        reports: &[],
+            colors: &["orange", "graphite", "green", "lilac", "grey"] }],
+        reports: GREY,
     }),
-    // Станция BORK (2025): светлая (глянцевая шапка, светлая ткань); код не публиковался — до синхронизации не проверишь.
+    // Станция BORK (2025): светлая и тёмно-синяя; код не публиковался — до синхронизации не проверишь.
     ("bork", Family { id: "bork", title: "Станция BORK",
         variants: &[LookVariant { id: "one", title: "Станция BORK", label: "С экраном", clock: true,
-            colors: &["white"] }],
+            colors: &["white", "azure"] }],
         reports: &[],
     }),
 ];
@@ -259,9 +263,14 @@ pub fn look_of(reported: Reported, chosen: Chosen) -> Option<StationLook> {
     let variants = if fitting.is_empty() { family.variants.iter().collect() } else { fitting };
     let picked = variants.iter().copied().find(|variant| Some(variant.id) == chosen.model);
     let variant = if variants.len() == 1 { variants[0] } else { picked.unwrap_or(variants[0]) };
+    // A colour chosen by a name the family has since dropped is the same colour by its name of today.
+    let wanted = given(chosen.color).map(|wanted| match family.reports.iter().find(|(name, _)| *name == wanted) {
+        Some((_, ours)) if !variant.colors.contains(&wanted) => *ours,
+        _ => wanted,
+    });
     let color = match sure {
         Some(sure) => sure,
-        None => given(chosen.color)
+        None => wanted
             .and_then(|wanted| variant.colors.iter().copied().find(|color| *color == wanted))
             .unwrap_or(variant.colors[0]),
     };
@@ -274,7 +283,7 @@ pub fn look_of(reported: Reported, chosen: Chosen) -> Option<StationLook> {
     };
     let color_from = if sure.is_some() {
         LookSource::Station
-    } else if Some(color) == chosen.color {
+    } else if Some(color) == wanted {
         LookSource::Chosen
     } else {
         LookSource::Default
@@ -355,14 +364,15 @@ mod tests {
 
     #[test]
     fn settles_the_variant_when_only_one_is_sold_in_the_colour() {
-        let green = look_of(lite2(Some("green")), Chosen { model: Some("clock"), color: None }).unwrap();
+        let black = look_of(lite2(Some("black")), Chosen { model: Some("plain"), color: None }).unwrap();
+        assert_eq!((black.model, black.clock, black.model_from), ("clock", true, LookSource::Station));
+        assert_eq!((black.color, black.color_from), ("graphite", LookSource::Station));
+        // Green comes with the clock and without it: a person says which.
+        let green = look_of(lite2(Some("green")), Chosen { model: Some("plain"), color: None }).unwrap();
         assert_eq!(
             (green.model, green.clock, green.model_from, green.color),
-            ("plain", false, LookSource::Station, "green")
+            ("plain", false, LookSource::Chosen, "green")
         );
-        let black = look_of(lite2(Some("black")), NONE).unwrap();
-        assert_eq!((black.model, black.model_from), ("clock", LookSource::Station));
-        assert_eq!((black.color, black.color_from), ("graphite", LookSource::Station));
     }
 
     #[test]
@@ -370,11 +380,11 @@ mod tests {
         let look = look_of(lite2(None), NONE).unwrap();
         assert_eq!((look.model, look.color), ("clock", "azure"));
         assert_eq!((look.model_from, look.color_from), (LookSource::Default, LookSource::Default));
-        assert_eq!(look.colors, ["azure", "lilac", "pink", "graphite"]);
+        assert_eq!(look.colors, ["azure", "lilac", "pink", "green", "coral", "graphite"]);
         let chosen = look_of(lite2(Some("yellow")), Chosen { model: Some("plain"), color: Some("coral") }).unwrap();
         assert_eq!((chosen.model, chosen.color, chosen.color_from), ("plain", "coral", LookSource::Chosen));
         // A colour the variant is not sold in falls back to its first.
-        let fallback = look_of(lite2(None), Chosen { model: Some("clock"), color: Some("green") }).unwrap();
+        let fallback = look_of(lite2(None), Chosen { model: Some("plain"), color: Some("graphite") }).unwrap();
         assert_eq!((fallback.color, fallback.color_from), ("azure", LookSource::Default));
     }
 
@@ -400,7 +410,10 @@ mod tests {
         let station2 = look_of(Reported { device_model: Some("yandexmidi"), device_color: Some("red") }, NONE).unwrap();
         assert_eq!((station2.family, station2.color), ("station2", "red"));
         let midi = look_of(Reported { device_model: Some("cucumber"), device_color: Some("raspberry") }, NONE).unwrap();
-        assert_eq!((midi.family, midi.color), ("midi", "red"));
+        assert_eq!((midi.family, midi.color), ("midi", "pink"));
+        let picked = Chosen { model: None, color: Some("red") };
+        let earlier = look_of(Reported { device_model: Some("cucumber"), device_color: None }, picked).unwrap();
+        assert_eq!((earlier.color, earlier.color_from), ("pink", LookSource::Chosen), "picked while it was called red");
         let mini2 = look_of(Reported { device_model: Some("yandexmini_2"), device_color: None }, NONE).unwrap();
         assert_eq!((mini2.family, ids(&mini2.variants).as_slice()), ("mini2", ["clock", "plain"].as_slice()));
     }
@@ -411,6 +424,24 @@ mod tests {
         assert_eq!(coral.color, "coral");
         let street = look_of(Reported { device_model: Some("mango"), device_color: Some("orange") }, NONE).unwrap();
         assert_eq!(street.color, "orange");
+    }
+
+    #[test]
+    fn grey_is_a_colour_of_its_own_only_where_it_is_sold_beside_black() {
+        let color =
+            |code, said| look_of(Reported { device_model: Some(code), device_color: Some(said) }, NONE).unwrap();
+        for code in ["bergamot", "pickle", "yandexstation_2", "cucumber", "orion", "mango"] {
+            assert_eq!(color(code, "gray").color, "grey", "{code}");
+            assert_eq!(color(code, "black").color, "graphite", "{code}");
+        }
+        assert_eq!(color("plum", "gray").color, "graphite");
+    }
+
+    #[test]
+    fn the_station_2_has_no_clock_and_the_midi_has_one() {
+        let clock = |code| look_of(Reported { device_model: Some(code), device_color: None }, NONE).unwrap().clock;
+        assert!(!clock("yandexmidi"));
+        assert!(clock("cucumber"));
     }
 
     #[test]
@@ -425,12 +456,12 @@ mod tests {
         assert_eq!(problem(lite2(Some("blue")), Some("plain"), None), None);
         assert_eq!(problem(lite2(Some("blue")), None, Some("pink")).as_deref(), Some("Цвет колонка сообщила сама."));
         assert_eq!(
-            problem(lite2(Some("green")), Some("clock"), None).as_deref(),
+            problem(lite2(Some("black")), Some("plain"), None).as_deref(),
             Some("Модель колонка сообщила сама.")
         );
         assert_eq!(
-            problem(lite2(None), Some("clock"), Some("coral")).as_deref(),
-            Some("Цвет: azure, lilac, pink, graphite.")
+            problem(lite2(None), Some("plain"), Some("graphite")).as_deref(),
+            Some("Цвет: azure, lilac, green, pink, coral.")
         );
         assert_eq!(problem(lite2(None), Some("big"), None).as_deref(), Some("Модель: clock или plain."));
         assert_eq!(
@@ -445,16 +476,16 @@ mod tests {
         assert_eq!(problem(max, None, Some("teal")).as_deref(), None);
         assert_eq!(
             problem(max, None, Some("coral")).as_deref(),
-            Some("Цвет: graphite, sand, green, red, lilac, teal.")
+            Some("Цвет: graphite, sand, green, red, azure, grey, lilac, teal.")
         );
     }
 
     #[test]
     fn serializes_as_the_panel_reads_it() {
-        let look = serde_json::to_value(look_of(lite2(Some("green")), NONE).unwrap()).unwrap();
+        let look = serde_json::to_value(look_of(lite2(Some("black")), NONE).unwrap()).unwrap();
         assert_eq!(look["modelFrom"], "station");
-        assert_eq!(look["variants"][0]["label"], "Без часов");
-        assert_eq!(look["colors"], serde_json::json!(["green"]));
+        assert_eq!(look["variants"][0]["label"], "С часами");
+        assert_eq!(look["colors"], serde_json::json!(["graphite"]));
         assert_eq!(look["sticker"], false);
     }
 

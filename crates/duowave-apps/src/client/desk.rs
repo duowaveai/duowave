@@ -700,7 +700,7 @@ impl Parts {
     /// A button of the player; the words its press was said to Alice as, when Yandex plays.
     #[cfg(feature = "yandex-station")]
     async fn press(&self, action: &str) -> Result<String, ApiError> {
-        let pressed = station::press(&self.skills, &self.sessions, &self.modes, None, action).await?;
+        let pressed = station::press(&self.skills, &self.sessions, None, action).await?;
         Ok(pressed.said.map(|words| crate::tr!(works::desk_said_to_alice, words = words)).unwrap_or_default())
     }
 

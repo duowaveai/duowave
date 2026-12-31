@@ -64,7 +64,7 @@ const words: PartialTranslation<typeof ru> = {
     // widget-agent
     askedSpeakerHint: 'یا ڈاک میں ”کہیں“، یا اسپیکر سے: ”ویجیٹ بنائیں…“',
     askedVoiceHint: 'یا ڈاک میں ”کہیں“: ”ویجیٹ بنائیں…“',
-    adminOnly: 'نیا ویجیٹ ورکشاپ کا ایجنٹ بناتا ہے — صرف منتظم ہی مانگ سکتا ہے۔',
+    adminOnly: 'نیا ویجیٹ ورکشاپ کا ایجنٹ بناتا ہے۔ مالک اسے یہ کام دے سکتا ہے۔',
     askTitle: 'کہیں یا لکھیں کیا دکھانا ہے',
     askPlaceholder: 'آج کے میرے کام Todoist سے — ٹک لگانے کی سہولت کے ساتھ',
     askLabel: 'ویجیٹ پر کیا دکھانا ہے',

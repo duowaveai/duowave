@@ -96,6 +96,20 @@ impl Phrase {
         Ok(Phrase { template: template.to_string(), language: None, parts })
     }
 
+    /// Whether the phrase calls the app by one of its names («включи **из ютуба** {query}»): a word of its own, not of a
+    /// slot, that begins with the name («ютуб» — «ютуба», «ютубе»). It may stand anywhere: a language that puts the
+    /// verb last begins with it («YouTube'da {query} çal»). But the phrase says something besides the name, its command:
+    /// so an app that calls itself «включи» does not get «включи {query}».
+    pub fn names(&self, names: &[String]) -> bool {
+        let own = self.parts.iter().filter_map(|part| match part {
+            Part::Words(words) => Some(words.split(' ')),
+            Part::Slot(_) => None,
+        });
+        let is_name = |word: &str| names.iter().any(|name| word.starts_with(name.as_str()));
+        let (named, others): (Vec<&str>, Vec<&str>) = own.flatten().partition(|word| is_name(word));
+        !named.is_empty() && !others.is_empty()
+    }
+
     /// The slots' words when the phrase takes the whole of this normalized text.
     ///
     /// A slot stops at the first words that follow it, and the phrase's last words are the text's last. The first
@@ -183,6 +197,30 @@ mod tests {
         assert_eq!(heard(&last, "oynayalım"), None, "a slot needs words");
         let plain = Phrase::parse("какие радиостанции есть").unwrap();
         assert_eq!(heard(&plain, "Какие радиостанции есть?"), Some(json!({})));
+    }
+
+    #[test]
+    fn a_phrase_names_the_app_by_a_word_of_its_own_beside_its_command() {
+        let names = ["ютуб", "youtube", "यूट्यूब", "ইউটিউব", "یوٹیوب"].map(normalize);
+        let named = |template: &str| Phrase::parse(template).unwrap().names(&names);
+        for template in [
+            "включи из ютуба {query}",
+            "включи {query} на ютубе",
+            "в ютубе включи {query}",
+            "play {query} on YouTube",
+            "YouTube'da {query} çal",
+            "यूट्यूब पर {query} चलाओ",
+            "ইউটিউবে {query} চালাও",
+            "یوٹیوب پر {query} چلاؤ",
+        ] {
+            assert!(named(template), "{template}");
+        }
+        for template in ["добавь в очередь {query}", "включи {youtube}", "ютуб {query}", "{query} включи"]
+        {
+            assert!(!named(template), "{template}");
+        }
+        let greedy = [normalize("включи")];
+        assert!(!Phrase::parse("включи {query}").unwrap().names(&greedy), "a command is no name");
     }
 
     /// The regex a phrase was kept as before (23.12.2026): a lazy slot in the middle, a greedy one at the end.

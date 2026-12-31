@@ -160,7 +160,7 @@ function AdvancedDone({ branch, onClose }: { branch: Branch; onClose: () => void
     const onboarding = useOnboarding();
     const panel = usePanel();
     const word = useWord();
-    const awake = useKeepAwake(true);
+    const awake = useKeepAwake();
     const [open, setOpen] = useState<'anywhere' | 'set' | null>(null);
     useTouch();
     const screen = here && touchOffered() && !touchReady();
@@ -192,16 +192,19 @@ function AdvancedDone({ branch, onClose }: { branch: Branch; onClose: () => void
                         end={<Toggle checked={word.on} busy={word.busy} label={t.word(name)} onChange={word.set} />}
                     />
                 )}
-                <Row
-                    icon={tile(<KGlobe size={18} />)}
-                    title={t.anywhere}
-                    sub={t.anywhereSub}
-                    end={
-                        <Button size="sm" onClick={() => setOpen('anywhere')}>
-                            {t.anywhereOpen}
-                        </Button>
-                    }
-                />
+                {/* A hub on a speaker has no relay: nothing calls it from outside. */}
+                {branch !== 'speaker' && (
+                    <Row
+                        icon={tile(<KGlobe size={18} />)}
+                        title={t.anywhere}
+                        sub={t.anywhereSub}
+                        end={
+                            <Button size="sm" onClick={() => setOpen('anywhere')}>
+                                {t.anywhereOpen}
+                            </Button>
+                        }
+                    />
+                )}
                 {here && awake.shown && (
                     <Row
                         icon={tile(<KSparkle size={18} />)}

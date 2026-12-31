@@ -19,6 +19,7 @@
 //! | `answer`, `quick` | Thinking | — | Thinking's own (thinking/sense.rs) |
 //! | `speak` | the outbox's judge | an item rules A let through: `say`, `later`, `merge`, `quiet` | none |
 //! | `agent` | the live lane, the inbox's Picker | the face answers (`self`), on the smart model (`think`), or the home's agent takes it (`agent`) | an agent's name (the caller's) |
+//! | `answered` | a home's question raised on an agent's call (talk/home_asks.rs) | do the person's own words in the task answer it: an answer, or `unsaid` | none |
 //! | `act` | the screen's door (talk/touch.rs), our Thinking before the face, the window, the computer's ear | a phrase, said or typed, against the device's moment — our voice, a turn, its works and their states —: what it does (act.rs, `Act`); `to` names the work | words.rs, `steer`: an intent the moment makes an act of |
 //!
 //! Every question goes to the log (target `sense`): the kind, the answer, the step, the time. The kinds that opt in
@@ -46,7 +47,7 @@ pub use act::{pick, Act, Choice, Intent, Moment, Now, Pick, StepNow, WorkNow};
 pub use journal::Journal;
 pub use models::{Missed, Mode, ModelStep, NoPick, Rests};
 pub use thought::{End, Thought};
-pub use words::{Hush, Words};
+pub use words::{EndsCall, Hush, Words};
 
 /// A kind of question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -82,10 +83,14 @@ pub enum Kind {
     /// it and names it, only agrees, refuses, or neither. The language pack reads the usual forms (talk/allow.rs); a
     /// model reads the rest, and never makes a yes out of a refusal.
     Allow,
+    /// Whether what a person said in a task already answers a question the home has about it
+    /// (docs/plans/home-questions.md): an agent's call raised it, and nobody was there to hear it. A model reads the
+    /// person's own words; no answer in them, and the person is asked.
+    Answered,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 13] = [
+    pub const ALL: [Kind; 14] = [
         Kind::Finished,
         Kind::ForUs,
         Kind::Window,
@@ -99,6 +104,7 @@ impl Kind {
         Kind::Line,
         Kind::Screen,
         Kind::Allow,
+        Kind::Answered,
     ];
 
     /// Its name, as the settings, the line and the journal write it.
@@ -117,6 +123,7 @@ impl Kind {
             Kind::Line => "line",
             Kind::Screen => "screen",
             Kind::Allow => "allow",
+            Kind::Answered => "answered",
         }
     }
 
@@ -127,7 +134,7 @@ impl Kind {
 
     /// It writes every answer to the journal in the database, not only when a step of it is in shadow.
     pub fn journals(self) -> bool {
-        matches!(self, Kind::Speak | Kind::Agent | Kind::Act | Kind::Line | Kind::Screen | Kind::Allow)
+        matches!(self, Kind::Speak | Kind::Agent | Kind::Act | Kind::Line | Kind::Screen | Kind::Allow | Kind::Answered)
     }
 
     /// Its own options, when a question gives none.
@@ -139,6 +146,7 @@ impl Kind {
             Kind::Line => &LINE,
             Kind::Screen => &SCREEN,
             Kind::Allow => &ALLOW,
+            Kind::Answered => &ANSWERED,
             _ => &[],
         }
     }
@@ -154,6 +162,14 @@ pub const ACT: [&str; 13] = [
 
 /// The answers of `allow`: a yes that names the act, a yes that names nothing, a no, and anything else.
 pub const ALLOW: [&str; 4] = ["allow", "bare", "refuse", "other"];
+
+/// The answers of `answered` to a yes-or-no question: the person's words say yes, say no, name another thing, or do not
+/// say. A question of a choice has the numbers of its options, `other` and `unsaid`.
+pub const ANSWERED: [&str; 4] = ["yes", "no", OTHER, UNSAID];
+/// The person named another thing in place of the one asked about.
+pub const OTHER: &str = "other";
+/// The person's words do not answer the question.
+pub const UNSAID: &str = "unsaid";
 
 /// The answers of `line`: say the news the answer's `line` gives, or nothing.
 pub const LINE: [&str; 2] = ["say", "none"];
@@ -477,6 +493,12 @@ impl Sense {
         WordsStep::and_letters(lang, text).into_iter().find_map(|words| words.hush(text, names))
     }
 
+    /// How a phrase ends the call it is said in, by the words of its language, then of its letters: «сбрось звонок»,
+    /// «спасибо, пока», also with the assistant's name (`names`) beside it.
+    pub fn ends_call(&self, text: &str, lang: Option<&str>, names: &[String]) -> Option<EndsCall> {
+        WordsStep::and_letters(lang, text).into_iter().find_map(|words| words.ends_call(text, names))
+    }
+
     /// Whether the whole phrase is reflex words alone — a stop, a nod, a thanks, «как там?», a hesitation — and so asks
     /// nothing a work's plan could do (layer 3 of docs/plans/continuous-talk-b9-fixes.md): the home never makes a step of
     /// the person's of it. By the words of the phrase's language, then of its letters.
@@ -738,6 +760,8 @@ mod tests {
         );
         assert_eq!(home().mode(Kind::Screen), Mode::Off, "no model steps");
         assert!(Kind::Allow.journals() && Kind::Allow.options() == ALLOW);
+        assert!(Kind::Answered.journals() && Kind::Answered.options() == ANSWERED);
+        assert_eq!(home().words(&Question::new(Kind::Answered, "В dev-env, да.")), None, "a model's");
         assert_eq!(home().words(&Question::new(Kind::Allow, "Ну валяй, проводи.")), None, "a model's");
         assert_eq!(home().words(&Question::new(Kind::Line, "Нашёл 18 отелей, собираю карточку.")), None, "a model's");
     }

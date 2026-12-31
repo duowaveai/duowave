@@ -9,6 +9,7 @@ const en: Translation<typeof ru> = {
     midiUnavailable: (why: string) => `MIDI keyboard: ${why}`,
     midiNone: 'this DuoWave build has none',
     zoneLocal: 'this computer',
+    zoneLocal__mac: 'this Mac',
     zoneHome: 'home',
     zoneAway: 'away from home',
     midiListening: (devices: string, zones: string) => `Listening to the keyboard now: ${devices} · ${zones}`,
@@ -78,7 +79,7 @@ const en: Translation<typeof ru> = {
     toolsAbout: 'the AI calls them itself when needed',
     sourcesTitle: 'Sources',
     eventsTitle: 'Events',
-    adminOnly: 'Only an administrator can turn apps on, configure and change them.',
+    adminOnly: 'Only the owner can turn apps on, configure and change them.',
 };
 
 export default en;

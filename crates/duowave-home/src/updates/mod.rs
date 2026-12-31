@@ -12,6 +12,7 @@
 //! Feed and archives come over https only (`feed::secure`).
 
 pub mod feed;
+pub mod home;
 pub mod incoming;
 pub mod install;
 pub mod take;
@@ -206,11 +207,17 @@ pub struct UpdateStatus {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checked_at: Option<String>,
     pub available: Option<Offer>,
+    /// The version installed here as the feed tells of it, while it is the newest: «Что нового в этой версии».
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub latest: Option<Offer>,
     pub installing: bool,
     /// How the install goes: what came down so far, then the install, then the restart. Not during a trial on the
     /// station (`trial` says how that goes).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub progress: Option<InstallProgressView>,
+    /// The version whose install did not go: `error` says why then, and not why the feed did not answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// desktop, docker, home-assistant: who installs updates of this gateway.
@@ -272,6 +279,8 @@ pub struct StationEnv {
 struct Progress {
     checked_at: Option<String>,
     available: Option<Offer>,
+    /// The version installed here, when the feed's newest is that one.
+    latest: Option<Offer>,
     installing: bool,
     /// Why the feed did not answer; the next check that reads it clears this.
     error: Option<String>,
@@ -316,6 +325,8 @@ pub struct UpdatesService {
     /// The home's database, whose hold (a move of the hub, docs/plans/self-host.md, 2.3) an urgent release waits out:
     /// a restart would cut the move.
     held_by: OnceLock<Arc<crate::storage::Db>>,
+    /// «Обновить всё» over the devices of the home (home/mod.rs).
+    home: Arc<home::Shared>,
 }
 
 impl UpdatesService {
@@ -361,6 +372,7 @@ impl UpdatesService {
             at_start: Mutex::new(None),
             station_env: OnceLock::new(),
             held_by: OnceLock::new(),
+            home: Arc::default(),
         }
     }
 
@@ -456,8 +468,10 @@ impl UpdatesService {
             feed: self.feed_url.is_some(),
             checked_at: state.checked_at.clone(),
             available: state.available.clone(),
+            latest: state.latest.clone(),
             installing: state.installing || state.trial.is_some(),
             progress: (state.installing && state.trial.is_none()).then(|| self.progress.view()),
+            failed: state.failed.as_ref().map(|(version, _)| version.clone()),
             error: state
                 .failed
                 .as_ref()
@@ -556,13 +570,16 @@ impl UpdatesService {
                 Ok(feed) => {
                     state.error = None;
                     state.critical_below = feed.critical_below.clone();
-                    state.available = feed::is_newer(&feed.version, &current).then(|| Offer {
+                    let release = Offer {
                         version: feed.version.trim_start_matches('v').to_string(),
                         notes: feed.notes.clone(),
                         date: feed.pub_date.clone(),
                         critical: feed::is_critical(&feed, &current),
                         asset: feed.platforms.get(&self.platform).cloned(),
-                    });
+                    };
+                    let newer = feed::is_newer(&release.version, &current);
+                    state.latest = (!newer && release.version == current).then(|| release.clone());
+                    state.available = newer.then_some(release);
                 }
                 Err(error) => state.error = Some(error),
             }
@@ -597,6 +614,15 @@ impl UpdatesService {
             return Err(ApiError::conflict(hint.unwrap_or_else(|| crate::tr!(placement::updates_can_t))));
         }
         self.start_install(self.installer.get().cloned())
+    }
+
+    /// «Обновить» of a person here, whoever installs: a station whose computer is not in the home takes it from the feed.
+    fn install_pressed(self: &Arc<Self>) -> Result<UpdateStatus, ApiError> {
+        if self.alone_allowed() {
+            self.install_alone()
+        } else {
+            self.install()
+        }
     }
 
     /// «Поставить без компьютера» on the station that its computer updates (owner 20.11): the offered version from the
@@ -972,9 +998,13 @@ impl UpdatesService {
                 self.note_ended(&mark.version, Some(why.to_string()));
                 self.state.lock().unwrap().failed = Some((mark.version.clone(), failed.reason()));
             }
+            // Cut between the move and its note, or in the move itself and brought back by the service: it went well.
             Some(trial::AtStart::Done(mark)) => {
+                tracing::info!("update {}: on the disk, its trial was cut before it was noted", mark.version);
                 let _ = std::fs::remove_file(&mark.program);
                 fs.clear_trial();
+                fs.clear_trial_failed();
+                self.note_ended(&mark.version, None);
             }
             Some(trial::AtStart::None) | None => {}
         }
@@ -1011,14 +1041,52 @@ impl UpdatesService {
         }
     }
 
-    /// The trial watched: after `TRIAL` the new program goes onto the disk in the old one's place (tried again while it
-    /// cannot), then after a quiet minute the gateway restarts from the disk.
+    /// Four quiet looks in a row: nobody talks to the station and nothing plays. `most` — how long to wait for them at
+    /// most, `memory_kb` — the memory that must be there too. `at_look` hears of every look. False — the time ran out.
+    async fn quiet_minute(&self, most: Option<Duration>, memory_kb: u64, at_look: impl Fn()) -> bool {
+        let began = tokio::time::Instant::now();
+        let mut quiet = 0;
+        while quiet < trial::QUIET_LOOKS {
+            if most.is_some_and(|most| began.elapsed() >= most) {
+                return false;
+            }
+            at_look();
+            tokio::time::sleep(trial::LOOK_EVERY).await;
+            let still = self.hooks.get().is_none_or(|hooks| hooks.quiet());
+            let memory = station_fs::memory_of(&self.fs().path("/proc/meminfo"), None);
+            let roomy = memory.is_none_or(|memory| memory.available_kb >= memory_kb);
+            quiet = if still && roomy { quiet + 1 } else { 0 };
+        }
+        true
+    }
+
+    /// The trial watched: after `TRIAL`, in a quiet minute, the new program goes onto the disk in the old one's place
+    /// (tried again while it cannot), then after another quiet minute the gateway restarts from the disk.
     fn watch_trial(self: &Arc<Self>, mark: trial::Trying) {
         let service = self.clone();
         tokio::spawn(async move {
             let wait = mark.until() - trial::now_seconds();
             if wait > 0 {
                 tokio::time::sleep(Duration::from_secs(wait as u64)).await;
+            }
+            // Not amid a talk: on 29.12.2026 a speaker's hub was gone from one moment to the next as it wrote its
+            // program while it spoke. The panel shows the trial as going on until the next look.
+            let going_on = || {
+                if let Some(trial) = service.state.lock().unwrap().trial.as_mut() {
+                    trial.until = trial::rfc3339(trial::now_seconds() + trial::LOOK_EVERY.as_secs() as i64);
+                }
+            };
+            if !service.quiet_minute(Some(trial::WAIT_TO_MOVE), trial::MOVE_MEMORY_KB, going_on).await {
+                tracing::warn!("update {}: an hour without a quiet minute — onto the disk as it is", mark.version);
+            }
+            // The station's service with what brings a cut move back (`bring_back`): an update puts the program alone in,
+            // so the scripts there are those of the first install. Before the old program goes, not after.
+            match service.fs().renew_scripts() {
+                // The loop that started this program is still the one of the version before.
+                Ok(()) => service.fs().mind_the_move(),
+                Err(error) => {
+                    tracing::warn!("update {}: the station's service stays as it was: {error}", mark.version);
+                }
             }
             loop {
                 let program = service.fs().program_on_disk();
@@ -1034,7 +1102,11 @@ impl UpdatesService {
                         tracing::info!(
                             "update {}: ten minutes from memory went well — on the disk now{}",
                             mark.version,
-                            if moved.tight { " (in the old one's place: no room for both)" } else { "" }
+                            match (moved.tight, moved.kept) {
+                                (false, _) => "",
+                                (true, true) => " (in the old one's place, a packed copy beside it meanwhile)",
+                                (true, false) => " (in the old one's place: no room for both, nor for a packed copy)",
+                            }
                         );
                         break;
                     }
@@ -1052,12 +1124,7 @@ impl UpdatesService {
             // The program runs on from memory; its file there goes, and the memory with it at the restart.
             let _ = std::fs::remove_file(&mark.program);
             service.trial_phase("waiting", None);
-            let mut quiet = 0;
-            while quiet < trial::QUIET_LOOKS {
-                tokio::time::sleep(trial::LOOK_EVERY).await;
-                let now = service.hooks.get().is_none_or(|hooks| hooks.quiet());
-                quiet = if now { quiet + 1 } else { 0 };
-            }
+            service.quiet_minute(None, 0, || {}).await;
             let program = fs.program_on_disk();
             tracing::info!("update {}: a quiet minute — the gateway starts from the disk", mark.version);
             let error = service.restart(&program);

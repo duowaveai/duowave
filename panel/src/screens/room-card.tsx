@@ -1,7 +1,7 @@
 // A speaker's room on its page, under «Своё на этом устройстве» (docs/plans/home-and-devices.md, «Комнаты», stage 2;
 // docs/plans/one-interface.md, stage 8): rooms differ only by Alice's mode, the answer's volume and who answers there;
-// memory, people and apps are the home's. The centre keeps them (`/api/v1/rooms`); «Как во всём доме» takes the
-// room's own back.
+// memory, people and apps are the home's. The centre keeps them (`/api/v1/rooms`); «Как на всех устройствах» takes
+// the room's own back.
 
 import { useState } from 'preact/hooks';
 
@@ -9,7 +9,8 @@ import { api, can, problemOf } from '../api';
 import type { CharactersView, HomeRoom, PanelMode } from '../api';
 import { tr } from '../i18n';
 import { ControlRow, Done } from '../kit/areas/set-home';
-import { Button, Note, Row, Segments, Select } from '../kit/parts';
+import { KCharacter, KUser } from '../kit/icons';
+import { Button, Note, Row, Segments, Select, Tile } from '../kit/parts';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
 import { Sheet } from '../ui/sheet';
@@ -62,6 +63,30 @@ export function useRoom(device: string | undefined): Room {
     return { room, characters, busy, note, save };
 }
 
+/** Who answers in the rooms of all speakers at once (the scheme of the home): what each has of its own, and the characters. */
+export interface Rooms {
+    rooms: Record<string, HomeRoom>;
+    characters: CharactersView;
+}
+
+export function useRooms(on: boolean): Rooms | null {
+    const panel = usePanel();
+    const [view, setView] = useState<Rooms | null>(null);
+    usePoll({
+        on: on && can('station.view'),
+        every: 30_000,
+        version: panel.version,
+        read: (signal) =>
+            Promise.all([api.homeRooms(signal), api.characters()]).then(
+                ([{ rooms }, characters]) => {
+                    if (!signal.aborted) setView({ rooms, characters });
+                },
+                () => undefined,
+            ),
+    });
+    return view;
+}
+
 const MODES: PanelMode[] = ['relay', 'gateway', 'own'];
 
 /** The three modes by the board's words: «Алиса · Вместе · Ваш ИИ». */
@@ -69,7 +94,7 @@ export const modeWord = (mode: PanelMode): string => ({ relay: tr.setHome.modeRe
 
 /**
  * «Кто отвечает» of a speaker that hears for the hub: the mode of its room. The marked one is the room's own, else the
- * home's (`home`); «Как во всём доме» takes the room's own back. The speaker reconnects in the new mode.
+ * home's (`home`); «Как на всех устройствах» takes the room's own back. The speaker reconnects in the new mode.
  */
 export function RoomModeRow({ room, home }: { room: Room; home: PanelMode | undefined }) {
     const t = tr.setHome;
@@ -77,7 +102,7 @@ export function RoomModeRow({ room, home }: { room: Room; home: PanelMode | unde
     const own = room.room?.mode ?? null;
     const shown = own ?? home ?? 'gateway';
     return (
-        <ControlRow title={t.whoAnswers} sub={own ? t.modeOwnRoom : t.modeAsHome}>
+        <ControlRow icon={<Tile><KUser size={16} /></Tile>} title={t.whoAnswers} sub={own ? t.modeOwnRoom : t.modeAsHome}>
             <Segments<PanelMode>
                 role="group"
                 label={t.whoAnswers}
@@ -87,7 +112,7 @@ export function RoomModeRow({ room, home }: { room: Room; home: PanelMode | unde
             />
             {own && edit && (
                 <Button kind="ghost" size="sm" disabled={room.busy} onClick={() => void room.save({ mode: null }, true)}>
-                    {t.modeAsHome}
+                    {tr.devices.roomModeHome}
                 </Button>
             )}
         </ControlRow>
@@ -101,7 +126,7 @@ export function RoomCharacterRow({ room }: { room: Room }) {
     const activeId = room.characters?.active?.id;
     const home = room.characters?.characters.find((character) => character.id === activeId)?.title;
     return (
-        <ControlRow title={tr.setHome.characterRow} sub={t.roomWhoAbout}>
+        <ControlRow icon={<Tile><KCharacter size={16} /></Tile>} title={tr.setHome.characterRow} sub={t.roomWhoAbout}>
             <Select
                 aria-label={t.roomWho}
                 disabled={!edit || room.busy || !room.room}

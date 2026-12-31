@@ -192,7 +192,7 @@ pub(crate) fn toolbox_with(deps: Deps) -> Option<(ToolBox, Sources)> {
 /// A tool's short name for people (the hand check of 11.12, finding 20): an app's tool by its app's name, a
 /// connection's by the connection's title, ours by the language pack's word for it (thinking/words.rs), in `lang`.
 /// None: the tool has none, and the screen says a plain «Смотрю…» — never the tool's id. The one source for every
-/// door: the computer's turn here, the station's session (duowave-ears) too.
+/// door: the computer's turn here, the station's session (duowave-yandex-station) too.
 pub fn name_for_people(
     titles: Option<&crate::thinking::catalog::AppTitles>,
     lang: &str,
@@ -302,6 +302,7 @@ async fn run(
         cancel,
         speaker: Some(deps.principal.clone()),
         language: crate::locale::of_phrase(None, None, &deps.text),
+        asked: Some(deps.origin.clone()),
         ..ExecutionContext::new(COMPUTER, chrono::Utc::now())
     };
     let outcome = skill.execute(&intent, &context).await?.whole().await?;
@@ -328,6 +329,8 @@ mod tests {
             speaker: true,
             hands: groups.iter().map(|group| HandSpec::group(group, group)).collect(),
             busy: false,
+            plays: None,
+            volume: None,
         }
     }
 
@@ -370,6 +373,7 @@ mod tests {
             permission: "use:plugins".into(),
             run: Arc::new(|_, _| async { Ok(String::new()) }.boxed()),
             read_only: true,
+            plays: false,
             outside: false,
             spoken: false,
             kept: None,

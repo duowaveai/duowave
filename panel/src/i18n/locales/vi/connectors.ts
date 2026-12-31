@@ -56,6 +56,7 @@ const vi: PartialTranslation<typeof ru> = {
     weatherCity: 'Thành phố',
     weatherCityPlaceholderSpeaker: 'Trống: thành phố theo múi giờ của Loa',
     weatherCityPlaceholderOwn: 'Trống: thành phố theo múi giờ của máy tính',
+    weatherCityPlaceholderOwn__mac: 'Trống: thành phố theo múi giờ của máy Mac',
     check: 'Kiểm tra',
     checkedOk: (ago: string, text: string) => `Đã kiểm tra ${ago}: ${text}`,
     checkedFail: (ago: string, text: string) => `Không hoạt động: ${text}. Đã kiểm tra ${ago}.`,
@@ -157,6 +158,7 @@ const vi: PartialTranslation<typeof ru> = {
     systemReady: 'sẵn sàng',
     systemNotReady: 'chưa sẵn sàng',
     systemsAbout: 'Ngoài DuoWave, các hệ thống khác trên máy tính này cũng có thể làm Công việc, ví dụ bb và T3 Code. DuoWave tự tìm thấy chúng khi chúng được cài.',
+    systemsAbout__mac: 'Ngoài DuoWave, các hệ thống khác trên máy Mac này cũng có thể làm Công việc, ví dụ bb và T3 Code. DuoWave tự tìm thấy chúng khi chúng được cài.',
     systemCanTitle: 'Nó làm được gì',
     systemCan: (list: string) => `Nó có thể ${list}.`,
     toolReady: 'sẵn sàng',
@@ -226,6 +228,13 @@ const vi: PartialTranslation<typeof ru> = {
     byHandInstall: 'Cài tiện ích mở rộng',
     byHandRemove: 'Gỡ tiện ích mở rộng',
     byHandElsewhere: (title: string, path: string) => `${title} đã biết một tiện ích mở rộng khác của DuoWave, từ thư mục ${path}. Hãy gỡ nó trước bằng các lệnh “Gỡ tiện ích mở rộng”, rồi cài tiện ích này.`,
+    byHandElsewhereLine: 'Đang kết nối với một DuoWave khác',
+    byHandElsewhereAbout: (title: string) =>
+        `Trên máy tính này còn một DuoWave nữa, và ${title} đang báo các phiên của mình cho DuoWave đó. Ở đây không nghe được chúng: không thể bổ sung việc, trả lời câu hỏi hay dừng phiên.`,
+    byHandElsewhereAbout__mac: (title: string) =>
+        `Trên máy Mac này còn một DuoWave nữa, và ${title} đang báo các phiên của mình cho DuoWave đó. Ở đây không nghe được chúng: không thể bổ sung việc, trả lời câu hỏi hay dừng phiên.`,
+    byHandMove: 'Kết nối vào đây',
+    byHandMoved: (title: string) => `Xong. DuoWave sẽ nghe các phiên ${title} bắt đầu sau thời điểm này.`,
     byHandOldLine: 'Tiện ích mở rộng của DuoWave cần được cập nhật',
     byHandOld: (title: string, heard: string, need: string) =>
         `Tiện ích mở rộng của DuoWave cho ${title} đã cũ: đang cài phiên bản ${heard}, cần ${need}. Chưa cập nhật thì DuoWave không thấy các bước trong phiên terminal và không thể dừng một bước nguy hiểm trước khi nó chạy.`,

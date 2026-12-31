@@ -16,6 +16,7 @@ const words: PartialTranslation<typeof ru> = {
     hearing: 'розпізнавання мікрофон чує модель whisper',
     key: 'гаряча клавіша кнопка option сполучення',
     sounds: 'гучність дзвінок сигнал',
+    liveTalk: 'дзвінок модель openai gemini голос хмара',
     whoDoes: 'музика будильники світло таймери маршрути',
     agentMay: 'сайти файли команди права дозволи',
     people: 'користувачі гості родина сім’я ролі',
@@ -30,8 +31,9 @@ const words: PartialTranslation<typeof ru> = {
     background: 'колір шпалери тло фон',
     language: 'українська англійська переклад',
     login: 'автозапуск запуск старт',
-    updates: 'версія нова оновити оновлення',
+    updates: 'версія нова оновити оновлення перевірити',
     themes: 'тема скло кольори темна світла',
+    lightDark: 'світла темна ніч нічна оформлення',
 };
 
 export default words;

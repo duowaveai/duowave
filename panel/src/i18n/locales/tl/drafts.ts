@@ -64,7 +64,7 @@ const tl: PartialTranslation<typeof ru> = {
     // widget-agent
     askedSpeakerHint: 'o “Sabihin” sa dock, o sa speaker: “Gumawa ng widget…”',
     askedVoiceHint: 'o “Sabihin” sa dock: “Gumawa ng widget…”',
-    adminOnly: 'Ang workshop agent ang gumuhit ng bagong widget — puwede itong hingin ng administrator.',
+    adminOnly: 'Ang workshop agent ang gumuguhit ng bagong widget. Puwede itong hingin ng may-ari.',
     askTitle: 'Sabihin o isulat kung ano ang ipapakita',
     askPlaceholder: 'Mga task ko ngayon mula sa Todoist — na may check mark',
     askLabel: 'Anong ipapakita sa widget',

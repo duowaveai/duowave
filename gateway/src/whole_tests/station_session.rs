@@ -124,6 +124,18 @@ impl crate::door::Thinking for Door {
     }
 }
 
+/// The phrases `door` was given, once there are `count` of them: a session asks it on a task of its own.
+async fn given(door: &Door, count: usize) -> Vec<crate::door::Phrase> {
+    for _ in 0..250 {
+        let phrases = door.phrases.lock().unwrap().clone();
+        if phrases.len() >= count {
+            return phrases;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the door was not given {count} phrase(s): {:?}", door.phrases.lock().unwrap());
+}
+
 /// A session whose phrases Thinking takes, through `door`.
 fn session_thinking(app: &App, door: Arc<Door>) -> (Arc<StationSession>, mpsc::UnboundedReceiver<Outgoing>) {
     session_through(app, door, true, Arc::new(|_: &str| false))
@@ -178,7 +190,7 @@ async fn while_thinking_takes_the_station_a_phrase_goes_to_it_plain_and_a_new_on
         let mut inner = session.lock();
         session.handle_request(&mut inner, "r-1", &unknown_request(), "громкость пять", false);
     }
-    let phrase = door.phrases.lock().unwrap().first().cloned().expect("the phrase went to Thinking");
+    let phrase = given(&door, 1).await.remove(0);
     assert_eq!((phrase.text.as_str(), phrase.place.kind), ("громкость пять", Kind::Station));
     assert!(phrase.hands.iter().any(|group| group == "volume"), "the station's hands: {:?}", phrase.hands);
     assert!(!phrase.hands.iter().any(|group| group == "assistant"), "no Yandex on the line: {:?}", phrase.hands);
@@ -203,7 +215,7 @@ async fn while_thinking_takes_the_station_a_phrase_goes_to_it_plain_and_a_new_on
         let mut inner = session.lock();
         session.handle_request(&mut inner, "r-2", &unknown_request(), "громче", false);
     }
-    let phrase = door.phrases.lock().unwrap().last().cloned().expect("the next phrase went to Thinking");
+    let phrase = given(&door, 2).await.remove(1);
     assert_eq!(phrase.text, "громче");
     {
         let mut inner = session.lock();
@@ -223,7 +235,54 @@ async fn while_thinking_takes_the_station_a_phrase_goes_to_it_plain_and_a_new_on
     })
     .await;
     assert_eq!(stopped, Ok(StopWhy::New), "the new phrase stopped the turn: {:?}", door.told.lock().unwrap());
-    assert_eq!(door.phrases.lock().unwrap().len(), 3, "every phrase went to Thinking");
+    assert_eq!(given(&door, 3).await.len(), 3, "every phrase went to Thinking");
+}
+
+/// A phrase of a station on the line, with a decision model for «Чутьё»: its reading is planned as the phrase comes
+/// through the door, and the plan looks at the home's devices, this station's own session among them. Until 29.12.2026
+/// the door was asked under that session's lock: the first phrase stood for ever, and with it the whole hub.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_phrase_never_waits_for_its_own_session_when_a_decision_model_reads_it() {
+    use crate::dialog::sense_models::{SenseModels, Small, SENSE_MODELS};
+    use crate::gateway::uniproxy::AnySession;
+    let env = Env::from_pairs([
+        ("STATE_DIR", ""),
+        ("RECORDER_ENABLED", "false"),
+        ("UNIPROXY_MODE", "gateway"),
+        ("STATION_PAIRING", "open"),
+    ]);
+    let app = App::build(Config::for_tests(&env)).unwrap();
+    let small = Small { provider: "nowhere".into(), model: "tiny".into(), decides: true, ..Small::default() };
+    app.settings.set(&SENSE_MODELS, &SenseModels { small: Some(small), ..SenseModels::default() }, None).unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let serving = app.clone();
+    tokio::spawn(async move { crate::app::serve(serving, listener, std::future::pending()).await });
+    let (_socket, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/uni.ws")).await.unwrap();
+    let on_the_line = tokio::time::timeout(Duration::from_secs(10), async {
+        while app.sessions.active_count() == 0 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    on_the_line.await.expect("the station's session is served");
+    let id = app.sessions.list()[0].id.clone();
+    let Some(AnySession::Station(session)) = app.sessions.find(&id) else { panic!("our mode") };
+    assert!(session.deps.thinking.as_ref().is_some_and(|thinking| (thinking.takes)()), "Thinking takes the station");
+
+    // On a thread of its own: a phrase that stands for ever must not hold the test.
+    let (done, finished) = std::sync::mpsc::channel();
+    let runtime = tokio::runtime::Handle::current();
+    std::thread::spawn(move || {
+        let _inside = runtime.enter();
+        session.handle_request(&mut session.lock(), "r-1", &unknown_request(), "какая погода завтра", false);
+        let _ = done.send(());
+    });
+    let taken = tokio::task::spawn_blocking(move || finished.recv_timeout(Duration::from_secs(10))).await.unwrap();
+    assert!(taken.is_ok(), "the phrase waits for the session that brought it");
+    // The turn is Thinking's, and the sessions still answer whoever asks: the panel, /health.
+    let sessions = app.sessions.clone();
+    let listed = tokio::time::timeout(Duration::from_secs(10), tokio::task::spawn_blocking(move || sessions.list()));
+    assert_eq!(listed.await.expect("the sessions answer").unwrap().len(), 1);
 }
 
 /// «На компьютере …» (docs/plans/touch-voice.md): while Thinking does not take the station, a phrase that calls the
@@ -240,7 +299,7 @@ async fn a_phrase_that_calls_the_computer_goes_through_the_door_even_when_thinki
         let mut inner = session.lock();
         session.handle_request(&mut inner, "r-1", &unknown_request(), "на компьютере открой почту", false);
     }
-    let phrase = door.phrases.lock().unwrap().first().cloned().expect("the phrase went through the door");
+    let phrase = given(&door, 1).await.remove(0);
     assert_eq!(phrase.text, "на компьютере открой почту");
     {
         let mut inner = session.lock();
@@ -504,7 +563,7 @@ async fn answers_a_callback_its_speech_no_longer_waits_for_with_an_empty_respons
 /// uses (`talk::tools::name_for_people`, through `tool_named`), never the call's name or a capability's own title.
 #[test]
 fn the_stations_tool_steps_name_the_tool_as_the_computer_does() {
-    let source = include_str!("../../../crates/duowave-ears/src/gateway/uniproxy/station_session.rs");
+    let source = include_str!("../../../crates/duowave-yandex-station/src/gateway/uniproxy/station_session.rs");
     let steps: Vec<&str> =
         source.split("RequestPhase::Tool").skip(1).map(|after| after.split(';').next().unwrap()).collect();
     assert!(steps.len() >= 4, "the steps are found: {}", steps.len());

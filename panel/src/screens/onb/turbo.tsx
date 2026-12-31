@@ -13,11 +13,13 @@ import { KComputer, KExternal } from '../../kit/icons';
 import { Button, Note, State } from '../../kit/parts';
 import { clock } from '../../time';
 import { PasswordSheet, useWindowOnly } from '../../ui/first-password';
+import { askAtOnce } from '../../ui/permissions';
 import { Sheet } from '../../ui/sheet';
 import { Step, Steps } from '../../ui/steps';
 import { Switch } from '../../ui/switch';
 import { AllowFirewall } from '../connect';
 import { KeepAwake, parts } from '../helper-pc';
+import { NetworkAccess } from './net-access';
 import { notePick } from './record';
 
 export function TurboStep({ station, name, onDone }: { station: string; name: string; onDone: () => void }) {
@@ -89,8 +91,8 @@ export function TurboStep({ station, name, onDone }: { station: string; name: st
                         {t.turboHelpOn}
                     </button>
                 )}
-                {/* Только на Windows: входящие к DuoWave из домашней сети (готовые проверки сети Windows). */}
-                <AllowFirewall onAllowed={() => void read()} />
+                {/* What keeps this computer off the home network: the system's own refusal, on Windows the firewall. */}
+                <NetworkAccess onAllowed={() => void read()} otherwise={<AllowFirewall onAllowed={() => void read()} />} />
                 {error && (
                     <p class="small" role="alert" style={{ margin: 0, color: 'var(--bad)' }}>
                         {error}
@@ -125,6 +127,10 @@ export function TurboWindow({ onClose }: { onClose: () => void }) {
     const [busy, setBusy] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const request = requests[0];
+    // The other computer finds this one in the home network: a Mac is asked about it here, as for a speaker.
+    useEffect(() => {
+        if (windowOnly === false) void askAtOnce('localNetwork');
+    }, [windowOnly]);
     const answer = async (id: string, allow: boolean): Promise<void> => {
         setBusy(id);
         setError(null);
@@ -158,6 +164,7 @@ export function TurboWindow({ onClose }: { onClose: () => void }) {
                 ) : undefined
             }
         >
+            {joined === null && <NetworkAccess />}
             <Steps title={home.stepsComputer}>
                 <Step
                     mark={1}

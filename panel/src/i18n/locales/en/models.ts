@@ -29,33 +29,15 @@ const en: Translation<typeof ru> = {
     canceled: (title: string) => `Canceled: “${title}” no longer waits.`,
     canceledStopped: (title: string) => `Canceled: the model download for “${title}” is stopped.`,
 
-    tabVoice: 'Voice',
-    tabHearing: 'Hearing',
-    tabsLabel: 'Voice and recognition',
 
-    computerVoiceShort: 'Computer voice',
-    whoseVoice: 'Whose voice answers',
     computerDown: 'The computer is offline. Until it is back, the speaker’s voice answers.',
-    allByComputer: (voice?: string) => (voice ? `All answers sound in the computer’s voice «${voice}».` : 'All answers sound in the computer’s voice.'),
-    ourByComputer: (voice?: string) =>
-        voice ? `Our answers sound in the computer’s voice «${voice}», Yandex’s in Alice’s voice.` : 'Our answers sound in the computer’s voice, Yandex’s in Alice’s voice.',
-    aliceAnswers: 'The speaker’s voice answers.',
-    alice: 'Speaker',
-    cloudVoice: 'Cloud voice',
-    allByCloud: 'All answers sound in the cloud voice.',
-    ourByCloud: 'Our answers sound in the cloud voice, and the speaker’s own answers sound in the speaker’s voice. In “Your AI” all answers are in the cloud voice.',
 
-    ownVoicesHere: 'Own voices stand on the computer',
-    ownRecognitionHere: 'Own recognition stands on the computer',
     absentVoiceNote: 'Own voices install on the Turbo computer and sound through the speaker. Without it the cloud voice or the speaker’s voice answers.',
     absentAsrNote: 'Own recognition installs on the Turbo computer. Without it the cloud or the speaker’s cloud listens.',
-    openComputerVoices: 'Open the computer’s voices',
-    openComputerHearing: 'Open the computer’s hearing',
-    computerNoVoiceHere: 'The computer is online, but it has no voice yet, so the speaker’s voice answers. The voice is installed among the computer’s voices.',
 
     readingCatalog: 'Reading the catalog…',
 
-    guardVoice: 'You are in “Your AI”, without the speaker’s cloud. The speaker’s voice brings it back, and the speaker’s cloud will voice your answers. Press again to agree.',
+    guardVoice: 'You are in “Your AI”, which works without the speaker’s own cloud. Its own voice switches the mode to “Speaker + your AI”, and that cloud will voice the answers on the speaker. Press again to agree.',
     guardRecognition: 'You are in “Your AI”. Hearing by the speaker’s cloud hands the whole speaker back to its own assistant, in the “Speaker” mode. Press again to agree.',
 
     loadingVoiceModel: 'Loading the voice model. It takes up to a minute…',
@@ -98,10 +80,13 @@ const en: Translation<typeof ru> = {
     choose: 'Choose',
     delete: 'Delete',
     speakingNow: 'speaking now',
+    voiceDidNotStart: 'did not start',
 
     hearingTitle: 'Listening now',
     hearingWindow: 'Hearing models',
     hearingWindowAbout: 'What this computer recognizes speech with',
+    hearingWindowAbout__mac: 'What this Mac recognizes speech with',
+    hearingWindowOf: (name: string) => `What ${name} recognizes speech with`,
     hearingRelay: 'in “Speaker” mode, the speaker’s cloud recognizes speech',
     hearingWorking: (model: string) => `${model} works`,
     serverSilent: 'the server is silent',
@@ -125,6 +110,7 @@ const en: Translation<typeof ru> = {
     languageVoicesAbout: 'download and turn on at once',
     voicesWindow: 'Answer voice',
     voicesWindowAbout: 'The voice DuoWave answers in',
+    voicesWindowOf: (name: string) => `The voices ${name} answers with`,
     ownVoiceServerLabel: 'Own voice server',
     characterVoicesTitle: 'Characters’ voices',
     ownOnTop: (own: string, character: string) => `Your voice “${own}” sounds now instead of “${character}”’s.`,
@@ -151,7 +137,7 @@ const en: Translation<typeof ru> = {
     searchLabel: 'Search voices',
     scrollMore: (n: number) => `${n} more, scroll down`,
     nothingFound: 'Nothing found. Reset the filters or the search.',
-    adminOnly: 'Only the administrator can download and switch models.',
+    adminOnly: 'Only the owner can download and switch models.',
     noOwnServerSpeaker: 'The own voice server is not set up (TTS_OWN_URL), so only the speaker’s voice can be chosen.',
     noOwnServerComputer: 'The own voice server is not set up (TTS_OWN_URL), so there is nothing to speak with.',
 };

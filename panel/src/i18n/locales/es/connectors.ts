@@ -56,6 +56,7 @@ const es: PartialTranslation<typeof ru> = {
     weatherCity: 'Ciudad',
     weatherCityPlaceholderSpeaker: 'Vacío: la ciudad por la zona horaria del altavoz',
     weatherCityPlaceholderOwn: 'Vacío: la ciudad por la zona horaria de la computadora',
+    weatherCityPlaceholderOwn__mac: 'Vacío: la ciudad por la zona horaria del Mac',
     check: 'Comprobar',
     checkedOk: (ago: string, text: string) => `Comprobado ${ago}: ${text}`,
     checkedFail: (ago: string, text: string) => `No funciona: ${text}. Comprobado ${ago}.`,
@@ -157,6 +158,7 @@ const es: PartialTranslation<typeof ru> = {
     systemReady: 'listo',
     systemNotReady: 'no listo',
     systemsAbout: 'Además de DuoWave, otros sistemas en esta computadora pueden hacer tareas, por ejemplo bb y T3 Code. DuoWave los encuentra solo cuando están instalados.',
+    systemsAbout__mac: 'Además de DuoWave, otros sistemas en este Mac pueden hacer tareas, por ejemplo bb y T3 Code. DuoWave los encuentra solo cuando están instalados.',
     systemCanTitle: 'Qué puede',
     systemCan: (list: string) => `Puede ${list}.`,
     toolReady: 'listo',
@@ -226,6 +228,13 @@ const es: PartialTranslation<typeof ru> = {
     byHandInstall: 'Instalar el plugin',
     byHandRemove: 'Quitar el plugin',
     byHandElsewhere: (title: string, path: string) => `${title} ya conoce otro plugin de DuoWave, de la carpeta ${path}. Quítalo primero con los comandos de «Quitar el plugin» y luego instala este.`,
+    byHandElsewhereLine: 'Conectado a otro DuoWave',
+    byHandElsewhereAbout: (title: string) =>
+        `En este ordenador hay otro DuoWave, y ${title} le cuenta ahora sus sesiones a ese. Aquí no se oyen: no se puede ampliar una tarea, responder a una pregunta ni detener una sesión.`,
+    byHandElsewhereAbout__mac: (title: string) =>
+        `En este Mac hay otro DuoWave, y ${title} le cuenta ahora sus sesiones a ese. Aquí no se oyen: no se puede ampliar una tarea, responder a una pregunta ni detener una sesión.`,
+    byHandMove: 'Conectar aquí',
+    byHandMoved: (title: string) => `Listo. DuoWave oirá las sesiones de ${title} iniciadas después de esto.`,
     byHandOldLine: 'El plugin de DuoWave necesita una actualización',
     byHandOld: (title: string, heard: string, need: string) =>
         `El plugin de DuoWave para ${title} está desactualizado: está instalada la versión ${heard}, se necesita ${need}. Mientras no se actualice, DuoWave no ve los pasos de las sesiones de terminal y no puede detener un paso peligroso antes de que se ejecute.`,

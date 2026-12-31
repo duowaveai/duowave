@@ -275,7 +275,7 @@ impl OurThinking {
             open: picture.open.clone(),
             // The window is open, or «Разговор» goes: the phrase may be said to somebody else.
             listening: matches!(phrase.opened, door::Opened::Window) || parts.talk.talks_on(device),
-            groups: catalog::lines(&self.hands_of(device)),
+            groups: catalog::lines(&self.reached_from(device)),
         };
         match crate::dialog::sense_decisions::reading(&questions, &beside) {
             Some(asking) => {
@@ -306,6 +306,16 @@ impl OurThinking {
     pub fn hands_of(&self, device: &str) -> Vec<String> {
         let devices = self.inner.deps.devices.as_ref().map(|devices| devices.devices()).unwrap_or_default();
         crate::talk::recent::own_of(&devices, device)
+    }
+
+    /// The groups of hands a phrase said on a device reaches: the device's own, and what the home's other devices may be
+    /// told from it (skills/media/players.rs).
+    fn reached_from(&self, device: &str) -> Vec<String> {
+        let devices = self.inner.deps.devices.as_ref().map(|devices| devices.devices()).unwrap_or_default();
+        let mut groups = crate::talk::recent::own_of(&devices, device);
+        let away = hands::away_of(&groups, &devices);
+        groups.extend(away.into_iter().map(|group| group.as_str().to_string()));
+        groups
     }
 
     /// The turns' lines the journal keeps, oldest first, as the query asks.
@@ -355,20 +365,7 @@ impl OurThinking {
         let (tool_events, _ignored) = tokio::sync::mpsc::unbounded_channel();
         let devices: Vec<door::Device> =
             inner.deps.devices.as_ref().map(|devices| devices.devices()).unwrap_or_default();
-        let place = (!phrase.hands.is_empty()).then(|| {
-            Arc::new(hands::Place {
-                parts: parts.clone(),
-                principal: principal.clone(),
-                hands: hands::of_place(phrase, &devices, &principal),
-                devices: devices.clone(),
-                phrase: phrase.clone(),
-                out: out.clone(),
-                calls: inner.calls.clone(),
-                pending: inner.pending.clone(),
-                answer_ms: hands::ANSWER_MS,
-                dialogs: inner.dialogs.clone(),
-            })
-        });
+        let place = inner.place(phrase, &devices, &principal, &out);
         let usual = usual::Usual::of(&inner.deps.settings);
         let device = phrase.place.device.clone();
         let lang = crate::talk::thinking::language_of(phrase);
@@ -434,7 +431,8 @@ impl OurThinking {
         live::LiveCard::new(format!("{system}\n\n{tail}"), tools, run, speaker, receiver)
     }
 
-    /// A live exchange into the history of the place: the pipeline goes on with it.
+    /// What a live model and a person said to each other, into the chat and the history of the place: the pipeline goes on
+    /// with it.
     pub fn remember_live(&self, phrase: &Phrase, said: &str) {
         let inner = &self.inner;
         let settings = Settings::of(&inner.deps.settings);
@@ -447,9 +445,9 @@ impl OurThinking {
             inner.deps.characters.as_ref(),
             &inner.talks,
         );
-        let key = inner.deps.parts.talk.key_of(&turn_of(phrase), &principal);
-        let key = agent::history_key(key, &agent, &settings);
-        inner.deps.parts.dialog.remember(&key, &phrase.text, said, crate::dialog::AnsweredBy::Model, None);
+        let turn = turn_of(phrase);
+        let key = agent::history_key(inner.deps.parts.talk.key_of(&turn, &principal), &agent, &settings);
+        crate::talk::keep_aside(&inner.deps.parts, &principal, &turn, key, said);
     }
 
     /// The models' expected round times, counted from the lines at most every ten minutes.
@@ -513,6 +511,8 @@ pub fn expects_of(kind: Option<crate::talk::asked::Kind>) -> Expects {
         Some(Kind::Wait) => choice(&["wait", "stop"]),
         // «Добавить ещё $5 или остановить?»
         Some(Kind::Budget) => choice(&["more", "stop"]),
+        // «Докупить токены, работать на своём ключе или подождать?»: the answers are its offers, and a stop.
+        Some(Kind::Account) => choice(&["stop"]),
         Some(
             Kind::Unfinished
             | Kind::Apply
@@ -661,7 +661,7 @@ impl Inner {
         let me = Arc::downgrade(self);
         let mut news = self.deps.parts.talk.news_listen();
         handle.spawn(async move {
-            use crate::talk::news::{notice_id, notice_of, NewsOut};
+            use crate::talk::news::{line_notice, notice_id, notice_of, NewsOut};
             loop {
                 let out = match news.recv().await {
                     Ok(out) => out,
@@ -683,6 +683,12 @@ impl Inner {
                     }
                     NewsOut::Withdraw { device } if device == COMPUTER => {
                         inner.send(Outside::new(Unasked::Withdraw { notice: notice_id(&device) }));
+                    }
+                    NewsOut::Line { id, text, to }
+                        if crate::talk::thinking::heard_by(&inner.deps.parts.talk, &to, COMPUTER) =>
+                    {
+                        let notice = line_notice(&id, COMPUTER, &text, home_speaker(&inner.deps.personas));
+                        inner.send(Outside::new(Unasked::Notice(notice)));
                     }
                     _ => {}
                 }
@@ -845,7 +851,7 @@ impl Inner {
             tracing::info!(target: "thinking", "«{}» stops the timer ringing on {}", turn.text, phrase.place.device);
             record.with(|line| line.fast = Some("ringing".into()));
             let leaves = hands::Leaves { dialogs: &self.dialogs, spoken: &self.spoken };
-            return hands::skill_turn(parts, &principal, &phrase, &turn, &out, &cancel, quick, leaves).await;
+            return hands::skill_turn(parts, &principal, &devices, &phrase, &turn, &out, &cancel, quick, leaves).await;
         }
         // An app asked here by its tool («Отправить Анне: …?», `ToolOutcome::asks`): a yes or a no is its answer on any
         // device, the computer and a phone too. Any other phrase lets the question go and is a phrase of its own.
@@ -861,13 +867,15 @@ impl Inner {
                 record.with(|line| line.fast = Some("asked".into()));
                 fast::let_go_of_the_brain_s_question(parts, &turn.origin.device);
                 let leaves = hands::Leaves { dialogs: &self.dialogs, spoken: &self.spoken };
-                return hands::skill_turn(parts, &principal, &phrase, &turn, &out, &cancel, quick, leaves).await;
+                return hands::skill_turn(parts, &principal, &devices, &phrase, &turn, &out, &cancel, quick, leaves)
+                    .await;
             }
             ctx.skill_dialog = None;
             out.send(door::What::Follow { capability: String::new(), ttl_ms: 0 });
         }
-        if let Some(line) = fast::talk_begins(&ctx) {
-            tracing::info!(target: "thinking", "«{}» begins «Разговор» on {}", turn.text, phrase.place.device);
+        if let Some((on, line)) = fast::talk_asked(&ctx) {
+            let does = if on { "begins" } else { "ends" };
+            tracing::info!(target: "thinking", "«{}» {does} «Разговор» on {}", turn.text, phrase.place.device);
             record.with(|line| line.fast = Some("talk".into()));
             out.say(&line);
             out.end(door::Outcome::Answered, None, None);
@@ -910,7 +918,7 @@ impl Inner {
                 }
                 fast::Taken::Skill(quick) => {
                     let leaves = hands::Leaves { dialogs: &self.dialogs, spoken: &self.spoken };
-                    hands::skill_turn(parts, &principal, &phrase, &turn, &out, &cancel, quick, leaves).await
+                    hands::skill_turn(parts, &principal, &devices, &phrase, &turn, &out, &cancel, quick, leaves).await
                 }
                 fast::Taken::Confirmed(pending) => {
                     self.confirmed(&phrase, &turn, &principal, &out, &cancel, pending).await
@@ -938,22 +946,35 @@ impl Inner {
             window,
             dialogs: &self.dialogs,
             devices: &devices,
-            place: (!phrase.hands.is_empty()).then(|| {
-                Arc::new(hands::Place {
-                    parts: parts.clone(),
-                    principal: principal.clone(),
-                    hands: hands::of_place(&phrase, &devices, &principal),
-                    devices: devices.clone(),
-                    phrase: phrase.clone(),
-                    out: out.clone(),
-                    calls: self.calls.clone(),
-                    pending: self.pending.clone(),
-                    answer_ms: hands::ANSWER_MS,
-                    dialogs: self.dialogs.clone(),
-                })
-            }),
+            place: self.place(&phrase, &devices, &principal, &out),
         })
         .await
+    }
+
+    /// The hands of a phrase's place: the device's own, and what it may tell the home's other devices. None: neither.
+    fn place(
+        &self,
+        phrase: &Phrase,
+        devices: &[door::Device],
+        principal: &crate::core::identity::Principal,
+        out: &Out,
+    ) -> Option<Arc<hands::Place>> {
+        let hands = hands::of_place(phrase, devices, principal);
+        if phrase.hands.is_empty() && hands.is_empty() {
+            return None;
+        }
+        Some(Arc::new(hands::Place {
+            parts: self.deps.parts.clone(),
+            principal: principal.clone(),
+            hands,
+            devices: devices.to_vec(),
+            phrase: phrase.clone(),
+            out: out.clone(),
+            calls: self.calls.clone(),
+            pending: self.pending.clone(),
+            answer_ms: hands::ANSWER_MS,
+            dialogs: self.dialogs.clone(),
+        }))
     }
 
     /// A risky hand the person said «да» to: a group's through our skill, a named one through the door, and its words.
@@ -974,7 +995,7 @@ impl Inner {
             {
                 let quick = hands::Quick { skill, intent, device: pending.device };
                 let leaves = hands::Leaves { dialogs: &self.dialogs, spoken: &self.spoken };
-                return hands::skill_turn(parts, principal, phrase, turn, out, cancel, quick, leaves).await;
+                return hands::skill_turn(parts, principal, &[], phrase, turn, out, cancel, quick, leaves).await;
             }
         }
         let done = hands::send(out, &self.calls, &pending.device, &pending.hand, pending.args, hands::ANSWER_MS).await;
@@ -1247,6 +1268,7 @@ impl door::Thinking for OurThinking {
                 }
             }
             Told::Talk { device, on } => inner.deps.parts.talk.talk_stands(&device, on),
+            Told::Aside { phrase, said } => self.remember_live(&phrase, &said),
             Told::Said { turn, at } => {
                 tracing::debug!(target: "thinking", "turn {turn} was heard to its end at {at:?}");
                 // A skill's «after the speech» starts now (a game's turn timer).

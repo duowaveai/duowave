@@ -13,7 +13,7 @@ const en: Translation<typeof ru> = {
     reconnecting: 'The speaker is reconnecting in the new mode…',
     collapse: 'collapse',
     more: 'more',
-    adminSwitches: ' An administrator switches this.',
+    adminSwitches: ' The owner switches this.',
     yandexEar: 'Speaker’s cloud hearing',
     yandexEarNote: 'With no hearing of your own, the speaker’s cloud recognizes the question and your AI answers. The voice goes to the speaker’s cloud for that.',
     autoNow: (mode, reason, since, from) => `Now “${mode}”: ${reason} since ${since}. I’ll go back to “${from}” when it’s available again.`,

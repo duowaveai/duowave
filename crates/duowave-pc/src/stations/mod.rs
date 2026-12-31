@@ -1,7 +1,7 @@
 //! The stations — the computer's part, added to «Уши»'s `stations` under its name: connecting one over SSH and finding
 //! it (connect/), the pretend stations' answer and greeting (pretend.rs), the connect wizard's routes (routes.rs).
 
-pub use duowave_ears::stations::*;
+pub use duowave_yandex_station::stations::*;
 
 pub mod connect;
 pub mod pretend;

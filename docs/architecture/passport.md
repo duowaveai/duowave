@@ -55,7 +55,7 @@ They stand in this order, and each floor adds its own at start (`Passport::add`)
 | `agents` | the programs that take tasks, the names people call them by, how they are connected. One switched off in «Программы с ИИ» is not named | `Systems` in `talk/systems.rs` |
 | `apps` | a title and one line, 90 characters at most | `gateway/src/app.rs`, from the packages |
 | `connections` | the MCP servers whose tools an agent may call, and how many tools | `gateway/src/app.rs` |
-| `devices` | screens, keyboards and the like, on which computer, ready or asleep | `home/turbo_devices/tools.rs` |
+| `devices` | the speakers and the computer, each with whether it plays and how loud; how many phones are paired and on the line; screens, keyboards and the like, on which computer, ready or asleep. Asked for alone, it also names what plays and each phone | `DevicesPart` in `gateway/src/links/thinking.rs` |
 
 A part with nothing to say is left out with its heading.
 

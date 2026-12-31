@@ -69,7 +69,7 @@ const id: PartialTranslation<typeof ru> = {
         minimal: 'Minimal',
         light: 'Terang',
         dark: 'Gelap',
-        themeNote: 'Sakelar ini mengubah tema seluruh panel, seperti di “Tampilan”.',
+        themeNote: 'Sakelar ini mengubah tema seluruh panel, seperti di “Tampilan dan bahasa”.',
         tableTitle: 'Tabel tempat',
         part: 'Bagian',
         places: {

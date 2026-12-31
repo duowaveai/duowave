@@ -75,7 +75,7 @@ impl Ending {
 }
 
 /// The level of a window, in dB of full scale.
-fn level(window: &[i16]) -> f64 {
+pub(super) fn level(window: &[i16]) -> f64 {
     if window.is_empty() {
         return f64::NEG_INFINITY;
     }
@@ -124,7 +124,7 @@ pub struct Endpoint {
 /// fixed scale to 0 dB an ordinary voice hardly moved them (docs/plans/dictation.md, Д8; the panel's `waveNext` is the
 /// same).
 #[derive(Debug, Clone, Copy)]
-struct Loudness {
+pub(super) struct Loudness {
     /// The room, dB: falls to a quieter sound at once, rises by a dB a second. None before the first sound.
     floor: Option<f64>,
     /// The voice's loud moments, dB: rises at once, falls by two a second.
@@ -132,12 +132,12 @@ struct Loudness {
 }
 
 impl Loudness {
-    fn new() -> Loudness {
+    pub(super) fn new() -> Loudness {
         Loudness { floor: None, top: -40.0 }
     }
 
     /// The next window's.
-    fn of(&mut self, db: f64) -> f32 {
+    pub(super) fn of(&mut self, db: f64) -> f32 {
         // A microphone's zeros: no sound at all.
         if db < -90.0 {
             return 0.0;

@@ -22,7 +22,8 @@ const tl: PartialTranslation<typeof ru> = {
     presetsSection: 'Ready-made',
     ownSection: 'Sarili mo',
     ownProgram: 'Sariling program',
-    ownProgramText: 'Isang command sa Mac na ito: npx, uvx o sarili mong file.',
+    ownProgramText: 'Isang command sa computer na ito: npx, uvx o sarili mong file.',
+    ownProgramText__mac: 'Isang command sa Mac na ito: npx, uvx o sarili mong file.',
     ownAddress: 'Sariling address',
     ownAddressText: 'Isang server sa isang address: Streamable HTTP o legacy SSE.',
     pasteJson: 'I-paste ang JSON',
@@ -89,14 +90,17 @@ const tl: PartialTranslation<typeof ru> = {
         music: 'Musika',
         other: 'Iba pa',
     },
+    programAbout: 'Isang MCP server na papatakbuhin ng DuoWave sa computer na ito',
+    programAbout__mac: 'Isang MCP server na papatakbuhin ng DuoWave sa Mac na ito',
 
-    programAbout: 'Isang MCP server na papatakbuhin ng DuoWave sa Mac na ito',
     fieldName: 'Pangalan',
     programNamePlaceholder: 'Halimbawa, Files',
     fieldCommand: 'Command',
     fieldArgs: 'Mga argumento na hinihiwalay ng espasyo',
     fieldEnv: 'Mga variable, isa kada linya: NAME=value',
     programWarning:
+        'Papatakbuhin ng DuoWave ang command na ito sa computer kung ano lang ito, walang shell, sa sariling folder nito at gamit lang ang mga variable na ito. Ikonekta lang ang mga program na pinagkakatiwalaan mo.',
+    programWarning__mac:
         'Papatakbuhin ng DuoWave ang command na ito sa Mac kung ano lang ito, walang shell, sa sariling folder nito at gamit lang ang mga variable na ito. Ikonekta lang ang mga program na pinagkakatiwalaan mo.',
 
     addressAbout: 'Isang MCP server sa network',
@@ -126,6 +130,8 @@ const tl: PartialTranslation<typeof ru> = {
     loginAgain: 'Mag-sign in muli',
     loginByYou: 'Ikaw mismo ang mag-sign in sa page ng serbisyo.',
     loginPhoneNote:
+        'Sa computer na ito, matatapos ang sign in nang mag-isa. Sa phone, pagkatapos mag-sign in, magpapakita ang browser ng error sa localhost address. Kopyahin ang address ng page na iyon at i-paste dito.',
+    loginPhoneNote__mac:
         'Sa Mac na ito, matatapos ang sign in nang mag-isa. Sa phone, pagkatapos mag-sign in, magpapakita ang browser ng error sa localhost address. Kopyahin ang address ng page na iyon at i-paste dito.',
     returnedLabel: 'Address ng page pagkatapos mag-sign in',
     finishLogin: 'Tapusin ang sign in',
@@ -179,7 +185,7 @@ const tl: PartialTranslation<typeof ru> = {
     voiceAllowed: 'Pinapayagan sa Boses',
     voiceAllowedSpeaker: 'Sinuman sa malapit ay naririnig ng Speaker. I-off para sa mga personal na bagay.',
     voiceAllowedMic: 'Sinuman sa malapit ay naririnig ng mikropono. I-off para sa mga personal na bagay.',
-    adminOnly: 'Administrator lang',
+    adminOnly: 'May-ari lang',
     adminOnlySub: 'Hindi ito makikita ng mga miyembro ng sambahayan sa test chat.',
     outsideAnswers: 'Mga sagot mula sa internet',
     outsideAnswersSub: 'Pagkatapos noon, walang binabago ang Model sa sagot na iyon.',

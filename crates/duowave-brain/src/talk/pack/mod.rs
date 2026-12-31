@@ -165,7 +165,7 @@ words! {
         pub off: &'static str,
         /// Not the DuoWave app on a computer (a gateway with no window of its own).
         pub app_only: &'static str,
-        /// The computer's memory is tight and the person has not said «Всё равно»: `{memory}`, gigabytes.
+        /// The computer's memory is tight and the person has not pressed «Включить всё равно»: `{memory}`, gigabytes.
         pub memory_tight: &'static str,
         /// Less memory than the model needs.
         pub memory_low: &'static str,
@@ -177,7 +177,7 @@ words! {
         pub no_card: &'static str,
         /// An NVIDIA card too old for the model.
         pub old_card: &'static str,
-        /// The card's own memory is tight and the person has not said «Всё равно»: `{memory}`, gigabytes.
+        /// The card's own memory is tight and the person has not pressed «Включить всё равно»: `{memory}`, gigabytes.
         pub card_memory_tight: &'static str,
         /// Less memory on the card than the model needs.
         pub card_memory_low: &'static str,
@@ -736,12 +736,20 @@ words! {
         /// brackets after it — begun outside, its folder `{place}`.
         pub now_outside: &'static str,
         pub now_place: &'static str,
-        /// The block's line of the projects, `{names}`: the folders the works were in.
+        /// A session begun elsewhere that takes no words from here.
+        pub now_unheard: &'static str,
+        /// The block's line of the projects, `{names}`: the folders a work can begin in.
         pub now_projects: &'static str,
+        /// Its line of the places only sessions of programs were in, `{names}`: no work begins there.
+        pub now_seen: &'static str,
         /// «{system} спрашивает: {what}. Разрешить?» — a question of rights, said aloud: it holds the work.
         pub permission_q: &'static str,
         /// «{system} спрашивает: {what}» — a question that is one already (it ends with «?»): an agent's yes or no.
         pub asks_q: &'static str,
+        /// A question of a choice said aloud with what it lets choose: `{what}`, `{options}` (said_options.rs).
+        pub options_q: &'static str,
+        /// `{options}` when there are more than a voice names, `{n}` of them left.
+        pub options_more: &'static str,
         pub allowed: &'static str,
         pub denied: &'static str,
         /// A choice or words passed on to the system.
@@ -765,6 +773,9 @@ words! {
         pub no_place: &'static str,
         /// A work of the same system goes on in the folder: `{title}`.
         pub add_or_new: &'static str,
+        /// The two answers to it, as a question of a choice shows them (home_asks.rs).
+        pub add_there: &'static str,
+        pub begin_new: &'static str,
         /// A task given to an agent of its own, with no folder (docs/plans/own-agent/first-version.md): `{system}`,
         /// `{title}`.
         pub given: &'static str,
@@ -828,6 +839,10 @@ words! {
         pub done: &'static str,
         /// Done, with no name: the retelling after it says what was done.
         pub done_plain: &'static str,
+        /// The same head when the one who did it said that a part is done, and that it did not come out
+        /// (`system::HowFar`).
+        pub part_plain: &'static str,
+        pub not_plain: &'static str,
         /// Where the rest is: the pointer to the panel, when nothing more is told aloud and nothing stands there yet.
         pub in_panel: &'static str,
         /// `{title} {why}`: failed.
@@ -947,6 +962,8 @@ words! {
         pub not_fetched: &'static str,
         /// `{title} {summary}`: done.
         pub ready: &'static str,
+        /// `{title} {says}`: the agent ended and the folder is as it was, with the first words of what it wrote.
+        pub unchanged: &'static str,
         /// `{title} {why} {summary}`: not finished.
         pub unfinished: &'static str,
         /// `{title} {why}`: failed.
@@ -1222,6 +1239,9 @@ words! {
         pub waiting: &'static str,
         /// `{title}`: a thing alike of the last half hour — change it, or make a new one?
         pub similar: &'static str,
+        /// The two answers to it, as a question of a choice shows them (home_asks.rs).
+        pub similar_change: &'static str,
+        pub similar_new: &'static str,
         /// `{words} {what}`: one's own words kept; `{what}`: a meaning not understood.
         pub learned: &'static str,
         pub not_learned: &'static str,
@@ -1972,6 +1992,7 @@ mod tests {
         let spoken = anyhow::Error::new(crate::dialog::llm::SpokenFailure {
             phrase: "Модель на этом компьютере не отвечает, а запасной модели нет.".into(),
             detail: "no model".into(),
+            held: None,
         });
         let said = failed_words(pack, spoken_of(&spoken).as_deref());
         assert_eq!(said, "Модель на этом компьютере не отвечает, а запасной модели нет.");

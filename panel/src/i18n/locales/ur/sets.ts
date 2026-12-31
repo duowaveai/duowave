@@ -56,7 +56,7 @@ const words: PartialTranslation<typeof ru> = {
     appMissing: 'اس گھر کے کیٹلاگ میں نہیں',
     appWaits: 'انسٹال نہیں',
     appThere: 'پہلے سے یہاں ہے',
-    appAdmin: 'ایڈمن ایپس انسٹال کرتا ہے',
+    appAdmin: 'ایپس مالک انسٹال کرتا ہے',
     update: 'اپ ڈیٹ کریں',
 
     stepSet: (name: string) => `سیٹ ${name} شامل ہو رہا ہے`,
@@ -111,6 +111,7 @@ const words: PartialTranslation<typeof ru> = {
     importZipNote: 'پلگ ان کا آرکائیو جس کے اندر .claude-plugin/plugin.json فائل ہو۔',
     importZipPick: 'آرکائیو منتخب کریں',
     importFolder: 'اس کمپیوٹر کا فولڈر',
+    importFolder__mac: 'اس Mac کا فولڈر',
     importFolderPlaceholder: '/path/to/plugin',
     importFolderNote: 'پلگ ان کے فولڈر کا مکمل راستہ۔',
     importReading: 'پلگ ان پڑھ رہا ہے…',

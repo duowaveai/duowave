@@ -1,6 +1,6 @@
 {
   "language": "tr",
-  "version": 3,
+  "version": 4,
   "format": 1,
   "status": "draft",
   "not_that": [
@@ -19,7 +19,19 @@
     "done": "Tamamlandı.",
     "refused": "Peki, yapmıyorum.",
     "no_answer": "Cihaz yanıt vermedi.",
-    "no_device": "Burada böyle bir cihaz yok."
+    "no_device": "Burada böyle bir cihaz yok.",
+    "stopped": "{place} kapatıldı.",
+    "paused": "{place} duraklatıldı.",
+    "resumed": "{place} yeniden çalıyor.",
+    "next": "{place} sıradaki çalıyor.",
+    "previous": "{place} önceki çalıyor.",
+    "volume": "{place} ses düzeyi {level}.",
+    "muted": "{place} ses kapatıldı.",
+    "unmuted": "{place} ses açıldı.",
+    "done_there": "{place} yapıldı.",
+    "on_named": "«{name}» hoparlöründe",
+    "on_speaker": "Hoparlörde",
+    "on_computer": "Bilgisayarda"
   },
   "told": {
     "remembered": "Hatırlandı.",

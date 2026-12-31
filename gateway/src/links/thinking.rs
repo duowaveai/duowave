@@ -21,12 +21,15 @@ const NO_ROOM: &str = "Колонка";
 /// The home's devices as Thinking asks them (`door::Devices`): the stations on the line now, each with the room its
 /// name says («Кухня»), its hands and whether someone talks with it or it rings; and this computer, where the
 /// gateway runs on one, with its timers once its voice rings them (stage 6 of docs/plans/agent-first-decisions.md).
-/// A station relayed to Yandex (the mode «Алиса») is Yandex's: not among them.
+/// What each of them plays and how loud, a stop said into a phone is for (docs/plans/control-from-anywhere.md).
+/// A station relayed to Yandex (the mode «Алиса») is Yandex's: not among them. Each session is asked for its state:
+/// nobody asks for the devices, or gives Thinking a phrase, while they hold a session's.
 pub struct HomeDevices {
     stations: Arc<crate::stations::StationsService>,
     computer: bool,
-    /// The timers the gateway keeps and rings: the computer has its hand `timers` while something rings them.
-    timers: Arc<crate::skills::own::timers_skill::TimersSkill>,
+    /// The timers the gateway keeps and rings (the computer has its hand `timers` while something rings them), and what
+    /// each device plays.
+    skills: Arc<crate::skills::SkillsService>,
     #[cfg(feature = "yandex-station")]
     sessions: std::sync::OnceLock<std::sync::Weak<crate::gateway::uniproxy::SessionRegistry>>,
 }
@@ -35,12 +38,12 @@ impl HomeDevices {
     pub fn new(
         stations: Arc<crate::stations::StationsService>,
         computer: bool,
-        timers: Arc<crate::skills::own::timers_skill::TimersSkill>,
+        skills: Arc<crate::skills::SkillsService>,
     ) -> Arc<HomeDevices> {
         Arc::new(HomeDevices {
             stations,
             computer,
-            timers,
+            skills,
             #[cfg(feature = "yandex-station")]
             sessions: std::sync::OnceLock::new(),
         })
@@ -56,6 +59,7 @@ impl HomeDevices {
     fn stations(&self, devices: &mut Vec<Device>) {
         let Some(sessions) = self.sessions.get().and_then(std::sync::Weak::upgrade) else { return };
         let turns = sessions.turns();
+        let now = crate::utils::time::now_ms();
         for snapshot in sessions.list() {
             // Only a relayed one is Yandex's: our own sessions say `gateway` (every station was skipped till 10.12).
             let relayed = snapshot.mode == Some("relay");
@@ -66,6 +70,8 @@ impl HomeDevices {
             let room = self.stations.find(&device).map(|station| station.name).filter(|name| name != NO_ROOM);
             devices.push(Device {
                 busy: turns.busy(&device),
+                plays: self.skills.plays_on(&device, now),
+                volume: self.skills.volume_of(&device),
                 device,
                 room,
                 kind: Kind::Station,
@@ -85,17 +91,80 @@ impl crate::door::Devices for HomeDevices {
         #[cfg(not(feature = "yandex-station"))]
         let _ = &self.stations;
         if self.computer {
+            let computer = crate::core::origin::COMPUTER;
+            let holds = crate::skills::media::here::hands_now();
             devices.push(Device {
-                device: crate::core::origin::COMPUTER.to_string(),
+                device: computer.to_string(),
                 room: None,
                 kind: Kind::Computer,
                 screen: true,
                 speaker: crate::ear::port::port().is_some(),
-                hands: crate::ear::hands::computer(self.timers.rings(), crate::skills::media::here::hands_now()),
+                hands: crate::ear::hands::computer(self.skills.timers.rings(), holds),
                 busy: false,
+                plays: self.skills.plays_on(computer, crate::utils::time::now_ms()),
+                volume: self.skills.volume_of(computer),
             });
         }
         devices
+    }
+}
+
+/// The passport's part `devices` (docs/architecture/passport.md): the home's speakers and its computer with what plays
+/// there, the paired phones, and what is plugged into its computers.
+pub struct DevicesPart {
+    pub home: std::sync::Weak<HomeDevices>,
+    pub helpers: std::sync::Weak<crate::helpers::Helpers>,
+    pub house: std::sync::Weak<crate::home::turbo_devices::HouseDevices>,
+}
+
+impl DevicesPart {
+    fn lines(&self, whole: bool) -> Option<String> {
+        use crate::door::Devices;
+        let mut lines = Vec::new();
+        if let Some(home) = self.home.upgrade() {
+            lines.extend(crate::skills::media::players::passport_lines(&home.devices(), whole));
+        }
+        if let Some(helpers) = self.helpers.upgrade() {
+            let here = |id: &str| helpers.link_of(id).is_some_and(|link| link.connected());
+            let phones: Vec<(String, bool)> = helpers
+                .list()
+                .into_iter()
+                .filter(|entry| entry.enabled && helpers.is_phone(&entry.id))
+                .map(|entry| (entry.name.clone(), here(&entry.id)))
+                .collect();
+            let online = phones.iter().filter(|(_, here)| *here).count();
+            if whole {
+                lines.extend(phones.iter().map(|(name, here)| {
+                    format!("- «{name}», a phone: {}", if *here { "on the line" } else { "not on the line" })
+                }));
+            } else if !phones.is_empty() {
+                lines.push(format!("- Phones: {} paired, {online} on the line", phones.len()));
+            }
+        }
+        if let Some(plugged) =
+            self.house.upgrade().and_then(|house| crate::home::turbo_devices::tools::passport_lines(house.as_ref()))
+        {
+            lines.push(plugged);
+        }
+        (!lines.is_empty()).then(|| lines.join("\n"))
+    }
+}
+
+impl crate::talk::passport::PassportPart for DevicesPart {
+    fn id(&self) -> &'static str {
+        "devices"
+    }
+
+    fn title(&self) -> &'static str {
+        "Devices and screens"
+    }
+
+    fn short(&self, _principal: &crate::core::identity::Principal) -> Option<String> {
+        self.lines(false)
+    }
+
+    fn full(&self, _principal: &crate::core::identity::Principal) -> Option<String> {
+        self.lines(true)
     }
 }
 

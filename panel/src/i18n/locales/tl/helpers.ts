@@ -27,6 +27,7 @@ const tl: PartialTranslation<typeof ru> = {
     placeOwn: 'server ko',
     placeCloud: 'cloud',
     thisComputer: 'itong computer',
+    thisComputer__mac: 'itong Mac',
     stateHere: 'gumagana rito',
     stateUp: (time) => `online mula ${time}`,
     stateUpNow: 'online',
@@ -116,13 +117,13 @@ const tl: PartialTranslation<typeof ru> = {
     addListed: (name) => `Nasa listahan na ang Turbo na ito: “${name}”.`,
     repairKeeps: (name) => `Mapapanatili ng “${name}” ang pangalan, pwesto sa listahan at “Huwag kumuha mula rito…”: ikonekta lang muli ang link.`,
     repairDoorAbout:
-        'Ginagawa ang bagong Key sa computer: Mga Setting → Mga Tao at access → Mga access key, karapatan na “Gamitin ang mga Model ng computer na ito”. Kapag walang Key, nananatili ang luma; hindi nagbabago ang pangalan, pwesto sa listahan at “Huwag kumuha mula rito…”.',
+        'Ginagawa ang bagong Key sa computer: “Mga Setting” → “Mga tao at access” → “Higit pa” → “Mga access key”, karapatan na “Gamitin ang mga Model ng computer na ito”. Kapag walang Key, nananatili ang luma; hindi nagbabago ang pangalan, pwesto sa listahan at “Huwag kumuha mula rito…”.',
     repairDoorKey: 'Ang Key mula sa computer ay nagsisimula sa vgw_ — hindi bagay rito ang Key ng Koneksyon.',
     repaired: (name) => `Nakonekta muli ang “${name}”.`,
     awayTitle: 'Anong pwedeng lumabas ng home',
     awayHome: 'Wala',
-    awayHomeLine: 'Kapag walang Turbo sa home, ang Speaker lang ang sumasagot, kung pinapayagan ng mode.',
-    awayHomeLineComputer: 'Ang computer na ito at ang mga Turbo sa home lang ang gumagana.',
+    awayHomeLine: 'Ang mga Model lang sa home mo ang gumagana. Kung wala, ang Speaker ang sumasagot kapag pinapayagan ng mode.',
+    awayHomeLineComputer: 'Ang mga Model lang sa home mo ang gumagana.',
     awayMine: 'Sa cloud ko lang',
     awayMineLine: 'Ang sarili mong server at ang DuoWave mo roon, pero hindi ang mga service ng iba.',
     awayAny: 'Sa kahit anong cloud',
@@ -132,6 +133,7 @@ const tl: PartialTranslation<typeof ru> = {
     whereTitle: 'Nasaan ngayon',
     whereHereStation: 'ang Speaker mismo',
     whereHereComputer: 'Itong computer',
+    whereHereComputer__mac: 'Itong Mac',
     whereCloud: (name) => (name ? `cloud na ${name}` : 'cloud'),
     whereYandex: 'Cloud ng Speaker',
     whereAliceVoice: 'Boses ng Speaker',
@@ -143,10 +145,12 @@ const tl: PartialTranslation<typeof ru> = {
     thisComputerOpen: 'Buksan ang Panel ng computer',
     openHome: 'Buksan',
     computerTitle: 'Itong computer',
+    computerTitle__mac: 'Itong Mac',
     computerSub: 'mga kakayahan ko at sinu-sino ang tinutulungan ko',
     sideTitle: 'Sinu-sino ang tinutulungan ko',
     sideAbout: 'Kinukuha ng mga Speaker at iba pang computer ang mabibigat na bahagi mula rito. Walang Alaala o character ang Turbo: nasa Hub ang mga iyon.',
     seenAs: (name) => `Nakikita ng mga Home ang computer na ito bilang “${name}”`,
+    seenAs__mac: (name) => `Nakikita ng mga Home ang Mac na ito bilang “${name}”`,
     gives: 'Ibinibigay ko',
     givesNothing: 'Wala pa: walang pandinig, Boses o Model sa computer na ito.',
     helps: 'Mga Home at Speaker',
@@ -167,19 +171,22 @@ const tl: PartialTranslation<typeof ru> = {
     clientRemove: 'Idiskonekta',
     clientRemoveTitle: (name) => `Idiskonekta ang “${name}”?`,
     clientRemoveText: 'Hindi na kukunin ng home ng household na ito ang pandinig, Boses at iba pa mula sa computer. Para ibalik: bagong Key ng Koneksyon.',
+    clientRemoveText__mac: 'Hindi na kukunin ng home ng household na ito ang pandinig, Boses at iba pa mula sa Mac. Para ibalik: bagong Key ng Koneksyon.',
     keyTitle: 'Key ng Koneksyon',
     connect: 'Ikonekta ang home',
     connectAbout: 'Para sa Speaker o iba pang computer: text at QR code.',
-    keyAdminOnly: 'Administrator lang ang nakakakita ng Key ng Koneksyon.',
+    keyAdminOnly: 'Ang may-ari lang ang nakakakita ng Key ng Koneksyon.',
     keySheetTitle: 'Ikonekta ang home',
-    keySheetAbout: 'Sa Panel ng home, buksan ang Mga Setting → Mga Device → Magdagdag ng device → Ikalawang computer → Ikonekta sa address at Key, at i-paste ang text na ito o kunan ng picture ang QR code.',
+    keySheetAbout: 'Sa Panel ng home, buksan ang Mga Setting → Mga Device → Magdagdag → Pangalawang computer → Konektahin gamit ang address at Key, at i-paste ang text na ito o kunan ng picture ang QR code.',
     keyCare: 'Sinumang may alam ng address at Key ay pwedeng ikonekta ang home nila sa computer na ito. Ipakita lang sa mga kakilala mo.',
+    keyCare__mac: 'Sinumang may alam ng address at Key ay pwedeng ikonekta ang home nila sa Mac na ito. Ipakita lang sa mga kakilala mo.',
     keyQr: 'QR code para ikonekta',
     keyText: 'Text para ikonekta',
     keyAddress: 'Address',
     keyAddressPick: 'Address para ikonekta',
     keyKey: 'Key',
     keyNoAddress: 'Hindi alam ng computer na ito ang address nito para ikonekta — gaya ng sa Docker. Sa Panel ng home, i-type ang address ng computer na ito kasama ang link port (https://address:port) at ang Key na ito — o i-set ang Outside address sa ibaba.',
+    keyNoAddress__mac: 'Hindi alam ng Mac na ito ang address nito para ikonekta — gaya ng sa Docker. Sa Panel ng home, i-type ang address ng Mac na ito kasama ang link port (https://address:port) at ang Key na ito — o i-set ang Outside address sa ibaba.',
     keyChanges: 'Isang beses lang ang Key: kapag nakonekta na ang isang home, lalabas dito ang bago para sa susunod.',
     keyRotate: 'Palitan ang Key',
     keyRotateTitle: 'Palitan ang Key ng Koneksyon?',
@@ -194,6 +201,8 @@ const tl: PartialTranslation<typeof ru> = {
     keyOutside: 'Outside address',
     keyOutsideAbout:
         'Kung reachable ang computer na ito mula sa internet — sarili mong domain sa proxy o tunnel, o na-forward na link port. Sa likod ng proxy o tunnel, nakakonekta lang ang mga home kapag na-set na ang address na ito: papasok ito sa text at QR code. Halimbawa: https://helper.example.com.',
+    keyOutsideAbout__mac:
+        'Kung reachable ang Mac na ito mula sa internet — sarili mong domain sa proxy o tunnel, o na-forward na link port. Sa likod ng proxy o tunnel, nakakonekta lang ang mga home kapag na-set na ang address na ito: papasok ito sa text at QR code. Halimbawa: https://helper.example.com.',
     keyOutsideSave: 'I-save ang address',
     notHelper: 'Hindi Turbo ang device na ito: computer lang ang may Key ng Koneksyon.',
     brainHelperOffline: 'offline',
@@ -221,11 +230,11 @@ const tl: PartialTranslation<typeof ru> = {
     abilitiesSwitchLabel: (name) => `Anong kukunin mula sa “${name}”`,
     fallTitle: 'Kung makatulog ang Turbo',
     fallSub: 'nagpapalit nang mag-isa at bumabalik nang mag-isa',
-    fallTitleBuiltin: 'Kung hindi makayanan ng Turbo',
+    fallTitleBuiltin: 'Kung hindi sumasagot ang sarili mong mga Model',
     fallSubBuiltin: 'halimbawa, nagsara ang model server',
-    fallTitleNone: 'Habang walang Turbo',
-    fallSubNone: 'magbabago nang mag-isa kapag may Turbo na',
-    fallThinksSub: 'Sumasagot ang backup habang walang sagot ang Model ng Turbo',
+    fallTitleNone: 'Habang walang computer na tumutulong',
+    fallSubNone: 'magbabago nang mag-isa kapag may dumating',
+    fallThinksSub: 'Sumasagot ang backup habang walang sagot ang pangunahing Model',
     fallThinksSubNone: 'Pinipili ang Model sa page na “Pag-iisip”. Kung hindi ito sumagot, ang backup ang sasagot',
     fallCloudEar: 'cloud na pandinig sa Key mo',
     fallCloudVoice: 'cloud na Boses sa Key mo',
@@ -253,35 +262,52 @@ const tl: PartialTranslation<typeof ru> = {
     hubCloudLine: 'Gumagana ang Hub sa cloud ng DuoWave.',
     hubNotLet: 'Hindi pinapayagan ng regulator na “Anong pwedeng lumabas ng home” na nandoon ang Hub ngayon. Ilipat ang Hub o pumili ng mas malawak na regulator.',
     hubPaused: 'Naglilipat ang Hub. Maghihintay ang mga pagbabago hanggang matapos ito.',
-    hubAdminOnly: 'Admin lang ng home ang pwedeng magbago nito.',
+    hubAdminOnly: 'Ang may-ari lang ng home ang pwedeng magbago nito.',
     makeHub: 'Gawing Hub',
     makeHubSub: 'lilipat sa computer na ito ang home',
+    makeHubSub__mac: 'lilipat sa Mac na ito ang home',
     makeHubHelpOff: 'I-on muna ang “Tulungan ang Hub” sa computer na ito. Saka lang pwedeng ilipat rito ang Hub.',
+    makeHubHelpOff__mac: 'I-on muna ang “Tulungan ang Hub” sa Mac na ito. Saka lang pwedeng ilipat rito ang Hub.',
     makeHubOtherHome:
         'Hindi makalilipat rito ang Hub: tumutulong lang sa home ang computer na ito at may sarili itong home. I-update ang DuoWave dito, tanggalin ito sa home at ikonekta muli gamit ang “Sumali sa home”.',
+    makeHubOtherHome__mac:
+        'Hindi makalilipat rito ang Hub: tumutulong lang sa home ang Mac na ito at may sarili itong home. I-update ang DuoWave dito, tanggalin ito sa home at ikonekta muli gamit ang “Sumali sa home”.',
     makeHubAsk: (name: string) => `Gawing Hub ang “${name}”?`,
     hubOnStation: (station: string) =>
-        `Nasa Speaker na “${station}” ang Hub ng home na ito. Para ilipat ito, ibalik muna ang Hub sa computer na ito: “Ibalik ang Hub sa computer” sa window ng Speaker. Pagkatapos, dadalhin pa nito sa “Gawing Hub”.`,
+        `Nasa Speaker na “${station}” ang Hub ng home na ito. Para ilipat ito, ibalik muna ang Hub sa computer na ito: buksan ang page ng Speaker, pindutin ang “Pumili ng ibang hub”, tapos ang “Maaaring ilipat ang Hub sa pagitan ng Speaker at computer”. Pagkatapos, ililipat pa ito ng “Gawing Hub” sa iba.`,
+    hubOnStation__mac: (station: string) =>
+        `Nasa Speaker na “${station}” ang Hub ng home na ito. Para ilipat ito, ibalik muna ang Hub sa Mac na ito: buksan ang page ng Speaker, pindutin ang “Pumili ng ibang hub”, tapos ang “Maaaring ilipat ang Hub sa pagitan ng Speaker at Mac”. Pagkatapos, ililipat pa ito ng “Gawing Hub” sa iba.`,
     makeHubAlice: (names: string[]) =>
         names.length === 1
             ? `Ipinapadala ng Speaker na “${names[0]}” ang Boses nito sa computer na ito. Pagkatapos ng paglilipat, sasagot ito bilang karaniwang Alice habang naka-on ang computer na ito.`
             : `Ipinapadala ng mga Speaker na ${names.map((name) => `“${name}”`).join(', ')} ang Boses nila sa computer na ito. Pagkatapos ng paglilipat, sasagot sila bilang karaniwang Alice habang naka-on ang computer na ito.`,
+    makeHubAlice__mac: (names: string[]) =>
+        names.length === 1
+            ? `Ipinapadala ng Speaker na “${names[0]}” ang Boses nito sa Mac na ito. Pagkatapos ng paglilipat, sasagot ito bilang karaniwang Alice habang naka-on ang Mac na ito.`
+            : `Ipinapadala ng mga Speaker na ${names.map((name) => `“${name}”`).join(', ')} ang Boses nila sa Mac na ito. Pagkatapos ng paglilipat, sasagot sila bilang karaniwang Alice habang naka-on ang Mac na ito.`,
     makeHubQuiet: (names: string[]) =>
         names.length === 1
             ? `Nasa mode na “AI mo” ang Speaker na “${names[0]}” at hindi kailanman nakikipag-usap sa Yandex. Pagkatapos ng paglilipat, titigil ito sa pagsasalita.`
             : `Nasa mode na “AI mo” ang mga Speaker na ${names.map((name) => `“${name}”`).join(', ')} at hindi kailanman nakikipag-usap sa Yandex. Pagkatapos ng paglilipat, titigil sila sa pagsasalita.`,
     makeHubText:
         'Lilipat ang settings ng home, mga tao, Key, kakayahan, App at data nila, at mga Trabaho kasama ang mga file. Ang mga folder na may file ng mga tao at ang nakakonekta sa computer na ito ay mananatili dito. Pagkatapos, magiging Turbo ito ng bagong Hub, at doon magbubukas ang Panel ng home.',
+    makeHubText__mac:
+        'Lilipat ang settings ng home, mga tao, Key, kakayahan, App at data nila, at mga Trabaho kasama ang mga file. Ang mga folder na may file ng mga tao at ang nakakonekta sa Mac na ito ay mananatili dito. Pagkatapos, magiging Turbo ito ng bagong Hub, at doon magbubukas ang Panel ng home.',
     makeHubMeanwhile: (stations: boolean): string =>
         stations
             ? 'Habang lumilipat ang home, walang tinatanggap na pagbabago. Ang mga sinasabi sa Speaker habang ganito at ang resulta ng mga Trabahong tumatakbo na ay mananatili sa computer na ito. Hindi makakarating sa bagong Hub.'
             : 'Habang lumilipat ang home, walang tinatanggap na pagbabago. Ang resulta ng mga Trabahong tumatakbo na ay mananatili sa computer na ito. Hindi makakarating sa bagong Hub.',
+    makeHubMeanwhile__mac: (stations: boolean): string =>
+        stations
+            ? 'Habang lumilipat ang home, walang tinatanggap na pagbabago. Ang mga sinasabi sa Speaker habang ganito at ang resulta ng mga Trabahong tumatakbo na ay mananatili sa Mac na ito. Hindi makakarating sa bagong Hub.'
+            : 'Habang lumilipat ang home, walang tinatanggap na pagbabago. Ang resulta ng mga Trabahong tumatakbo na ay mananatili sa Mac na ito. Hindi makakarating sa bagong Hub.',
     makeHubOk: 'Ilipat ang Hub',
     moveAsking: 'Tinatanong ang Turbo…',
     movePacking: 'Inihahanda ang home…',
     moveSending: (sent: number, count: number) => `Inililipat ang home: ${sent} sa ${count}`,
     moveCommitting: 'Tinatanggap ng bagong Hub ang home…',
     moveCommitted: 'Inilalagay ng bagong Hub ang home. Magre-restart ang computer na ito at magiging Turbo nito.',
+    moveCommitted__mac: 'Inilalagay ng bagong Hub ang home. Magre-restart ang Mac na ito at magiging Turbo nito.',
     moveFailed: (why: string) => `Hindi nalipat ang Hub: ${why}`,
     moveFailedPlain: 'Hindi nalipat ang Hub.',
     moveAborted: 'Huminto ang paglilipat. Nandito pa rin ang Hub.',
@@ -291,6 +317,8 @@ const tl: PartialTranslation<typeof ru> = {
     moveStayAsk: 'Manatiling Hub dito?',
     moveStayText:
         'Muling magiging Hub ang computer na ito at magre-restart. Kung gumana rin ang bagong Hub, hindi ito tatanggapin ng mga device ng home. Ang nabago doon ay hindi darating dito.',
+    moveStayText__mac:
+        'Muling magiging Hub ang Mac na ito at magre-restart. Kung gumana rin ang bagong Hub, hindi ito tatanggapin ng mga device ng home. Ang nabago doon ay hindi darating dito.',
     moveStayOk: 'Manatili',
     keptTitle: 'Mga lumang kopya ng home',
     keptLine: (count: number, size: string) =>
@@ -298,6 +326,8 @@ const tl: PartialTranslation<typeof ru> = {
     keptAsk: 'Tanggalin ang mga lumang kopya ng home?',
     keptText:
         'Mga kopya ito ng database at folder na iniwan ng paglilipat ng Hub sa computer na ito. Gumagana ang home nang wala sila at hindi magbabago. Kapag tinanggal, hindi na mabalik ang mga kopya.',
+    keptText__mac:
+        'Mga kopya ito ng database at folder na iniwan ng paglilipat ng Hub sa Mac na ito. Gumagana ang home nang wala sila at hindi magbabago. Kapag tinanggal, hindi na mabalik ang mga kopya.',
     keptOk: 'Tanggalin',
 };
 

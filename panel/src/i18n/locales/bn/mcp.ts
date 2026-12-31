@@ -22,7 +22,8 @@ const bn: PartialTranslation<typeof ru> = {
     presetsSection: 'রেডিমেড',
     ownSection: 'আপনার নিজের',
     ownProgram: 'নিজের প্রোগ্রাম',
-    ownProgramText: 'এই Mac-এর একটি কমান্ড: npx, uvx বা আপনার নিজের ফাইল।',
+    ownProgramText: 'এই কম্পিউটারের একটি কমান্ড: npx, uvx বা আপনার নিজের ফাইল।',
+    ownProgramText__mac: 'এই Mac-এর একটি কমান্ড: npx, uvx বা আপনার নিজের ফাইল।',
     ownAddress: 'নিজের ঠিকানা',
     ownAddressText: 'একটি ঠিকানায় সার্ভার: Streamable HTTP বা পুরোনো SSE।',
     pasteJson: 'JSON পেস্ট করুন',
@@ -89,14 +90,17 @@ const bn: PartialTranslation<typeof ru> = {
         music: 'মিউজিক',
         other: 'অন্যান্য',
     },
+    programAbout: 'এমন একটি MCP সার্ভার যা DuoWave এই কম্পিউটারে চালু করবে',
+    programAbout__mac: 'এমন একটি MCP সার্ভার যা DuoWave এই Mac-এ চালু করবে',
 
-    programAbout: 'এমন একটি MCP সার্ভার যা DuoWave এই Mac-এ চালু করবে',
     fieldName: 'নাম',
     programNamePlaceholder: 'যেমন, ফাইল',
     fieldCommand: 'কমান্ড',
     fieldArgs: 'স্পেস দিয়ে আলাদা করা আর্গুমেন্ট',
     fieldEnv: 'ভেরিয়েবল, প্রতি লাইনে একটি: NAME=value',
     programWarning:
+        'DuoWave এই কমান্ডটি কম্পিউটারে হুবহু চালাবে, শেল ছাড়া, নিজের ফোল্ডারে আর শুধু এই ভেরিয়েবলগুলো নিয়ে। শুধু বিশ্বাসযোগ্য প্রোগ্রাম যুক্ত করুন।',
+    programWarning__mac:
         'DuoWave এই কমান্ডটি Mac-এ হুবহু চালাবে, শেল ছাড়া, নিজের ফোল্ডারে আর শুধু এই ভেরিয়েবলগুলো নিয়ে। শুধু বিশ্বাসযোগ্য প্রোগ্রাম যুক্ত করুন।',
 
     addressAbout: 'নেটওয়ার্কের একটি MCP সার্ভার',
@@ -126,6 +130,8 @@ const bn: PartialTranslation<typeof ru> = {
     loginAgain: 'আবার সাইন ইন করুন',
     loginByYou: 'পরিষেবার পাতায় আপনি নিজে সাইন ইন করবেন।',
     loginPhoneNote:
+        'এই কম্পিউটারে সাইন ইন নিজেই শেষ হবে। ফোনে সাইন ইনের পরে ব্রাউজার localhost ঠিকানার এরর দেখাবে। সেই পাতার ঠিকানা কপি করে এখানে পেস্ট করুন।',
+    loginPhoneNote__mac:
         'এই Mac-এ সাইন ইন নিজেই শেষ হবে। ফোনে সাইন ইনের পরে ব্রাউজার localhost ঠিকানার এরর দেখাবে। সেই পাতার ঠিকানা কপি করে এখানে পেস্ট করুন।',
     returnedLabel: 'সাইন ইনের পরে পাতার ঠিকানা',
     finishLogin: 'সাইন ইন শেষ করুন',
@@ -179,7 +185,7 @@ const bn: PartialTranslation<typeof ru> = {
     voiceAllowed: 'ভয়েসে অনুমতি আছে',
     voiceAllowedSpeaker: 'কাছার যে কেউ স্পিকারে শোনা যায়। ব্যক্তিগত বিষয়ে বন্ধ করুন।',
     voiceAllowedMic: 'কাছার যে কেউ মাইক্রোফোনে শোনা যায়। ব্যক্তিগত বিষয়ে বন্ধ করুন।',
-    adminOnly: 'শুধু অ্যাডমিন',
+    adminOnly: 'শুধু মালিক',
     adminOnlySub: 'বাড়ির সদস্যরা পরীক্ষার চ্যাটে এটি দেখবে না।',
     outsideAnswers: 'ইন্টারনেট থেকে উত্তর',
     outsideAnswersSub: 'এর পরে মডেল সেই উত্তরে কিছু বদলায় না।',

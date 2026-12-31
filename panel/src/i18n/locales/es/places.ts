@@ -23,7 +23,8 @@ const es: PartialTranslation<typeof ru> = {
     backBusy: 'Devolviendo…',
 
     copiesTitle: 'Copias de seguridad y red de seguridad',
-    stationUpdatesLead: 'Este computador actualiza el altavoz: su nueva versión se instala aquí, con «Actualizar a …». Aquí también se toma la copia de sus ajustes.',
+    stationUpdatesLead: 'Este equipo le pasa al altavoz su nueva versión. Aquí también se hace la copia de sus ajustes.',
+    stationUpdatesLead__mac: 'Este Mac le pasa al altavoz su nueva versión. Aquí también se hace la copia de sus ajustes.',
 
     devTitle: 'Para desarrolladores',
     workshop: 'Taller',
@@ -49,6 +50,8 @@ const es: PartialTranslation<typeof ru> = {
     showHiddenPackagesAbout: 'paquetes que los feeds mantienen ocultos: en el catálogo, en la elección de personajes y por voz, de todas las fuentes',
     hiddenPackagesNow: (titles: string) => `Ahora se ven los ocultos: ${titles}.`,
     hiddenPackagesNone: 'Ahora los feeds no tienen paquetes ocultos.',
+    duowaveSubscription: 'Suscripción a DuoWave',
+    duowaveSubscriptionAbout: 'el plan y sus presupuestos, la escucha y la voz de DuoWave. Mientras está apagada, el hogar funciona como antes y no muestra nada de esto',
     hiddenClose: 'Ocultar las opciones ocultas',
     thinkingTitle: 'Pensamiento',
     thinkingAbout: 'Todas las variantes y cifras de Pensamiento en un solo ajuste. Rige a partir de la siguiente frase.',
@@ -111,6 +114,7 @@ const es: PartialTranslation<typeof ru> = {
     firstSmall: (model: string) => `Modelo pequeño: ${model}`,
     firstSmallPick: 'Modelo pequeño',
     firstSmallPickAbout: 'Un modelo rápido, el mejor en este computador. Solo decide tras pasar la verificación.',
+    firstSmallPickAbout__mac: 'Un modelo rápido, el mejor en este Mac. Solo decide tras pasar la verificación.',
     firstSmallOff: 'Sin modelo pequeño',
     firstSmallNone: 'No hay modelo pequeño elegido: responde el principal',
     firstPassed: (right: number, total: number) => `Pasó la verificación: ${right} de ${total}`,
@@ -120,7 +124,7 @@ const es: PartialTranslation<typeof ru> = {
     firstCheck: 'Verificar',
     firstAim: 'Frases mientras corren tareas',
     firstAimAbout:
-        'Mientras corren tareas, el modelo pequeño decide para qué tarea es una frase y qué hacer con ella. Cada frase así es una llamada al modelo. La frase y los nombres de las tareas van a su proveedor. Un modelo local en un Mac o un Turbo los deja en casa. En sombra, el modelo solo anota sus respuestas para comparar. Se puede activar tras una verificación.',
+        'Mientras corren tareas, el modelo pequeño decide para qué tarea es una frase y qué hacer con ella. Cada frase así es una llamada al modelo. La frase y los nombres de las tareas van a su proveedor. Un modelo local en el hub o en un Turbo los deja en casa. En sombra, el modelo solo anota sus respuestas para comparar. Se puede activar tras una verificación.',
     firstAimOff: 'Apagado',
     firstAimShadow: 'En sombra',
     firstAimOn: 'Activado',
@@ -181,6 +185,8 @@ const es: PartialTranslation<typeof ru> = {
     exportTitle: 'Exportación de eventos',
     exportAbout:
         'Envía el registro de eventos de tareas a tu recolector OpenTelemetry. Apagada por defecto. Envía desde este computador, de a poco, cada pocos segundos. El pasado no se envía, solo lo que ocurra después de activarla.',
+    exportAbout__mac:
+        'Envía el registro de eventos de tareas a tu recolector OpenTelemetry. Apagada por defecto. Envía desde este Mac, de a poco, cada pocos segundos. El pasado no se envía, solo lo que ocurra después de activarla.',
     exportOn: 'Exportar eventos',
     exportUrl: 'Dirección del recolector',
     exportUrlNote: 'Una dirección OTLP sobre HTTP. Si no termina en /v1/logs, se agrega.',

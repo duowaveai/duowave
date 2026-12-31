@@ -3,11 +3,18 @@
 // it. `deep` — it is inside «Дополнительно».
 
 import type { can } from '../../api';
+import { helpersNow } from '../../helpers';
+import { ON_A_COMPUTER, severalNow } from '../../home-devices';
+import { HUB, SPEAKER, THIS } from '../../home-model';
 import { tr } from '../../i18n';
+import { inPhoneApp } from '../../phone-app';
+import { recordingSupport } from '../../recorder';
 import type { PanelState } from '../../shell/context';
+import { VIA } from '../../via';
 import { appVoiceHere } from '../../voice/app-voice';
 import { dictationShown } from '../../voice/dictation';
 import { touchOn } from '../../voice/touch';
+import { turboOf } from '../turbo-model';
 import type { SetPageId } from './pages';
 
 export interface SetRow {
@@ -38,14 +45,32 @@ const ownAnswers = ({ health }: PanelState): boolean => (health?.panelMode ?? he
 
 const hasModel = ({ health }: PanelState): boolean => !!health?.brain && health.brain.provider !== 'none';
 
+/** This window records by itself, without the app: a browser at the hub. */
+const records = (): boolean => !VIA && !inPhoneApp() && recordingSupport().ok;
+
+/** The microphone, the key and the sounds of the computer the panel is open on: the rows of its own page. */
+const ownEar = (): boolean => ON_A_COMPUTER && (appVoiceHere() || records());
+
+/** A browser that is on no device of the home keeps them on «Разговор». */
+const browserEar = (): boolean => !ON_A_COMPUTER && records();
+
+const ownApp = (): boolean => ON_A_COMPUTER && appVoiceHere();
+
+/** What stands in when one's own models are silent: its page names the part by what helps the home, and so does the search. */
+const fallTitle = (): string => {
+    const turbo = turboOf(helpersNow());
+    if (!turbo) return tr.helpers.fallTitleNone;
+    return turbo.builtin ? tr.helpers.fallTitleBuiltin : tr.helpers.fallTitle;
+};
+
 export const ROWS: SetRow[] = [
     // «ДиВи»
     { id: 'whoAnswers', page: 'persona', title: () => tr.setPages.divi.whoAnswers, on: 'speaker' },
-    { id: 'manner', page: 'persona', title: () => tr.setPages.divi.manner, words: () => tr.setFind.manner, right: 'station.view', here: ownAnswers },
+    // The ready manners and the regulators they set stand in one block: the words of both find it.
+    { id: 'manner', page: 'persona', title: () => tr.setPages.divi.manner, words: () => `${tr.setFind.manner} ${tr.setFind.tones}`, right: 'station.view', here: ownAnswers },
     { id: 'voice', page: 'persona', title: () => tr.setPages.speech.whoSpeaks, words: () => tr.setFind.voice, right: 'station.view' },
     { id: 'dnd', page: 'persona', title: () => tr.time.dnd, right: 'journal.view' },
     { id: 'quiet', page: 'persona', title: () => tr.time.quiet, words: () => tr.setFind.quiet, right: 'journal.view' },
-    { id: 'tones', page: 'persona', deep: true, title: () => tr.setPages.divi.character, words: () => tr.setFind.tones, right: 'station.view', here: ownAnswers },
     { id: 'text', page: 'persona', deep: true, title: () => tr.characters.textTitle, right: 'station.view', here: ownAnswers },
     { id: 'say', page: 'persona', deep: true, title: () => tr.say.rowTitle, right: 'station.view' },
     { id: 'word', page: 'persona', deep: true, title: () => tr.setPages.divi.otherWord, words: () => tr.setFind.word, right: 'station.view', here: ownAnswers },
@@ -70,24 +95,38 @@ export const ROWS: SetRow[] = [
     { id: 'keepTalks', page: 'memory', deep: true, title: () => tr.recall.keepTalks },
     // «Разговор»
     { id: 'hearing', page: 'talk', title: () => tr.setPages.speech.whoHears, words: () => tr.setFind.hearing },
-    { id: 'mic', page: 'talk', title: () => tr.voiceInput.inputTitle, on: 'computer' },
-    { id: 'key', page: 'talk', title: () => tr.setPages.talk.key, words: () => tr.setFind.key, on: 'computer' },
-    { id: 'aloud', page: 'talk', title: () => tr.voiceInput.aloudTitle, on: 'computer', here: appVoiceHere },
-    { id: 'sounds', page: 'talk', title: () => tr.setPages.talk.sounds, words: () => tr.setFind.sounds, on: 'computer' },
+    { id: 'liveTalk', page: 'talk', title: () => tr.cloudSpeech.liveTitle, words: () => tr.setFind.liveTalk, right: 'connectors.view' },
     { id: 'whoDoes', page: 'talk', title: () => tr.setPages.talk.whoDoes, words: () => tr.setFind.whoDoes, on: 'speaker' },
-    { id: 'backByVoice', page: 'talk', title: () => tr.setPages.talk.backByVoice, on: 'speaker', here: ownAnswers },
-    { id: 'barge', page: 'talk', deep: true, title: () => tr.voiceInput.bargeTitle, on: 'computer', here: appVoiceHere },
-    { id: 'afterAnswer', page: 'talk', deep: true, title: () => tr.voiceInput.afterAnswerTitle, on: 'computer', here: appVoiceHere },
-    { id: 'stepNews', page: 'talk', deep: true, title: () => tr.voiceInput.stepNewsTitle, on: 'computer', here: appVoiceHere },
-    { id: 'programQuestions', page: 'talk', deep: true, title: () => tr.voiceInput.programQuestionsTitle, on: 'computer', here: appVoiceHere },
-    { id: 'marks', page: 'talk', deep: true, title: () => tr.voiceInput.marksTitle, on: 'computer' },
-    { id: 'island', page: 'talk', deep: true, title: () => tr.setPages.talk.showIsland, on: 'computer', here: appVoiceHere },
-    { id: 'voicesApart', page: 'talk', deep: true, title: () => tr.voiceInput.voicesTitle, on: 'computer', here: appVoiceHere },
-    { id: 'echo', page: 'talk', deep: true, title: () => tr.voiceInput.echoTitle, on: 'computer', here: appVoiceHere },
-    { id: 'output', page: 'talk', deep: true, title: () => tr.setPages.talk.output, on: 'computer' },
+    { id: 'call', page: 'talk', title: () => tr.setPages.talk.callTitle, words: () => tr.setFind.word },
+    { id: 'micHere', page: 'talk', title: () => tr.voiceInput.inputTitle, here: browserEar },
+    { id: 'keyHere', page: 'talk', title: () => tr.setPages.talk.key, words: () => tr.setFind.key, here: browserEar },
+    { id: 'soundsHere', page: 'talk', title: () => tr.setPages.talk.sounds, words: () => tr.setFind.sounds, here: browserEar },
+    { id: 'outputHere', page: 'talk', title: () => tr.setPages.talk.output, here: browserEar },
+    { id: 'barge', page: 'talk', deep: true, title: () => tr.voiceInput.bargeTitle, here: appVoiceHere },
+    { id: 'afterAnswer', page: 'talk', deep: true, title: () => tr.voiceInput.afterAnswerTitle, here: appVoiceHere },
+    { id: 'stepNews', page: 'talk', deep: true, title: () => tr.voiceInput.stepNewsTitle, here: appVoiceHere },
+    { id: 'programQuestions', page: 'talk', deep: true, title: () => tr.voiceInput.programQuestionsTitle, here: appVoiceHere },
+    { id: 'marks', page: 'talk', deep: true, title: () => tr.voiceInput.marksTitle, here: () => appVoiceHere() || records() },
+    { id: 'island', page: 'talk', deep: true, title: () => tr.setPages.talk.showIsland, here: appVoiceHere },
+    { id: 'voicesApart', page: 'talk', deep: true, title: () => tr.voiceInput.voicesTitle, here: appVoiceHere },
+    { id: 'echo', page: 'talk', deep: true, title: () => tr.voiceInput.echoTitle, here: appVoiceHere },
+    // The page of the computer the panel is open on
+    { id: 'mic', page: 'devices', item: THIS, title: () => tr.voiceInput.inputTitle, here: ownEar },
+    { id: 'key', page: 'devices', item: THIS, title: () => tr.setPages.talk.key, words: () => tr.setFind.key, here: ownEar },
+    { id: 'aloud', page: 'devices', item: THIS, title: () => tr.voiceInput.aloudTitle, here: ownApp },
+    { id: 'sounds', page: 'devices', item: THIS, title: () => tr.setPages.talk.sounds, words: () => tr.setFind.sounds, here: ownEar },
+    { id: 'output', page: 'devices', item: THIS, title: () => tr.setPages.talk.output, here: ownEar },
+    { id: 'login', page: 'devices', item: THIS, title: () => tr.setMain.launchAtLogin, words: () => tr.setFind.login, here: ownApp },
+    { id: 'awake', page: 'devices', item: THIS, title: () => tr.setMain.keepAwake, here: () => ON_A_COMPUTER },
+    // The page of the device that is the hub: a home with one device has no «хаб» (hub-and-devices.md, rule 6)
+    { id: 'hub', page: 'devices', item: HUB, title: () => tr.device.page.keeps, words: () => `${tr.setHome.placementRow} ${tr.setFind.hub}`, right: 'connectors.view', here: severalNow },
+    // The page of a speaker
+    { id: 'backByVoice', page: 'devices', item: SPEAKER, deep: true, title: () => tr.device.phrasesTitle, on: 'speaker', here: ownAnswers },
+    { id: 'backYandex', page: 'devices', item: SPEAKER, deep: true, title: () => tr.setHome.backYandexRow, right: 'station.mode', on: 'speaker', here: ownAnswers },
     // «Агент»
     { id: 'agentMay', page: 'agent', title: () => tr.setAgent.mayTitle, words: () => tr.setFind.agentMay, on: 'computer' },
-    { id: 'folders', page: 'agent', title: () => tr.setAgent.folders, on: 'computer' },
+    { id: 'workFolders', page: 'agent', title: () => tr.router.foldersTitle, right: 'settings.edit', on: 'computer' },
+    { id: 'folders', page: 'agent', title: () => tr.setAgent.folders, words: () => tr.folders.back, on: 'computer' },
     { id: 'takers', page: 'agent', deep: true, title: () => tr.setAgent.takersTitle, on: 'computer' },
     { id: 'takersOpen', page: 'agent', title: () => tr.setAgent.takersTitle, on: 'speaker' },
     { id: 'ownAgent', page: 'agent', deep: true, title: () => tr.setAgent.ownTitle },
@@ -136,19 +175,18 @@ export const ROWS: SetRow[] = [
     { id: 'keep', page: 'privacy', title: () => tr.journal.keepLabel, words: () => tr.setFind.keep, right: 'journal.view' },
     { id: 'history', page: 'privacy', title: () => tr.setPages.privacy.history, right: 'journal.view' },
     { id: 'vpn', page: 'privacy', title: () => tr.setPages.privacy.vpn, right: 'connectors.view' },
-    { id: 'fall', page: 'privacy', deep: true, title: () => tr.helpers.fallTitle, also: () => [tr.helpers.fallTitleNone, tr.helpers.fallTitleBuiltin], right: 'connectors.view' },
+    { id: 'fall', page: 'privacy', deep: true, title: fallTitle, also: () => [tr.helpers.fallTitle, tr.helpers.fallTitleNone, tr.helpers.fallTitleBuiltin], right: 'connectors.view' },
     { id: 'cloudAsks', page: 'privacy', deep: true, title: () => tr.bus.cloudAsks, right: 'plugins.manage' },
-    { id: 'hub', page: 'privacy', deep: true, title: () => tr.helpers.hubTitle, words: () => tr.setFind.hub, right: 'connectors.view' },
     { id: 'unsupported', page: 'journal', title: () => tr.journal.unsupported, right: 'journal.view' },
-    // «Приложение»
-    { id: 'background', page: 'app', title: () => tr.shell.backgroundLabel, words: () => tr.setFind.background },
-    { id: 'language', page: 'app', title: () => tr.setPages.app.language, words: () => tr.setFind.language },
-    { id: 'login', page: 'app', title: () => tr.setMain.launchAtLogin, words: () => tr.setFind.login, on: 'computer' },
-    { id: 'updates', page: 'app', title: () => tr.house.updates, words: () => tr.setFind.updates },
-    { id: 'themes', page: 'app', deep: true, title: () => tr.setPages.app.look, words: () => tr.setFind.themes },
-    { id: 'menuApps', page: 'app', deep: true, title: () => tr.setPages.app.menu, right: 'station.view' },
-    { id: 'shortcuts', page: 'app', deep: true, title: () => tr.settings.shortcutsBar },
-    { id: 'backYandex', page: 'app', deep: true, title: () => tr.setHome.backYandexRow, right: 'station.mode', on: 'speaker', here: ownAnswers },
-    { id: 'awake', page: 'app', deep: true, title: () => tr.setMain.keepAwake, on: 'computer' },
-    { id: 'firstSteps', page: 'app', deep: true, title: () => tr.onboarding.againTitle, right: 'settings.edit' },
+    // «Вид и язык»
+    { id: 'language', page: 'look', title: () => tr.setPages.look.language, words: () => tr.setFind.language },
+    { id: 'themes', page: 'look', title: () => tr.shell.themeLabel, words: () => tr.setFind.themes },
+    { id: 'background', page: 'look', title: () => tr.shell.backgroundLabel, words: () => tr.setFind.background },
+    { id: 'lightDark', page: 'look', title: () => tr.setPages.look.mode, words: () => tr.setFind.lightDark },
+    { id: 'menuApps', page: 'look', deep: true, title: () => tr.setPages.look.menu, right: 'station.view' },
+    { id: 'shortcuts', page: 'look', deep: true, title: () => tr.settings.shortcutsBar },
+    { id: 'firstSteps', page: 'look', deep: true, title: () => tr.onboarding.againTitle, right: 'settings.edit' },
+    // «Обновления»
+    { id: 'updates', page: 'updates', title: () => tr.updates.inOrder, also: () => [tr.updates.devices], words: () => tr.setFind.updates, here: () => severalNow() },
+    { id: 'updateAuto', page: 'updates', deep: true, title: () => tr.updates.auto, words: () => tr.setFind.updates, right: 'system.update', on: 'speaker' },
 ];

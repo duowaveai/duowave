@@ -25,11 +25,6 @@ export function isLone(key: TalkKey): boolean {
     return key.code in LONE_MARKS;
 }
 
-/** A Mac's keyboard: elsewhere the right Alt types letters by itself in many languages, so it is not offered alone. */
-export function macKeyboard(): boolean {
-    return typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);
-}
-
 export function usualTalkKey(mac: boolean): TalkKey {
     return mac ? loneKey('AltRight') : SPARE_TALK_KEY;
 }

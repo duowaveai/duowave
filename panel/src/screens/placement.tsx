@@ -1,8 +1,12 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { HomeServerStatus, MoveJob, MoveTo, PlacementHealth, PlacementView, Station, api, can, problemOf } from '../api';
-import { FeatureRow, GROUP_TITLES, PLACEMENT_TITLES, Placement, useAvailability } from '../availability';
+import { HomeDevice, HomeServerStatus, MoveJob, MoveTo, PlacementHealth, PlacementView, Station, StationGatewayView, api, can, ownApi, problemOf } from '../api';
+import { AvailabilityView, FeatureRow, GROUP_TITLES, PLACEMENT_TITLES, Placement, useAvailability } from '../availability';
+import { pairOf } from '../device-word';
+import { deviceTitle, deviceWord, useHome } from '../home-devices';
+import { type BackPlace, backPlace, backStops, goesOn, moverOf, restartsNow, voiceWent } from '../hub-back';
+import { type MoveAsk, type OwnSide, backAgain, backSeen, followBack, useBackRun, useOwnSide } from '../hub-back-run';
 import { locale, tr } from '../i18n';
 import { KCheck, KClose, KComputer, KDown, KExternal, KSpeaker } from '../kit/icons';
 import { Button, Chip, ChoiceCard, DangerRow, Field, Input, Note, Row, RowGroup, Section, SkeletonRows, State, StatusDot, Toggle } from '../kit/parts';
@@ -14,6 +18,8 @@ import { Host, Who, solve } from '../truth';
 import { ask } from '../ui/confirm';
 import { RelinkFields } from '../ui/relink-fields';
 import { Sheet, WinSection } from '../ui/sheet';
+import { useHomeUpdates } from '../updates';
+import { VIA_SPEAKER } from '../via';
 import { Command, STATION_INSTALL_COMMAND, problemText } from './connect';
 import { DashData, ourBrain, scenarioOf } from './dash-model';
 import { NodeIcon, PlacementMap } from './placement-map';
@@ -27,6 +33,9 @@ import '../kit/areas/set-home-place.css';
  * One interface (stage 8): a device's page opens it as a window (`PlacementSheet`, «Связь и доступ» → «Где работает
  * хаб»); a Turbo's own page and the former settings show it as a section (`PlacementCard`). Both are one inner part
  * with its polls, its jobs and the windows that open from it, laid out with the kit: sections of framed rows.
+ *
+ * The way back of the hub from a speaker is in the speaker's panel (docs/plans/station-update-low-memory.md, «Found on
+ * the way»): the window of the computer that moved it is that panel, and the computer is asked past the pass.
  */
 
 const LEVEL_MARK: Record<FeatureRow['pc']['level'], string> = { yes: '✓', partial: '◐', no: '—' };
@@ -81,9 +90,12 @@ function Warning({ text, children }: { text: ComponentChildren; children?: Compo
     );
 }
 
-/** «Где работает хаб» as a window of a device's page: the head says where the hub runs now. */
-export function PlacementSheet({ onClose }: { onClose: () => void }) {
-    return <PlacementBody onClose={onClose} />;
+/**
+ * «Где работает хаб» as a window of a device's page: the head says where the hub runs now. `to`: the speaker whose
+ * «Сделать хабом» was pressed, and the choice of the place opens at once.
+ */
+export function PlacementSheet({ to, onClose }: { to?: string; onClose: () => void }) {
+    return <PlacementBody to={to} onClose={onClose} />;
 }
 
 /** «Где работает хаб» as a section of a page: a Turbo's own page (helper-pc.tsx) and the former settings (places.tsx). */
@@ -96,19 +108,25 @@ export function PlacementCard() {
  * windows that open from here (they take the place of the window with «Назад», ui/sheet.tsx). With `onClose` it is a
  * window, without it a section of a page.
  */
-function PlacementBody({ onClose }: { onClose?: () => void }) {
+function PlacementBody({ to, onClose }: { to?: string; onClose?: () => void }) {
     const t = tr.placement;
     const [view, setView] = useState<PlacementView | null>(null);
     const [failed, setFailed] = useState<string | null>(null);
     const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
-    const [choosing, setChoosing] = useState(false);
+    const [choosing, setChoosing] = useState(!!to && can('stations.manage'));
     const [inspected, setInspected] = useState<Inspected | null>(null);
     const [job, setJob] = useState<MoveJob | null>(null);
     const [linking, setLinking] = useState(false);
     const [relinking, setRelinking] = useState(false);
     const [unlinking, setUnlinking] = useState(false);
     const [givingBack, setGivingBack] = useState(false);
+    // The way back of a hub that is on this speaker.
+    const own = useOwnSide();
+    const back = useBackPlace(view, own);
+    const [backOpen, setBackOpen] = useState<BackOpen | null>(null);
+    // While the hub goes back its speaker restarts: the window tells of that alone, nothing else is pressed.
+    const moving = goesOn(useBackRun());
     const alive = useRef(true);
     // A move started here is brought into view: the window may be scrolled down to «Сменить, где работает хаб».
     const progress = useRef<HTMLDivElement>(null);
@@ -121,7 +139,10 @@ function PlacementBody({ onClose }: { onClose?: () => void }) {
                 if (!alive.current) return;
                 setView(answer);
                 setFailed(null);
-                if (answer.job) setJob(answer.job);
+                if (!answer.job) return;
+                setJob(answer.job);
+                // Opened by «Сделать хабом» while the move goes on: its progress, not the choice again.
+                if (to) setChoosing(false);
             })
             .catch((e) => {
                 if (alive.current) setFailed(problemOf(e));
@@ -175,8 +196,11 @@ function PlacementBody({ onClose }: { onClose?: () => void }) {
     const where: Placement | null = view ? (view.role === 'pc' ? (view.station?.record?.placement ?? 'pc') : view.placement) : null;
     const pill = where && <Chip>{PLACEMENT_TITLES[where]}</Chip>;
 
+    const backHead = <BackHead own={own} place={back.place} onOpen={setBackOpen} />;
+    const backRow = back.place && <BackRow {...back} place={back.place} onChoose={() => setBackOpen('choose')} />;
     const body = view ? (
         <div class="k-set-home-place-body">
+            {backHead}
             {job && (
                 <div ref={progress}>
                     <MoveProgress
@@ -192,8 +216,8 @@ function PlacementBody({ onClose }: { onClose?: () => void }) {
                     />
                 </div>
             )}
-            {view.role === 'station' ? (
-                <StationSide view={view} busy={busy} act={act} mayManage={mayManage} onGiveBack={() => setGivingBack(true)} onLeave={onClose} />
+            {moving ? null : view.role === 'station' ? (
+                <StationSide view={view} busy={busy} act={act} mayManage={mayManage} backRow={backRow} onGiveBack={() => setGivingBack(true)} onLeave={onClose} />
             ) : (
                 <ComputerSide
                     view={view}
@@ -213,13 +237,16 @@ function PlacementBody({ onClose }: { onClose?: () => void }) {
             )}
             <Said message={message} />
         </div>
-    ) : failed ? (
-        <Note tone="danger">{failed}</Note>
     ) : (
-        <SkeletonRows rows={3} label={tr.ui.loading} />
+        <div class="k-set-home-place-body">
+            {backHead}
+            {!moving && backRow && <RowGroup>{backRow}</RowGroup>}
+            {moving ? null : failed ? <Note tone="danger">{failed}</Note> : <SkeletonRows rows={3} label={tr.ui.loading} />}
+        </div>
     );
 
     // The windows stand next to this one, not inside it: each takes its place with «Назад» and leads back to it.
+    const backWindows = <BackWindows own={own} open={backOpen} onOpen={setBackOpen} />;
     const windows = view && (
         <>
             {linking && (
@@ -242,10 +269,15 @@ function PlacementBody({ onClose }: { onClose?: () => void }) {
                     }}
                 />
             )}
-            {choosing && (
+            {/* A hub on a speaker goes first back to its computer: this window says so itself. */}
+            {choosing && view.role === 'pc' && (
                 <PlacementChooser
                     view={view}
-                    onClose={() => setChoosing(false)}
+                    device={to}
+                    onClose={() => {
+                        setChoosing(false);
+                        if (to) onClose?.();
+                    }}
                     onStarted={(started) => {
                         follow.current = true;
                         setJob(started);
@@ -279,6 +311,8 @@ function PlacementBody({ onClose }: { onClose?: () => void }) {
         </>
     );
 
+    // Opened by «Сделать хабом» the choice stands alone: «Назад» leads to that button, not to a window nobody asked for.
+    if (onClose && to && choosing && view?.role === 'pc') return <>{windows}</>;
     if (onClose)
         return (
             <>
@@ -291,6 +325,7 @@ function PlacementBody({ onClose }: { onClose?: () => void }) {
                     {body}
                 </Sheet>
                 {windows}
+                {backWindows}
             </>
         );
     if (!view) return null;
@@ -300,6 +335,7 @@ function PlacementBody({ onClose }: { onClose?: () => void }) {
                 {body}
             </Section>
             {windows}
+            {backWindows}
         </>
     );
 }
@@ -331,6 +367,27 @@ function AllowFirewall({ act, busy }: { act: Act; busy: string | null }) {
                 {tr.placement.allowFirewall}
             </Button>
         </div>
+    );
+}
+
+/** «Хаб на колонке»: whether it answers this computer, and what it holds or when it did last. */
+function HubOnSpeaker({ live }: { live: StationGatewayView['live'] }) {
+    const t = tr.placement;
+    const health = live.health?.placement;
+    return (
+        <Row
+            title={t.stationTitle}
+            value={
+                live.reachable ? (
+                    <State tone="ok">{t.online}</State>
+                ) : live.seenAt ? (
+                    <State tone="warn">{t.offline}</State>
+                ) : (
+                    <State tone="off">{t.silentYet}</State>
+                )
+            }
+            sub={(live.reachable ? resources(health?.memory, health?.data) : live.seenAt ? t.lastSeen(timeAgo(live.seenAt)) : '') || undefined}
+        />
     );
 }
 
@@ -374,7 +431,6 @@ function ComputerSide({
     }
     const live = station.live;
     const health = live.health?.placement;
-    const memory = health?.memory;
     const step = stationUpdateStep(station);
     const homeServer = health?.homeServer;
     const helping = record.placement === 'stationServer';
@@ -430,19 +486,7 @@ function ComputerSide({
                 </Warning>
             ))}
             <RowGroup>
-                <Row
-                    title={t.stationTitle}
-                    value={
-                        live.reachable ? (
-                            <State tone="ok">{t.online}</State>
-                        ) : live.seenAt ? (
-                            <State tone="warn">{t.offline}</State>
-                        ) : (
-                            <State tone="off">{t.silentYet}</State>
-                        )
-                    }
-                    sub={(live.reachable ? resources(memory, health?.data) : live.seenAt ? t.lastSeen(timeAgo(live.seenAt)) : '') || undefined}
-                />
+                <HubOnSpeaker live={live} />
                 <Row
                     title={t.pcHelps}
                     sub={!helping ? t.helperOff : homeServer?.state === 'down' ? t.helperDown : t.helperOn}
@@ -563,6 +607,7 @@ function StationSide({
     busy,
     act,
     mayManage,
+    backRow,
     onGiveBack,
     onLeave,
 }: {
@@ -570,6 +615,8 @@ function StationSide({
     busy: string | null;
     act: Act;
     mayManage: boolean;
+    /** «Сменить, где работает хаб»: under where it works now. */
+    backRow: ComponentChildren;
     onGiveBack: () => void;
     /** The window closes before the panel goes to another place. */
     onLeave?: () => void;
@@ -591,6 +638,7 @@ function StationSide({
                 колонка 0.11 — прежний переключатель «Компьютер помогает колонке». */}
             <RowGroup>
                 <Row title={t.runsOnStation} sub={resources(health.memory, health.data) || undefined} />
+                {backRow}
                 {health.helpers && <HelpersLine health={health} onLeave={onLeave} />}
             </RowGroup>
             {!health.helpers && <StationHelper mayManage={can('connectors.manage')} onChanged={() => void act('helperRead', async () => undefined)} />}
@@ -651,7 +699,7 @@ const STEP_MARK: Record<MoveJob['steps'][number]['state'], (number: number) => C
 
 /** The steps of a move, as the steps of the board `SetAdd`: a round mark with the number, a tick when done, a spinner
  *  while it runs. Shown here and in screens/home-ears.tsx (a speaker becoming an ear). */
-export function MoveProgress({ job, onReplace }: { job: MoveJob; onReplace?: () => void }) {
+export function MoveProgress({ job, onReplace, children }: { job: MoveJob; onReplace?: () => void; children?: ComponentChildren }) {
     const t = tr.placement;
     const title = t.moveTitles[job.to];
     // Этап 0 плана home-setup-flow: дом колонки затирается только явно — кнопкой с предупреждением.
@@ -661,6 +709,8 @@ export function MoveProgress({ job, onReplace }: { job: MoveJob; onReplace?: () 
         if (sure) onReplace();
     };
     const replaceable = job.status === 'failed' && job.code === 'homeOnStation' && !!onReplace;
+    // On the way back it tells what the computer does at the end («перезапустится на них»): a failed one does not.
+    const note = job.to === 'pc' && job.status === 'failed' ? null : job.note;
     return (
         <section class="k-set-home-place-move" role="status" aria-label={title}>
             <div class="k-set-home-place-move-head">
@@ -679,23 +729,214 @@ export function MoveProgress({ job, onReplace }: { job: MoveJob; onReplace?: () 
                         <span class="k-set-home-place-step-mark" aria-hidden="true">
                             {(STEP_MARK[step.state] ?? STEP_MARK.pending)(at + 1)}
                         </span>
-                        <span class="k-set-home-place-step-t">{step.id === 'check' && job.to === 'away' ? t.stepReach : t.stepTitles[step.id]}</span>
+                        <span class="k-set-home-place-step-t">{step.id === 'check' && (job.to === 'away' || job.to === 'pc') ? t.stepReach : t.stepTitles[step.id]}</span>
                         <span class={`k-set-home-place-step-state${step.state === 'pending' ? ' k-hide' : ''}`}>{t.stepStates[step.state]}</span>
                     </li>
                 ))}
             </ol>
-            {(job.note || job.error || replaceable) && (
+            {(note || job.error || replaceable || children) && (
                 <div class="k-set-home-place-move-foot">
-                    {job.note && <p class="k-sub">{job.note}</p>}
+                    {note && <p class="k-sub">{note}</p>}
                     {job.error && <Note tone="danger">{problemText(job.error)}</Note>}
                     {replaceable && (
                         <div class="k-chips">
                             <Button onClick={() => void replace()}>{t.replaceHome}</Button>
                         </div>
                     )}
+                    {children}
                 </div>
             )}
         </section>
+    );
+}
+
+// ─── The way back from a speaker ─────────────────────────────
+
+/** A window of the way back: the choice of a place, «Связать заново», what the speaker told about itself. */
+type BackOpen = 'choose' | 'relink' | { inspected: Inspected };
+
+/** Where the hub of this speaker is taken back from, and the computer that moved it. Null: not read yet, or none did. */
+function useBackPlace(view: PlacementView | null, own: OwnSide): { place: BackPlace | null; mover?: HomeDevice } {
+    const { view: home, mine } = useHome();
+    const updates = useHomeUpdates();
+    const mover = moverOf(home, updates?.devices.find((row) => row.hub)?.giver);
+    if (view?.role === 'pc') return { place: null };
+    const named = !!mover && mover.id === mine?.id;
+    const place = !VIA_SPEAKER ? 'elsewhere' : own.view ? backPlace(own.view, own.rights, named) : own.place;
+    // DuoWave that came by one command or from another program was moved by no computer.
+    return place === 'elsewhere' && view?.managedBy !== 'pc' ? { place: null } : { place, mover };
+}
+
+/** «Сменить, где работает хаб» in a speaker's panel: a press at the computer that moved it, elsewhere where that is. */
+function BackRow({ place, mover, onChoose }: { place: BackPlace; mover?: HomeDevice; onChoose: () => void }) {
+    const t = tr.placement;
+    if (place === 'here') return <Row title={t.change} sub={t.changeFromStation} onClick={onChoose} />;
+    if (place === 'noRight') return <Row title={t.change} sub={t.backByOwner} />;
+    return <Row title={t.change} sub={mover ? pairOf(t.backAt, deviceWord(mover, false))(deviceTitle(mover)) : t.backAtMover} />;
+}
+
+/**
+ * Over the way back: the move that goes on or has failed, else what stops it before it is started. A speaker that does
+ * not answer is looked into and started again over SSH, one that refuses the key is linked anew.
+ */
+function BackHead({ own, place, onOpen }: { own: OwnSide; place: BackPlace | null; onOpen: (open: BackOpen) => void }) {
+    const t = tr.placement;
+    const run = useBackRun();
+    const [busy, setBusy] = useState<string | null>(null);
+    const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+    /** The voice that went to the computer in a failed move is on its way back to the speaker's hub. */
+    const [voiceBack, setVoiceBack] = useState(false);
+    const progress = useRef<HTMLDivElement>(null);
+    useEffect(() => backSeen, []);
+    useEffect(() => {
+        setVoiceBack(false);
+        progress.current?.scrollIntoView({ block: 'nearest' });
+    }, [run?.job.id]);
+    const act: Act = async (name, work, done) => {
+        setBusy(name);
+        setMessage(null);
+        try {
+            await work();
+            if (done) setMessage({ ok: true, text: done });
+            own.read();
+        } catch (e) {
+            setMessage({ ok: false, text: problemOf(e) });
+        } finally {
+            setBusy(null);
+        }
+    };
+    const stop = !run && place === 'here' ? backStops(own.view) : null;
+    const station = VIA_SPEAKER ?? undefined;
+    const halved = run?.state === 'failed' && voiceWent(run) && !voiceBack;
+    const giveVoiceBack = () =>
+        act(
+            'voice',
+            async () => {
+                await ownApi.stationVoice('local', station);
+                setVoiceBack(true);
+            },
+            t.voiceBackDone,
+        );
+    return (
+        <>
+            {run && (
+                <div ref={progress}>
+                    <MoveProgress job={run.job}>
+                        {run.state === 'failed' ? (
+                            place !== 'noRight' && (
+                                <>
+                                    <p class="k-sub">{halved ? t.backHalved : t.backStayed}</p>
+                                    <div class="k-chips">
+                                        <Button kind="dark" busy={busy === 'again'} onClick={() => void act('again', backAgain)}>
+                                            {t.retry}
+                                        </Button>
+                                        {halved && (
+                                            <Button busy={busy === 'voice'} onClick={() => void giveVoiceBack()}>
+                                                {t.giveVoiceBack}
+                                            </Button>
+                                        )}
+                                    </div>
+                                </>
+                            )
+                        ) : run.state === 'back' ? (
+                            <p class="k-sub">{t.backOpens}</p>
+                        ) : (
+                            (run.state === 'quiet' || run.job.status === 'done') && <p class="k-sub">{restartsNow(run) ? t.backRestarts : t.backQuiet}</p>
+                        )}
+                    </MoveProgress>
+                </div>
+            )}
+            {stop === 'silent' && (
+                <Warning text={t.backSilent}>
+                    <div class="k-chips">
+                        <Button busy={busy === 'inspect'} onClick={() => void act('inspect', async () => onOpen({ inspected: await ownApi.inspectStation(station) }))}>
+                            {t.check}
+                        </Button>
+                        <Button busy={busy === 'retry'} onClick={() => void act('retry', () => ownApi.retryStation(station), t.retried)}>
+                            {t.retry}
+                        </Button>
+                    </div>
+                </Warning>
+            )}
+            {stop === 'key' && (
+                <Warning text={t.backKey}>
+                    <div class="k-chips">
+                        <Button kind="dark" onClick={() => onOpen('relink')}>
+                            {t.relink}
+                        </Button>
+                    </div>
+                </Warning>
+            )}
+            <Said message={message} />
+        </>
+    );
+}
+
+/** The windows of the way back, beside the one they were opened from. */
+function BackWindows({ own, open, onOpen }: { own: OwnSide; open: BackOpen | null; onOpen: (open: BackOpen | null) => void }) {
+    const station = own.view?.station;
+    const close = () => onOpen(null);
+    if (!open || !own.view || !station?.record) return null;
+    if (open === 'relink')
+        return (
+            <RelinkSheet
+                station={station.key}
+                address={station.record.address}
+                onClose={close}
+                onLinked={() => {
+                    close();
+                    own.read();
+                }}
+            />
+        );
+    if (open !== 'choose') return <InspectSheet inspected={open.inspected} onClose={close} />;
+    return (
+        <PlacementChooser
+            view={own.view}
+            own={{ station: station.key, rights: own.rights }}
+            onClose={close}
+            onStarted={(job, asked) => {
+                followBack(job, asked);
+                close();
+            }}
+        />
+    );
+}
+
+/**
+ * «Где работает хаб» where the speaker's own panel tells nothing: its hub is away, or it refused this computer. What the
+ * computer knows itself, and the way back.
+ */
+export function HubBackSheet({ onClose }: { onClose: () => void }) {
+    const t = tr.placement;
+    const own = useOwnSide();
+    const moving = goesOn(useBackRun());
+    const [open, setOpen] = useState<BackOpen | null>(null);
+    const station = own.view?.station;
+    return (
+        <>
+            <Sheet
+                title={t.gatewayHead}
+                meta={station?.record && <Chip>{PLACEMENT_TITLES[station.record.placement]}</Chip>}
+                icon={<KSpeaker size={20} />}
+                onClose={onClose}
+            >
+                <div class="k-set-home-place-body">
+                    <BackHead own={own} place={own.place} onOpen={setOpen} />
+                    {moving ? null : station ? (
+                        <RowGroup>
+                            <HubOnSpeaker live={station.live} />
+                            {own.place && own.place !== 'elsewhere' && <BackRow place={own.place} onChoose={() => setOpen('choose')} />}
+                        </RowGroup>
+                    ) : own.error ? (
+                        <Note tone="danger">{own.error}</Note>
+                    ) : (
+                        <SkeletonRows rows={2} label={tr.ui.loading} />
+                    )}
+                </div>
+            </Sheet>
+            <BackWindows own={own} open={open} onOpen={setOpen} />
+        </>
     );
 }
 
@@ -759,6 +1000,8 @@ const WHAT_KINDS: Record<Placement, MarkKind[]> = {
     station: ['plus', 'minus', 'minus', 'info'],
     stationServer: ['plus', 'plus', 'minus', 'info'],
 };
+/** The same for a hub that comes back from the speaker: what comes with it and what stays there. */
+const BACK_KINDS: MarkKind[] = ['plus', 'info', 'info', 'minus'];
 
 const segTitle = (placement: Placement): string =>
     ({ pc: tr.placement.segPc, station: tr.placement.segStation, stationServer: tr.placement.segStationServer })[placement];
@@ -812,13 +1055,33 @@ function More({ title, children }: { title: string; children: ComponentChildren 
     );
 }
 
-/** «Сменить, где работает хаб»: три варианта, схема, что будет, связь без адресов (решения 2, 6, 7). */
-function PlacementChooser({ view, onClose, onStarted }: { view: PlacementView; onClose: () => void; onStarted: (job: MoveJob) => void }) {
+/**
+ * «Сменить, где работает хаб»: три варианта, схема, что будет, связь без адресов (решения 2, 6, 7). With `own` it is
+ * opened from the speaker's panel: this computer is asked past the pass, with the rights of the person at it.
+ */
+function PlacementChooser({
+    view,
+    device,
+    own,
+    onClose,
+    onStarted,
+}: {
+    view: PlacementView;
+    /** The speaker the hub is to move to, when it is named already. */
+    device?: string;
+    own?: { station: string; rights: string[] };
+    onClose: () => void;
+    onStarted: (job: MoveJob, asked: MoveAsk) => void;
+}) {
     const t = tr.placement;
-    const availability = useAvailability();
+    const calls = own ? ownApi : api;
+    const may = (right: string): boolean => (own ? own.rights.includes(right) : can(right));
+    const told = useAvailability();
+    const [computers, setComputers] = useState<AvailabilityView | null>(null);
+    const availability = own ? computers : told;
     const record = view.station?.record;
     const current: Placement = record?.placement ?? 'pc';
-    const [picked, setPicked] = useState<Placement>(current === 'pc' ? 'stationServer' : current);
+    const [picked, setPicked] = useState<Placement>(current === 'pc' ? 'stationServer' : own ? 'pc' : current);
     const [stations, setStations] = useState<Station[] | null>(null);
     const [address, setAddress] = useState(record?.address ?? '');
     const [gateway, setGateway] = useState('');
@@ -830,12 +1093,13 @@ function PlacementChooser({ view, onClose, onStarted }: { view: PlacementView; o
     const [data, setData] = useState<DashData>({ mode: 'gateway', availability });
 
     useEffect(() => {
+        if (own) void calls.availability().then(setComputers, () => undefined);
         void Promise.all([
-            api.mode().catch(() => null),
-            api.health().catch(() => null),
-            can('connectors.view') ? api.connectors().catch(() => null) : null,
-            can('station.view') ? api.models().catch(() => null) : null,
-            can('connectors.view') ? api.brain().catch(() => null) : null,
+            calls.mode().catch(() => null),
+            calls.health().catch(() => null),
+            may('connectors.view') ? calls.connectors().catch(() => null) : null,
+            may('station.view') ? calls.models().catch(() => null) : null,
+            may('connectors.view') ? calls.brain().catch(() => null) : null,
         ]).then(([mode, health, connectors, models, brain]) =>
             setData({
                 mode: mode?.mode ?? health?.panelMode ?? 'gateway',
@@ -848,12 +1112,13 @@ function PlacementChooser({ view, onClose, onStarted }: { view: PlacementView; o
                 yandexEar: mode?.yandexEar ?? health?.yandexEar,
             }),
         );
-        void api
+        void calls
             .stations()
             .then((list) => {
                 setStations(list);
                 if (!address) {
-                    const known = list.find((entry) => entry.status === 'approved' && entry.lastAddress);
+                    const ready = list.filter((entry) => entry.status === 'approved' && entry.lastAddress);
+                    const known = ready.find((entry) => entry.device === device) ?? (device ? undefined : ready[0]);
                     if (known?.lastAddress) setAddress(known.lastAddress);
                 }
             })
@@ -879,23 +1144,28 @@ function PlacementChooser({ view, onClose, onStarted }: { view: PlacementView; o
     const settingsAt: Host = onStation ? 'station' : 'pc';
     // Хаб уже на колонке: «На колонке» ↔ «Колонка + компьютер» — переключатель, без переноса.
     const helperOnly = current !== 'pc' && onStation && picked !== current;
+    // From the speaker to this computer: the speaker gives the settings, so without it nothing can start.
+    const back = current !== 'pc' && !onStation;
+    const stop = back ? backStops(view) : null;
+    const willBe = (back ? BACK_KINDS : WHAT_KINDS[picked]).map((kind, index): [MarkKind, string] => [kind, (back ? t.whatBack : t.what[picked])[index]]);
 
     const start = async () => {
         setBusy(true);
         setError(null);
         try {
             if (helperOnly) {
-                await api.setStationHelper(picked === 'stationServer');
+                await calls.setStationHelper(picked === 'stationServer', own?.station);
                 onClose();
                 return;
             }
-            const job = await api.startMove({
+            const asked: MoveAsk = {
                 to,
+                station: own?.station,
                 address: address.trim(),
                 gateway: gateway.trim() || undefined,
                 settingsHome: onStation ? home : undefined,
-            });
-            onStarted(job);
+            };
+            onStarted(await calls.startMove(asked), asked);
         } catch (e) {
             setError(problemOf(e));
         } finally {
@@ -919,12 +1189,12 @@ function PlacementChooser({ view, onClose, onStarted }: { view: PlacementView; o
     return (
         <Sheet
             title={t.chooserTitle}
-            about={helperOnly ? t.chooserAboutHelper : t.chooserAboutMove}
+            about={helperOnly ? t.chooserAboutHelper : back ? t.backAbout : t.chooserAboutMove}
             onClose={onClose}
             footer={
                 <>
                     <span class="k-win-grow" />
-                    <Button kind="dark" busy={busy} disabled={same || noBuild || !stationAddress} onClick={() => void start()}>
+                    <Button kind="dark" busy={busy} disabled={same || noBuild || !stationAddress || !!stop} onClick={() => void start()}>
                         {label}
                     </Button>
                 </>
@@ -938,6 +1208,7 @@ function PlacementChooser({ view, onClose, onStarted }: { view: PlacementView; o
                     </ChoiceCard>
                 ))}
             </div>
+            {stop && <Note tone="warn">{stop === 'key' ? t.backKey : t.backSilent}</Note>}
 
             <PlacementMap solved={solved} placement={picked} settingsAt={settingsAt} brainName={brainName} />
             {cloudAssumed && <Note>{t.cloudAssumed}</Note>}
@@ -964,7 +1235,7 @@ function PlacementChooser({ view, onClose, onStarted }: { view: PlacementView; o
             {solved.notes.length > 0 && <Note tone="warn">{solved.notes.join(' ')}</Note>}
 
             <WinSection title={t.whatWillBe}>
-                <MarkList items={WHAT_KINDS[picked].map((kind, index): [MarkKind, string] => [kind, t.what[picked][index]])} />
+                <MarkList items={willBe} />
             </WinSection>
 
             {!helperOnly && (
@@ -1020,12 +1291,13 @@ function PlacementChooser({ view, onClose, onStarted }: { view: PlacementView; o
                                 </div>
                             )}
                         </div>
-                        <Row icon={<StatusDot tone="ok" />} title={t.homeKey} sub={onStation ? t.homeKeyStation : t.homeKeyPc} />
+                        {/* On the way back the key is taken from the speaker for good: nothing to say of it. */}
+                        {!back && <Row icon={<StatusDot tone="ok" />} title={t.homeKey} sub={onStation ? t.homeKeyStation : t.homeKeyPc} />}
                     </RowGroup>
                 </WinSection>
             )}
 
-            {!helperOnly && (onStation ? <Note tone="warn">{t.keysOnStation}</Note> : <Note>{t.keysOnPc}</Note>)}
+            {!helperOnly && (onStation ? <Note tone="warn">{t.keysOnStation}</Note> : <Note>{back ? t.keysBack : t.keysOnPc}</Note>)}
             {/* Ещё один путь на колонку: без этого компьютера, одной строкой в её собственной консоли. */}
             {picked === 'station' && current === 'pc' && (
                 <More title={t.stationCommandTitle}>
@@ -1159,7 +1431,7 @@ function HelpersLine({ health, onLeave }: { health: PlacementHealth; onLeave?: (
             sub={sub}
             onClick={() => {
                 onLeave?.();
-                panel.go('settings', 'helpers');
+                panel.go('home', 'devices');
             }}
         />
     );
@@ -1457,7 +1729,7 @@ function InspectSheet({ inspected, onClose }: { inspected: Inspected; onClose: (
             {inspected.programMissing && <Note tone="warn">{t.programMissing}</Note>}
             {inspected.installed && (
                 <p class="k-text">
-                    {inspected.running ? t.running : inspected.disabled ? t.disabledBySafety : t.notRunning}{' '}
+                    {inspected.running ? t.running : inspected.disabled && inspected.fired ? t.disabledBySafety : t.notRunning}{' '}
                     {inspected.local ? t.voiceGoesIn : t.voiceNotIn}
                 </p>
             )}

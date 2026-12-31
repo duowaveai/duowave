@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { BrainPick, BrainView, ProviderAccess, ProviderCheck, ProviderPreset, ProviderView, api, can, problemOf } from '../api';
 import { inviteCode } from '../invite-code';
+import { keyService } from '../key-service';
 import { tr } from '../i18n';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
@@ -20,25 +21,6 @@ export type SignInPath = 'duowave' | 'openrouter' | 'chatgpt';
 
 /** Короче — ключ ещё вписывают: поле адреса не мигает на первых знаках. */
 const KEY_MIN = 8;
-
-/**
- * Сервис по виду ключа: dw- — DuoWave, sk-ant- — Anthropic, sk-or- — OpenRouter, sk- и 32 шестнадцатеричных знака — DeepSeek,
- * прочие sk- — OpenAI, AIza — Gemini, gsk_ — Groq, AQVN — Yandex Cloud, 32 буквы и цифры — Mistral. Не узнали — null:
- * ключ не уходит наугад в чужой сервис.
- */
-function keyService(raw: string): string | null {
-    const key = raw.trim();
-    if (/^dw-/.test(key)) return 'duowave';
-    if (/^sk-ant-/.test(key)) return 'claude';
-    if (/^sk-or-/.test(key)) return 'openrouter';
-    if (/^sk-[0-9a-f]{32}$/.test(key)) return 'deepseek';
-    if (/^sk-/.test(key)) return 'openai';
-    if (/^AIza/.test(key)) return 'gemini';
-    if (/^gsk_/.test(key)) return 'groq';
-    if (/^AQVN/.test(key)) return 'yandexgpt';
-    if (/^[A-Za-z0-9]{32}$/.test(key)) return 'mistral';
-    return null;
-}
 
 /**
  * Доступ DuoWave строкой карточки: «Пробная неделя», «доступа пока нет». По виду доступа, своими словами (и по-английски

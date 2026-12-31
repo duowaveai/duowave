@@ -1,6 +1,6 @@
 {
   "language": "pt",
-  "version": 2,
+  "version": 3,
   "format": 1,
   "status": "draft",
   "commands": {
@@ -709,7 +709,10 @@
       "last": "Essa foi a última.",
       "first": "Esta é a primeira.",
       "nothing_to_play": "Não há nada para tocar.",
-      "nothing_to_add": "Não há nada para acrescentar à fila."
+      "nothing_to_add": "Não há nada para acrescentar à fila.",
+      "radio_silent": "A rádio não começou a tocar.",
+      "music_silent": "A música não começou a tocar.",
+      "silent": "«{title}» não começou a tocar."
     },
     "smart_home": {
       "not_connected": "A casa inteligente não está ligada.",

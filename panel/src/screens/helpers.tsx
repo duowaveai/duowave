@@ -35,6 +35,7 @@ import { decodeQr } from '../ui/qr-read';
 import { SaveBar, Sheet, WinSection } from '../ui/sheet';
 import { noteVoiceInput, onComputer, useOnComputer } from '../voice-input';
 import { BackupChoice } from './brain';
+import { plainVoice } from './dash-model';
 import { fallOf, turboOf } from './turbo-model';
 
 /** Abilities this panel knows (a newer gateway may list more). */
@@ -179,7 +180,8 @@ export function stateWords(helper: HelperView): string {
 export function stateTone(helper: HelperView): 'ok' | 'danger' | 'off' {
     if (!helper.enabled || helper.state === 'off') return 'off';
     if (helper.state === 'up' || helper.builtin) return 'ok';
-    if (helper.state === 'down') return 'danger';
+    // A phone in a pocket is off the line most of the day: no trouble.
+    if (helper.state === 'down') return helper.dial?.device === 'phone' ? 'off' : 'danger';
     return 'off';
 }
 
@@ -487,7 +489,7 @@ export function WithoutSheet({ helper, onClose }: { helper: HelperView; onClose:
                         const Icon = ABILITY_ICONS[id];
                         const details = ability?.details;
                         const about = ability
-                            ? [abilityAbout(id), details?.model, details?.voice, details?.languages?.join(', '), !ability.ready && t.notReady].filter(Boolean).join(' · ')
+                            ? [abilityAbout(id), details?.model, plainVoice(details?.voice), details?.languages?.join(', '), !ability.ready && t.notReady].filter(Boolean).join(' · ')
                             : t.notDeclared;
                         return (
                             <Row

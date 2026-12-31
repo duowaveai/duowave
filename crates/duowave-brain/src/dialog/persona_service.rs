@@ -137,22 +137,35 @@ impl PersonaService {
         if channel == Channel::Station {
             return self.system_prompt(user_id);
         }
-        let text = match self.stored(user_id) {
-            Some(persona) if built_in_as_given(&persona) => computer_text(self.lang(), persona.tones.as_ref()),
-            Some(persona) => self.spoken(persona, None).text,
+        match self.on_a_computer(user_id) {
+            Ok(text) => SystemPrompt { text: build_computer_prompt(&text), problem: None },
+            Err(whole) => whole,
+        }
+    }
+
+    /// Who speaks on a computer, for a live model: it has rules of speech of its own, and what this computer can do is
+    /// not its business (docs/plans/audio-providers.md, stage 4).
+    pub fn character_on_computer(&self) -> String {
+        self.on_a_computer(None).unwrap_or_else(|whole| whole.text)
+    }
+
+    /// The character's text on a computer, before the rules of speech. `Err`: a whole prompt of the owner's, said as
+    /// written on any channel.
+    fn on_a_computer(&self, user_id: Option<&str>) -> Result<String, SystemPrompt> {
+        match self.stored(user_id) {
+            Some(persona) if built_in_as_given(&persona) => Ok(computer_text(self.lang(), persona.tones.as_ref())),
+            Some(persona) => Ok(self.spoken(persona, None).text),
             None => match &self.system_prompt_file {
-                // A whole prompt of the owner's: said as written, on any channel.
                 Some(file) => {
                     let own = load_system_prompt(Some(file));
                     if own.problem.is_none() {
-                        return own;
+                        return Err(own);
                     }
-                    computer_text(self.lang(), None)
+                    Ok(computer_text(self.lang(), None))
                 }
-                None => computer_text(self.lang(), None),
+                None => Ok(computer_text(self.lang(), None)),
             },
-        };
-        SystemPrompt { text: build_computer_prompt(&text), problem: None }
+        }
     }
 
     /// The prompt in a device's room (docs/plans/home-and-devices.md, «Комнаты»): its room's character when it has one
@@ -549,6 +562,10 @@ mod tests {
         assert!(computer.starts_with("Ты — ДиВи, голосовой помощник на компьютере"), "{computer}");
         assert!(computer.contains("микрофон несколько секунд слушает сам") && computer.contains("Ты на компьютере:"));
         no_station(&computer);
+        // A live model is told who it is, and neither the rules of a said answer nor what this computer can do.
+        let live = personas.character_on_computer();
+        assert!(live.starts_with("Ты — ДиВи, голосовой помощник на компьютере"), "{live}");
+        assert!(computer.starts_with(live.trim()) && !live.contains("микрофон") && !live.contains("Ты на компьютере:"));
         assert_eq!(station, default_system_prompt(), "the station's prompt, word for word");
         assert_eq!(personas.system_prompt_for(None, Channel::Station).text, station);
 

@@ -33,6 +33,7 @@ const tr: PartialTranslation<typeof ru> = {
         rows: 'Satırlar',
         rowTitle: 'Dinleme',
         rowSub: 'Bu bilgisayarda konuşmayı tanır',
+        rowSub__mac: 'Bu Mac’te konuşmayı tanır',
         works: 'çalışıyor',
         toggleTitle: 'Bilgisayarın uyanık kalmasını sağla',
         toggleSub: 'Ajan, siz yokken işlerini bitirir. Ekran kapanabilir.',

@@ -22,7 +22,8 @@ const hi: PartialTranslation<typeof ru> = {
     presetsSection: 'रेडीमेड',
     ownSection: 'अपने',
     ownProgram: 'अपना प्रोग्राम',
-    ownProgramText: 'इस Mac पर कमांड: npx, uvx या आपकी अपनी फ़ाइल।',
+    ownProgramText: 'इस कंप्यूटर पर कमांड: npx, uvx या आपकी अपनी फ़ाइल।',
+    ownProgramText__mac: 'इस Mac पर कमांड: npx, uvx या आपकी अपनी फ़ाइल।',
     ownAddress: 'अपना पता',
     ownAddressText: 'पते पर सर्वर: Streamable HTTP या पुराना SSE।',
     pasteJson: 'JSON पेस्ट करें',
@@ -89,15 +90,18 @@ const hi: PartialTranslation<typeof ru> = {
         music: 'म्यूज़िक',
         other: 'अन्य',
     },
+    programAbout: 'MCP सर्वर जो DuoWave इस कंप्यूटर पर चालू करेगा',
+    programAbout__mac: 'MCP सर्वर जो DuoWave इस Mac पर चालू करेगा',
 
-    programAbout: 'MCP सर्वर जो DuoWave इस Mac पर चालू करेगा',
     fieldName: 'नाम',
     programNamePlaceholder: 'जैसे, Files',
     fieldCommand: 'कमांड',
     fieldArgs: 'आर्गुमेंट, स्पेस से अलग',
     fieldEnv: 'वेरिएबल, एक लाइन में एक: NAME=value',
     programWarning:
-        'DuoWave यह कमांड Mac पर वैसी ही वैसी चलाएगा, shell के बिना, अपने फ़ोल्डर में और सिर्फ़ इन्हीं वेरिएबल के साथ। सिर्फ़ भरोसे वाले प्रोग्राम जोड़ें।',
+        'DuoWave यह कमांड कंप्यूटर पर वैसी की वैसी चलाएगा, shell के बिना, अपने फ़ोल्डर में और सिर्फ़ इन्हीं वेरिएबल के साथ। सिर्फ़ भरोसे वाले प्रोग्राम जोड़ें।',
+    programWarning__mac:
+        'DuoWave यह कमांड Mac पर वैसी की वैसी चलाएगा, shell के बिना, अपने फ़ोल्डर में और सिर्फ़ इन्हीं वेरिएबल के साथ। सिर्फ़ भरोसे वाले प्रोग्राम जोड़ें।',
 
     addressAbout: 'नेटवर्क पर MCP सर्वर',
     addressNamePlaceholder: 'जैसे, मेरा सर्वर',
@@ -126,6 +130,8 @@ const hi: PartialTranslation<typeof ru> = {
     loginAgain: 'फिर से साइन इन करें',
     loginByYou: 'साइन इन आप खुद सर्विस के पेज पर करते हैं।',
     loginPhoneNote:
+        'इस कंप्यूटर पर साइन इन अपने आप पूरा हो जाएगा। फ़ोन पर साइन इन के बाद ब्राउज़र localhost पते की एरर दिखाएगा। उस पेज का पता कॉपी करके यहाँ पेस्ट करें।',
+    loginPhoneNote__mac:
         'इस Mac पर साइन इन अपने आप पूरा हो जाएगा। फ़ोन पर साइन इन के बाद ब्राउज़र localhost पते की एरर दिखाएगा। उस पेज का पता कॉपी करके यहाँ पेस्ट करें।',
     returnedLabel: 'साइन इन के बाद पेज का पता',
     finishLogin: 'साइन इन पूरा करें',
@@ -179,7 +185,7 @@ const hi: PartialTranslation<typeof ru> = {
     voiceAllowed: 'आवाज़ से चल सकता है',
     voiceAllowedSpeaker: 'स्पीकर पास के किसी को भी सुन लेता है। निजी चीज़ों के लिए इसे बंद करें।',
     voiceAllowedMic: 'माइक पास के किसी को भी सुन लेता है। निजी चीज़ों के लिए इसे बंद करें।',
-    adminOnly: 'सिर्फ़ एडमिन',
+    adminOnly: 'सिर्फ़ मालिक',
     adminOnlySub: 'घर के मेंबर इसे टेस्ट चैट में नहीं देखेंगे।',
     outsideAnswers: 'इंटरनेट से जवाब',
     outsideAnswersSub: 'इनके बाद मॉडल उस जवाब में कुछ नहीं बदलता।',

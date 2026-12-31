@@ -85,6 +85,20 @@ impl Provides<crate::channel::routes::VoiceHandle> for App {
     }
 }
 
+/// The timers the gateway keeps, for the pill's «Стоп» (channel/routes.rs).
+#[cfg(feature = "pc")]
+impl Provides<Arc<dyn crate::ear::timers::KeptTimers>> for App {
+    fn provide(&self) -> Arc<dyn crate::ear::timers::KeptTimers> {
+        self.skills.timers.clone()
+    }
+}
+
+impl Provides<Arc<crate::channel::phone::PhoneTalks>> for App {
+    fn provide(&self) -> Arc<crate::channel::phone::PhoneTalks> {
+        self.phone_talks.clone()
+    }
+}
+
 impl Provides<crate::talk::Parts> for App {
     fn provide(&self) -> crate::talk::Parts {
         let (requests, offers) = (self.requests.clone(), self.request_offers.clone());
@@ -203,6 +217,8 @@ impl Provides<crate::helpers::Parts> for App {
             placement: self.placement.clone(),
             voice: self.voice.clone(),
             own_bot: self.pc.own_bot(),
+            own_models: self.pc.own_models(),
+            stations: self.stations.clone(),
         }
     }
 }

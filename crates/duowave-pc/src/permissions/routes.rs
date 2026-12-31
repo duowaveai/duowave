@@ -61,13 +61,6 @@ fn item_of(name: &str) -> Result<Item, ApiError> {
     Item::parse(name).ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such_permission)))
 }
 
-/// The system's question opens System Settings from its own button (owner, 19.12: no guide came up there).
-fn guide_after_ask(item: Item) {
-    if let Some(port) = super::port() {
-        port.guide_after_ask(item);
-    }
-}
-
 /// Only the person at this computer, in its desktop app.
 fn at_this_computer(caller: &Caller) -> Result<(), ApiError> {
     if !desktop() {
@@ -102,13 +95,13 @@ async fn ask(caller: Caller, Path(name): Path<String>) -> ApiResult<View> {
             let port = crate::dictation::port::port()
                 .ok_or_else(|| ApiError::conflict(crate::tr!(services::app_cannot_ask)))?;
             port.ask_trust();
-            guide_after_ask(Item::Accessibility);
+            super::guide_after_ask(Item::Accessibility);
         }
         Item::ScreenRecording if cfg!(target_os = "macos") => {
             let port =
                 crate::touch::port::port().ok_or_else(|| ApiError::conflict(crate::tr!(services::app_cannot_ask)))?;
             port.ask_screen_recording();
-            guide_after_ask(Item::ScreenRecording);
+            super::guide_after_ask(Item::ScreenRecording);
         }
         Item::Firewall | Item::NetworkProfile | Item::Notifications | Item::Accessibility | Item::ScreenRecording => {
             return Err(ApiError::bad_request(crate::tr!(services::this_permission_is)));
@@ -128,12 +121,8 @@ async fn open(caller: Caller, Path(name): Path<String>, Body(input): Body<OpenIn
     caller.permitted(SETTINGS_EDIT)?;
     at_this_computer(&caller)?;
     let item = item_of(&name)?;
-    super::open_settings(item).map_err(ApiError::conflict)?;
-    if input.guide && cfg!(target_os = "macos") {
-        if let Some(port) = super::port() {
-            port.guide(item, true);
-        }
-    }
+    let opened = if input.guide { super::open_with_guide(item) } else { super::open_settings(item) };
+    opened.map_err(ApiError::conflict)?;
     Ok(ok(view(&caller, false).await))
 }
 

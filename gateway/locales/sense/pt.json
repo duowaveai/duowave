@@ -1,6 +1,6 @@
 {
   "language": "pt",
-  "version": 6,
+  "version": 7,
   "format": 1,
   "status": "draft",
   "fold": {
@@ -200,6 +200,21 @@
       "fica quieto", "fica quieta", "quieto", "cala a boca", "para de falar", "silêncio", "não fala", "não fale",
       "chega de falar", "menos conversa", "psiu", "xiu", "cala essa boca", "abaixa o tom", "chega de conversa",
       "sem falar", "tá quieto", "shhh"
+    ]
+  },
+  "call": {
+    "end": [
+      "desliga a ligação", "desligue a ligação", "desligar a ligação", "desliga o telefone", "desligue o telefone",
+      "desliga a chamada", "desligue a chamada", "desligar a chamada", "encerra a chamada", "encerre a chamada",
+      "encerrar a chamada", "encerrar chamada", "encerra a ligação", "encerre a ligação", "encerrar a ligação",
+      "termina a chamada", "terminar a chamada", "finaliza a chamada", "finalizar a chamada", "encerra a conversa",
+      "encerre a conversa", "encerrar a conversa", "termina a conversa", "terminar a conversa", "fim da chamada",
+      "fim da conversa", "para de ouvir", "pare de ouvir", "para de me ouvir", "para de escutar", "pare de escutar",
+      "não escuta mais", "não precisa mais ouvir", "pode parar de ouvir"
+    ],
+    "bye": [
+      "tchau", "tchau tchau", "xau", "adeus", "até logo", "até mais", "até já", "até a próxima", "bye", "bye bye",
+      "tenha um bom dia"
     ]
   }
 }

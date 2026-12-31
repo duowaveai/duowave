@@ -31,6 +31,7 @@ const ur: PartialTranslation<typeof ru> = {
         always: 'ہمیشہ اجازت',
         alwaysNote: 'ایسا قدم دوبارہ نہیں پوچھے گا۔',
         savedHere: 'اس کمپیوٹر پر محفوظ ہوا',
+        savedHere__mac: 'اس Mac پر محفوظ ہوا',
         allowed: 'اجازت دی گئی',
         declined: 'انکار ہوا',
         failed: 'نہ ہو سکا',

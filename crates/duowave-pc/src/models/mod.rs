@@ -4,6 +4,8 @@
 
 pub use duowave_voice::models::*;
 
+/// When a person last chose this computer's hearing model and its voice.
+pub mod choices;
 pub mod model_files;
 pub mod model_servers;
 pub mod models_controller;
@@ -13,8 +15,8 @@ pub mod variants;
 pub use model_servers::{server_env, AsrStatus, ModelServers, ServerName, TtsLoaded, TtsStatus};
 pub use models_controller::router;
 pub use models_service::{
-    ChosenVoice, ModelsLinks, ModelsService, OwnRoute, OwnVoiceCard, OwnVoices, PreparedVoice, RestoredVoice, Voice,
-    VoiceIds, VoicePair, Whose,
+    asr_title, ChosenVoice, ModelsLinks, ModelsService, OwnRoute, OwnVoiceCard, OwnVoices, PreparedVoice,
+    RestoredVoice, Voice, VoiceIds, VoicePair, Whose,
 };
 
 crate::route_needs!(

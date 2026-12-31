@@ -21,7 +21,12 @@ pub mod dialog;
 pub mod health;
 pub mod helpers;
 pub mod http;
+/// The live model of a call, the computer's and a phone's.
+pub mod live_talk;
+pub mod phone_talk;
 pub mod playback;
 pub mod plugins;
 pub mod stations;
+/// The subscription's hearing and voice (docs/plans/cloud-subscription.md, stage 2).
+pub mod subscription;
 pub mod thinking;

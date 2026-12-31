@@ -21,6 +21,24 @@ export function merged<T>(base: T, over: unknown): T {
     return out as T;
 }
 
+/** The end of a sibling's name: how a sentence about this computer reads when it is a Mac (`<key>__mac`). */
+export const ON_A_MAC = '__mac';
+
+/**
+ * A language's own words on a Mac: every `<key>__mac` takes the place of its `<key>`. Before the words of another
+ * language are laid under it: a language that has no such sibling keeps its own common phrase, and never gets a foreign one.
+ */
+export function onAMac<T>(words: T): T {
+    if (!isObject(words)) return words;
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(words)) {
+        if (key.endsWith(ON_A_MAC)) continue;
+        const own = words[key + ON_A_MAC];
+        out[key] = own === undefined || own === null ? onAMac(value) : own;
+    }
+    return out as T;
+}
+
 function fits(base: unknown, over: unknown): boolean {
     if (over === undefined || over === null) return false;
     if (typeof base === 'function') return typeof over === 'function' && over.length === base.length;

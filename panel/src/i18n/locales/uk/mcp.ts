@@ -22,7 +22,8 @@ const uk: PartialTranslation<typeof ru> = {
     presetsSection: 'Готові',
     ownSection: 'Свої',
     ownProgram: 'Своя програма',
-    ownProgramText: 'Команда на цьому Mac: npx, uvx або свій файл.',
+    ownProgramText: 'Команда на цьому комп’ютері: npx, uvx або свій файл.',
+    ownProgramText__mac: 'Команда на цьому Mac: npx, uvx або свій файл.',
     ownAddress: 'Своя адреса',
     ownAddressText: 'Сервер за адресою: Streamable HTTP або старий SSE.',
     pasteJson: 'Вставити JSON',
@@ -89,15 +90,18 @@ const uk: PartialTranslation<typeof ru> = {
         music: 'Музика',
         other: 'Інше',
     },
+    programAbout: 'Сервер MCP, який DuoWave запустить на цьому комп’ютері',
+    programAbout__mac: 'Сервер MCP, який DuoWave запустить на цьому Mac',
 
-    programAbout: 'Сервер MCP, який DuoWave запустить на цьому Mac',
     fieldName: 'Назва',
     programNamePlaceholder: 'Наприклад, Файли',
     fieldCommand: 'Команда',
     fieldArgs: 'Аргументи через пробіл',
     fieldEnv: 'Змінні, по одній у рядку: ІМ’Я=значення',
     programWarning:
-        'DuoWave запустить цю команду на Mac як є, без оболонки, у своїй папці і лише з цими змінними. Підключайте програми, яким довіряєте.',
+        'DuoWave запустить цю команду на комп’ютері як є, без оболонки, у своїй папці й лише з цими змінними. Підключайте програми, яким довіряєте.',
+    programWarning__mac:
+        'DuoWave запустить цю команду на Mac як є, без оболонки, у своїй папці й лише з цими змінними. Підключайте програми, яким довіряєте.',
 
     addressAbout: 'Сервер MCP у мережі',
     addressNamePlaceholder: 'Наприклад, Мій сервер',
@@ -126,6 +130,8 @@ const uk: PartialTranslation<typeof ru> = {
     loginAgain: 'Увійти знову',
     loginByYou: 'Вхід робите ви самі на сторінці сервісу.',
     loginPhoneNote:
+        'На цьому комп’ютері вхід завершиться сам. На телефоні після входу браузер покаже помилку адреси localhost. Скопіюйте адресу тієї сторінки й вставте сюди.',
+    loginPhoneNote__mac:
         'На цьому Mac вхід завершиться сам. На телефоні після входу браузер покаже помилку адреси localhost. Скопіюйте адресу тієї сторінки й вставте сюди.',
     returnedLabel: 'Адреса сторінки після входу',
     finishLogin: 'Завершити вхід',
@@ -179,7 +185,7 @@ const uk: PartialTranslation<typeof ru> = {
     voiceAllowed: 'Голосом можна',
     voiceAllowedSpeaker: 'Колонку чує будь-хто поруч. Вимкніть для особистого.',
     voiceAllowedMic: 'Мікрофон чує будь-кого поруч. Вимкніть для особистого.',
-    adminOnly: 'Лише адміністратору',
+    adminOnly: 'Лише власнику',
     adminOnlySub: 'Домашні не побачать його в перевірочному чаті.',
     outsideAnswers: 'Відповіді з інтернету',
     outsideAnswersSub: 'Після них модель у цій відповіді нічого не змінює.',

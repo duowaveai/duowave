@@ -46,9 +46,10 @@ use crate::settings::SettingsService;
 use crate::skills::capabilities::{CapabilityName, Intent};
 use crate::skills::media::playback::{PlaybackNews, PlaybackReport, PlaybackWatch};
 use crate::skills::media::player::MediaPlayer;
+use crate::skills::media::players;
 use crate::skills::media::sources::MediaSources;
 use crate::skills::quick_commands::QuickMatch;
-use crate::skills::router::{ExtraRules, EXECUTOR};
+use crate::skills::router::{ExtraRules, EXECUTOR, NAMED};
 use crate::storage::Db;
 use crate::utils::time::now_iso;
 
@@ -328,6 +329,8 @@ struct Rule {
     /// `plugin:<id>`, as the journal names the rule.
     name: &'static str,
     phrase: Phrase,
+    /// The phrase calls the plugin by its name (`names` of the manifest).
+    named: bool,
     handler: String,
     capability: CapabilityName,
 }
@@ -343,6 +346,15 @@ struct Offered {
     /// The app gives our player media (`contributes.media`): a tool of it that may change something is offered the
     /// reserved `room` (`ROOM`), the station it plays on outside a station's own turn.
     plays: bool,
+}
+
+impl Offered {
+    /// Whether all it changes is what plays (`ToolContribution::plays`): a tool of an app that gives our player its
+    /// media, for a station, music or a tale by the capability it declares, and marked dangerous by nobody.
+    fn sounds(&self) -> bool {
+        use CapabilityName::{Music, Radio, Tales};
+        self.plays && self.spec.danger.is_none() && matches!(self.spec.capability, Radio | Music | Tales)
+    }
 }
 
 /// «Мозг»'s tool that reads an app's cards (`card_tool`).
@@ -471,7 +483,7 @@ pub struct PluginHost {
     /// in its words, its page hearing the keyboard): set once the bus stands.
     gate: std::sync::OnceLock<Gate>,
     /// Whether the model of «Мозг» is in the cloud: its calls of the apps' tools carry that in their chain, and a
-    /// folder without «Модель может читать» gives such a chain nothing (docs/plans/shared-folders.md).
+    /// folder without «Читать файлы и отвечать по ним» gives such a chain nothing (docs/plans/shared-folders.md).
     cloud_model: std::sync::OnceLock<Arc<dyn Fn() -> bool + Send + Sync>>,
     /// What the audience of an app's widgets is computed from (audience.rs): the home's connections and projects.
     audience: std::sync::OnceLock<Arc<dyn super::audience::Facts>>,
@@ -922,6 +934,7 @@ impl PluginHost {
                             plugin: plugin.id.clone(),
                             name: rule_name(&plugin.id),
                             phrase: phrase.clone(),
+                            named: phrase.names(&manifest.names),
                             handler: intent.handler.clone(),
                             capability: intent.capability,
                         });
@@ -947,6 +960,8 @@ impl PluginHost {
                 }
             }
         }
+        // «Включи радио джаз **на ютубе**» fits «включи радио {station}» of another app too: the one named goes first.
+        rules.sort_by_key(|rule: &Rule| !rule.named);
         *self.rules.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(rules);
         *self.tools.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(tools);
         self.media.remove_prefixed("plugin:");
@@ -2199,16 +2214,20 @@ impl PluginHost {
 
     /// What the station said of a plugin's own item (stage 5а), to that plugin when it follows the event; a silence
     /// or a failure it may answer with what to play instead (`{play: […]}`), which plays at once if the person has not
-    /// gone on meanwhile.
-    pub fn player_news(&self, report: &PlaybackReport) {
+    /// gone on meanwhile; a start with what goes on after it (`{next: […]}`): the app answered the phrase in time with
+    /// the song alone and found the rest later. True: an app was asked what to play instead, and the watch hears when
+    /// it has nothing.
+    pub fn player_news(&self, report: &PlaybackReport) -> bool {
         if self.config.disabled {
-            return;
+            return false;
         }
-        let Some((plugin, own)) = report.item.id.split_once('/') else { return };
-        let Some(package) = self.package(plugin) else { return };
+        let Some((plugin, own)) = report.item.id.split_once('/') else { return false };
+        let Some(package) = self.package(plugin) else { return false };
         self.note_line(plugin, "player", &report.news.note(&report.item.title, report.via_gateway));
         let name = report.news.event();
-        let Some(spec) = package.manifest.contributes.events.iter().find(|spec| spec.name == name) else { return };
+        let Some(spec) = package.manifest.contributes.events.iter().find(|spec| spec.name == name) else {
+            return false;
+        };
         let (seconds, retrying) = match report.news {
             PlaybackNews::Silent { seconds, retrying } => (Some(seconds), retrying),
             _ => (None, false),
@@ -2224,27 +2243,44 @@ impl PluginHost {
                 "retrying": retrying,
             }
         });
-        let answerable = matches!(report.news, PlaybackNews::Failed | PlaybackNews::Silent { retrying: false, .. });
+        let instead = report.news.is_over();
+        let key = match report.news {
+            _ if instead => Some("play"),
+            PlaybackNews::Started => Some("next"),
+            _ => None,
+        };
         let kind = package.manifest.contributes.media.first().map(|media| media.kind).unwrap_or_else(|| {
             super::media::kind_for(
                 package.manifest.contributes.intents.first().map(|i| i.capability).unwrap_or(CapabilityName::Plugins),
             )
         });
         let (me, id, handler) = (self.me.clone(), plugin.to_string(), spec.handler.clone());
-        let (device, play_id) = (report.device.clone(), report.play_id.clone());
+        let report = report.clone();
         tokio::spawn(async move {
             let Some(host) = me.upgrade() else { return };
+            let (device, play_id) = (&report.device, &report.play_id);
             let answer = host.call(&id, &handler, payload, CallKind::Background).await;
-            let (Ok(Value::Object(answer)), true) = (answer, answerable) else { return };
-            let Some(play) = answer.get("play") else { return };
-            let base = host.player.as_ref().and_then(|player| player.media_base(&device));
-            let items = super::media::media_items_with(&id, kind, play, base.as_deref(), &host.play_rights(&id));
-            if let (Some(watch), false) = (host.watch.as_ref(), items.is_empty()) {
-                if watch.replace(&device, &play_id, items) {
-                    tracing::info!(target: "plugins", "{id}: the station was silent, the plugin chose what to play instead");
+            let items = key.and_then(|key| {
+                let play = answer.as_ref().ok()?.get(key)?;
+                let base = host.player.as_ref().and_then(|player| player.media_base(device));
+                Some(super::media::media_items_with(&id, kind, play, base.as_deref(), &host.play_rights(&id)))
+            });
+            if !instead {
+                let found = items.zip(host.player.as_ref());
+                if found.is_some_and(|(items, player)| player.go_on_with(device, play_id, items)) {
+                    tracing::info!(target: "plugins", "{id}: the plugin found what plays after this one");
                 }
+                return;
+            }
+            let Some(watch) = host.watch.as_ref() else { return };
+            let items = items.filter(|items| !items.is_empty());
+            if items.is_some_and(|items| watch.replace(device, play_id, items)) {
+                tracing::info!(target: "plugins", "{id}: the station was silent, the plugin chose what to play instead");
+            } else {
+                watch.nothing_instead(&report);
             }
         });
+        instead
     }
 
     /// A call in the background: now, or once the pressure eases.
@@ -3388,6 +3424,7 @@ impl PluginHost {
                 })
             }),
             read_only: true,
+            plays: false,
             // Cards fill from the internet or the household's folders as the apps' tools do.
             outside: apps.iter().any(|app| app.outside),
             spoken: false,
@@ -3518,7 +3555,7 @@ impl PluginHost {
                             // player, whose `<audio>` takes AAC streams too; none when nowhere.
                             let device = match context.ear.as_ref() {
                                 Some(ear) => Some(ear.device.clone()),
-                                None if plays => host.station_for(&away).ok().map(|place| place.device),
+                                None if plays => host.station_for(&away, None).ok().map(|place| place.device),
                                 None => None,
                             };
                             input.insert(
@@ -3571,6 +3608,7 @@ impl PluginHost {
                         })
                     }),
                     read_only: offered.spec.read_only,
+                    plays: offered.sounds(),
                     outside: offered.outside,
                     spoken: false,
                     kept: None,
@@ -3605,9 +3643,9 @@ impl PluginHost {
         let gone = || {
             Err(ModelWords("The answer went out already, and nothing was done: ask the user to say it again.".into()))
         };
-        let place = || match station {
+        let place = |want: Option<players::Want>| match station {
             Some(station) => Ok(Place::Turn(station)),
-            None => self.station_for(away).map(Place::Away),
+            None => self.station_for(away, want).map(Place::Away),
         };
         let Value::Object(object) = &answer else { return Ok(tool_text(answer)) };
         let say = object.get("say").and_then(Value::as_str).map(str::trim).filter(|say| !say.is_empty());
@@ -3630,13 +3668,13 @@ impl PluginHost {
         }
         // `player`: what plays on the station now — «pause», «resume», «stop» (the agent's «поставь на паузу»).
         if let Some(word) = object.get("player").and_then(Value::as_str) {
-            let directives = match word {
-                "pause" => vec![crate::ear::Command::PausePlayer],
-                "resume" => vec![crate::ear::Command::ContinuePlayer],
-                "stop" => vec![crate::ear::Command::StopPlayer],
+            let (directives, want) = match word {
+                "pause" => (vec![crate::ear::Command::PausePlayer], players::Want::Stop),
+                "resume" => (vec![crate::ear::Command::ContinuePlayer], players::Want::Resume),
+                "stop" => (vec![crate::ear::Command::StopPlayer], players::Want::Stop),
                 _ => return Ok(tool_text(answer)),
             };
-            let place = place()?;
+            let place = place(Some(want))?;
             match &place {
                 Place::Turn(station) => {
                     if !(station.add)(directives) {
@@ -3671,7 +3709,7 @@ impl PluginHost {
                 (false, _) => tool_text(answer),
             });
         };
-        let place = place()?;
+        let place = place(None)?;
         let kind = super::media::kind_for(capability);
         let base = match &place {
             Place::Turn(station) => station.media_base_url.clone(),
@@ -3694,7 +3732,7 @@ impl PluginHost {
             });
         }
         let index = if adding { 0 } else { object.get("index").and_then(Value::as_u64).unwrap_or(0) as usize };
-        let directives = player.play(&device, items, index, 0);
+        let directives = player.play_for(&device, items, index, 0, away.origin.as_ref());
         match &place {
             Place::Turn(station) => {
                 if !(station.add)(directives) && !self.push_play(&device) {
@@ -3718,63 +3756,71 @@ impl PluginHost {
 
     /// The station an app's tool acts on outside a station's own turn: the one it names (`room`: a station's name or
     /// its device, as `door::Devices` gives them); else the one the request came from, when that is a station; else
-    /// the home's only station. Several and none named, none on the line, or a name no station has: a refusal that
-    /// names the home's stations and says what to do — ask the person which one, and call again with `room`.
+    /// the home's only station; of several, the only one that plays now. Several and none named, none on the line, or a
+    /// name no station has: a refusal that names the home's stations and says what to do — ask the person which one,
+    /// and call again with `room`.
     ///
     /// The computer's own player (docs/plans/radio-and-package-languages.md, A5), while the DuoWave app is there to
     /// play: the request said to the computer (its voice, the panel's chat) plays on it, unless it names a station;
     /// so does a home with no station on the line, and a call that names the computer.
-    fn station_for(&self, away: &Away) -> Result<Station, ModelWords> {
+    ///
+    /// `want`: a word to what plays (a pause) goes where something plays, by the one rule of the home's players
+    /// (docs/plans/control-from-anywhere.md). None: something new to play.
+    fn station_for(&self, away: &Away, want: Option<players::Want>) -> Result<Station, ModelWords> {
         let here = self.watch.as_ref().is_some_and(|watch| watch.plays_here());
         let computer = || Station { device: COMPUTER.to_string(), name: "this computer".to_string() };
         let named = away.named.as_deref().map(str::trim).filter(|named| !named.is_empty());
-        if here {
-            let to_computer = match named {
-                Some(named) => COMPUTER_NAMES.contains(&named.to_lowercase().as_str()),
-                None => away.origin.as_ref().is_some_and(|origin| origin.device == COMPUTER),
-            };
-            if to_computer {
-                return Ok(computer());
+        let from = away.origin.as_ref().map(|origin| origin.device.as_str());
+        let devices = self.devices.get().map(|devices| devices.devices()).unwrap_or_default();
+        let station = |device: &crate::door::Device| Station {
+            name: players::name_of(device, &devices),
+            device: device.device.clone(),
+        };
+        let stations: Vec<&crate::door::Device> =
+            devices.iter().filter(|device| device.kind == crate::door::Kind::Station).collect();
+        if let (None, Some(want)) = (named, want) {
+            if let players::Choice::Device(device) = players::choose(&devices, from, None, want) {
+                return Ok(station(&device));
             }
         }
-        let stations: Vec<Station> = self
-            .devices
-            .get()
-            .map(|devices| devices.devices())
+        // Rooms before words for a kind: «Компьютерная» is a room.
+        let called: Vec<&crate::door::Device> = named
+            .map(|named| players::called(&devices, named))
             .unwrap_or_default()
             .into_iter()
             .filter(|device| device.kind == crate::door::Kind::Station)
-            .map(|device| Station {
-                name: device.room.clone().unwrap_or_else(|| device.device.clone()),
-                device: device.device,
-            })
             .collect();
-        let names = || stations.iter().map(|station| format!("«{}»", station.name)).collect::<Vec<_>>().join(", ");
+        let to_computer = match named {
+            Some(named) => called.is_empty() && players::names_computer(named),
+            None => from == Some(COMPUTER),
+        };
+        if here && (to_computer || stations.is_empty()) {
+            return Ok(computer());
+        }
         if stations.is_empty() {
-            if here {
-                return Ok(computer());
-            }
             return Err(ModelWords("No station is on the line now, so nothing was done.".into()));
         }
-        if let Some(named) = named {
-            let wanted = named.to_lowercase();
-            let found = stations
-                .iter()
-                .find(|station| station.device.to_lowercase() == wanted || station.name.to_lowercase() == wanted);
-            return found.cloned().ok_or_else(|| {
-                ModelWords(format!(
+        let names = || stations.iter().map(|one| format!("«{}»", station(one).name)).collect::<Vec<_>>().join(", ");
+        let several = match named {
+            Some(named) if called.is_empty() => {
+                return Err(ModelWords(format!(
                     "No station «{named}» here, so nothing was done. The home's stations: {}. Call again with `{ROOM}` \
 set to one of them.",
                     names()
-                ))
-            });
+                )));
+            }
+            Some(_) => called,
+            None => stations.clone(),
+        };
+        if let Some(itself) = several.iter().find(|device| Some(device.device.as_str()) == from) {
+            return Ok(station(itself));
         }
-        let from = away.origin.as_ref().map(|origin| origin.device.as_str());
-        if let Some(station) = stations.iter().find(|station| Some(station.device.as_str()) == from) {
-            return Ok(station.clone());
-        }
-        if let [only] = stations.as_slice() {
-            return Ok(only.clone());
+        let playing: Vec<&crate::door::Device> =
+            several.iter().copied().filter(|device| device.plays.as_ref().is_some_and(|plays| plays.on)).collect();
+        for of in [&several, &playing] {
+            if let [only] = of.as_slice() {
+                return Ok(station(only));
+            }
         }
         Err(ModelWords(format!(
             "Which station? The home has several: {}. Nothing was done: ask the person which one, then call again \
@@ -4455,8 +4501,8 @@ fn with_room(mut schema: Value) -> Value {
     }
     // Its title is the hub's word for the sheet's row; its description tells the model when to give it.
     let description = "The station to play on, by its name, or `computer` for this computer: only outside a \
-station's own turn, and only when the home has several places to play. None: the one the request came from, or the \
-home's only one.";
+station's own turn, and only when the home has several places to play. None: the one the request came from, the \
+home's only one, or the one that plays now.";
     schema["properties"][ROOM] =
         json!({ "type": "string", "title": crate::tr!(services::speaker), "description": description });
     schema
@@ -4464,7 +4510,6 @@ home's only one.";
 
 /// The computer itself, as a tool's `room` may name it.
 const COMPUTER: &str = crate::core::origin::COMPUTER;
-const COMPUTER_NAMES: &[&str] = &[COMPUTER, "this computer", "компьютер", "этот компьютер"];
 
 /// Where an app tool's call came from, outside a station's own turn: the station it named (`ROOM`), and the
 /// request's origin (a work's, the panel's).
@@ -4540,6 +4585,9 @@ impl ExtraRules for PluginHost {
             intent.params.insert("plugin".into(), json!(rule.plugin));
             intent.params.insert("handler".into(), json!(rule.handler));
             intent.params.insert("slots".into(), Value::Object(slots));
+            if rule.named {
+                intent.params.insert(NAMED.into(), json!(true));
+            }
             Some(QuickMatch::new(intent, rule.name))
         })
     }
@@ -6027,14 +6075,26 @@ mod tests {
 
     #[tokio::test]
     async fn a_tool_that_acts_plays_at_once_and_a_silent_station_is_answered_by_its_plugin() {
+        use crate::core::origin::{Activator, Origin as Asked};
         use crate::ear::{Command, EarAct as StationAct};
-        use crate::skills::media::playback::{PlaybackNews, PlaybackReport, Pusher};
+        use crate::skills::media::playback::{PlaybackNews, PlaybackReport, PlaybackSink, Pusher};
 
         struct Pushed(Mutex<Vec<String>>);
         impl Pusher for Pushed {
             fn push(&self, _device: &str, command: Command) -> bool {
                 self.0.lock().unwrap().push(command.name().to_string());
                 true
+            }
+        }
+        /// Who was told that nothing began.
+        #[derive(Default)]
+        struct Unplayed(Mutex<Vec<String>>);
+        impl PlaybackSink for Unplayed {
+            fn report(&self, _: &PlaybackReport) -> bool {
+                false
+            }
+            fn unplayed(&self, report: &PlaybackReport, asked: &Asked) {
+                self.0.lock().unwrap().push(format!("{}: {}", asked.device, report.item.title));
             }
         }
 
@@ -6050,7 +6110,7 @@ mod tests {
                     { "name": "tuner_none", "description": "Ничего", "handler": "none", "capability": "radio" }
                 ],
                 "media": [{ "id": "stations", "kind": "radio" }],
-                "events": [{ "name": "player.silent", "handler": "silent" }]
+                "events": [{ "name": "player.silent", "handler": "silent" }, { "name": "player.started", "handler": "started" }]
             }
         });
         let code = r#"
@@ -6061,7 +6121,13 @@ mod tests {
             export function stop() { return { player: "stop" }; }
             export function none() { return { say: "Включаю", play: [] }; }
             export function stations() { return []; }
-            export function silent({ payload }) { return payload.retrying ? null : { play: [B] }; }
+            export function silent({ payload }) {
+                return payload.retrying || payload.item.id === "b" ? null : { play: [B] };
+            }
+            export function started({ payload }) {
+                const C = { id: "c", title: "Станция В", url: "https://c.example/c.mp3" };
+                return payload.item.id === "a" ? { next: [A, C], play: [B] } : null;
+            }
         "#;
         write_package(dir.path(), &manifest, Some(code));
         let player = Arc::new(MediaPlayer::new());
@@ -6168,6 +6234,27 @@ mod tests {
         let undone = (empty.run)(Map::new(), context).await.unwrap_err();
         assert!(undone.downcast_ref::<ModelWords>().is_some_and(|words| words.0.starts_with("Nothing to play")));
 
+        // It started: what the plugin found meanwhile takes the place of the rest of the queue, and nothing is played
+        // instead of what plays.
+        let (item, state) = player.current("kitchen").unwrap();
+        host.player_news(&PlaybackReport {
+            device: "kitchen".into(),
+            play_id: state.play_id.clone(),
+            request: None,
+            item,
+            news: PlaybackNews::Started,
+            via_gateway: false,
+        });
+        let queue = || player.current("kitchen").unwrap().1.queue.iter().map(|i| i.title.clone()).collect::<Vec<_>>();
+        for _ in 0..50 {
+            if queue().len() == 2 && queue()[1] == "Станция В" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(queue(), ["Станция А", "Станция В"], "the one that plays is not doubled");
+        assert!(pushed.0.lock().unwrap().is_empty());
+
         // The station kept silent on it, through the gateway too: the plugin answers with the next station.
         let (item, state) = player.current("kitchen").unwrap();
         host.player_news(&PlaybackReport {
@@ -6186,6 +6273,29 @@ mod tests {
         }
         assert_eq!(pushed.0.lock().unwrap().as_slice(), ["ask_again"]);
         assert_eq!(player.current("kitchen").unwrap().0.title, "Станция Б");
+
+        // That one is silent too, and the plugin has no other: whoever asked for it is told (31.12).
+        let unplayed = Arc::new(Unplayed::default());
+        watch.set_sink(unplayed.clone());
+        let item = player.current("kitchen").unwrap().0;
+        player.play_for("kitchen", vec![item.clone()], 0, 0, Some(&Asked::computer(Activator::Text)));
+        let asked = host.player_news(&PlaybackReport {
+            device: "kitchen".into(),
+            play_id: player.current("kitchen").unwrap().1.play_id,
+            request: None,
+            item,
+            news: PlaybackNews::Silent { seconds: 5, retrying: false },
+            via_gateway: true,
+        });
+        assert!(asked, "the plugin answers it");
+        for _ in 0..50 {
+            if !unplayed.0.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(unplayed.0.lock().unwrap().as_slice(), ["computer: Станция Б"]);
+        assert_eq!(pushed.0.lock().unwrap().len(), 1, "nothing is put in its place");
 
         // The answer went out while the tool worked (the station said «Сейчас посмотрю»): the play is pushed, and the
         // model is told it plays — not «ask the user to say it again» (test 19.11, remark 9).
@@ -6235,6 +6345,8 @@ mod tests {
             speaker: true,
             hands: Vec::new(),
             busy: false,
+            plays: None,
+            volume: None,
         };
 
         let dir = tempfile::tempdir().unwrap();
@@ -6336,6 +6448,32 @@ mod tests {
         let said = (play.run)(Map::new(), away(Some(from))).await.unwrap();
         assert!(said.contains("on «Спальня»"), "{said}");
 
+        // Said to the computer or into a phone, with several stations and none named: a pause goes where something
+        // plays, and so does a new play (docs/plans/control-from-anywhere.md). Both play: the person says which.
+        let phone = || {
+            let device = format!("{}1", crate::core::origin::PHONE_PREFIX);
+            let text = crate::core::origin::Origin::computer(crate::core::origin::Activator::Text);
+            Some(crate::core::origin::Origin { device, ..text })
+        };
+        let on = |device: Device| Device { plays: Some(crate::door::Plays { title: None, on: true }), ..device };
+        let kitchen = device("kitchen", Some("Кухня"), Kind::Station);
+        let bedroom = on(device("bedroom", Some("Спальня"), Kind::Station));
+        *home.0.lock().unwrap() = vec![device("computer", None, Kind::Computer), kitchen.clone(), bedroom.clone()];
+        let computer = || Some(crate::core::origin::Origin::computer(crate::core::origin::Activator::Text));
+        for from in [None, computer(), phone()] {
+            let said = (tool("tuner_pause").run)(Map::new(), away(from)).await.unwrap();
+            assert_eq!(said, "Done: the station's player on «Спальня» — pause.");
+            assert_eq!(last(), ("bedroom".to_string(), "pause_player".to_string()));
+        }
+        let said = (play.run)(Map::new(), away(phone())).await.unwrap();
+        assert!(said.contains("on «Спальня»"), "{said}");
+        *home.0.lock().unwrap() = vec![on(kitchen), bedroom];
+        let which = refusal((tool("tuner_pause").run)(Map::new(), away(phone())).await.unwrap_err());
+        assert!(which.starts_with("Which station?"), "{which}");
+        // All they change is what plays, so they stay offered after outside text (`ToolContribution::plays`); a tool
+        // that only reads needs no such word.
+        assert!(tool("tuner_play").plays && tool("tuner_pause").plays);
+
         // A station that does not take the push, and none on the line: failed, with why.
         *home.0.lock().unwrap() = vec![device("hall", Some("Прихожая"), Kind::Station)];
         let untaken = refusal((play.run)(Map::new(), away(None)).await.unwrap_err());
@@ -6358,7 +6496,6 @@ mod tests {
         assert!(said.starts_with("Done: the station's player on «this computer» — pause"), "{said}");
         assert!(here.view().paused);
         *home.0.lock().unwrap() = vec![device("kitchen", Some("Кухня"), Kind::Station)];
-        let computer = || Some(crate::core::origin::Origin::computer(crate::core::origin::Activator::Text));
         let said = (play.run)(Map::new(), away(computer())).await.unwrap();
         assert!(said.contains("on «this computer»"), "{said}");
         let said = (play.run)(input(json!({ "room": "Кухня" })), away(computer())).await.unwrap();

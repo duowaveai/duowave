@@ -99,7 +99,7 @@ const tl: PartialTranslation<typeof ru> = {
     worksWith: (titles: string) => `gumagana sa ${titles}`,
     setOpen: 'Buksan sa Mga Setting',
     languagesTitle: 'Mga wika ng pananalita',
-    languagesNote: 'Naririnig at sinasagot ng DuoWave ang mga wikang ito. Pinipili ang wika ng pananalita ng Home sa «Look».',
+    languagesNote: 'Naririnig at sinasagot ng DuoWave ang mga wikang ito. Pinipili ang wika ng pananalita ng Home sa “Itsura at wika”.',
     languagesChoose: 'Piliin ang wika ng pananalita',
     languagesDraftNote: 'Hindi pa na-check ng katutubong nagsasalita ang mga wika sa frame.',
     languagesNone: 'Walang ipinadalang listahan ng wika ang Hub na ito.',

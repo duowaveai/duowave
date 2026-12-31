@@ -377,7 +377,8 @@ async fn a_track_that_stops_by_itself_is_said_once() {
     rig.play(&silence(65_000), &silence(65_000)).await;
     let (mut saved, mut said) = (0, Vec::new());
     while saved < 2 {
-        match tokio::time::timeout(Duration::from_secs(10), shown.recv()).await {
+        // A minute of sound is heard here: on a busy computer it takes longer than ten seconds.
+        match tokio::time::timeout(Duration::from_secs(60), shown.recv()).await {
             Ok(Ok(Shown::Saved { .. })) => saved += 1,
             Ok(Ok(Shown::TrackFailed { who, error })) => said.push((who, error)),
             Ok(Ok(_)) => {}

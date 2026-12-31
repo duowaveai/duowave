@@ -9,6 +9,7 @@ const hi: PartialTranslation<typeof ru> = {
     midiUnavailable: (why: string) => `MIDI कीबोर्ड: ${why}`,
     midiNone: 'इस DuoWave बिल्ड में नहीं है',
     zoneLocal: 'यह कंप्यूटर',
+    zoneLocal__mac: 'यह Mac',
     zoneHome: 'घर',
     zoneAway: 'घर से बाहर',
     midiListening: (devices: string, zones: string) => `अभी कीबोर्ड सुन रहा है: ${devices} · ${zones}`,
@@ -78,7 +79,7 @@ const hi: PartialTranslation<typeof ru> = {
     toolsAbout: 'AI ज़रूरत पर खुद इन्हें कॉल करता है',
     sourcesTitle: 'सोर्स',
     eventsTitle: 'इवेंट',
-    adminOnly: 'ऐप चालू करना, सेट करना और बदलना सिर्फ़ एडमिन कर सकता है।',
+    adminOnly: 'ऐप चालू करना, सेट करना और बदलना सिर्फ़ मालिक कर सकता है।',
 };
 
 export default hi;

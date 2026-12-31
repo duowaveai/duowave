@@ -111,6 +111,7 @@ const en: Translation<typeof ru> = {
     addFolder: 'Work folder',
     addNoFolder: 'No folder',
     addFolderNote: 'A folder with code on this computer. The agent works in its own copy, your files stay as they are.',
+    addFolderNote__mac: 'A folder with code on this Mac. The agent works in its own copy, your files stay as they are.',
     addFolders: 'Set up folders',
     addNoFiles: 'A task in a work folder goes without files.',
     addAtOnceNote: 'The agent starts right away',

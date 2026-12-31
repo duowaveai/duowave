@@ -17,7 +17,7 @@ import { deviceDot, deviceStateWords, deviceTitle, useHomeDevices } from '../hom
 import { tr } from '../i18n';
 import { IconClose, IconCloud, IconEar, IconPackage, IconSpeaker } from '../icons';
 import { usePanel } from '../shell/context';
-import { openDevice } from './device-window';
+import { openDevice } from './device-parts';
 import { remember } from '../shell/memory';
 
 /** Память пульта: `true` — подписи свёрнуты руками, `false` — «Не сворачивать», нет — сами (свои виджеты на столе). */
@@ -31,7 +31,7 @@ export function HomeStrip({ alice, clouds, onFold }: { alice: boolean; clouds: b
     return (
         <div class="home-strip">
             {ears.map((ear) => (
-                <button key={ear.id} type="button" class={`home-ear${ear.state === 'online' ? '' : ' is-off'}`} onClick={() => openDevice(ear.id)}>
+                <button key={ear.id} type="button" class={`home-ear${ear.state === 'online' ? '' : ' is-off'}`} onClick={() => openDevice(panel, ear.id)}>
                     <IconSpeaker size={16} />
                     <span class="home-ear-text">
                         <b>{deviceTitle(ear)}</b>

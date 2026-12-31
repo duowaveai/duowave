@@ -165,6 +165,7 @@ pub async fn lab() -> Lab {
     ]);
     let mut config = Config::load(&env).expect("the test's configuration");
     config.voice_lab.server_dir = root.join("clone-server");
+    config.models.piper_registry = super::models_controller::registry().await;
     // The checks read the Russian texts, and the language is one for every test of the process.
     config.app.first_language = false;
     let app = App::build(config).unwrap();

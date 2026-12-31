@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 
 use crate::heard::Heard;
+use crate::line::Line;
 use crate::local::supervisor::LocalAsr;
 
 #[async_trait]
@@ -24,6 +25,12 @@ pub trait Recognizer: Send + Sync {
 
     /// Whether it can recognise now (a model is in, a key is set).
     fn ready(&self) -> bool;
+
+    /// A line to it for one ear, open while the ear is: it hears the sound while it comes. None: it takes whole pieces
+    /// only.
+    fn line(&self) -> Option<Line> {
+        None
+    }
 }
 
 /// This computer's own worker.

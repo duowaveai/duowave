@@ -44,7 +44,8 @@ const words: PartialTranslation<typeof ru> = {
     examples: {
         own: { t: 'Tạo của riêng bạn', s: 'Mô tả thứ bạn cần: một tiện ích, một kỹ năng hay một cửa sổ. Xưởng sẽ làm và hiển thị cho bạn.' },
         vEn: { t: 'Giọng nói tiếng Anh', s: 'Giọng nói cho tiếng Anh: nhân vật trả lời bằng ngôn ngữ bạn hỏi.' },
-        vOwn: { t: 'Giọng nói của riêng bạn', s: 'Giọng nói làm từ mẫu giọng, tạo trong phòng thí nghiệm giọng nói trên máy tính này.' },
+        vOwn: { t: 'Giọng nói của riêng bạn', s: 'Giọng nói làm từ mẫu giọng, tạo trong phòng thí nghiệm giọng nói trên máy tính này.',
+        s__mac: 'Giọng nói làm từ mẫu giọng, tạo trong phòng thí nghiệm giọng nói trên máy Mac này.' },
         mShort: { t: 'Ngắn gọn, đúng trọng tâm', s: 'Một đến hai câu, không mở đầu dài dòng. “Đi làm mất bao lâu?” — “22 phút.”' },
         mNanny: { t: 'Người trông trẻ', s: 'Nhẹ nhàng, đơn giản và quan tâm, dành cho trẻ em: chuyện cổ tích, “tại sao trời màu xanh”.' },
         mTeacher: { t: 'Giáo viên tiếng Anh', s: 'Trả lời và sửa luôn trong lúc nói: “đúng là I went, không phải I goed”.' },

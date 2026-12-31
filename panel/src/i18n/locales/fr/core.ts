@@ -95,6 +95,7 @@ const fr: PartialTranslation<typeof ru> = {
     sourceHome: 'maison',
     sourceHistory: 'historique',
     sourceThisComputer: 'cet ordinateur',
+    sourceThisComputer__mac: 'ce Mac',
 
     // app.tsx
     reachWordsOnline: 'en ligne',
@@ -107,6 +108,7 @@ const fr: PartialTranslation<typeof ru> = {
     tabStation: (name: string) => `Enceinte « ${name} »`,
     tabStationNoName: 'Enceinte',
     tabThisComputer: 'Cet ordinateur',
+    tabThisComputer__mac: 'Ce Mac',
     workshop: 'Atelier',
     statusNoAnswer: 'ne répond pas',
     statusNoStation: 'enceinte non connectée',
@@ -183,7 +185,7 @@ const fr: PartialTranslation<typeof ru> = {
     whyPcAsleep: 'l’ordinateur dort',
     notePcAsleep: 'L’ordinateur dort ou est éteint — l’enceinte n’a nulle part où envoyer la voix. L’enceinte reste silencieuse jusqu’au réveil de l’ordinateur.',
     titleSilent: 'L’enceinte est silencieuse',
-    noteOwnNeedsPc: '« Votre IA » sur une enceinte seule demande une oreille et une voix dans le cloud (« Voix » et « Oreille » dans les paramètres de l’enceinte) ou un Turbo. D’ici là, l’enceinte travaille en mode « Enceinte + votre IA ».',
+    noteOwnNeedsPc: '« Votre IA » sur une enceinte seule demande une oreille et une voix dans le cloud (les pages « Conversation » et « Deevi » dans les paramètres) ou un Turbo. D’ici là, l’enceinte travaille en mode « Enceinte + votre IA ».',
     notePcOfflineSwitched: 'Le Turbo est hors ligne et il n’y a ni oreille ni voix dans le cloud — l’enceinte est passée toute seule de « Votre IA » à « Enceinte + votre IA ». Elle reviendra quand le Turbo se réveillera.',
     hopVoiceToYandex: 'La voix part dans le cloud de l’enceinte, l’enceinte répond',
     titleAliceAnswers: 'L’enceinte répond en ce moment',

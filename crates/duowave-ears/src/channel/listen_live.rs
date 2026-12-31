@@ -20,8 +20,9 @@
 //! The ear is the computer's (endpoint.rs) on the sound's own time: a piece cut at a 0.4 s pause or at its 14th second,
 //! each read once by «Слух» in order and judged by «Чутьё»; the thought's ceiling is two minutes. With «Слух» at home
 //! the open piece is read again each time it grows by half a second, so words come nearly one by one; one ear of the hub
-//! at a time does it (the first that needs it, until it closes), the others get whole pieces. A cloud «Слух» reads only
-//! whole pieces: the same sound is not paid for twice.
+//! at a time does it (the first that needs it, until it closes), the others get whole pieces. A cloud «Слух» hears the
+//! open piece while it is said when it has a line (`Hear::line`), else it reads only whole pieces: the same sound is not
+//! paid for twice.
 //!
 //! Nothing goes to Thinking, nothing is written: the text goes into the phone's field. No course events (the plan's
 //! «The event log»: dictation decides nothing).
@@ -47,13 +48,14 @@ use tokio_util::sync::CancellationToken;
 
 use super::endpoint::{Ending, Endpoint, Step, RATE, START_WAIT_MS};
 use super::phone::{self, PhoneTalks};
-use super::{Hear, HomeHearing, Own, Recognized};
+use super::{words_of, Hear, HomeHearing, Own, Recognized};
 use crate::core::identity::permissions::STATION_SAY;
 use crate::locale;
 use crate::platform::http::{ok, ApiError, ApiResult, Caller, Uses};
 use crate::sense;
 use crate::speech::audio::opus::Decoder;
 use crate::speech::audio::opus_frames::LengthPrefixed;
+use crate::speech::line::{self, Coming, Line};
 use crate::speech::SpeechService;
 
 /// Dictation's thought at most this long from its first speech.
@@ -78,11 +80,13 @@ pub fn routes<S: RouteNeeds>() -> Router<S> {
         .route("/api/v1/listen/live/{ear}/play/{id}", get(play))
         .route("/api/v1/listen/live/{ear}/played", post(played))
         .route("/api/v1/listen/live/{ear}/press", post(press))
+        .route("/api/v1/listen/live/{ear}/voice", post(voice))
 }
 
 /// The ear's query: `mode=dictate|talk`, `format=pcm|opus`, `echo=0|1` (the phone cancels its own speaker: the person
 /// may speak over the answer), and for a talk (stage 2, docs/plans/phone-ear-talk-note.md) `aloud=0|1` (the phone's
-/// «Читать ответы вслух») and `part=touch` (the talk is with «Управление экраном»).
+/// «Читать ответы вслух»), `part=touch` (the talk is with «Управление экраном») and `voice=pcm|opus` (the app plays a
+/// voice that comes piece by piece: docs/plans/phone-live-voice.md).
 #[derive(Debug, Default, Deserialize)]
 pub struct LiveQuery {
     pub mode: Option<String>,
@@ -90,6 +94,7 @@ pub struct LiveQuery {
     pub echo: Option<String>,
     pub aloud: Option<String>,
     pub part: Option<String>,
+    pub voice: Option<String>,
 }
 
 /// How the sound comes.
@@ -99,11 +104,21 @@ pub enum Format {
     Opus,
 }
 
+impl Format {
+    fn of(word: Option<&str>) -> Option<Format> {
+        match word? {
+            "pcm" => Some(Format::Pcm),
+            "opus" => Some(Format::Opus),
+            _ => None,
+        }
+    }
+}
+
 impl LiveQuery {
     /// The format of a dictation; a mode or a format it does not take is refused (400).
     pub fn dictation(&self) -> Result<Format, ApiError> {
         if self.mode.as_deref() != Some("dictate") {
-            return Err(ApiError::bad_request(crate::tr!(services::live_mode_is_dictate)));
+            return Err(ApiError::bad_request(crate::tr!(services::live_mode_is_needed)));
         }
         self.format()
     }
@@ -128,11 +143,14 @@ impl LiveQuery {
     }
 
     pub fn format(&self) -> Result<Format, ApiError> {
-        match self.format.as_deref() {
-            Some("pcm") => Ok(Format::Pcm),
-            Some("opus") => Ok(Format::Opus),
-            _ => Err(ApiError::bad_request(crate::tr!(services::live_format_is_needed))),
-        }
+        Format::of(self.format.as_deref())
+            .ok_or_else(|| ApiError::bad_request(crate::tr!(services::live_format_is_needed)))
+    }
+
+    /// How the app wants a voice that comes piece by piece. None: it plays none, or wants it in a way this hub does not
+    /// know, and gets whole sounds.
+    pub fn voice(&self) -> Option<Format> {
+        Format::of(self.voice.as_deref())
     }
 }
 
@@ -226,18 +244,18 @@ pub async fn live(
     let principal = caller.permitted(STATION_SAY)?.clone();
     let format = if query.talk() { query.format()? } else { query.dictation()? };
     let part = if query.talk() { query.talk_part()? } else { None };
-    let hear: Arc<dyn Hear> = Arc::new(HomeHearing(speech));
-    if !hear.ready() {
-        return Err(ApiError::new(StatusCode::CONFLICT, crate::tr!(services::hearing_is_off)));
-    }
     if !query.talk() {
+        let hear: Arc<dyn Hear> = Arc::new(HomeHearing(speech));
+        if !hear.ready() {
+            return Err(ApiError::new(StatusCode::CONFLICT, crate::tr!(services::hearing_is_off)));
+        }
         return Ok(open(LiveEars::hub(), hear, format, body, &principal.id));
     }
     // The talk through the phone (stage 2): the phone's own device, by its entry (a phone always comes over its line; a
     // request without one is the person's own, from the panel or a test).
     let device = format!("{}{}", crate::core::origin::PHONE_PREFIX, caller.own_entry().unwrap_or(&principal.id));
-    let open =
-        phone::Open { device, person: (principal.id.clone(), principal.name.clone()), own: query.own(), part, format };
+    let person = (principal.id.clone(), principal.name.clone());
+    let open = phone::Open { device, person, own: query.own(), part, format, voice: query.voice() };
     talks.open(open, body).map_err(|refused| ApiError::new(StatusCode::CONFLICT, refused))
 }
 
@@ -292,6 +310,27 @@ pub async fn played(
 pub async fn press(Uses(talks): Uses<Arc<PhoneTalks>>, caller: Caller, Path(ear): Path<String>) -> ApiResult<Value> {
     let principal = caller.permitted(STATION_SAY)?;
     if !talks.press(&ear, &principal.id) {
+        return Err(ApiError::not_found(crate::tr!(services::live_ear_is_gone)));
+    }
+    Ok(ok(json!({ "ok": true })))
+}
+
+/// Where a live model's voice is on the phone: it begins to sound at this place of it, in ms, or has fallen silent there.
+#[derive(Debug, Deserialize)]
+pub struct VoiceAt {
+    pub at: u64,
+    pub sounds: bool,
+}
+
+/// `POST /api/v1/listen/live/{ear}/voice` `{at, sounds}` (docs/plans/phone-live-voice.md, 1.4).
+pub async fn voice(
+    Uses(talks): Uses<Arc<PhoneTalks>>,
+    caller: Caller,
+    Path(ear): Path<String>,
+    axum::Json(voice): axum::Json<VoiceAt>,
+) -> ApiResult<Value> {
+    let principal = caller.permitted(STATION_SAY)?;
+    if !talks.voice_at(&ear, &principal.id, Duration::from_millis(voice.at), voice.sounds) {
         return Err(ApiError::not_found(crate::tr!(services::live_ear_is_gone)));
     }
     Ok(ok(json!({ "ok": true })))
@@ -363,13 +402,16 @@ impl Sound {
 /// What a piece's reading brought: its number and the text, or why «Слух» did not answer.
 type Read = (u32, Result<Recognized, String>);
 
+/// A piece to read: its number, its sound, and its words when it was heard while it was said.
+type Piece = (u32, Vec<i16>, Option<Coming>);
+
 /// Pieces in, read once each, in order.
-fn in_order(hear: Arc<dyn Hear>) -> (mpsc::UnboundedSender<(u32, Vec<i16>)>, mpsc::UnboundedReceiver<Read>) {
-    let (pieces, mut incoming) = mpsc::unbounded_channel::<(u32, Vec<i16>)>();
+fn in_order(hear: Arc<dyn Hear>) -> (mpsc::UnboundedSender<Piece>, mpsc::UnboundedReceiver<Read>) {
+    let (pieces, mut incoming) = mpsc::unbounded_channel::<Piece>();
     let (read_by, read) = mpsc::unbounded_channel();
     tokio::spawn(async move {
-        while let Some((n, pcm)) = incoming.recv().await {
-            let result = hear.recognize(pcm).await;
+        while let Some((n, pcm, coming)) = incoming.recv().await {
+            let result = words_of(hear.as_ref(), pcm, coming).await;
             if read_by.send((n, result)).is_err() {
                 return;
             }
@@ -386,7 +428,9 @@ struct Ear {
     format: Format,
     out: mpsc::UnboundedSender<Value>,
     endpoint: Endpoint,
-    pieces: Option<mpsc::UnboundedSender<(u32, Vec<i16>)>>,
+    /// Who hears the pieces while they are said, when «Слух» can.
+    line: Option<Line>,
+    pieces: Option<mpsc::UnboundedSender<Piece>>,
     /// The pieces' texts, in order.
     texts: Vec<String>,
     /// The open piece as last read again.
@@ -411,6 +455,7 @@ impl Ear {
         Ear {
             ears,
             id,
+            line: hear.line(),
             hear,
             format,
             out,
@@ -456,6 +501,7 @@ impl Ear {
                         }
                     }
                 }
+                _ = line::changed(&mut self.line) => self.partial(),
                 piece = body.next(), if !sound_ended => match piece {
                     Some(Ok(bytes)) => {
                         last_sound = Instant::now();
@@ -470,6 +516,9 @@ impl Ear {
                         };
                         let steps = self.endpoint.push(&samples);
                         self.steps(steps);
+                        if let (Some(line), Some(open)) = (self.line.as_mut(), self.endpoint.open_piece()) {
+                            line.grows(open);
+                        }
                         if reread.is_none() {
                             reread = self.read_again();
                         }
@@ -518,8 +567,9 @@ impl Ear {
                 Step::Piece { n, pcm } => {
                     self.open_text.clear();
                     self.reread_len = 0;
+                    let coming = self.line.as_mut().and_then(|line| line.ends(&pcm));
                     if let Some(pieces) = &self.pieces {
-                        let _ = pieces.send((n, pcm));
+                        let _ = pieces.send((n, pcm, coming));
                     }
                 }
                 Step::Over(ending) => {
@@ -541,6 +591,9 @@ impl Ear {
 
     /// A piece read: its text kept, judged by «Чутьё» for how long to wait for more.
     fn read(&mut self, n: u32, recognized: Recognized) {
+        if let Some(line) = self.line.as_mut() {
+            line.known();
+        }
         let text = recognized.text.trim().to_string();
         let thought = (!text.is_empty()).then(|| {
             let lang =
@@ -574,13 +627,15 @@ impl Ear {
         Some(reading)
     }
 
-    fn joined(&self, with_open: bool) -> String {
-        let open = (with_open && !self.open_text.is_empty()).then_some(self.open_text.as_str());
-        self.texts.iter().map(String::as_str).chain(open).collect::<Vec<_>>().join(" ")
-    }
-
+    /// What is known so far, with the words of what is not: from its line, or as the open piece was last read.
     fn partial(&mut self) {
-        let words = self.joined(!self.over);
+        let unknown = match &self.line {
+            Some(line) => line.words(),
+            None if self.over => String::new(),
+            None => self.open_text.clone(),
+        };
+        let known = self.texts.iter().map(String::as_str);
+        let words = known.chain([unknown.as_str()]).filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" ");
         if !words.is_empty() && words != self.said {
             let _ = self.out.send(json!({ "partial": words }));
             self.said = words;
@@ -589,7 +644,7 @@ impl Ear {
 
     fn finish(self) {
         let heard = if self.hear.at_home() { "home" } else { "cloud" };
-        let mut last = json!({ "text": self.joined(false), "heard": heard, "final": true });
+        let mut last = json!({ "text": self.texts.join(" "), "heard": heard, "final": true });
         if let Some(model) = self.hear.model() {
             last["model"] = json!(model);
         }

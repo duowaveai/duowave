@@ -31,6 +31,7 @@ const bn: PartialTranslation<typeof ru> = {
         always: 'সবসময় অনুমতি আছে',
         alwaysNote: 'এমন ধাপ আর জিজ্ঞেস করবে না।',
         savedHere: 'এই কম্পিউটারে সংরক্ষিত',
+        savedHere__mac: 'এই Mac-এ সংরক্ষিত',
         allowed: 'অনুমতি দেওয়া হয়েছে',
         declined: 'প্রত্যাখ্যাত',
         failed: 'কাজ হয়নি',

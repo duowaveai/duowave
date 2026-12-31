@@ -262,6 +262,7 @@ html[data-theme='light'] .k-badge.is-ring { box-shadow: inset 0 0 0 1.5px color-
 }
 .k-chip.is-ok { background: color-mix(in srgb, var(--k-ok) 14%, var(--k-surface)); color: var(--k-accent-text); }
 .k-chip.is-warn { background: color-mix(in srgb, var(--k-warn) 14%, var(--k-surface)); }
+.k-chip.is-here { background: var(--k-ink); color: var(--k-on-ink); }
 .k-chip.is-outline { background: var(--k-surface); box-shadow: var(--k-ring); }
 
 .k-chip-btn {
@@ -492,6 +493,13 @@ input::-webkit-caps-lock-indicator { align-self: center; width: 17px; height: 17
 .k-row-s { font-size: 13px; line-height: 19px; color: var(--k-sub); overflow-wrap: anywhere; }
 .k-row-note { display: block; margin-top: 2px; font-size: 11px; line-height: 15px; color: var(--k-sub); opacity: 0.8; }
 .k-row-value { flex: none; font-size: 13px; line-height: 18px; color: var(--k-sub); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 760px) {
+    .k-row-to { display: none; }
+}
+/* On a phone a long value takes a second line and leaves the row's name its room. */
+@media (max-width: 480px) {
+    .k-row > .k-row-value { flex: 0 1 auto; max-width: 40%; white-space: normal; text-align: right; }
+}
 .k-row-chev { flex: none; color: var(--k-sub); }
 .k-row-end { flex: none; display: inline-flex; align-items: center; gap: 8px; }
 .k-row.is-danger, .k-row.is-danger .k-row-t { color: var(--k-danger); }
@@ -932,10 +940,12 @@ input::-webkit-caps-lock-indicator { align-self: center; width: 17px; height: 17
    keeps its own fixed canvas: the shell tells it the height of the top bar and of the dock through its variables. */
 .k-shell {
     --k-top-h: 56px;
+    --k-top-mid: 28px;
     --top-h: var(--k-top-h);
     --dock-h: 52px;
     --dock-gap: 10px;
     --k-dock-zone: calc(var(--dock-gap) + var(--dock-h) + 10px + env(safe-area-inset-bottom));
+    --k-line-h: 44px;
     position: relative;
     height: 100dvh;
     overflow: hidden;
@@ -1083,9 +1093,18 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 /* A row that asks to be opened (a new version waits): its picture in the theme's colour (owner 19.12). */
 .k-nav-item.is-accent > svg:first-child { color: var(--k-accent-text); }
 .k-nav-item .k-nav-end { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
-.k-nav-group { display: block; margin: 14px 12px 4px; font-size: 12px; line-height: 18px; color: var(--k-sub); }
+.k-nav-group { display: flex; align-items: center; gap: 7px; margin: 14px 12px 4px; font-size: 12px; line-height: 18px; color: var(--k-sub); }
+.k-nav-group > svg { flex: none; }
+.k-nav-group.is-accent > svg { color: var(--k-accent-text); }
 .k-nav-block, .k-nav-set { display: contents; }
 .k-nav-title { flex: 1 1 auto; min-width: 0; }
+/* A device of the home (docs/plans/hub-and-devices.md): its name, and what it is under it. */
+.k-nav-item.has-sub { padding-top: 7px; padding-bottom: 7px; }
+.k-nav-words { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.k-nav-words > .k-nav-title { overflow-wrap: anywhere; }
+.k-nav-sub { font-size: 12px; line-height: 16px; font-weight: 400; color: var(--k-sub); }
+.k-nav-mark { color: var(--k-accent-text); }
+.k-nav-item.is-quiet { color: var(--k-sub); }
 .k-nav-chev { display: none; flex: none; color: var(--k-sub); }
 /* The settings list of the simpler hub (docs/plans/simpler-hub.md, H2, H3): the person on top, «Найти настройку», and
    «Тонкие настройки» with «Выйти» at the bottom. */
@@ -1176,8 +1195,6 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 .k-win-grow { flex: 1 1 auto; }
 .k-confirm-title { margin: 0; font-size: 18px; line-height: 24px; font-weight: 500; }
 .k-confirm-text { margin: 0; font-size: 15px; line-height: 22px; color: var(--k-sub); white-space: pre-line; }
-.k-update-window { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
-.k-update-window .k-confirm-text:first-of-type { color: var(--k-ink); font-variant-numeric: tabular-nums; }
 .k-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
 
 .k-menu-box { position: relative; }
@@ -1268,7 +1285,7 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
     .k-dock-cell { width: auto; flex: 1 1 0; padding: 4px 2px; font-size: 11px; }
     .k-mic { width: 48px; height: 48px; margin: 0 4px; }
     .k-with-aside { padding: 10px 12px 0; gap: 12px; }
-    .k-shell { --k-top-h: calc(60px + env(safe-area-inset-top)); --dock-h: 56px; --dock-gap: 8px; }
+    .k-shell { --k-top-h: calc(60px + env(safe-area-inset-top)); --k-top-mid: calc(30px + env(safe-area-inset-top)); --dock-h: 56px; --dock-gap: 8px; --k-line-h: 50px; }
     .k-place:not(.is-fill) { padding: 12px; gap: 16px; }
     .k-with-aside > .k-aside { display: none; }
     /* On a phone the panel stands between the face and the dock, as before; it rises instead of sliding. */
@@ -1356,7 +1373,7 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
     box-shadow: var(--k-ring);
     color: var(--k-text);
 }
-.k-banner > .k-row-main { flex: 1 1 220px; }
+.k-banner > .k-row-main { flex: 1 1 180px; }
 .k-banner > .k-row-end { flex-wrap: wrap; max-width: 100%; }
 .k-banner.is-warn { box-shadow: 0 0 0 1px color-mix(in srgb, var(--k-warn) 45%, var(--k-line)); }
 .k-banner.is-danger { box-shadow: 0 0 0 1px color-mix(in srgb, var(--k-danger) 45%, var(--k-line)); }

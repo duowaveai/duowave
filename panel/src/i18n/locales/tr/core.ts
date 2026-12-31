@@ -95,6 +95,7 @@ const tr: PartialTranslation<typeof ru> = {
     sourceHome: 'ev',
     sourceHistory: 'geçmiş',
     sourceThisComputer: 'bu bilgisayar',
+    sourceThisComputer__mac: 'bu Mac',
 
     // app.tsx
     reachWordsOnline: 'bağlı',
@@ -107,6 +108,7 @@ const tr: PartialTranslation<typeof ru> = {
     tabStation: (name: string) => `Hoparlör “${name}”`,
     tabStationNoName: 'Hoparlör',
     tabThisComputer: 'Bu bilgisayar',
+    tabThisComputer__mac: 'Bu Mac',
     workshop: 'Atölye',
     statusNoAnswer: 'yanıt vermiyor',
     statusNoStation: 'hoparlör bağlı değil',
@@ -183,7 +185,7 @@ const tr: PartialTranslation<typeof ru> = {
     whyPcAsleep: 'bilgisayar uyuyor',
     notePcAsleep: 'Bilgisayar uyuyor veya kapalı — hoparlör sesi gönderecek yeri yok. Bilgisayar uyanana kadar hoparlör susuyor.',
     titleSilent: 'Hoparlör susuyor',
-    noteOwnNeedsPc: 'Tek başına hoparlörde “Sizin yapay zekânız” için bulut işitme ve bulut sesi gerekir (hoparlörün ayarlarında “Ses” ve “İşitme”) ya da bir Turbo. O zamana kadar hoparlör “Hoparlör + sizin yapay zekânız” modunda çalışır.',
+    noteOwnNeedsPc: 'Tek başına hoparlörde “Sizin yapay zekânız” için bulut işitme ve bulut sesi gerekir (ayarlarda “Konuşma” ve “Deevi” sayfaları) ya da bir Turbo. O zamana kadar hoparlör “Hoparlör + sizin yapay zekânız” modunda çalışır.',
     notePcOfflineSwitched: 'Turbo çevrimdışı, bulut işitme ve sesi de yok — hoparlör kendi kendine “Sizin yapay zekânız”dan “Hoparlör + sizin yapay zekânız”a geçti. Turbo uyanınca geri döner.',
     hopVoiceToYandex: 'Ses hoparlörün bulutuna gidiyor, hoparlör cevap veriyor',
     titleAliceAnswers: 'Şu an hoparlör cevap veriyor',

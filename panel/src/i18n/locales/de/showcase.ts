@@ -44,7 +44,7 @@ const de: PartialTranslation<typeof ru> = {
     localSearching: 'Suche nach Ollama und LM Studio…',
     localNone: 'Kein Ollama oder LM Studio gefunden',
     checking: (title: string) => `Prüfe ${title}…`,
-    adminOnly: 'Die KI verbindet die Admin-Person der Steuerzentrale.',
+    adminOnly: 'Die KI verbindet der Besitzer.',
 
     switchTitle: 'Lassen Sie Ihre KI antworten',
     cmpHow: '„Wie geht es dir?“',

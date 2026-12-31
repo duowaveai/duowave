@@ -1,13 +1,14 @@
 // Картинки и звук пакетов: аватар персонажа, превью каталога, фразы-пробники. Шлюз отдаёт их по ключу входа, а
 // `<img src>` и `<audio src>` ключ не передают — поэтому fetch в blob (api.media), один раз на адрес за жизнь страницы.
 
-import { useEffect, useId, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 import { api } from '../api';
 import { useAudio } from '../audio';
 import { tr } from '../i18n';
 import { Mark } from '../kit/frame';
 import { KPlay, KStop } from '../kit/icons';
+import { useUid } from '../kit/uid';
 import '../kit/areas/windows.css';
 
 const cache = new Map<string, Promise<string | null>>();
@@ -63,7 +64,7 @@ export const safeColor = (color?: string | null): string | undefined => (color &
  * на градиенте от пурпурного к фиолетовому. Свой рисунок, не логотип Яндекса: их знаки пульт не рисует (THIRD_PARTY.md).
  */
 export function VoiceMark() {
-    const id = useId();
+    const id = useUid();
     return (
         <svg class="k-win-x-mark" viewBox="0 0 96 96" aria-hidden="true">
             <defs>

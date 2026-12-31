@@ -9,6 +9,7 @@ const en: Translation<typeof ru> = {
     more: 'More characters in the catalog: install with one tap, remove the same way.',
     noteStation: 'The chosen character answers what you say to the speaker. Music and alarms stay with the speaker.',
     noteComputer: 'The character speaks through the computer: its speakers or your headphones.',
+    noteComputer__mac: 'The character speaks through the Mac: its speakers or your headphones.',
     listen: 'Listen',
     playing: 'Playing…',
     listenTo: (name: string) => `Listen: ${name}`,
@@ -26,6 +27,7 @@ const en: Translation<typeof ru> = {
     stationMissed: (problem: string) => `The voice is chosen, but the speaker kept its character: ${problem}`,
 
     stationNotCentre: 'The speaker is connected, but DuoWave has not moved onto it yet — this computer is the hub for now. What you choose here moves along.',
+    stationNotCentre__mac: 'The speaker is connected, but DuoWave has not moved onto it yet — this Mac is the hub for now. What you choose here moves along.',
     moveNow: 'Move now',
     moveNoStation: 'The speaker is not online — connect it on the “Speaker” step. Until then this computer is the hub; what you choose moves along.',
     moveLost: 'The move broke off and did not resume — press “Move now” on the “Character” step.',

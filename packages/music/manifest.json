@@ -2,10 +2,10 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-19a3d37a21ff",
-  "version": "2.1.2",
+  "version": "2.1.3",
   "covers": ["music"],
   "title": "Своя музыка",
-  "description": "Музыка из домашней папки. Скажите «включи мою музыку» или назовите исполнителя, альбом или песню. Файлы кладут в папку content/music. Если приложение выключить, папку сыграет сам хаб.",
+  "description": "Музыка из домашней папки. Скажите «включи мою музыку» или назовите исполнителя, альбом или песню. Файлы кладут в папку content/music. Если приложение выключить, папку сыграет сам DuoWave.",
   "api": "^2",
   "runs": [
     "pc",
@@ -38,7 +38,7 @@
   "locales": {
     "en": {
       "title": "My music",
-      "description": "Music from your home folder. Say “play my music”, or name an artist, an album or a song. The files go into the folder content/music. If you turn the app off, the hub plays the folder itself.",
+      "description": "Music from your home folder. Say “play my music”, or name an artist, an album or a song. The files go into the folder content/music. If you turn the app off, DuoWave plays the folder itself.",
       "intents": {
         "playMine": [
           "play my music",
@@ -53,7 +53,7 @@
     },
     "de": {
       "title": "Meine Musik",
-      "description": "Musik aus dem Ordner Ihres Zuhauses. Sagen Sie „spiel meine Musik“ oder nennen Sie einen Künstler, ein Album oder ein Lied. Die Dateien kommen in den Ordner content/music. Wenn Sie die App ausschalten, spielt der Hub den Ordner selbst ab.",
+      "description": "Musik aus dem Ordner Ihres Zuhauses. Sagen Sie „spiel meine Musik“ oder nennen Sie einen Künstler, ein Album oder ein Lied. Die Dateien kommen in den Ordner content/music. Wenn Sie die App ausschalten, spielt DuoWave den Ordner selbst ab.",
       "intents": {
         "playMine": [
           "spiel meine musik",
@@ -67,7 +67,7 @@
     },
     "es": {
       "title": "Mi música",
-      "description": "Música de tu carpeta de casa. Di «pon mi música» o nombra un artista, un álbum o una canción. Los archivos van en la carpeta content/music. Si desactivas la app, el hub reproduce la carpeta por su cuenta.",
+      "description": "Música de tu carpeta de casa. Di «pon mi música» o nombra un artista, un álbum o una canción. Los archivos van en la carpeta content/music. Si desactivas la app, DuoWave reproduce la carpeta por su cuenta.",
       "intents": {
         "playMine": [
           "pon mi música",
@@ -81,7 +81,7 @@
     },
     "fr": {
       "title": "Ma musique",
-      "description": "La musique du dossier de votre maison. Dites « mets ma musique » ou nommez un artiste, un album ou une chanson. Les fichiers vont dans le dossier content/music. Si vous désactivez l’application, le hub joue lui-même la musique du dossier.",
+      "description": "La musique du dossier de votre maison. Dites « mets ma musique » ou nommez un artiste, un album ou une chanson. Les fichiers vont dans le dossier content/music. Si vous désactivez l’application, DuoWave joue lui-même la musique du dossier.",
       "intents": {
         "playMine": [
           "mets ma musique",
@@ -95,7 +95,7 @@
     },
     "pt": {
       "title": "Minha música",
-      "description": "Música da pasta da sua casa. Diga “toca a minha música” ou fale o nome de um artista, um álbum ou uma música. Os arquivos ficam na pasta content/music. Se você desligar o app, o próprio hub toca a pasta.",
+      "description": "Música da pasta da sua casa. Diga “toca a minha música” ou fale o nome de um artista, um álbum ou uma música. Os arquivos ficam na pasta content/music. Se você desligar o app, o próprio DuoWave toca a pasta.",
       "intents": {
         "playMine": [
           "toca minha música",
@@ -109,7 +109,7 @@
     },
     "uk": {
       "title": "Своя музика",
-      "description": "Музика з домашньої папки. Скажіть «увімкни мою музику» або назвіть виконавця, альбом чи пісню. Файли кладуть у папку content/music. Якщо вимкнути додаток, музику з папки гратиме сам хаб.",
+      "description": "Музика з домашньої папки. Скажіть «увімкни мою музику» або назвіть виконавця, альбом чи пісню. Файли кладуть у папку content/music. Якщо вимкнути додаток, музику з папки гратиме сам DuoWave.",
       "intents": {
         "playMine": [
           "увімкни мою музику",
@@ -123,7 +123,7 @@
     },
     "tr": {
       "title": "Müziğim",
-      "description": "Ev klasörünüzdeki müzikler. Sadece “müziğimi çal” deyin ya da bir sanatçı, albüm veya şarkı adı söyleyin. Dosyalar content/music klasörüne konur. Uygulamayı kapatırsanız klasördeki müziği Hub kendisi çalar.",
+      "description": "Ev klasörünüzdeki müzikler. Sadece “müziğimi çal” deyin ya da bir sanatçı, albüm veya şarkı adı söyleyin. Dosyalar content/music klasörüne konur. Uygulamayı kapatırsanız klasördeki müziği DuoWave kendisi çalar.",
       "intents": {
         "playMine": [
           "müziğimi çal",
@@ -137,7 +137,7 @@
     },
     "bn": {
       "title": "আমার গান",
-      "description": "আপনার বাড়ির ফোল্ডারের গান। বলুন “আমার গান চালাও”, অথবা শিল্পী, অ্যালবাম বা গানের নাম বলুন। ফাইলগুলো content/music ফোল্ডারে রাখুন। অ্যাপটি বন্ধ করলে ফোল্ডারের গান হাব নিজেই বাজায়।",
+      "description": "আপনার বাড়ির ফোল্ডারের গান। বলুন “আমার গান চালাও”, অথবা শিল্পী, অ্যালবাম বা গানের নাম বলুন। ফাইলগুলো content/music ফোল্ডারে রাখুন। অ্যাপটি বন্ধ করলে ফোল্ডারের গান DuoWave নিজেই বাজায়।",
       "intents": {
         "playMine": [
           "আমার গান চালাও",
@@ -151,7 +151,7 @@
     },
     "hi": {
       "title": "मेरा संगीत",
-      "description": "आपके घर के फ़ोल्डर का संगीत। कहें “मेरा संगीत चलाओ”, या कलाकार, एल्बम या गाने का नाम लें। फ़ाइलें content/music फ़ोल्डर में रखें। अगर आप ऐप बंद कर दें, तो फ़ोल्डर का संगीत हब खुद चलाता है।",
+      "description": "आपके घर के फ़ोल्डर का संगीत। कहें “मेरा संगीत चलाओ”, या कलाकार, एल्बम या गाने का नाम लें। फ़ाइलें content/music फ़ोल्डर में रखें। अगर आप ऐप बंद कर दें, तो फ़ोल्डर का संगीत DuoWave खुद चलाता है।",
       "intents": {
         "playMine": [
           "मेरा संगीत चलाओ",
@@ -165,7 +165,7 @@
     },
     "id": {
       "title": "Musikku",
-      "description": "Musik dari folder rumah Anda. Ucapkan “putar musikku”, atau sebut nama artis, album, atau lagu. File disimpan di folder content/music. Jika Anda mematikan aplikasi ini, hub sendiri yang memutar folder itu.",
+      "description": "Musik dari folder rumah Anda. Ucapkan “putar musikku”, atau sebut nama artis, album, atau lagu. File disimpan di folder content/music. Jika Anda mematikan aplikasi ini, DuoWave sendiri yang memutar folder itu.",
       "intents": {
         "playMine": [
           "putar musikku",
@@ -179,7 +179,7 @@
     },
     "tl": {
       "title": "Aking musika",
-      "description": "Musika mula sa home folder mo. Sabihin ang “i-play ang musika ko”, o banggitin ang artist, album o kanta. Ilagay ang mga file sa folder na content/music. Kapag in-off mo ang App, ang Hub mismo ang magpapatugtog ng folder.",
+      "description": "Musika mula sa home folder mo. Sabihin ang “i-play ang musika ko”, o banggitin ang artist, album o kanta. Ilagay ang mga file sa folder na content/music. Kapag in-off mo ang App, ang DuoWave mismo ang magpapatugtog ng folder.",
       "intents": {
         "playMine": [
           "i-play ang musika ko",
@@ -193,7 +193,7 @@
     },
     "ur": {
       "title": "میری موسیقی",
-      "description": "آپ کے گھر کے فولڈر کی موسیقی۔ کہیں ”میری موسیقی چلاؤ“، یا کسی فنکار، البم یا گانے کا نام لیں۔ فائلیں فولڈر content/music میں رکھی جاتی ہیں۔ اگر آپ ایپ بند کر دیں تو فولڈر کی موسیقی ہب خود چلاتا ہے۔",
+      "description": "آپ کے گھر کے فولڈر کی موسیقی۔ کہیں ”میری موسیقی چلاؤ“، یا کسی فنکار، البم یا گانے کا نام لیں۔ فائلیں فولڈر content/music میں رکھی جاتی ہیں۔ اگر آپ ایپ بند کر دیں تو فولڈر کی موسیقی DuoWave خود چلاتا ہے۔",
       "intents": {
         "playMine": [
           "میری موسیقی چلاؤ",
@@ -207,7 +207,7 @@
     },
     "vi": {
       "title": "Nhạc của tôi",
-      "description": "Nhạc từ thư mục của nhà bạn. Hãy nói “mở nhạc của tôi”, hoặc nói tên nghệ sĩ, album hay bài hát. Đặt các tệp vào thư mục content/music. Nếu bạn tắt ứng dụng, Hub sẽ tự phát thư mục này.",
+      "description": "Nhạc từ thư mục của nhà bạn. Hãy nói “mở nhạc của tôi”, hoặc nói tên nghệ sĩ, album hay bài hát. Đặt các tệp vào thư mục content/music. Nếu bạn tắt ứng dụng, DuoWave sẽ tự phát thư mục này.",
       "intents": {
         "playMine": [
           "mở nhạc của tôi",

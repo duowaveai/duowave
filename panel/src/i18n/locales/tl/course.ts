@@ -87,6 +87,7 @@ const tl: PartialTranslation<typeof ru> = {
         'desk.change': 'Binago ang Desk',
         'card.updated': 'In-update ang card',
         'home.call': 'Tinawagan ng Agent ang Home',
+        'home.asked': 'Nagtanong ang Home tungkol sa hiling ng Agent',
         'skill.change': 'Kakayahan',
         'connection.change': 'Koneksyon',
         'set.change': 'Set',

@@ -15,6 +15,7 @@ import { inPhoneApp } from '../phone-app';
 import { Recorder, recordingSupport } from '../recorder';
 import { Button, Chip, Note } from '../kit/parts';
 import { downloadFile } from '../ui/give-file';
+import { MicProblem } from '../ui/permissions';
 import { Sheet, WinRow, WinSection } from '../ui/sheet';
 import { mediaUrl } from './media';
 import '../kit/areas/windows.css';
@@ -474,9 +475,11 @@ function RecordSheet({ pending, close }: { pending: PendingRecord; close: (resul
                 </div>
             )}
             {problem && (
-                <Note tone="danger">
-                    <span role="alert">{problem}</span>
-                </Note>
+                <MicProblem>
+                    <Note tone="danger">
+                        <span role="alert">{problem}</span>
+                    </Note>
+                </MicProblem>
             )}
             <p class="k-sub">{'app' in into ? tr.share.micToApp : tr.share.intoFolder(into.folder.split('/').pop() ?? into.folder)}</p>
         </Sheet>

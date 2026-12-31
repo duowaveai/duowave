@@ -56,7 +56,7 @@ const bn: PartialTranslation<typeof ru> = {
     appMissing: 'এই বাড়ির ক্যাটালগে নেই',
     appWaits: 'ইনস্টল হয়নি',
     appThere: 'আগে থেকেই আছে',
-    appAdmin: 'অ্যাপ অ্যাডমিন ইনস্টল করেন',
+    appAdmin: 'অ্যাপ মালিক ইনস্টল করেন',
     update: 'আপডেট করুন',
 
     stepSet: (name: string) => `${name} সেট যোগ হচ্ছে`,
@@ -111,6 +111,7 @@ const bn: PartialTranslation<typeof ru> = {
     importZipNote: 'প্লাগইনের আর্কাইভ, ভেতরে .claude-plugin/plugin.json সহ।',
     importZipPick: 'একটি আর্কাইভ বেছে নিন',
     importFolder: 'এই কম্পিউটারের একটি ফোল্ডার',
+    importFolder__mac: 'এই Mac-এর একটি ফোল্ডার',
     importFolderPlaceholder: '/path/to/plugin',
     importFolderNote: 'প্লাগইনের ফোল্ডারের পূর্ণ পথ।',
     importReading: 'প্লাগইন পড়া হচ্ছে…',

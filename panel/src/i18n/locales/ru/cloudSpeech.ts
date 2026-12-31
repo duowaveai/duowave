@@ -8,11 +8,13 @@ export default {
     hearingAbout: 'Речь распознаёт сервис в интернете, без моделей компьютера и без Яндекса. Каждая фраза уходит туда отдельным запросом.',
     voiceAbout: 'Ответы озвучивает сервис в интернете, без моделей компьютера и без Яндекса.',
     service: 'Сервис',
-    openai: 'OpenAI',
-    groq: 'Groq',
-    custom: 'Свой адрес',
+    /** A service of one's own, by its address (what it is: setPages.ts, `addressSub`). */
+    custom: 'Кастомный провайдер',
     off: 'Выключено',
     model: 'Модель',
+    /** The service turns the chosen model off: from which day, and which one serves then. */
+    modelStops: (service: string, day: string, next: string) => `С ${day} ${service} выключает эту модель, её заменит ${next}.`,
+    modelStopped: (service: string, next: string) => `Эта модель у ${service} больше не работает, её заменила ${next}.`,
     voice: 'Голос',
     url: 'Адрес сервиса',
     urlHint: 'https://… /v1, совместимый с OpenAI',
@@ -29,7 +31,56 @@ export default {
     notReady: 'не настроено',
     fromEnv: 'Задано в .env DuoWave. Сохраните здесь, чтобы настраивать из пульта.',
     keyKept: 'Ключ хранится в сейфе DuoWave.',
-    adminOnly: 'Настраивать может администратор.',
+    adminOnly: 'Настраивать может владелец.',
     whereKey: 'Где взять ключ',
     saved: 'Сохранено. Работает со следующей фразы.',
+    /** DuoWave by subscription (docs/plans/cloud-subscription.md, stage 2): no key, no address, no model to pick. */
+    duowave: 'DuoWave',
+    duowaveAbout: 'По подписке DuoWave: без ключа, адреса и загрузки.',
+    /** Said before the save that sends sound or text out. */
+    duowaveHearingGoes: 'Звук ваших фраз пойдёт в облако DuoWave.',
+    duowaveVoiceGoes: 'Текст ответов пойдёт в облако DuoWave.',
+    duowaveVoiceDefault: (title: string) => (title ? `По умолчанию (${title})` : 'По умолчанию'),
+    duowaveVoiceOther: (title: string) => `${title}, в другом тарифе`,
+    duowaveOtherPlan: 'Часть голосов есть в другом тарифе.',
+    duowavePlans: 'Тарифы',
+    duowaveAccount: 'Открыть подписку',
+    /**
+     * «Живой разговор» (docs/plans/audio-providers.md, stage 4). `homeLive…`: the home's, of the hub's computer and the
+     * phones (docs/plans/phone-live-voice.md). `liveSub`, `liveBy`, `liveHow`, `liveOnlyHere`: a second computer's own.
+     */
+    liveTitle: 'Живой разговор',
+    liveModel: 'Живая модель',
+    /** The form of its service, model and voice. */
+    liveWindow: 'Модель и голос',
+    liveSub: 'Проба. В звонке с этого компьютера отвечает живая модель, без пауз',
+    liveSub__mac: 'Проба. В звонке с этого Мака отвечает живая модель, без пауз',
+    liveBy: (service: string, voice: string) => (voice ? `В звонке с этого компьютера отвечает ${service}, голос ${voice}` : `В звонке с этого компьютера отвечает ${service}`),
+    liveBy__mac: (service: string, voice: string) => (voice ? `В звонке с этого Мака отвечает ${service}, голос ${voice}` : `В звонке с этого Мака отвечает ${service}`),
+    homeLiveSub: 'Проба. В звонке отвечает живая модель, без пауз',
+    homeLiveBy: (service: string, voice: string) => (voice ? `В звонке слушает и отвечает ${service}, голос ${voice}` : `В звонке слушает и отвечает ${service}`),
+    liveAbout: 'Проба: звонок, в котором вам отвечают сразу.',
+    liveHow: 'В звонке с этого компьютера вас слышит и вам отвечает живая модель сервиса. Думает и делает дела по-прежнему DuoWave.',
+    liveHow__mac: 'В звонке с этого Мака вас слышит и вам отвечает живая модель сервиса. Думает и делает дела по-прежнему DuoWave.',
+    liveOnlyHere: 'Этот выбор только для этого компьютера. У хаба и телефонов он другой, общий.',
+    liveOnlyHere__mac: 'Этот выбор только для этого Мака. У хаба и телефонов он другой, общий.',
+    homeLiveHow: 'В звонке на компьютере и на телефоне вас слышит и вам отвечает живая модель сервиса. Думает и делает дела по-прежнему DuoWave.',
+    /** Where the live model is not. */
+    homeLiveSpeaker: 'Колонка отвечает обычным голосом.',
+    liveGoes: 'Пока идёт звонок, весь звук из микрофона уходит сервису, и он берёт деньги за каждую минуту.',
+    /** The same for the service being connected. */
+    liveLeaves: (service: string) => `Пока идёт звонок, весь звук из микрофона будет уходить в ${service}, и сервис берёт деньги за каждую минуту.`,
+    liveConnect: (service: string) => `После этого в звонке будет отвечать ${service}.`,
+    liveWho: 'Кто отвечает в звонке',
+    liveOff: 'DuoWave',
+    liveOffSub: 'Как обычно: ваш слух и ваш голос',
+    liveVoice: (voice: string) => `Голос ${voice}.`,
+    /** The same service speaks the usual answers: the live talk takes the voice from there. */
+    liveSameVoice: (voice: string) => `Голос ${voice}, тот же, что в обычных ответах.`,
+    liveHour: (price: string) => `Около ${price} за час разговора.`,
+    liveKnow: 'Что важно знать',
+    liveOwn: 'О деньгах, удалении и доступе DuoWave спрашивает своим голосом и сам слышит ответ.',
+    liveEnds: 'Звонок закончится сам, если минуту молчать. Самый длинный идёт час.',
+    liveBreaks: 'Если связь с сервисом прервётся, звонок продолжит обычный голос.',
+    homeLivePhone: 'Чтобы живая модель отвечала и на телефоне, обновите на нём приложение DuoWave.',
 };

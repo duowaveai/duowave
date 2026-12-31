@@ -258,7 +258,9 @@ async fn an_answer_that_broke_off_says_why_in_the_chat() {
             return vec![Ok(begun), Err(anyhow::anyhow!("cannot reach http://127.0.0.1:9/v1: Connection refused"))];
         }
         let away =
-            SpokenFailure { phrase: "Модель не отвечает.".into(), detail: "connection refused".into() };
+            SpokenFailure {
+                phrase: "Модель не отвечает.".into(), detail: "connection refused".into(), held: None
+            };
         vec![Err(anyhow::Error::new(away))]
     }));
     let parts = crate::talk::Parts { dialog, ..app.provide() };
@@ -288,7 +290,7 @@ fn counted(app: &Arc<App>) -> (Arc<crate::thinking::OurThinking>, Arc<crate::dia
     use crate::dialog::llm::{AssistantTurn, LlmEvent, LlmUsage};
     use crate::platform::http::Provides;
     let (llm, dialog) = crate::dialog::dialog_service::tests::scripted(Box::new(|_, _| {
-        let usage = LlmUsage { input: 3000, output: 40, cache_read: Some(2500), cache_write: None };
+        let usage = LlmUsage { input: 3000, output: 40, cache_read: Some(2500), cache_write: None, charged: None };
         vec![
             Ok(LlmEvent::Text("Сейчас солнечно.".into())),
             Ok(LlmEvent::Turn(AssistantTurn {
@@ -490,22 +492,33 @@ async fn the_card_in_shadow_hits_misses_or_is_not_needed_and_the_model_is_offere
     assert!(weather.tokens < crate::thinking::card::tools_tokens(&requests[0].tools), "the card is smaller");
 }
 
-/// The home's devices as the audio side would tell them: the kitchen's and the bedroom's stations.
-struct Rooms;
+/// The home's devices as the audio side would tell them: the kitchen's and the bedroom's stations, `playing` a title on
+/// some of them, and this computer when it is there.
+#[derive(Default)]
+struct Rooms {
+    playing: Vec<(&'static str, &'static str)>,
+    computer: bool,
+}
 
 impl duowave_brain::door::Devices for Rooms {
     fn devices(&self) -> Vec<duowave_brain::door::Device> {
+        let plays = |device: &str| {
+            let title = self.playing.iter().find(|(playing, _)| *playing == device).map(|(_, title)| title.to_string());
+            title.map(|title| duowave_brain::door::Plays { title: Some(title), on: true })
+        };
         let station = |device: &str, room: &str| duowave_brain::door::Device {
             device: device.into(),
             room: Some(room.into()),
             kind: Kind::Station,
             screen: false,
             speaker: true,
-            hands: ["volume", "playback", "timers", "calls"]
+            hands: ["volume", "playback", "timers", "calls", "music"]
                 .iter()
                 .map(|group| duowave_brain::door::HandSpec::group(group, group))
                 .collect(),
             busy: false,
+            plays: plays(device),
+            volume: None,
         };
         let mut kitchen = station("kitchen", "кухня");
         // Hands named one by one: they answer `hands_done`.
@@ -525,12 +538,55 @@ impl duowave_brain::door::Devices for Rooms {
             risky: true,
             about: Some("Open the front door".into()),
         });
-        vec![kitchen, station("bedroom", "спальня")]
+        let mut devices = vec![kitchen, station("bedroom", "спальня")];
+        if self.computer {
+            devices.push(duowave_brain::door::Device {
+                room: None,
+                kind: Kind::Computer,
+                screen: true,
+                hands: vec![duowave_brain::door::HandSpec::group("timers", "timers")],
+                ..station("computer", "")
+            });
+        }
+        devices
+    }
+}
+
+/// What the home's devices were told past an answer (a player's button, a volume), in order: the device and the
+/// command's name.
+#[derive(Default)]
+struct Pressed(std::sync::Mutex<Vec<(String, String)>>);
+
+impl Pressed {
+    /// Takes the place of the stations' registry, which a gateway that is built and not started has not set.
+    fn on(app: &Arc<App>) -> Arc<Pressed> {
+        let pressed = Arc::new(Pressed::default());
+        app.skills.player_watch.set_pusher(pressed.clone());
+        pressed
+    }
+
+    fn all(&self) -> Vec<String> {
+        self.0.lock().unwrap().iter().map(|(device, command)| format!("{device} {command}")).collect()
+    }
+}
+
+impl crate::skills::media::playback::Pusher for Pressed {
+    fn push(&self, device: &str, command: crate::ear::Command) -> bool {
+        self.0.lock().unwrap().push((device.to_string(), command.name().to_string()));
+        true
     }
 }
 
 /// Ours with the rooms' devices and a model of the test's own.
 fn ours_in_rooms(app: &Arc<App>, dialog: Arc<crate::dialog::DialogService>) -> Arc<crate::thinking::OurThinking> {
+    ours_in(app, dialog, Rooms::default())
+}
+
+fn ours_in(
+    app: &Arc<App>,
+    dialog: Arc<crate::dialog::DialogService>,
+    rooms: Rooms,
+) -> Arc<crate::thinking::OurThinking> {
     use crate::platform::http::Provides;
     let parts = crate::talk::Parts { dialog, ..app.provide() };
     Arc::new(crate::thinking::OurThinking::new(crate::thinking::Deps {
@@ -538,7 +594,7 @@ fn ours_in_rooms(app: &Arc<App>, dialog: Arc<crate::dialog::DialogService>) -> A
         personas: app.personas.clone(),
         people: crate::links::thinking::people(&app.access),
         settings: app.settings.clone(),
-        devices: Some(Arc::new(Rooms)),
+        devices: Some(Arc::new(rooms)),
         lines: Some(app.requests.clone()),
         titles: None,
         characters: None,
@@ -600,16 +656,133 @@ async fn a_quick_rule_goes_as_a_hand_to_the_device_that_heard_or_the_room_it_nam
         assert_eq!(hand, command.name());
     }
     assert!(matches!(louder.last().unwrap().what, What::End { outcome: Outcome::Answered, .. }));
+    // Another room's is told past the answer, whose words name the place: the station that heard could only put a
+    // command into its own (docs/plans/control-from-anywhere.md).
+    let pressed = Pressed::on(&app);
     let there = ear(&ours, kitchen("t-2", "в спальне выключи музыку"), |_, _, _| None).await;
-    let hands = hands_of(&there);
-    assert!(!hands.is_empty(), "{there:?}");
-    assert!(hands.iter().all(|(device, ..)| device == "bedroom"), "{hands:?}");
+    assert!(hands_of(&there).is_empty(), "{there:?}");
+    assert_eq!(pressed.all(), ["bedroom stop_player"]);
+    assert_eq!(said_of(&there), "Выключено на колонке «спальня».");
+}
+
+/// The words of an answer, as they were said.
+fn said_of(events: &[Event]) -> String {
+    let words = events.iter().filter_map(|event| match &event.what {
+        What::Say { text, .. } => Some(text.as_str()),
+        _ => None,
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
+/// A phrase said into a phone: its own ear, no hands of its own.
+fn into_a_phone(turn: &str, text: &str) -> Phrase {
+    let device = format!("{}1", crate::core::origin::PHONE_PREFIX);
+    Phrase {
+        place: Place { device, room: None, kind: Kind::Phone, screen: true, speaker: true },
+        lang: Some("ru".into()),
+        ..phrase(turn, text, Opened::Button, Context::default())
+    }
+}
+
+fn to_the_computer(turn: &str, text: &str) -> Phrase {
+    Phrase { lang: Some("ru".into()), ..phrase(turn, text, Opened::Text, Context::default()) }
+}
+
+/// The owner, 31.12: a radio begun from the phone could not be stopped from it, nor from the computer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_said_to_the_computer_or_into_a_phone_is_done_on_the_speaker_that_plays_with_no_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let pressed = Pressed::on(&app);
+    let (llm, dialog) = once("never_called", "Не знаю.");
+    let ours = ours_in(&app, dialog, Rooms { playing: vec![("bedroom", "Jazz FM")], computer: true });
+    for said in [into_a_phone("t-1", "Выключи музыку."), to_the_computer("t-2", "выключи радио на колонке")]
+    {
+        let turn = said.turn.clone();
+        let events = talk(&*ours, said).await;
+        holds_the_contract(&turn, &events);
+        assert_eq!(said_of(&events), "Выключено на колонке «спальня».", "{turn}: {events:?}");
+        assert!(hands_of(&events).is_empty(), "{turn}: a phone has no hands to do it by: {events:?}");
+    }
+    let louder = talk(&*ours, into_a_phone("t-3", "погромче")).await;
+    assert_eq!(said_of(&louder), "Сделано на колонке «спальня».", "{louder:?}");
+    assert_eq!(pressed.all(), ["bedroom stop_player", "bedroom stop_player", "bedroom louder"]);
+    assert!(llm.requests.lock().unwrap().is_empty(), "no model for it");
+}
+
+/// What the narrow step leaves to the model or to the talk itself: a bare word in the answer window, two speakers
+/// playing, a home where nothing plays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stop_that_may_be_about_something_else_is_not_done_on_a_speaker_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let pressed = Pressed::on(&app);
+    let (llm, dialog) = once("never_called", "Поняла.");
+    let playing = |rooms: &[(&'static str, &'static str)]| Rooms { playing: rooms.to_vec(), computer: true };
+    let ours = ours_in(&app, dialog.clone(), playing(&[("bedroom", "Jazz FM")]));
+    let window = Phrase { opened: Opened::Window, ..to_the_computer("t-1", "стоп") };
+    talk(&*ours, window).await;
+    assert!(pressed.all().is_empty(), "a bare word after our answer is about the answer: {:?}", pressed.all());
+    for (turn, rooms) in [("t-2", vec![("bedroom", "Jazz FM"), ("kitchen", "Rock FM")]), ("t-3", vec![])] {
+        let asked = llm.requests.lock().unwrap().len();
+        let ours = ours_in(&app, dialog.clone(), playing(&rooms));
+        talk(&*ours, into_a_phone(turn, "выключи музыку")).await;
+        assert!(pressed.all().is_empty(), "{turn}: {:?}", pressed.all());
+        assert!(llm.requests.lock().unwrap().len() > asked, "{turn}: the model is asked");
+    }
+}
+
+/// The model's own call from a phone: offered at once while something plays, done on the device by the same rule, and
+/// what it reads back names the place or the devices to choose of.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_model_s_call_from_a_phone_acts_on_the_speaker_that_plays_or_is_given_their_names() {
+    use crate::dialog::llm::LlmMessage;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let pressed = Pressed::on(&app);
+    let input = |room: Option<&str>| {
+        let room = room.map(|room| ("room".to_string(), room.into()));
+        serde_json::Map::from_iter([("action".to_string(), "next".into())].into_iter().chain(room))
+    };
+    let read = |llm: &crate::dialog::dialog_service::tests::Scripted| {
+        let requests = llm.requests.lock().unwrap();
+        let mut results =
+            requests.iter().flat_map(|request| request.messages.clone()).filter_map(|message| match message {
+                LlmMessage::Tool(results) => Some(results.into_iter().map(|result| result.content).collect::<String>()),
+                _ => None,
+            });
+        results.next_back().unwrap_or_default()
+    };
+    let both = || Rooms { playing: vec![("bedroom", "Jazz FM"), ("kitchen", "Rock FM")], computer: true };
+
+    let (llm, dialog) = once_with("control_playback", input(None), "Дальше.");
+    let one = ours_in(&app, dialog, Rooms { playing: vec![("bedroom", "Jazz FM")], computer: true });
+    let events = talk(&*one, into_a_phone("t-1", "поставь что-нибудь другое")).await;
+    assert_eq!(pressed.all(), ["bedroom next_track"], "{events:?}");
+    let told = read(&llm);
+    assert!(told.starts_with("done on «спальня»"), "{told}");
+    assert!(told.contains("«Включено следующее на колонке «спальня».»"), "what the person heard: {told}");
+
+    let (llm, dialog) = once_with("control_playback", input(None), "На какой?");
+    talk(&*ours_in(&app, dialog, both()), into_a_phone("t-2", "поставь что-нибудь другое")).await;
+    assert_eq!(pressed.all().len(), 1, "nothing is done while it is not clear where");
+    let refused = read(&llm);
+    assert!(refused.contains("«кухня» (Rock FM)") && refused.contains("«спальня» (Jazz FM)"), "{refused}");
+
+    let (_, dialog) = once_with("control_playback", input(Some("кухня")), "Дальше.");
+    talk(&*ours_in(&app, dialog, both()), into_a_phone("t-3", "поставь что-нибудь другое")).await;
+    assert_eq!(pressed.all().last().map(String::as_str), Some("kitchen next_track"));
 }
 
 /// A model that calls `tool` once, then answers with `words`; its requests are kept.
 type Once = (Arc<crate::dialog::dialog_service::tests::Scripted>, Arc<crate::dialog::DialogService>);
 
 fn once(tool: &'static str, words: &'static str) -> Once {
+    once_with(tool, serde_json::Map::new(), words)
+}
+
+/// `once` with the call's arguments.
+fn once_with(tool: &'static str, input: serde_json::Map<String, serde_json::Value>, words: &'static str) -> Once {
     use crate::dialog::llm::{AssistantTurn, LlmEvent, LlmMessage, ToolCall};
     crate::dialog::dialog_service::tests::scripted(Box::new(move |_, request| match request.messages.last() {
         Some(LlmMessage::User(_)) if request.tools.iter().any(|offered| offered.name == tool) => {
@@ -617,7 +790,7 @@ fn once(tool: &'static str, words: &'static str) -> Once {
                 tool_calls: vec![ToolCall {
                     id: "c-1".into(),
                     name: tool.into(),
-                    input: Default::default(),
+                    input: input.clone(),
                     error: None,
                     written: None,
                 }],
@@ -690,6 +863,59 @@ async fn only_a_device_with_its_own_assistant_gets_a_handoff() {
         "{with:?}"
     );
     assert!(matches!(with.last().unwrap().what, What::End { outcome: Outcome::HandedOff, .. }));
+}
+
+/// «Свой + Яндекс» (29.12.2026): the model's call finds nothing of ours, and the phrase goes to the device's assistant:
+/// the turn ends there, the model is not asked to word it, the history keeps who took it. Asked for another room,
+/// whose device heard nothing, it is not handed on; nor without an assistant.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_model_s_call_with_nothing_of_ours_goes_to_the_device_s_assistant_and_ends_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    // One track of the home's own, and it is not what is asked for.
+    std::fs::create_dir_all(dir.path().join("content/music")).unwrap();
+    std::fs::write(dir.path().join("content/music/Группа крови.mp3"), b"ID3").unwrap();
+    let app = app(dir.path(), "echo");
+    no_quick_rules(&app);
+    let asked_for = |room: Option<&str>| {
+        let room = room.map(|room| ("room".to_string(), room.into()));
+        serde_json::Map::from_iter([("query".to_string(), "колыбельная".into())].into_iter().chain(room))
+    };
+    const NOT_FOUND: &str = "По запросу «колыбельная» ничего не нашлось.";
+    let (llm, dialog) = once_with("play_music", asked_for(None), "Такого нет.");
+    let ours = ours_in_rooms(&app, dialog.clone());
+    let music = |turn: &str, text: &str, assistant: bool| {
+        let mut phrase = kitchen(turn, text);
+        phrase.hands.push("music".into());
+        phrase.hands.extend(assistant.then(|| "assistant".to_string()));
+        phrase
+    };
+    let events = ear(&ours, music("t-1", "включи колыбельную", true), |_, _, _| None).await;
+    assert!(
+        events.iter().any(|event| matches!(&event.what, What::Handoff { capability: Some(capability), text: None }
+            if capability == "music")),
+        "{events:?}"
+    );
+    let What::End { outcome, said, .. } = &events.last().unwrap().what else { panic!("the end is last: {events:?}") };
+    assert_eq!((*outcome, said.as_str()), (Outcome::HandedOff, ""), "{events:?}");
+    assert_eq!(llm.requests.lock().unwrap().len(), 1, "the model has nothing to word");
+
+    let alone = ear(&ours, music("t-2", "включи колыбельную", false), |_, _, _| None).await;
+    assert!(!alone.iter().any(|event| matches!(event.what, What::Handoff { .. })), "{alone:?}");
+    let messages = |llm: &crate::dialog::dialog_service::tests::Scripted, at: usize| {
+        format!("{:?}", llm.requests.lock().unwrap()[at].messages)
+    };
+    let history = messages(&llm, 1);
+    assert!(history.contains(crate::skills::skill::YANDEX_TOOK_IT), "{history}");
+    let last = messages(&llm, 2);
+    assert!(last.contains(NOT_FOUND), "with no assistant our skill's words come back to the model: {last}");
+
+    // The kitchen's assistant heard «в спальне», the bedroom's heard nothing: there it stays ours to answer.
+    let (llm, dialog) = once_with("play_music", asked_for(Some("спальня")), "Такого нет.");
+    let ours = ours_in_rooms(&app, dialog);
+    let there = ear(&ours, music("t-3", "включи колыбельную в спальне", true), |_, _, _| None).await;
+    assert!(!there.iter().any(|event| matches!(event.what, What::Handoff { .. })), "{there:?}");
+    let last = messages(&llm, 1);
+    assert!(last.contains(NOT_FOUND), "our skill's words come back to the model: {last}");
 }
 
 /// A skill's question on a station, in the order the station's chain has it: «listen after» before its words, its
@@ -1130,6 +1356,112 @@ async fn a_live_session_opens_with_the_card_its_calls_run_here_and_a_drop_goes_o
     assert!(history.iter().any(|text| text.contains("Не дай мне забыть")), "the same history: {history:?}");
 }
 
+/// What has been done once is not done again: a session that breaks after its call says so, and the phrase does not go
+/// to the pipeline.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_live_session_that_breaks_after_a_call_does_not_send_the_phrase_again() {
+    use crate::dialog::llm::ToolCall;
+    use crate::thinking::live::LiveEvent;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let (llm, dialog) = once("never_called", "Ответ конвейера.");
+    let input = serde_json::json!({"seconds": 240}).as_object().cloned().unwrap();
+    let call = ToolCall { id: "set_timer".into(), name: "set_timer".into(), input, error: None, written: None };
+    let live = Arc::new(ScriptedLive {
+        replies: std::sync::Mutex::new(std::collections::VecDeque::from([vec![
+            Ok(LiveEvent::Call(call)),
+            Err(anyhow::anyhow!("the network dropped")),
+        ]])),
+        opened: std::sync::Mutex::new(Vec::new()),
+        added: Arc::new(std::sync::Mutex::new(Vec::new())),
+        results: Arc::new(std::sync::Mutex::new(Vec::new())),
+    });
+    let thinking =
+        crate::thinking::live::LiveThinking::new(ours_in_rooms(&app, dialog), Arc::new(Provider(live.clone())));
+    let events = talk(&thinking, kitchen("t-1", "Поставь таймер на четыре минуты")).await;
+    assert_eq!(live.results.lock().unwrap().len(), 1, "the call has run");
+    assert!(llm.requests.lock().unwrap().is_empty(), "the pipeline is not asked: {events:?}");
+    let Some(What::End { outcome, .. }) = events.last().map(|event| &event.what) else { panic!("an end: {events:?}") };
+    assert_eq!(*outcome, Outcome::Failed);
+    let failed = crate::talk::pack::of("ru").failed;
+    assert!(events.iter().any(|event| matches!(&event.what, What::Say { text, .. } if text == failed)), "{events:?}");
+}
+
+/// What a person and a live model said to each other without Thinking (`Told::Aside`): a line of the chat, and the talk
+/// goes on from it. The same by the route a Турбо sends it through.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_live_model_answered_by_itself_is_in_the_chat_and_in_the_talks_memory() {
+    use crate::dialog::llm::LlmMessage;
+    use crate::door::{Heard, News, Told};
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    app.chat.start();
+    no_quick_rules(&app);
+    let (llm, dialog) = once("never_called", "Рыжий.");
+    let ours = ours_in_rooms(&app, dialog);
+    let heard = Heard { by: "cloud".into(), ms: Some(900), model: Some("gpt-live-1.2".into()) };
+    let aside = |turn: &str, text: &str| Phrase {
+        heard: Some(heard.clone()),
+        ..phrase(turn, text, Opened::Button, Context::default())
+    };
+    let told = Told::Aside {
+        phrase: Box::new(aside("t-1", "У меня есть кот")),
+        said: "Здорово! Как его зовут?".into(),
+    };
+    ours.tell(News::new(told));
+    talk(&*ours, phrase("t-2", "какого он цвета", Opened::Button, Context::default())).await;
+    let asked = llm.requests.lock().unwrap().last().unwrap().messages.clone();
+    let said: Vec<String> = asked
+        .iter()
+        .filter_map(|message| match message {
+            LlmMessage::User(text) => Some(text.clone()),
+            LlmMessage::Assistant(turn) => Some(turn.content.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(said.iter().any(|text| text.contains("У меня есть кот")), "{said:?}");
+    assert!(said.iter().any(|text| text.contains("Как его зовут?")), "{said:?}");
+
+    // The talk layer behind the switch keeps it as well.
+    let told = Told::Aside { phrase: Box::new(aside("t-3", "Спасибо")), said: "Не за что.".into() };
+    talk_of(&app).tell(News::new(told));
+
+    let token = app.access.auth.setup("admin-password-1", "Мама", "test").await.unwrap().unwrap().token;
+    let send = async |method: &str, path: &str, body: serde_json::Value| {
+        let request = axum::http::Request::builder().method(method).uri(format!("/api/v1/talk/{path}"));
+        let request =
+            request.header("content-type", "application/json").header("authorization", format!("Bearer {token}"));
+        let body = if body.is_null() { axum::body::Body::empty() } else { axum::body::Body::from(body.to_string()) };
+        let mut request = request.body(body).unwrap();
+        let from: std::net::SocketAddr = "127.0.0.1:5000".parse().unwrap();
+        request.extensions_mut().insert(axum::extract::ConnectInfo(from));
+        let response = crate::app::router(app.clone()).oneshot(request).await.unwrap();
+        let status = response.status().as_u16();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice::<serde_json::Value>(&bytes).unwrap_or_default())
+    };
+    let heard = serde_json::json!({ "by": "cloud", "ms": 900, "what": "gpt-live-1.2" });
+    let words = serde_json::json!({ "text": "Доброе утро", "said": "Доброе! Как спалось?", "heard": heard });
+    assert_eq!(send("POST", "aside", words).await.0, 200);
+    assert_eq!(send("POST", "aside", serde_json::json!({ "text": "Доброе утро" })).await.0, 400, "said by nobody");
+    let mut lines = String::new();
+    for _ in 0..100 {
+        lines = send("GET", "threads/main/messages", serde_json::Value::Null).await.1["message"]["lines"].to_string();
+        if lines.contains("Доброе! Как спалось?") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    for words in
+        ["У меня есть кот", "Здорово! Как его зовут?", "Спасибо", "Не за что.", "Доброе утро", "Доброе! Как спалось?"]
+    {
+        assert_eq!(lines.matches(words).count(), 1, "«{words}» once: {lines}");
+    }
+    assert_eq!(lines.matches("gpt-live-1.2").count(), 3, "its three answers name it: {lines}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn with_every_built_in_app_the_catalog_and_the_card_s_tools_stay_within_their_caps() {
     let dir = tempfile::tempdir().unwrap();
@@ -1239,6 +1571,29 @@ async fn the_common_words_begin_the_talk_with_no_model_and_a_topic_goes_to_the_f
     holds_the_contract("t-2", &topic);
     assert!(!shape(&topic).iter().any(|event| event.starts_with("talk")), "{topic:?}");
     assert!(shape(&topic).contains(&"say Сейчас солнечно.".to_string()), "the face answered: {topic:?}");
+}
+
+/// The owner's call of 29.12: «Сбрось звонок» went to the face, which looked for a telephone and found none. While a talk
+/// stands, the words that hang up end it, with no model; with none on they are the face's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hanging_up_in_words_ends_the_talk_with_no_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let (ours, llm) = counted(&app);
+    app.talk.talk_stands("computer", true);
+    let off = crate::talk::pack::of("ru").talk.off;
+    let ends = [format!("say {off}"), "talk false".to_string(), format!("end Answered None {off}")];
+    for (turn, said) in [("t-1", "Сбрось звонок."), ("t-2", "ДиВи, положи трубку")] {
+        let events = talk(&*ours, phrase(turn, said, Opened::Button, Context::default())).await;
+        holds_the_contract(turn, &events);
+        let shaped = shape(&events);
+        assert_eq!(shaped[shaped.len() - 3..], ends, "{shaped:?}");
+    }
+    assert!(llm.requests.lock().unwrap().is_empty(), "no model was asked");
+    app.talk.talk_stands("computer", false);
+    let alone = talk(&*ours, phrase("t-3", "Сбрось звонок.", Opened::Button, Context::default())).await;
+    assert!(!shape(&alone).iter().any(|event| event.starts_with("talk")), "{alone:?}");
+    assert!(!llm.requests.lock().unwrap().is_empty(), "the face reads it");
 }
 
 /// The face's `talk_mode` in any words: its line is said as it is, and the door's `talk` comes before the end. A typed
@@ -1391,6 +1746,54 @@ async fn a_work_s_question_comes_as_a_notice_only_while_a_talk_stands() {
     ours.tell(News::new(Told::Talk { device: "computer".into(), on: false }));
     asking(&app, &work.id, "А ужин?");
     assert!(!matches!(next_outside(&mut heard).await, Some(Unasked::Notice(_))), "the talk is over: no notice");
+}
+
+/// 31.12: the home said «Включаю», every station refused, and nothing more was said. Asked for aloud, the ear that
+/// heard it says so, with no talk standing; typed, the chat has the line and nothing sounds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_radio_that_did_not_begin_is_told_by_the_ear_that_was_asked() {
+    use crate::skills::media::media_types::MediaItem;
+    use crate::skills::media::player::PlayerEvent;
+    use duowave_brain::door::{NoticeWhy, Unasked};
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    let (ours, _llm) = counted(&app);
+    let mut heard = ours.notices();
+    let refused = |phrase: &Phrase| {
+        let asked = crate::talk::thinking::turn_of(phrase).origin;
+        let radio = MediaItem {
+            id: "jazz".into(),
+            title: "Джаз ФМ".into(),
+            url: "https://jazz.example/jazz.mp3".into(),
+            format: "MP3".into(),
+            codec: None,
+            r#type: "FmRadio".into(),
+            subtitle: None,
+            image_url: None,
+            duration_ms: None,
+        };
+        app.skills.player.play_for("kitchen", vec![radio], 0, 0, Some(&asked));
+        let play = app.skills.player.current("kitchen").unwrap().1.play_id;
+        app.skills.player_watch.heard("kitchen", PlayerEvent::Failed, &play);
+        format!("unplayed:{play}")
+    };
+    let in_russian = |phrase: Phrase| Phrase { lang: Some("ru".into()), ..phrase };
+
+    let spoken = in_russian(phrase("t-1", "Включи радио на колонке", Opened::Button, Context::default()));
+    let id = refused(&spoken);
+    let Some(Unasked::Notice(notice)) = next_outside(&mut heard).await else { panic!("the ear is given the line") };
+    assert_eq!(
+        (notice.notice, notice.text.as_str(), notice.why, notice.waited),
+        (id, "Радио не заиграло.", NoticeWhy::App, true)
+    );
+    let typed = Phrase {
+        to: To::default(),
+        ..phrase("t-2", "Включи радио на колонке", Opened::Text, Context::default())
+    };
+    refused(&in_russian(typed));
+    assert!(next_outside(&mut heard).await.is_none(), "typed: the chat alone");
+    let kept = app.outbox.journal(Some(crate::outbox::sources::PLAYER), 10);
+    assert_eq!(kept.iter().map(|item| item.text.as_str()).collect::<Vec<_>>(), ["Радио не заиграло."; 2]);
 }
 
 /// ScreenWave on the computer (finding 35 of docs/plans/continuous-talk-b9-fixes.md): its question is said with no

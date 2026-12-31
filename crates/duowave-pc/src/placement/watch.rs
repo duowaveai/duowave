@@ -6,7 +6,7 @@
 //! the station's build takes them. A newer station build inside this one — it offers the update, or installs it when
 //! the household said «автоматически».
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -30,7 +30,7 @@ use crate::settings::SettingsService;
 use crate::storage::Db;
 use crate::updates::feed::is_newer;
 use crate::updates::{OwnRelease, UpdatesService};
-use crate::utils::time::{now_iso, now_ms};
+use crate::utils::time::{now_iso, now_ms, older_than};
 
 /// How often the station's gateway is asked.
 pub const POLL: Duration = Duration::from_secs(30);
@@ -72,8 +72,11 @@ pub struct Live {
     /// its key changed by hand. «Связать заново» takes its key again by its admin's password (issue #11).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub key_refused: bool,
-    /// The station's gateway being updated from here, and how the last one went.
+    /// The station's gateway being updated from here, the percent of the archive that went to it, and how the last one
+    /// went.
     pub updating: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sent: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update_error: Option<String>,
     /// What an update for a station short of memory does now, for people (stopped.rs): it goes with DuoWave stopped, or
@@ -246,6 +249,8 @@ pub struct StationGateway {
     events: EventBus,
     pub backups: Backups,
     live: Mutex<Live>,
+    /// The percent of an update's archive that went to it.
+    sent: Arc<AtomicU8>,
     /// The versions offered to update to automatically: each once.
     auto_tried: Mutex<Option<String>>,
     teller: std::sync::OnceLock<Teller>,
@@ -289,6 +294,7 @@ impl StationGateway {
             events,
             backups,
             live: Mutex::new(Live::default()),
+            sent: Arc::default(),
             auto_tried: Mutex::new(None),
             teller: std::sync::OnceLock::new(),
             told: Mutex::new(Vec::new()),
@@ -784,7 +790,9 @@ impl StationGateway {
     }
 
     pub fn live(&self) -> Live {
-        self.lock().clone()
+        let live = self.lock().clone();
+        let sent = live.updating.then(|| self.sent.load(Ordering::Relaxed));
+        Live { sent, ..live }
     }
 
     /// The station gateway's version as it said last.
@@ -1295,6 +1303,7 @@ impl StationGateway {
     /// This computer's build sent to the station, with the panel told it is under way and how it ended. `by_itself` —
     /// nobody asked for it now: a station short of memory is not made silent while somebody uses it.
     async fn send_update(&self, actor: Option<Actor>, by_itself: bool) -> Result<Sent, String> {
+        self.sent.store(0, Ordering::Relaxed);
         {
             let mut live = self.lock();
             live.updating = true;
@@ -1375,7 +1384,8 @@ impl StationGateway {
             // It refused this version for memory already, and waited for this minute.
             Err(peer::Refused::short_of_memory(crate::tr!(placement::update_waits_for_quiet)))
         } else {
-            match client.upload_update(&payload.version, &payload.archive, &payload.signature).await {
+            let sent = self.sent.clone();
+            match client.upload_update(&payload.version, &payload.archive, &payload.signature, sent).await {
                 Ok(_) => self.put_in(&client, &version).await,
                 Err(refused) => Err(refused),
             }
@@ -1842,12 +1852,6 @@ fn local_time(at: &str) -> String {
         }
         Err(_) => at.to_string(),
     }
-}
-
-fn older_than(at: &str, age: Duration) -> bool {
-    at.parse::<chrono::DateTime<chrono::Utc>>()
-        .map(|at| chrono::Utc::now().signed_duration_since(at).to_std().unwrap_or_default() > age)
-        .unwrap_or(true)
 }
 
 /// How long an outage lasted, for the journal: «42 s», «4 min 12 s», «2 h 5 min».

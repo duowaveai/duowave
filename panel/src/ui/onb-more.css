@@ -63,14 +63,12 @@
 
 
 .om-soon { align-self: center; }
-/* The art's detail: quiet, the accent once the card is done. */
-.om-card.is-done .k-set-home-kind-art-hi { stroke: var(--k-accent-text); }
-.om-card.is-done .k-set-home-kind-art-qr { fill: var(--k-accent-text); }
 
 @media (max-width: 560px) {
     /* On a phone the picture goes beside the words, so the list stays short. */
     .om-card { display: grid; grid-template-columns: 96px minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 12px; padding: 8px; }
     .om-pic { grid-row: 1 / 4; margin: 0; padding: 8px 0; align-items: center; }
+    .om-pic-done { top: 4px; right: 4px; width: 20px; height: 20px; }
     .om-card-t, .om-card-s { padding: 0; }
     .om-card-t { padding-top: 2px; }
     .om-act { padding: 8px 0 0; }

@@ -15,6 +15,7 @@ const tl: PartialTranslation<typeof ru> = {
     unpin: 'I-unpin',
     waitsShort: 'naghihintay',
     footHere: 'ang computer na ito',
+    footHere__mac: 'ang Mac na ito',
     footSpeaker: 'Speaker',
     footHome: (where: string) => `Home · ${where}`,
     footNear: (n: number) => (n === 1 ? 'Online, 1 device' : `Online, ${n} device`),
@@ -66,15 +67,16 @@ const tl: PartialTranslation<typeof ru> = {
     cardTurnOffTitle: (title: string) => `I-off ang “${title}”?`,
     cardTurnOffText: 'Hindi na kukunin ng mga Agent at App ang mga tool nito. Puwede mo itong i-on ulit dito.',
     // «Дом» (stage 4).
-    thisMac: 'Ang Mac na ito',
     hubName: 'Hub',
     hubHere: 'Tumatakbo sa computer na ito',
     hubOnSpeaker: 'Tumatakbo sa Speaker',
     hubOn: (name: string) => `Tumatakbo sa “${name}”`,
-    hubTitleHere: 'Ang Hub sa computer na ito',
-    hubTitleSpeaker: 'Ang Hub sa Speaker',
-    hubTitleOn: (name: string) => `Ang Hub sa “${name}”`,
-    hubOnline: 'Online',
+    hubLine: (name: string, state: string) => `Hub: ${name}, ${state}`,
+    whoDoesAll: 'Sino ang gumagawa ng ano para sa lahat ng device',
+    whoDoes: 'Sino ang gumagawa ng ano',
+    thinks: 'Nag-iisip',
+    cloud: 'Cloud',
+    agentOn: 'Naka-on ang agent',
     allInTasks: 'Lahat nasa “Mga Task”',
     needsAnswer: 'Kailangan ng sagot',
     workCopy: (what: string) => `Kopyahin: ${what}`,
@@ -82,6 +84,7 @@ const tl: PartialTranslation<typeof ru> = {
     agents: 'Mga Agent',
     agentsAdd: 'I-connect ang sarili mong Agent',
     agentsAddSub: 'Hermes, OpenClaw o iba pang meron ka na',
+    agentsSettings: 'Mga setting ng Agent',
     agentsPage: 'Paano gumagana ang Agent, ang mga kakayahan at Model nito',
     devices: 'Mga Device',
     // Settings (stage 5).
@@ -95,7 +98,8 @@ const tl: PartialTranslation<typeof ru> = {
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     settingWords: {
         features: 'feature kakayahan dictation meeting screen',
-        app: 'app itsura theme tema madilim maliwanag kulay background desk unang hakbang wika salin pagsasalita update version',
+        look: 'app itsura theme tema madilim maliwanag kulay background desk unang hakbang wika salin pagsasalita update version',
+        updates: 'update i-update version bago bagong i-check check',
         persona: 'character ugali paraan boses nagsasalita oras orasan time zone tahimik na oras gabi umaga schedule paalala reminder watch',
         thinking: 'model pag-iisip ai key openrouter chatgpt gastos pera ollama lm studio cloud role mabilis matalino backup lalim',
         memory: 'alaala memory naaalala kalimutan',
@@ -115,6 +119,7 @@ const tl: PartialTranslation<typeof ru> = {
     } as Partial<Record<string, string>>,
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     weakComputer: 'Mahina ang computer na ito para sa mga Model dito mismo: mabagal ang mga sagot. Mas mabuti ang cloud model.',
+    weakComputer__mac: 'Mahina ang Mac na ito para sa mga Model dito mismo: mabagal ang mga sagot. Mas mabuti ang cloud model.',
 };
 
 export default tl;

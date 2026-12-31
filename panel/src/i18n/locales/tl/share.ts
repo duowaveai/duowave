@@ -5,7 +5,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
 
 const tl: PartialTranslation<typeof ru> = {
-    rightsAdminOnly: 'ang mga links ng App ay pinapayagan ng admin',
+    rightsAdminOnly: 'ang mga link ng App ay pinapayagan ng may-ari',
     cannotAsk: 'hindi makatanong ang Panel',
     badSender: 'from: person o app/<id>',
     cannotShare: 'hindi maipakita ng Panel ang “Share”',
@@ -18,7 +18,7 @@ const tl: PartialTranslation<typeof ru> = {
     draftNoShare: 'hindi nagpapadala ang draft',
     draftNoFolder: 'walang sariling folder ang draft',
     draftSettings: 'sa workshop pinapalitan ang settings ng draft',
-    settingsAdminOnly: 'ang settings ng App ay pinapalitan ng admin',
+    settingsAdminOnly: 'ang mga setting ng App ay pinapalitan ng may-ari',
     title: 'I-share',
     textOnly: 'text',
     fileNotReady: (why: string) => `Hindi pa handa ang file: ${why}`,

@@ -32,7 +32,11 @@
     /* Строки переносятся всегда: ни одна не уходит за край (28.11, ответ уезжал вправо). */
     white-space: normal;
     text-align: left;
+    /* `clip`, not `hidden`: a hidden box can still be scrolled. When the app shows the strip's window, WebKit gives the
+       focus to the first button of the page, the ×, and brings it to the middle of a box that is only opening yet: the
+       island stayed scrolled by 215 points, its words under the camera (the owner's picture, 31.12). */
     overflow: hidden;
+    overflow: clip;
     /* Its size, place and corners spring in voice/pill.tsx (useShape, springs that add up, after drip): nothing here
        transitions them, so a change mid-move goes on from where the box is instead of starting again. Its layout
        stays its own: the page around it is not laid out again each frame. */

@@ -254,6 +254,9 @@ pub struct StationClient {
     pub audio: Arc<Mutex<HashMap<u32, Vec<Vec<u8>>>>>,
     /// Our server_action pushes, decoded.
     pub pushes: Arc<Mutex<Vec<Value>>>,
+    /// The other directives of our pushes: what the station is told outside its own answers, a button of the player or
+    /// the volume.
+    pub told: Arc<Mutex<Vec<Value>>>,
     /// The station calls back with each push, as the real one does, unless told not to.
     pub answers_pushes: Arc<AtomicBool>,
     /// The socket's close code, once closed.
@@ -295,6 +298,7 @@ impl StationClient {
             received: Arc::default(),
             audio: Arc::default(),
             pushes: Arc::default(),
+            told: Arc::default(),
             answers_pushes: Arc::new(AtomicBool::new(true)),
             close_code: Arc::default(),
             frames: Arc::default(),
@@ -310,10 +314,11 @@ impl StationClient {
                 }
             }
         });
-        let (received, audio, pushes, answers, close_code, frames) = (
+        let (received, audio, pushes, told, answers, close_code, frames) = (
             client.received.clone(),
             client.audio.clone(),
             client.pushes.clone(),
+            client.told.clone(),
             client.answers_pushes.clone(),
             client.close_code.clone(),
             client.frames.clone(),
@@ -343,7 +348,7 @@ impl StationClient {
                         let push = at(&message, "event.push").clone();
                         lock(&received).push(message);
                         if let Some(bytes) = value_bytes(&push) {
-                            on_push(&codec, &bytes, &pushes, &answers, &out);
+                            on_push(&codec, &bytes, &pushes, &told, &answers, &out);
                         }
                     }
                     Ok(Message::Binary(data)) if data.len() >= 4 => {
@@ -515,6 +520,7 @@ fn on_push(
     codec: &AapiCodec,
     bytes: &[u8],
     pushes: &Mutex<Vec<Value>>,
+    told: &Mutex<Vec<Value>>,
     answers: &AtomicBool,
     out: &mpsc::UnboundedSender<Message>,
 ) {
@@ -523,6 +529,7 @@ fn on_push(
     let directive = at(&push, "directive");
     let name = at(directive, "name").as_str().unwrap_or("").to_string();
     if at(directive, "type") != "server_action" || !name.starts_with("vgw_") {
+        lock(told).push(directive.clone());
         return;
     }
     lock(pushes).push(push.clone());

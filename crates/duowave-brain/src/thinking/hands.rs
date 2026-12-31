@@ -14,6 +14,10 @@
 //!   `answer`), «нет» lets it go.
 //! - **Which device acts.** The one that heard, unless the call names another room, or the phrase does («в спальне
 //!   выключи музыку»): then the device of that room that has the hand's group.
+//! - **What plays and how loud** (`players::AWAY`) may be told to any device of the home, from a computer and a phone
+//!   too, which have no player of their own to speak of: the device is chosen by one rule
+//!   (skills/media/players.rs, docs/plans/control-from-anywhere.md), the act goes to it past the answer
+//!   (`SkillsService::press`, `tell`), and its line names the place.
 //! - **The device's own assistant** (Alice on a station) is the group `assistant` in `hands`: only then is a phrase
 //!   handed off — no model may answer, or a quick rule says it is the assistant's.
 
@@ -28,8 +32,9 @@ use crate::core::identity::permissions::use_of;
 use crate::core::identity::{can, Principal};
 use crate::dialog::llm::{LlmTool, ToolCall};
 use crate::dialog::ToolOutcome;
-use crate::door::{Device, HandSpec, Phrase, What};
-use crate::skills::capabilities::CapabilityName;
+use crate::door::{Device, HandSpec, Kind, Phrase, What};
+use crate::skills::capabilities::{CapabilityName, Intent};
+use crate::skills::media::players::{self, Choice, Want};
 use crate::skills::router::{Continuation, Decision, ModelState, Resolution, RouteInput};
 use crate::skills::routes::RouteStep;
 use crate::skills::tools::tool_spec;
@@ -146,8 +151,8 @@ fn capability_of(group: &str) -> Option<CapabilityName> {
     crate::skills::capabilities::is_capability(group)
 }
 
-/// The `room` every hand's tool takes.
-fn with_room(mut parameters: Value) -> Value {
+/// The `room` every hand's tool takes; `about`: what the model is told of it.
+fn with_room(mut parameters: Value, about: &str) -> Value {
     if !parameters.is_object() {
         parameters = json!({"type": "object", "properties": {}});
     }
@@ -155,15 +160,45 @@ fn with_room(mut parameters: Value) -> Value {
         object.entry("properties").or_insert_with(|| json!({}));
         object.get_mut("properties").and_then(Value::as_object_mut)
     }) {
-        properties.insert(
-            "room".into(),
-            json!({"type": "string", "description": "Another room, only when the person names one"}),
-        );
+        properties.insert("room".into(), json!({"type": "string", "description": about}));
     }
     parameters
 }
 
-/// The hands of the place a phrase was said in, that this person may use.
+const ANOTHER_ROOM: &str = "Another room, only when the person names one";
+
+/// What the model is told of `room` for what plays and how loud: the home's devices that have it, where the one that
+/// heard is not the only one.
+fn about_room(group: CapabilityName, phrase: &Phrase, devices: &[Device]) -> String {
+    let able: Vec<&Device> = devices.iter().filter(|device| players::able(device, group)).collect();
+    if !able.iter().any(|device| device.device != phrase.place.device) {
+        return ANOTHER_ROOM.to_string();
+    }
+    let names: Vec<String> = able.iter().map(|device| format!("«{}»", players::name_of(device, devices))).collect();
+    let none = match phrase.place.kind {
+        Kind::Station | Kind::Box => "the one they talk to",
+        _ => "the one that plays",
+    };
+    format!("The device, only when the person names one: {}. Left out: {none}.", names.join(", "))
+}
+
+/// Today's tools of a group, by the table, that this person may use.
+fn of_table(group: &str, principal: &Principal, about: &str) -> Vec<Hand> {
+    let mut hands = Vec::new();
+    for (tool, _, risky) in TABLE.iter().filter(|(_, of, _)| *of == group) {
+        let Some(spec) = tool_spec(tool) else { continue };
+        if !can(Some(principal), &use_of(spec.capability)) {
+            continue;
+        }
+        let mut tool = spec.tool.clone();
+        tool.parameters = with_room(tool.parameters, about);
+        hands.push(Hand { hand: group.to_string(), group: group.to_string(), tool, risky: *risky, intent: true });
+    }
+    hands
+}
+
+/// The hands of the place a phrase was said in, that this person may use: the device's own, and those of the home's
+/// other devices that may be told from here.
 pub fn of_place(phrase: &Phrase, devices: &[Device], principal: &Principal) -> Vec<Hand> {
     let declared: Vec<HandSpec> = devices
         .iter()
@@ -176,15 +211,10 @@ pub fn of_place(phrase: &Phrase, devices: &[Device], principal: &Principal) -> V
             declared.iter().filter(|spec| &spec.group == group && spec.hand != *group).collect();
         if named.is_empty() {
             // The group alone: today's tools of it, by the table.
-            for (tool, _, risky) in TABLE.iter().filter(|(_, of, _)| of == group) {
-                let Some(spec) = tool_spec(tool) else { continue };
-                if !can(Some(principal), &use_of(spec.capability)) {
-                    continue;
-                }
-                let mut tool = spec.tool.clone();
-                tool.parameters = with_room(tool.parameters);
-                hands.push(Hand { hand: group.clone(), group: group.clone(), tool, risky: *risky, intent: true });
-            }
+            let about = capability_of(group)
+                .filter(|_| players::away(group))
+                .map_or_else(|| ANOTHER_ROOM.to_string(), |capability| about_room(capability, phrase, devices));
+            hands.extend(of_table(group, principal, &about));
             continue;
         }
         for spec in named {
@@ -193,7 +223,8 @@ pub fn of_place(phrase: &Phrase, devices: &[Device], principal: &Principal) -> V
             }
             // The hand in English for the model (`about`), else its title for people.
             let description = spec.about.clone().unwrap_or_else(|| spec.title.clone());
-            let tool = LlmTool { name: tool_name(&spec.hand), description, parameters: with_room(spec.args.clone()) };
+            let parameters = with_room(spec.args.clone(), ANOTHER_ROOM);
+            let tool = LlmTool { name: tool_name(&spec.hand), description, parameters };
             hands.push(Hand {
                 hand: spec.hand.clone(),
                 group: spec.group.clone(),
@@ -203,18 +234,21 @@ pub fn of_place(phrase: &Phrase, devices: &[Device], principal: &Principal) -> V
             });
         }
     }
+    for group in away_of(&phrase.hands, devices) {
+        hands.extend(of_table(group.as_str(), principal, &about_room(group, phrase, devices)));
+    }
     hands
 }
 
-/// A room's stem as a phrase says it: «спальня» is said «в спальне».
-fn stem(room: &str) -> String {
-    let plain = super::words::plain(room);
-    let count = plain.chars().count();
-    if count > 4 {
-        plain.chars().take(count - 1).collect()
-    } else {
-        plain
-    }
+/// What the home's other devices may be told from a place whose own hands are `own`: a phone's phrase stops the
+/// speaker's music.
+pub fn away_of(own: &[String], devices: &[Device]) -> Vec<CapabilityName> {
+    players::AWAY
+        .iter()
+        .copied()
+        .filter(|group| !own.iter().any(|own| own == group.as_str()))
+        .filter(|group| devices.iter().any(|device| players::able(device, *group)))
+        .collect()
 }
 
 /// The device that acts: the one that heard, unless the call or the phrase names another room whose device has the
@@ -224,25 +258,20 @@ pub fn target(phrase: &Phrase, devices: &[Device], group: &str, room: Option<&st
         device.hands.iter().any(|spec| spec.group == group)
             || (device.device == phrase.place.device && phrase.hands.iter().any(|g| g == group))
     };
+    let of_room =
+        |device: &&Device, said: &str| device.room.as_deref().is_some_and(|room| players::says_room(said, room));
     if let Some(room) = room.filter(|room| !room.trim().is_empty()) {
-        let wanted = stem(room);
         return devices
             .iter()
             .filter(has_group)
-            .find(|device| {
-                device
-                    .room
-                    .as_deref()
-                    .is_some_and(|name| stem(name) == wanted || super::words::plain(name).starts_with(&wanted))
-            })
+            .find(|device| device.device == room.trim() || of_room(device, room))
             .map(|device| device.device.clone());
     }
-    let said = super::words::plain(&phrase.text);
     let other = devices
         .iter()
         .filter(|device| device.device != phrase.place.device)
         .filter(has_group)
-        .find(|device| device.room.as_deref().is_some_and(|name| said.contains(&stem(name))));
+        .find(|device| of_room(device, &phrase.text));
     Some(other.map(|device| device.device.clone()).unwrap_or_else(|| phrase.place.device.clone()))
 }
 
@@ -332,13 +361,23 @@ impl Place {
 
     /// Our skill does an intent on a device: its commands go as hands, what it found or said is the model's result.
     /// None — no skill of ours serves it here.
-    pub async fn skill(&self, device: &str, intent: &crate::skills::capabilities::Intent) -> Option<ToolOutcome> {
-        let skill = match self.parts.skills.router.resolve(intent, false, Some(&self.principal)) {
+    ///
+    /// The capability's route holds here as it does for a quick rule: what it gives to Yandex, and what ours had
+    /// nothing for with Yandex next («свой + Яндекс»), goes to the device's assistant, and the turn ends with that.
+    pub async fn skill(
+        &self,
+        device: &str,
+        call: &ToolCall,
+        intent: &crate::skills::capabilities::Intent,
+    ) -> Option<ToolOutcome> {
+        let assistant = has_assistant(&self.phrase, device);
+        let skill = match self.parts.skills.router.resolve(intent, assistant, Some(&self.principal)) {
             Resolution::Own(skill) => skill,
+            Resolution::Yandex => return Some(self.to_assistant(call, intent.capability, "")),
             _ => return None,
         };
         let cancel = tokio_util::sync::CancellationToken::new();
-        let context = context_on(&self.parts, device, &self.phrase, &self.principal, &cancel);
+        let context = context_on(&self.parts, device, &self.phrase, &self.principal, &cancel, intent.capability);
         let outcome = match skill.execute(intent, &context).await {
             Ok(outcome) => outcome.whole().await,
             Err(error) => Err(error),
@@ -347,7 +386,12 @@ impl Place {
             Ok(outcome) => outcome,
             Err(error) => return Some(ToolOutcome::error(format!("error: {error}"))),
         };
-        commands(&self.out, device, &outcome.commands);
+        if outcome.to_yandex {
+            return Some(self.to_assistant(call, intent.capability, outcome.speech.as_deref().unwrap_or_default()));
+        }
+        if !self.give(device, &outcome.commands) {
+            return Some(ToolOutcome::error(format!("error: {}", crate::tr!(placement::speaker_is_offline))));
+        }
         self.parts.talk.skill_card(device, self.phrase.context.thread.as_deref(), outcome.card.clone());
         if let Some(continuation) = &outcome.continuation {
             let capability = continuation.capability.as_str();
@@ -355,6 +399,69 @@ impl Place {
             self.out.send(What::Follow { capability: capability.to_string(), ttl_ms: continuation.ttl_ms });
         }
         Some(outcome.into_tool(intent.capability))
+    }
+
+    /// A skill's commands to the device they are for: the one that heard takes them in its answer, another one past it.
+    /// False: that one took none.
+    fn give(&self, device: &str, acts: &[crate::ear::Command]) -> bool {
+        if device == self.phrase.place.device {
+            commands(&self.out, device, acts);
+            return true;
+        }
+        self.parts.skills.tell(device, acts.to_vec())
+    }
+
+    /// A model's call about what plays or how loud: the device it is for, by the rule of the home's players, and the act
+    /// there. None — it is the speaker that heard, whose answer carries it.
+    async fn played(&self, intent: &Intent, room: Option<&str>) -> Option<ToolOutcome> {
+        let want = Want::of(intent)?;
+        let heard = self.phrase.place.device.as_str();
+        let named = room.map(str::to_string).or_else(|| players::named_in(&self.phrase.text, &self.devices, heard));
+        if is_speaker(self.phrase.place.kind) {
+            match players::choose(&self.devices, Some(heard), named.as_deref(), want) {
+                Choice::Device(device) if device.device == heard => return None,
+                _ => {}
+            }
+        }
+        let language = self.language();
+        let done = players::call(
+            &self.parts.skills,
+            Some(&self.principal),
+            &self.devices,
+            Some(heard),
+            named.as_deref(),
+            "room",
+            intent,
+            &language,
+        );
+        Some(match done.await {
+            Ok((device, acted)) => ToolOutcome::from(format!("done on «{}»", players::name_of(&device, &self.devices)))
+                .telling(line_of(&self.words().hands, &device, intent, &acted)),
+            Err(why) if why.failed => ToolOutcome::error(format!("error: {}", why.words)),
+            Err(why) => ToolOutcome::refused(why.words),
+        })
+    }
+
+    fn language(&self) -> String {
+        crate::talk::thinking::language_of(&self.phrase)
+    }
+
+    fn words(&self) -> &'static super::words::Words {
+        super::words::of_phrase(self.phrase.lang.as_deref(), &self.phrase.text)
+    }
+
+    /// The phrase goes to the device's own assistant, which answers it itself: as it was said, or, where it alone is no
+    /// command (an answer to our question: «джаз»), as the call's own words («Включи джаз»). The model has no more to
+    /// say: the history keeps who took it.
+    fn to_assistant(&self, call: &ToolCall, capability: CapabilityName, words: &str) -> ToolOutcome {
+        let said = self.phrase.text.as_str();
+        let language = crate::talk::thinking::language_of(&self.phrase);
+        let text = (!crate::skills::quick_commands::looks_like_command_in(&language, said))
+            .then(|| crate::skills::tools::lookup_question(&call.name, &call.input, said))
+            .filter(|text| text != said);
+        self.out.hand_off(capability, text, words);
+        let kept = Some(crate::skills::skill::YANDEX_TOOK_IT.to_string());
+        ToolOutcome { kept, ..ToolOutcome::spoken("") }
     }
 
     /// A lookup the router gives to the device's own assistant (the news, a question of Yandex's): the device asks it
@@ -372,8 +479,7 @@ impl Place {
         let args = json!({ "question": question, "phrase": self.phrase.text });
         let device = self.phrase.place.device.clone();
         let done = send(&self.out, &self.calls, &device, crate::door::hands::ASK_ASSISTANT, args, ASSISTANT_MS).await;
-        let words = super::words::of_phrase(self.phrase.lang.as_deref(), &self.phrase.text);
-        Some(outcome_of(&done, words))
+        Some(outcome_of(&done, self.words()))
     }
 
     /// A model's call of a hand: the device that acts, the question first when it is risky, the device's answer in
@@ -382,9 +488,18 @@ impl Place {
         let Some(hand) = self.hand_of(&call.name) else {
             return ToolOutcome::error(format!("error: {} is not a hand of this place", call.name));
         };
-        let words = super::words::of_phrase(self.phrase.lang.as_deref(), &self.phrase.text);
+        let words = self.words();
         let mut args = Map::clone(&call.input);
         let room = args.remove("room").and_then(|room| room.as_str().map(str::to_string));
+        // What plays and how loud may be any device's of the home.
+        if hand.intent && players::away(&hand.group) {
+            let call = ToolCall { input: args.clone(), ..call.clone() };
+            if let Ok(intent) = crate::skills::tools::intent_of(&call) {
+                if let Some(outcome) = self.played(&intent, room.as_deref()).await {
+                    return outcome;
+                }
+            }
+        }
         let Some(device) = target(&self.phrase, &self.devices, &hand.group, room.as_deref()) else {
             return ToolOutcome::error(words.hands.no_device.clone());
         };
@@ -405,10 +520,14 @@ impl Place {
                 );
                 return ToolOutcome::refused(words.hands.ask_first.clone());
             }
-            return match self.skill(&device, &intent).await {
+            return match self.skill(&device, &call, &intent).await {
                 Some(outcome) => outcome,
                 None => ToolOutcome::refused(words.hands.no_device.clone()),
             };
+        }
+        // A hand of a device's own goes in the answer, which the device that heard takes: another's has no way to it.
+        if device != self.phrase.place.device {
+            return ToolOutcome::refused(words.hands.no_device.clone());
         }
         if hand.risky {
             self.pending.ask(
@@ -427,6 +546,37 @@ impl Place {
             outcome.telling(words.hands.done.clone())
         }
     }
+}
+
+fn is_speaker(kind: Kind) -> bool {
+    matches!(kind, Kind::Station | Kind::Box)
+}
+
+/// What was done on a device, for the person: «Выключено на колонке «Кухня».». The skill's own words where it had some;
+/// «Готово.» in a language whose pack has no such line yet.
+fn line_of(words: &super::words::HandsWords, device: &Device, intent: &Intent, acted: &players::Acted) -> String {
+    let line = match (intent.capability, intent.action.as_str(), acted.level) {
+        (CapabilityName::Volume, _, Some(_)) => &words.volume,
+        _ if acted.words.is_some() => return acted.words.clone().unwrap_or_default(),
+        (CapabilityName::Volume, "mute", _) => &words.muted,
+        (CapabilityName::Volume, "unmute", _) => &words.unmuted,
+        (CapabilityName::Playback, "stop", _) => &words.stopped,
+        (CapabilityName::Playback, "pause", _) => &words.paused,
+        (CapabilityName::Playback, "resume", _) => &words.resumed,
+        (CapabilityName::Playback, "next", _) => &words.next,
+        (CapabilityName::Playback, "previous", _) => &words.previous,
+        _ => &words.done_there,
+    };
+    let place = match (&device.room, device.kind) {
+        (Some(room), _) => words.on_named.replace("{name}", room),
+        (None, Kind::Computer) => words.on_computer.clone(),
+        (None, _) => words.on_speaker.clone(),
+    };
+    if line.is_empty() || place.is_empty() {
+        return words.done.clone();
+    }
+    let level = acted.level.map(crate::skills::js::number_text).unwrap_or_default();
+    line.replace("{place}", &place).replace("{level}", &level)
 }
 
 /// What the model reads of a device's answer.
@@ -463,11 +613,17 @@ pub fn commands(out: &Out, device: &str, commands: &[crate::ear::Command]) {
 /// What the router of the skills makes of the phrase, as a station's would: the skill's dialog going on there, the
 /// device's own assistant when it has one (`assistant` in `hands`), what the services know of the device.
 fn decided(ctx: &Ctx<'_>) -> Decision {
+    let assistant = ctx.phrase.hands.iter().any(|group| group == ASSISTANT);
+    decided_on(ctx, &ctx.phrase.place.device, ctx.skill_dialog, assistant)
+}
+
+/// The same for the device the phrase acts on: what plays there is what «дальше» is about.
+fn decided_on(ctx: &Ctx<'_>, device: &str, dialog: Option<Continuation>, assistant: bool) -> Decision {
     let input = RouteInput {
         text: without_rooms(&ctx.turn.text, ctx.phrase, ctx.devices.unwrap_or_default()),
-        device_tag: ctx.phrase.place.device.clone(),
-        continuation: ctx.skill_dialog,
-        yandex_available: ctx.phrase.hands.iter().any(|group| group == ASSISTANT),
+        device_tag: device.to_string(),
+        continuation: dialog,
+        yandex_available: assistant,
         wake_word: ctx.phrase.opened == crate::door::Opened::Word,
         principal: Some(ctx.principal.clone()),
         ..RouteInput::default()
@@ -502,14 +658,21 @@ pub fn filled(
     RouteInput { device_state, ringing, model, now, ..input }
 }
 
+/// Whether the device a request acts on has an assistant of its own to take it: the one that heard, with Yandex on the
+/// line. Another room's has not heard the phrase, so nothing can be handed to its assistant.
+fn has_assistant(phrase: &Phrase, device: &str) -> bool {
+    device == phrase.place.device && phrase.hands.iter().any(|group| group == ASSISTANT)
+}
+
 /// A skill's context on a device, as the station's session gives it today: the device's state its last request
-/// carried, its time zone, where it fetches our /media.
+/// carried, its time zone, where it fetches our /media, whether what is not ours goes on to its assistant.
 pub fn context_on(
     parts: &crate::talk::Parts,
     device: &str,
     phrase: &Phrase,
     principal: &Principal,
     cancel: &tokio_util::sync::CancellationToken,
+    capability: CapabilityName,
 ) -> crate::skills::skill::ExecutionContext {
     let known = parts.skills.device_context(device);
     crate::skills::skill::ExecutionContext {
@@ -522,37 +685,15 @@ pub fn context_on(
         speaker: Some(principal.clone()),
         language: crate::talk::thinking::language_of(phrase),
         aloud: phrase.budget.voice,
+        yandex_next: parts.skills.router.goes_on(capability, has_assistant(phrase, device)),
+        asked: Some(crate::talk::thinking::turn_of(phrase).origin.of(principal)),
         ..crate::skills::skill::ExecutionContext::new(device, chrono::Utc::now())
     }
 }
 
 /// The phrase without the words that name another device's room («в спальне»): the rules read the act.
 pub fn without_rooms(text: &str, phrase: &Phrase, devices: &[Device]) -> String {
-    let stems: Vec<String> = devices
-        .iter()
-        .filter(|device| device.device != phrase.place.device)
-        .filter_map(|device| device.room.as_deref().map(stem))
-        .collect();
-    if stems.is_empty() {
-        return text.to_string();
-    }
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let mut kept: Vec<&str> = Vec::new();
-    for word in words {
-        let plain = super::words::plain(word);
-        if stems.iter().any(|stem| plain.starts_with(stem.as_str())) {
-            // The preposition before it goes too: «в», «во», «на».
-            if kept
-                .last()
-                .is_some_and(|last| matches!(super::words::plain(last).as_str(), "в" | "во" | "на" | "in" | "on"))
-            {
-                kept.pop();
-            }
-            continue;
-        }
-        kept.push(word);
-    }
-    kept.join(" ")
+    players::without_names(text, devices, &phrase.place.device, false)
 }
 
 /// A quick rule's skill: the intent the rules chose, served by our skill on the device it acts on.
@@ -567,11 +708,70 @@ pub fn quick(ctx: &Ctx<'_>) -> Option<Quick> {
     if ctx.phrase.hands.is_empty() {
         return None;
     }
-    let Decision::Intent { intent, resolution: Resolution::Own(skill), .. } = decided(ctx) else { return None };
+    let Decision::Intent { intent, resolution, .. } = decided(ctx) else { return None };
     let devices = ctx.devices.unwrap_or_default();
-    let device = target(ctx.phrase, devices, intent.capability.as_str(), None)
-        .unwrap_or_else(|| ctx.phrase.place.device.clone());
+    let here = &ctx.phrase.place.device;
+    let device = target(ctx.phrase, devices, intent.capability.as_str(), None).unwrap_or_else(|| here.clone());
+    if &device == here {
+        let Resolution::Own(skill) = resolution else { return None };
+        return Some(Quick { skill, intent, device });
+    }
+    // Another room's: read again by what plays and rings there, not here. What that device's own assistant plays is
+    // told to it by the button's press (`players::act`).
+    let assistant = ctx.parts.skills.player_watch.assistant(&device);
+    let Decision::Intent { intent, resolution, .. } = decided_on(ctx, &device, None, assistant) else { return None };
+    let skill = match resolution {
+        Resolution::Own(skill) => skill,
+        Resolution::Yandex if players::away(intent.capability.as_str()) => {
+            ctx.parts.skills.router.implementation(&intent)?
+        }
+        _ => return None,
+    };
     Some(Quick { skill, intent, device })
+}
+
+/// «Выключи музыку», «пауза», «погромче» said to a computer or into a phone while one device of the home plays: done on
+/// it at once, with no model (docs/plans/control-from-anywhere.md). A narrow step apart from the stations' quick rules
+/// (D6): only a stop and the volume, only where the rule of the home's players gives one device that plays now.
+///
+/// A bare «стоп», «хватит» may be about something else: said over our answer or in the window after it, in a call, or
+/// while a work goes on, it goes on to the model, which sees all of that. So does «громче» in a call: it may be our own
+/// voice that is too quiet.
+pub fn player(ctx: &Ctx<'_>) -> Option<Quick> {
+    let devices = ctx.devices?;
+    // Another's voice (docs/plans/voices-apart.md), a television's: the model reads whether it is said to us.
+    if ctx.phrase.who.voice == Some(crate::door::Voice::Other) {
+        return None;
+    }
+    let here = ctx.phrase.place.device.as_str();
+    let said = players::without_names(&ctx.turn.text, devices, here, true);
+    let intent = crate::skills::quick_commands::match_quick_command(&said)?.intent;
+    let want = Want::of(&intent)?;
+    let in_call = ctx.parts.talk.talks_on(here);
+    let taken = match want {
+        Want::Stop => {
+            let lang = crate::talk::thinking::language_of(ctx.phrase);
+            let of_the_talk = ctx.phrase.context.over.is_some()
+                || ctx.turn.origin.activator == crate::talk::Activator::Answer
+                || in_call
+                || super::card::works_in_the_talk(ctx.parts, here);
+            !(of_the_talk && crate::sense::home().reflex_only(&ctx.turn.text, Some(&lang)))
+        }
+        Want::Volume => intent.action != "status" && !in_call,
+        Want::Resume | Want::Playing => false,
+    };
+    if !taken {
+        return None;
+    }
+    let named = players::named_in(&ctx.turn.text, devices, here);
+    let Choice::Device(device) = players::choose(devices, Some(here), named.as_deref(), want) else { return None };
+    device.plays.as_ref().filter(|plays| plays.on)?;
+    let skill = match ctx.parts.skills.router.resolve(&intent, true, Some(ctx.principal)) {
+        Resolution::Own(skill) => skill,
+        Resolution::Yandex => ctx.parts.skills.router.implementation(&intent)?,
+        Resolution::Unsupported { .. } => return None,
+    };
+    Some(Quick { skill, intent, device: device.device })
 }
 
 /// «Стоп», «хватит» while a timer the gateway keeps rings on the phrase's device (the computer's; stage 6 of
@@ -663,6 +863,7 @@ pub struct Leaves<'a> {
 pub async fn skill_turn(
     parts: &crate::talk::Parts,
     principal: &Principal,
+    devices: &[Device],
     phrase: &Phrase,
     turn: &crate::talk::Turn,
     out: &Out,
@@ -679,8 +880,31 @@ pub async fn skill_turn(
     let skill = quick.intent.capability.info();
     let trip = crate::talk::journal(parts, turn, &origin, skill.name.as_str(), skill.title);
     out.begun(&trip.id(), "home");
-    let context = context_on(parts, &quick.device, phrase, principal, cancel);
+    let context = context_on(parts, &quick.device, phrase, principal, cancel, quick.intent.capability);
     let pack = crate::talk::pack::of(context.language.as_str());
+    // What plays and how loud, not on the speaker that heard: done past the answer, whose words name the place.
+    let itself = quick.device == phrase.place.device && is_speaker(phrase.place.kind);
+    if let Some(device) = devices
+        .iter()
+        .find(|device| device.device == quick.device)
+        .filter(|_| !itself && players::away(quick.intent.capability.as_str()))
+    {
+        let words = super::words::of_phrase(phrase.lang.as_deref(), &phrase.text);
+        let acted =
+            players::act(&parts.skills, Some(principal), &device.device, &quick.intent, &context.language).await;
+        let (outcome, said, error) = match acted {
+            Ok(acted) => (Outcome::Answered, line_of(&words.hands, device, &quick.intent, &acted), None),
+            Err(why) => (Outcome::Failed, why.clone(), Some(why)),
+        };
+        out.say(&said);
+        let key = parts.talk.key_of(turn, principal);
+        parts.dialog.remember(&key, &phrase.text, &said, crate::dialog::AnsweredBy::Skill, None);
+        trip.answered(&said);
+        let status = if error.is_some() { RequestStatus::Failed } else { RequestStatus::Answered };
+        trip.finish_unclaimed(status, error.as_deref());
+        out.end(outcome, error.is_some().then_some(Failure::Error), error.clone());
+        return super::out::Ended { outcome, said, work: None, error };
+    }
     let outcome = match quick.skill.execute(&quick.intent, &context).await {
         Ok(outcome) => outcome,
         Err(error) => {
@@ -712,14 +936,25 @@ pub async fn skill_turn(
         private,
     } = outcome;
     parts.talk.skill_card(&quick.device, phrase.context.thread.as_deref(), card);
-    // Nothing of ours after all: the device's assistant takes it where it can; where it cannot, our words are said.
-    if to_yandex && phrase.hands.iter().any(|group| group == ASSISTANT) {
-        out.send(What::Handoff { capability: Some(quick.intent.capability.as_str().to_string()), text: None });
+    // Nothing of ours after all: the device's assistant takes the phrase, and the turn ends with that. Its words are
+    // the assistant's, in the journal too.
+    if to_yandex {
+        leaves.dialogs.follow(&phrase.place.device, "", 0);
+        let (key, by) = (parts.talk.key_of(turn, principal), crate::dialog::AnsweredBy::Skill);
+        parts.dialog.remember(&key, &phrase.text, kept.as_deref().unwrap_or_default(), by, None);
+        out.hand_off(quick.intent.capability, None, speech.as_deref().unwrap_or_default());
+        trip.finish_unclaimed(RequestStatus::Silent, None);
+        out.end_said(Outcome::HandedOff, None, String::new(), None);
+        return super::out::Ended { outcome: Outcome::HandedOff, said: String::new(), work: None, error: None };
     }
     if let Some(hook) = on_spoken {
         leaves.spoken.keep(out.turn(), hook);
     }
-    commands(out, &quick.device, &acts);
+    if quick.device == phrase.place.device {
+        commands(out, &quick.device, &acts);
+    } else if !parts.skills.tell(&quick.device, acts) {
+        tracing::warn!(target: "thinking", "{} is off the line: «{}» was not done there", quick.device, phrase.turn);
+    }
     if listen {
         // Before the words: the station's listening goes with its answer.
         out.ask(STATION_LISTENS, None, Expects::Free);
@@ -869,6 +1104,8 @@ mod tests {
             speaker: true,
             hands: groups.iter().map(|group| HandSpec::group(group, group)).collect(),
             busy: false,
+            plays: None,
+            volume: None,
         }
     }
 

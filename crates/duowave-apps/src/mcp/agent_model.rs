@@ -47,6 +47,7 @@ use crate::core::identity::permissions::AGENT_MODEL;
 use crate::core::identity::Principal;
 use crate::dialog::dialog_service::AgentTurn;
 use crate::dialog::llm::brain::WORDS_PROVIDER;
+use crate::dialog::llm::limits::asks_first;
 use crate::dialog::llm::{
     AssistantTurn, LlmEvent, LlmMessage, LlmPicture, LlmRequest, LlmStream, LlmTool, LlmUsage, SpokenFailure, ToolCall,
     ToolCallCut, ToolChoice, ToolResult,
@@ -135,12 +136,13 @@ async fn completions(
     };
     let mut request = asked.request;
     // The person's words for its going task, at this step (М3): before the provider's parts go back by their calls.
+    let work = links.work_of_step(&principal.id, &request);
     links.at_step(&principal.id, &mut request);
     let before = natives().attach(&principal.id, &turn.answering(), &mut request);
     let cancel = CancellationToken::new();
     let mut events = turn.ask(request, cancel.clone());
     let profile = context.profile.unwrap_or(ModelProfile::Smart);
-    let answer = Answer { turn, dialog, secrets, key: principal.id, profile, before };
+    let answer = Answer { turn, dialog, secrets, links, key: principal.id, work, profile, before };
     let model = if asked.model.is_empty() { SMART.to_string() } else { asked.model };
     if !asked.stream {
         return whole(&answer, events, &model).await;
@@ -425,16 +427,28 @@ struct Answer {
     turn: AgentTurn,
     dialog: Arc<DialogService>,
     secrets: Arc<SecretsService>,
+    links: Arc<AgentLinks>,
     /// The key that asked: its turns' parts are kept under it.
     key: String,
+    /// The task whose step this is, when it is one.
+    work: Option<String>,
     profile: ModelProfile,
     /// What stood before this turn: its parts go back only after the same (`Natives::attach`).
     before: Before,
 }
 
 impl Answer {
-    /// How a failure of the model goes to the agent: a limit when the words answer because a limit ran out.
+    /// How a failure of the model goes to the agent: a limit when the words answer because a limit ran out. A budget
+    /// of the home's account at DuoWave, or its plan, goes as the agent's own day budget does, so a program does not
+    /// try again and again; the task is held and asks the person (docs/plans/cloud-subscription.md, stage 3).
     fn failure(&self, error: &anyhow::Error) -> Refusal {
+        if asks_first(error) {
+            if let Some(work) = &self.work {
+                self.links.refused_at_step(&self.key, work);
+            }
+            let words = error.downcast_ref::<SpokenFailure>().map(|words| words.phrase.clone()).unwrap_or_default();
+            return Refusal::new(StatusCode::TOO_MANY_REQUESTS, "insufficient_quota", "budget_spent", words);
+        }
         let limited = self.turn.answering().provider == WORDS_PROVIDER && self.dialog.limit(self.profile).is_some();
         Refusal::of_model(error, limited, &self.secrets)
     }
@@ -1413,7 +1427,7 @@ mod tests {
     /// it, and the answer is a deal on the seat «Агент» under the agent's key.
     #[tokio::test]
     async fn streams_the_words_and_the_calls_as_chunks_then_why_the_turn_ended_and_its_tokens() {
-        let usage = LlmUsage { input: 12, output: 30, cache_read: Some(2000), cache_write: Some(500) };
+        let usage = LlmUsage { input: 12, output: 30, cache_read: Some(2000), cache_write: Some(500), charged: None };
         let turn = AssistantTurn {
             content: "Ищу поезда.".into(),
             tool_calls: vec![search("toolu_7")],
@@ -1522,6 +1536,33 @@ mod tests {
         // Another agent's day is its own.
         let (status, text) = call(&stand, "POST", COMPLETIONS, Some("vgw_other"), HERE, body).await;
         assert_eq!(status, StatusCode::OK, "{text}");
+    }
+
+    /// The home's budget of tasks at DuoWave is used up (docs/plans/cloud-subscription.md, stage 3): the agent's
+    /// program gets the same answer as for its own spent day, in the home's words, so it does not ask on and on.
+    #[tokio::test]
+    async fn a_spent_budget_of_the_account_reaches_the_agent_as_a_spent_day() {
+        use crate::core::account::Use;
+        use crate::dialog::llm::limits::{Limit, LimitReason};
+        use crate::dialog::llm::llm_client::Refused;
+        let smart = Model::new(Box::new(|_, _| {
+            let limit =
+                Limit { reason: LimitReason::Budget, until: None, wait_seconds: None, pocket: Some("agent".into()) };
+            vec![Err(anyhow::Error::new(SpokenFailure {
+                phrase: "Бюджет задач закончился.".into(),
+                detail: "DuoWave: HTTP 402: quota_exhausted".into(),
+                held: Some(Refused { usage: Use::Agent, limit, asks: true }),
+            }))]
+        }));
+        let stand = stand(brain(quiet(), smart.clone()));
+        for stream in [false, true] {
+            let ask = json!({ "model": "duowave/smart", "stream": stream, "messages": user("Привет") });
+            let (status, text) = chat(&stand, ask).await;
+            assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{text}");
+            let error = json_of(&text)["error"].clone();
+            assert_eq!((&error["type"], &error["code"]), (&json!("insufficient_quota"), &json!("budget_spent")));
+            assert_eq!(error["message"], "Бюджет задач закончился.");
+        }
     }
 
     /// Why a turn ended: its output limit (`length`), a call the limit cut (`length`, nothing of the call), or done.
@@ -1661,7 +1702,7 @@ mod tests {
     /// `stream: false`: one `chat.completion` with the turn's words or calls, why it ended and its tokens.
     #[tokio::test]
     async fn answers_whole_when_the_agent_asks_for_no_stream() {
-        let usage = LlmUsage { input: 120, output: 30, cache_read: Some(100), cache_write: None };
+        let usage = LlmUsage { input: 120, output: 30, cache_read: Some(100), cache_write: None, charged: None };
         let turn =
             AssistantTurn { tool_calls: vec![search("call_x1y2")], usage: Some(usage), ..AssistantTurn::default() };
         let fast = Model::new(Box::new(move |n, _| match n {
@@ -1784,7 +1825,7 @@ mod tests {
         assert!(off.deals.lock().unwrap().is_empty(), "no model answered");
 
         let spoken = |phrase: &str, detail: &str| {
-            Err(anyhow::Error::new(SpokenFailure { phrase: phrase.into(), detail: detail.into() }))
+            Err(anyhow::Error::new(SpokenFailure { phrase: phrase.into(), detail: detail.into(), held: None }))
         };
         let fast = Model::new(Box::new(move |n, _| match n {
             0 => vec![spoken("Дневной лимит DuoWave исчерпан.", "DuoWave: HTTP 429: day_limit (Day)")],

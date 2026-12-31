@@ -1,6 +1,6 @@
 import { tr } from '../i18n';
 
-/** Цвета корпуса по id шлюза (gateway/src/stations/looks.rs): как назвать и чем рисовать значок и образец. */
+/** Цвета корпуса по id шлюза (core/stations/looks.rs): как назвать и чем рисовать значок и образец, пока модель не знает своего тона (toneOf). */
 export interface ColorInfo {
     /** «синяя» — в подписи вида: «Лайт 2 с часами, синяя». */
     name: string;
@@ -37,6 +37,7 @@ export const COLORS: Record<string, ColorInfo> = {
     sand: color('sand', '#C09A6B', '#EBD3AE'),
     copper: color('copper', '#B26E3F', '#E8AE7C'),
     white: color('white', '#E7E2D8', '#FFFFFF'),
+    grey: color('grey', '#B9BCC2', '#E4E6EA'),
 };
 
 export const colorInfo = (id: string | undefined | null): ColorInfo => COLORS[id ?? ''] ?? COLORS.azure;

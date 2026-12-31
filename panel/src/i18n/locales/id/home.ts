@@ -13,7 +13,7 @@ const id: PartialTranslation<typeof ru> = {
     reconnecting: 'Speaker tersambung ulang ke mode baru…',
     collapse: 'lipat',
     more: 'selengkapnya',
-    adminSwitches: ' Dialihkan oleh administrator.',
+    adminSwitches: ' Dialihkan oleh pemilik.',
     yandexEar: 'Pendengaran cloud speaker',
     yandexEarNote: 'Tanpa pendengaran sendiri, cloud speaker mengenali pertanyaan dan AI Anda menjawab. Suaranya dikirim ke cloud speaker untuk itu.',
     autoNow: (mode, reason, since, from) => `Sekarang “${mode}”: ${reason} sejak ${since}. Saya akan kembali ke “${from}” saat tersedia lagi.`,

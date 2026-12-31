@@ -51,7 +51,7 @@ const bn: PartialTranslation<typeof ru> = {
     ruleOffPublish: 'এই প্রজেক্টে এজেন্ট না জিজ্ঞেস করেই কোড পাঠাবে।',
     ruleOff: 'বন্ধ করুন',
     ruleKeep: 'রাখুন',
-    ruleAdminOnly: 'শুধু অ্যাডমিন প্রশ্নটা বন্ধ করতে পারেন।',
+    ruleAdminOnly: 'শুধু মালিক প্রশ্নটা বন্ধ করতে পারেন।',
     results: 'ফলাফল',
     soFar: 'এ পর্যন্ত যা হয়েছে',
     week: 'এই সপ্তাহ',

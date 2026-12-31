@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { type ActiveCharacter, type CharacterView, type HomeVoice, type HomeVoicePlan, type PersonaInfo, WITHOUT_VOICE, api, can, isTight, problemOf } from '../api';
 import { rightNames } from '../bus/rights';
 import { formatList, language, tr } from '../i18n';
-import { KCharacter, KMic, KSliders, KSpeaker, KText, KTrash, KWarn } from '../kit/icons';
+import { KCharacter, KMic, KSpeaker, KText, KTrash, KWarn } from '../kit/icons';
 import { Button, Note, RowGroup, StatusDot, Toggle } from '../kit/parts';
 import { Mark } from '../kit/frame';
 import { type CalledBy, calledBy, wordOf } from '../magicplace/called';
@@ -17,7 +17,7 @@ import { type CharacterChoice, type CharacterPart, atSpeaker, plainName, prepare
 import type { Run } from '../magicplace/runs';
 import { failNote, startInstall } from '../magicplace/runs';
 import { namedLanguages } from '../magicplace/speaks';
-import { MannerChips, Regulators } from '../screens/characters';
+import { MannerBlock } from '../screens/characters';
 import { hasManners, mannerOf, mannerTitle, positionsOf } from '../screens/manners';
 import { PersonaEditor } from '../screens/persona';
 import { listenTo, restWord } from '../screens/call-words';
@@ -408,7 +408,6 @@ export function CharacterPage({ page: given, onClose, onRemoved }: { page: PageM
                 return c.mannerApplied;
             });
     };
-    const chips = !!character && hasManners(character.tones);
     const showManner = page.here && !!character && character.tones.length > 0 && run?.what !== 'install' && stage !== 'run';
     const packageId = page.view?.id ?? character?.package?.id ?? '';
     const removable = page.manage && !!packageId && stage !== 'run';
@@ -493,12 +492,9 @@ export function CharacterPage({ page: given, onClose, onRemoved }: { page: PageM
             {choosing && mayVoice && choice.voice && prepared && (voiceToChoose(prepared) || chosen?.ramFits === false) && <EnginePicker plan={plan} engine={engine} onSelect={setPicked} awaySaid />}
             {showManner && character && (
                 <Part title={t.manner}>
-                    {chips && <MannerChips positions={manner} disabled={!mayEdit || busy !== null} onPick={setTones} />}
-                    {!chips && (
-                        <RowGroup>
-                            <Regulators tones={character.tones} positions={manner} disabled={!mayEdit || busy !== null} onPick={(id, at) => setTones({ ...manner, [id]: at })} />
-                        </RowGroup>
-                    )}
+                    <RowGroup>
+                        <MannerBlock tones={character.tones} positions={manner} disabled={!mayEdit || busy !== null} onPick={setTones} />
+                    </RowGroup>
                     {mayEdit && !speaking && <p class="k-ap-small">{c.mannerWithChoice}</p>}
                 </Part>
             )}
@@ -507,13 +503,6 @@ export function CharacterPage({ page: given, onClose, onRemoved }: { page: PageM
             {text && <p class="k-ap-text">{text}</p>}
             <Folds>
                 {permissions.length > 0 && <AccessFold page={page} permissions={permissions} />}
-                {showManner && chips && character && (
-                    <Fold folds={page.folds} id="tones" icon={KSliders} title={c.fineTuning} sub={c.fineTuningSub}>
-                        <RowGroup>
-                            <Regulators tones={character.tones} positions={manner} disabled={!mayEdit || busy !== null} onPick={(id, at) => setTones({ ...manner, [id]: at })} />
-                        </RowGroup>
-                    </Fold>
-                )}
                 {local && character && who.persona && (
                     <Fold folds={page.folds} id="text" icon={KText} title={t.personaText} sub={speaking && mayEdit ? t.personaSub : c.textAbout}>
                         {speaking && mayEdit ? (

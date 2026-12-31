@@ -16,6 +16,7 @@ import { fileToWav, MAX_TAKE_SECONDS, microphones, Recorder, recordingSupport } 
 import type { CardNote } from '../ui/cards';
 import { ask } from '../ui/confirm';
 import { useNeedsFlow, voicePill } from '../ui/needs';
+import { MicProblem } from '../ui/permissions';
 import { MoreMenu, Sheet, SkeletonRows, WinSection } from '../ui/sheet';
 import { VIA, VIA_LINK } from '../via';
 import { byMode } from '../words';
@@ -82,12 +83,22 @@ export function VoiceStateChip({ voice }: { voice: Parameters<typeof voicePill>[
     return <Chip tone={pill.cls === 'pill-yandex' ? 'warn' : 'outline'}>{pill.text}</Chip>;
 }
 
-/** Play a voice's sample, or stop it: one sound at a time in the whole panel. */
-export function ListenButton({ id, load, label, size }: { id: string; load: () => Promise<Blob>; label: string; size?: 'sm' }) {
+/**
+ * Play a voice's sample, or stop it: one sound at a time in the whole panel. `marked`: with ▶ before the word.
+ * `onProblem`: why it did not sound; null at the next press.
+ */
+export function ListenButton({ id, load, label, size, marked, onProblem }: { id: string; load: () => Promise<Blob>; label: string; size?: 'sm'; marked?: boolean; onProblem?: (text: string | null) => void }) {
     const audio = useAudio();
     const playing = audio.playing === id;
+    const press = () => {
+        onProblem?.(null);
+        void audio.toggle(id, load).catch((error) => {
+            const problem = problemOf(error);
+            onProblem?.(problem);
+        });
+    };
     return (
-        <Button size={size} aria-pressed={playing} aria-label={playing ? tr.voiceLab.stop : tr.voiceLab.listenTo(label)} onClick={() => void audio.toggle(id, load).catch(() => undefined)}>
+        <Button size={size} icon={marked && !playing ? <KPlay size={14} /> : undefined} aria-pressed={playing} aria-label={playing ? tr.voiceLab.stop : tr.voiceLab.listenTo(label)} onClick={press}>
             {playing ? tr.voiceLab.stop : tr.voiceLab.play}
         </Button>
     );
@@ -732,7 +743,11 @@ function RecordStep({ gate, lab, refresh }: { gate: Gateway; lab: VoiceLabView; 
                     </div>
                 </>
             )}
-            {problem && <Note tone="danger">{problem}</Note>}
+            {problem && (
+                <MicProblem>
+                    <Note tone="danger">{problem}</Note>
+                </MicProblem>
+            )}
 
             {takes.length > 0 && (
                 <WinSection title={t.takes(clock(lab.draft.seconds))} group>

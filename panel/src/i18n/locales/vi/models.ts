@@ -29,33 +29,15 @@ const words: PartialTranslation<typeof ru> = {
     canceled: (title: string) => `Đã hủy: “${title}” không còn chờ nữa.`,
     canceledStopped: (title: string) => `Đã hủy: việc tải mô hình cho “${title}” đã dừng.`,
 
-    tabVoice: 'Giọng nói',
-    tabHearing: 'Thính giác',
-    tabsLabel: 'Giọng nói và nhận dạng',
 
-    computerVoiceShort: 'Giọng máy tính',
-    whoseVoice: 'Giọng nào trả lời',
     computerDown: 'Máy tính đang ngoại tuyến. Cho tới khi nó trở lại, Loa sẽ trả lời bằng giọng của mình.',
-    allByComputer: (voice?: string) => (voice ? `Mọi câu trả lời đều phát bằng giọng máy tính “${voice}”.` : 'Mọi câu trả lời đều phát bằng giọng máy tính.'),
-    ourByComputer: (voice?: string) =>
-        voice ? `Câu trả lời của chúng ta phát bằng giọng máy tính “${voice}”, câu trả lời của Yandex phát bằng giọng của Loa.` : 'Câu trả lời của chúng ta phát bằng giọng máy tính, câu trả lời của Yandex phát bằng giọng của Loa.',
-    aliceAnswers: 'Loa trả lời bằng giọng của mình.',
-    alice: 'Loa',
-    cloudVoice: 'Giọng đám mây',
-    allByCloud: 'Mọi câu trả lời đều phát bằng giọng đám mây.',
-    ourByCloud: 'Câu trả lời của chúng ta phát bằng giọng đám mây, câu trả lời riêng của Loa phát bằng giọng của Loa. Trong “AI của bạn” mọi câu trả lời đều bằng giọng đám mây.',
 
-    ownVoicesHere: 'Giọng riêng nằm trên máy tính',
-    ownRecognitionHere: 'Nhận dạng riêng nằm trên máy tính',
     absentVoiceNote: 'Giọng riêng được cài trên máy tính Turbo và phát qua Loa. Không có nó, giọng đám mây hoặc giọng của Loa sẽ trả lời.',
     absentAsrNote: 'Nhận dạng riêng được cài trên máy tính Turbo. Không có nó, đám mây hoặc đám mây của Loa sẽ lắng nghe.',
-    openComputerVoices: 'Mở giọng nói của máy tính',
-    openComputerHearing: 'Mở thính giác của máy tính',
-    computerNoVoiceHere: 'Máy tính đang trực tuyến nhưng chưa có giọng nói, nên Loa trả lời bằng giọng của mình. Giọng nói được cài trong phần giọng của máy tính.',
 
     readingCatalog: 'Đang đọc danh mục…',
+    guardVoice: 'Bạn đang ở “AI của bạn”, không có đám mây của Loa. Giọng của Loa sẽ chuyển chế độ sang “Loa + AI của bạn”, và đám mây của Loa sẽ đọc câu trả lời trên Loa. Nhấn lần nữa để đồng ý.',
 
-    guardVoice: 'Bạn đang ở “AI của bạn”, không có đám mây của Loa. Giọng của Loa sẽ đưa nó trở lại, và đám mây của Loa sẽ đọc câu trả lời của bạn. Nhấn lần nữa để đồng ý.',
     guardRecognition: 'Bạn đang ở “AI của bạn”. Thính giác của đám mây Loa giao cả Loa về cho trợ lý của chính nó, ở chế độ “Loa”. Nhấn lần nữa để đồng ý.',
 
     loadingVoiceModel: 'Đang tải mô hình giọng nói, mất tới một phút…',
@@ -98,10 +80,13 @@ const words: PartialTranslation<typeof ru> = {
     choose: 'Chọn',
     delete: 'Xóa',
     speakingNow: 'đang nói',
+    voiceDidNotStart: 'không khởi động được',
 
     hearingTitle: 'Đang lắng nghe',
     hearingWindow: 'Mô hình thính giác',
     hearingWindowAbout: 'Máy tính này nhận dạng giọng nói bằng gì',
+    hearingWindowAbout__mac: 'Máy Mac này nhận dạng giọng nói bằng gì',
+    hearingWindowOf: (name: string) => `Mô hình nhận dạng giọng nói của ${name}`,
     hearingRelay: 'ở chế độ “Loa”, đám mây của Loa nhận dạng giọng nói',
     hearingWorking: (model: string) => `${model} đang chạy`,
     serverSilent: 'máy chủ im lặng',
@@ -125,6 +110,7 @@ const words: PartialTranslation<typeof ru> = {
     languageVoicesAbout: 'tải xuống và bật ngay',
     voicesWindow: 'Giọng trả lời',
     voicesWindowAbout: 'Giọng mà DuoWave dùng để trả lời',
+    voicesWindowOf: (name: string) => `Các giọng trả lời của ${name}`,
     ownVoiceServerLabel: 'Máy chủ giọng riêng',
     characterVoicesTitle: 'Giọng của nhân vật',
     ownOnTop: (own: string, character: string) => `Hiện đang phát giọng của bạn “${own}” thay cho giọng của “${character}”.`,
@@ -151,7 +137,7 @@ const words: PartialTranslation<typeof ru> = {
     searchLabel: 'Tìm giọng nói',
     scrollMore: (n: number) => `Còn ${n}, cuộn xuống`,
     nothingFound: 'Không tìm thấy. Đặt lại bộ lọc hoặc từ khóa tìm kiếm.',
-    adminOnly: 'Chỉ quản trị viên mới được tải xuống và chuyển mô hình.',
+    adminOnly: 'Chỉ chủ nhà mới được tải xuống và chuyển mô hình.',
     noOwnServerSpeaker: 'Máy chủ giọng riêng chưa được cấu hình (TTS_OWN_URL), nên chỉ có thể chọn giọng của Loa.',
     noOwnServerComputer: 'Máy chủ giọng riêng chưa được cấu hình (TTS_OWN_URL), nên không có gì để phát âm.',
 };

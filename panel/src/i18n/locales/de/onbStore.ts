@@ -44,7 +44,8 @@ const words: PartialTranslation<typeof ru> = {
     examples: {
         own: { t: 'Eigene erstellen', s: 'Beschreiben Sie, was Sie brauchen: ein Widget, eine Fähigkeit oder ein Fenster. Die Werkstatt erstellt und zeigt es.' },
         vEn: { t: 'Englische Stimmen', s: 'Stimmen für Englisch: Der Charakter antwortet in der Sprache, in der Sie gefragt haben.' },
-        vOwn: { t: 'Eigene Stimme', s: 'Eine Stimme aus einer Aufnahme, erstellt im Stimmlabor auf diesem Computer.' },
+        vOwn: { t: 'Eigene Stimme', s: 'Eine Stimme aus einer Aufnahme, erstellt im Stimmlabor auf diesem Computer.',
+        s__mac: 'Eine Stimme aus einer Aufnahme, erstellt im Stimmlabor auf diesem Mac.' },
         mShort: { t: 'Kurz und knapp', s: 'Ein, zwei Sätze, ohne Vorrede. „Wie lange bis zur Arbeit?“ – „22 Minuten.“' },
         mNanny: { t: 'Kindermädchen', s: 'Sanft, einfach und fürsorglich, für Kinder: Märchen, „warum ist der Himmel blau“.' },
         mTeacher: { t: 'Englischlehrer', s: 'Antwortet und korrigiert nebenbei: „it is I went, not I goed“.' },

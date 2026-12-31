@@ -64,7 +64,7 @@ const en: Translation<typeof ru> = {
     // widget-agent
     askedSpeakerHint: 'or “Say” in the dock, or to the speaker: “Make a widget…”',
     askedVoiceHint: 'or “Say” in the dock: “Make a widget…”',
-    adminOnly: 'A new widget is drawn by the workshop agent — an administrator can ask for it.',
+    adminOnly: 'The workshop’s agent draws a new widget. The owner can ask for it.',
     askTitle: 'Say or write what to show',
     askPlaceholder: 'My tasks for today from Todoist, with the option to tick them off',
     askLabel: 'What to show on the widget',

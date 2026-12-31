@@ -31,7 +31,7 @@ use crate::core::events::Actor;
 use crate::core::identity::permissions::title_of;
 use crate::core::identity::principal::PrincipalKind;
 use crate::core::identity::{can, Principal};
-use crate::core::origin::PHONE_PREFIX;
+use crate::core::origin::{Activator, Origin, PHONE_PREFIX};
 
 /// The header a client names itself and the parts it draws in: `ios/1.0; parts=big,cap,rows` (client/mod.rs). The
 /// panel's page sends none.
@@ -374,6 +374,19 @@ impl Caller {
         }
     }
 
+    /// A text typed or a button pressed by this caller: who, with their role (a system's question takes only the admin's
+    /// answer, docs/plans/work-systems.md, D3), at home or outside it, on a phone or not.
+    pub fn typed(&self) -> Origin {
+        let origin = Origin::computer(Activator::Text)
+            .at_home(self.zone != Zone::Remote)
+            .from_place(self.place())
+            .on_phone(self.phone());
+        match self.principal() {
+            Some(principal) => origin.of(principal),
+            None => origin,
+        }
+    }
+
     /// What decides over the home's safety is changed only by the person at one of its own screens: at home, and never
     /// over a phone's line, where nobody sees who holds it.
     pub fn at_home_window(&self) -> Result<(), ApiError> {
@@ -558,5 +571,20 @@ mod tests {
         assert_eq!(Caller::local(Arc::new(Gateless), None).place(), Place::Nobody);
         let key = Principal { kind: PrincipalKind::ApiKey, ..person.clone() };
         assert_eq!(Caller::local(Arc::new(Gateless), Some(key)).place(), Place::Nobody, "a key is not a person");
+    }
+
+    /// The phones' check of 30.12: a task given on a phone was signed «Компьютер» in the chat. Whatever comes over a
+    /// phone's own line is a phone's, its app's and its page's alike; the screen it is typed on stays one for the home.
+    #[test]
+    fn what_is_typed_over_a_phones_line_is_a_phones() {
+        let person = user_principal("u1", "Администратор", Role::Admin, None);
+        let typed = |kind: &str, near: bool| device(bound_origin("dial-1", person.clone(), kind, near)).typed();
+        let of_phone = typed("phone", false);
+        assert!(of_phone.phone && !of_phone.home && typed("phone", true).home);
+        assert_eq!((of_phone.role, of_phone.place), (Some(Role::Admin), Place::PhonePage));
+        let of_turbo = typed("turbo", true);
+        let here = Caller::local(Arc::new(Gateless), Some(person.clone())).typed();
+        assert!(!of_turbo.phone && !here.phone);
+        assert_eq!((of_phone.device, of_turbo.device), (here.device.clone(), here.device));
     }
 }

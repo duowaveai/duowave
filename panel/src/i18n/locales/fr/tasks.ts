@@ -107,6 +107,7 @@ const words: PartialTranslation<typeof ru> = {
     addFolder: 'Dossier de travail',
     addNoFolder: 'Sans dossier',
     addFolderNote: 'Un dossier avec du code sur cet ordinateur. L’agent travaille dans sa propre copie, vos fichiers ne changent pas.',
+    addFolderNote__mac: 'Un dossier avec du code sur ce Mac. L’agent travaille dans sa propre copie, vos fichiers ne changent pas.',
     addFolders: 'Configurer les dossiers',
     addNoFiles: 'Une tâche dans un dossier de travail part sans fichiers.',
     addAtOnceNote: 'L’agent s’y met tout de suite',

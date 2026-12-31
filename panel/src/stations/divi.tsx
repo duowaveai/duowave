@@ -8,7 +8,6 @@
 // stage with the same moods; offline it sleeps. The frame keeps the click «показать путь вопроса» (DIVI_HIT) and says
 // the label, so the figure takes no pointer events and is decoration for a screen reader.
 
-import { useId } from 'preact/hooks';
 
 import { tr } from '../i18n';
 import { DIVI_BODY, diviEyes } from '@duowave/mascot/mark';
@@ -17,8 +16,9 @@ import { can } from '../api';
 import { LookFace } from '../face/look-face';
 import type { CharacterLook } from '../face/look';
 import { useFaceLook } from '../face/state';
+import { useUid } from '../kit/uid';
 import { Mascot } from '../ui/mascot';
-import { Defs, Frame, Light, Shadow, stageWord, ringSpot, skinOf, useReducedMotion } from './kit';
+import { Defs, Frame, Light, Shadow, stageWord, ringSpot, useReducedMotion } from './kit';
 import type { StationArtProps, StationGlyphProps, StationStage } from './types';
 
 const LIME = '#B6F36A';
@@ -41,7 +41,7 @@ function Figure({ look, mood }: { look: CharacterLook; mood: MoodId }) {
 }
 
 export function DiviArt({ ring, stage, offline }: StationArtProps) {
-    const uid = useId().replace(/[^A-Za-z0-9_-]/g, '');
+    const uid = useUid().replace(/[^A-Za-z0-9_-]/g, '');
     const id = (name: string): string => `divi-${name}-${uid}`;
     const reduced = useReducedMotion();
     const look = useFaceLook(can('station.view'));
@@ -53,7 +53,7 @@ export function DiviArt({ ring, stage, offline }: StationArtProps) {
             label={tr.stations.diviLabel(offline ? tr.stations.offlineDivi : stageWord(stage))}
             overlay={look ? <Figure look={look} mood={mood} /> : <Mascot mood={mood} interactive={false} shadow={false} label={false} class="st2-divi" />}
         >
-            <Defs id={id} skin={skinOf('graphite')} />
+            <Defs id={id} />
             <Shadow rx={74} blur={`url(#${id('soft')})`} />
             <Light spot={spot} ring={ring} stage={stage} offline={offline} uid={uid} reduced={reduced} />
         </Frame>

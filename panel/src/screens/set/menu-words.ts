@@ -19,7 +19,8 @@ export function useMenuWords(small: boolean): { value: Words; trouble: Words } {
     const bad = (id: 'brain' | 'voice' | 'characterVoice'): string | undefined => home?.rows.find((row) => row.id === id && row.state === 'bad')?.text;
     return {
         trouble: {
-            talk: voice?.port && voice.access === 'denied' ? tr.setPages.talk.micDenied : undefined,
+            // The microphone is this computer's: the dot stands on its row (device-rows.tsx).
+            devices: voice?.port && voice.here && voice.access === 'denied' ? tr.setPages.talk.micDenied : undefined,
             thinking: bad('brain'),
             persona: bad('voice') ?? bad('characterVoice'),
             agent: agent?.phase === 'failed' ? tr.face.agentFailed : undefined,

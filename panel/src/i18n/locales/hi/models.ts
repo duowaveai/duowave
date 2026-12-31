@@ -29,33 +29,15 @@ const hi: PartialTranslation<typeof ru> = {
     canceled: (title: string) => `रद्द किया गया: “${title}” अब इंतज़ार नहीं करता।`,
     canceledStopped: (title: string) => `रद्द किया गया: “${title}” के मॉडल का डाउनलोड रोक दिया गया।`,
 
-    tabVoice: 'आवाज़',
-    tabHearing: 'सुनना',
-    tabsLabel: 'आवाज़ और पहचान',
 
-    computerVoiceShort: 'कंप्यूटर की आवाज़',
-    whoseVoice: 'किसकी आवाज़ में जवाब मिलता है',
     computerDown: 'कंप्यूटर ऑफ़लाइन है। जब तक वह वापस नहीं आता, स्पीकर की आवाज़ में जवाब मिलता है।',
-    allByComputer: (voice?: string) => (voice ? `सभी जवाब कंप्यूटर की आवाज़ “${voice}” में आते हैं।` : 'सभी जवाब कंप्यूटर की आवाज़ में आते हैं।'),
-    ourByComputer: (voice?: string) =>
-        voice ? `हमारे जवाब कंप्यूटर की आवाज़ “${voice}” में आते हैं, और स्पीकर के अपने जवाब स्पीकर की आवाज़ में।` : 'हमारे जवाब कंप्यूटर की आवाज़ में आते हैं, और स्पीकर के अपने जवाब स्पीकर की आवाज़ में।',
-    aliceAnswers: 'स्पीकर की आवाज़ में जवाब मिलता है।',
-    alice: 'स्पीकर',
-    cloudVoice: 'क्लाउड आवाज़',
-    allByCloud: 'सभी जवाब क्लाउड आवाज़ में आते हैं।',
-    ourByCloud: 'हमारे जवाब क्लाउड आवाज़ में आते हैं, और स्पीकर के अपने जवाब स्पीकर की आवाज़ में। “आपका AI” में सभी जवाब क्लाउड आवाज़ में होते हैं।',
 
-    ownVoicesHere: 'अपनी आवाज़ें कंप्यूटर पर हैं',
-    ownRecognitionHere: 'अपनी पहचान कंप्यूटर पर है',
     absentVoiceNote: 'अपनी आवाज़ें Turbo कंप्यूटर पर इंस्टॉल होती हैं और स्पीकर से सुनाई देती हैं। इसके बिना क्लाउड आवाज़ या स्पीकर की आवाज़ जवाब देती है।',
     absentAsrNote: 'अपनी पहचान Turbo कंप्यूटर पर इंस्टॉल होती है। इसके बिना क्लाउड या स्पीकर का क्लाउड सुनता है।',
-    openComputerVoices: 'कंप्यूटर की आवाज़ें खोलें',
-    openComputerHearing: 'कंप्यूटर का सुनना खोलें',
-    computerNoVoiceHere: 'कंप्यूटर ऑनलाइन है, लेकिन उस पर अभी कोई आवाज़ नहीं है, इसलिए स्पीकर की आवाज़ जवाब देती है। आवाज़ कंप्यूटर की आवाज़ों में इंस्टॉल होती है।',
 
     readingCatalog: 'कैटलॉग पढ़ा जा रहा है…',
+    guardVoice: 'आप “आपका AI” में हैं, स्पीकर के क्लाउड के बिना। स्पीकर की अपनी आवाज़ मोड को “स्पीकर + आपका AI” पर ले जाती है, और स्पीकर पर जवाब उसी का क्लाउड बोलेगा। सहमत होने के लिए फिर से दबाएँ।',
 
-    guardVoice: 'आप “आपका AI” में हैं, स्पीकर के क्लाउड के बिना। स्पीकर की आवाज़ इसे वापस लाती है, और स्पीकर का क्लाउड आपके जवाब बोलेगा। सहमत होने के लिए फिर से दबाएँ।',
     guardRecognition: 'आप “आपका AI” में हैं। स्पीकर के क्लाउड से सुनने से पूरा स्पीकर उसके अपने सहायक के पास चला जाता है, “स्पीकर” मोड में। सहमत होने के लिए फिर से दबाएँ।',
 
     loadingVoiceModel: 'आवाज़ का मॉडल लोड हो रहा है। इसमें एक मिनट तक लग सकते हैं…',
@@ -98,10 +80,13 @@ const hi: PartialTranslation<typeof ru> = {
     choose: 'चुनें',
     delete: 'हटाएँ',
     speakingNow: 'अभी बोल रहा है',
+    voiceDidNotStart: 'शुरू नहीं हुई',
 
     hearingTitle: 'अभी सुन रहा है',
     hearingWindow: 'सुनने के मॉडल',
     hearingWindowAbout: 'यह कंप्यूटर बोली किससे पहचानता है',
+    hearingWindowAbout__mac: 'यह Mac बोली किससे पहचानता है',
+    hearingWindowOf: (name: string) => `${name} बोली किससे पहचानता है`,
     hearingRelay: '“स्पीकर” मोड में स्पीकर का क्लाउड बोली पहचानता है',
     hearingWorking: (model: string) => `${model} काम कर रहा है`,
     serverSilent: 'सर्वर चुप है',
@@ -125,6 +110,7 @@ const hi: PartialTranslation<typeof ru> = {
     languageVoicesAbout: 'तुरंत डाउनलोड होगा और चालू होगा',
     voicesWindow: 'जवाब की आवाज़',
     voicesWindowAbout: 'DuoWave किस आवाज़ में जवाब देता है',
+    voicesWindowOf: (name: string) => `${name} किन आवाज़ों में जवाब देता है`,
     ownVoiceServerLabel: 'अपनी आवाज़ का सर्वर',
     characterVoicesTitle: 'किरदारों की आवाज़ें',
     ownOnTop: (own: string, character: string) => `अभी आपकी आवाज़ “${own}” सुनाई दे रही है, “${character}” की आवाज़ की जगह।`,
@@ -151,7 +137,7 @@ const hi: PartialTranslation<typeof ru> = {
     searchLabel: 'आवाज़ें खोजें',
     scrollMore: (n: number) => `और ${n}, नीचे स्क्रॉल करें`,
     nothingFound: 'कुछ नहीं मिला। फ़िल्टर या खोज रीसेट करें।',
-    adminOnly: 'मॉडल डाउनलोड और बदल सिर्फ़ एडमिन कर सकता है।',
+    adminOnly: 'मॉडल डाउनलोड करना और बदलना सिर्फ़ मालिक कर सकता है।',
     noOwnServerSpeaker: 'अपनी आवाज़ का सर्वर सेट नहीं है (TTS_OWN_URL), इसलिए सिर्फ़ स्पीकर की आवाज़ चुनी जा सकती है।',
     noOwnServerComputer: 'अपनी आवाज़ का सर्वर सेट नहीं है (TTS_OWN_URL), इसलिए बोलने के लिए कुछ नहीं है।',
 };

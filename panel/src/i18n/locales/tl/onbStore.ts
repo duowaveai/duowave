@@ -44,7 +44,8 @@ const tl: PartialTranslation<typeof ru> = {
     examples: {
         own: { t: 'Gumawa ng sarili', s: 'Ilarawan kung ano ang kailangan mo: Widget, Kakayahan o window. Gagawin at ipapakita ito ng workshop.' },
         vEn: { t: 'Mga Boses sa English', s: 'Mga Boses para sa English: sumasagot ang character sa wikong ginamit mo sa pagtanong.' },
-        vOwn: { t: 'Sarili mong Boses', s: 'Boses mula sa sample, ginawa sa voice lab sa computer na ito.' },
+        vOwn: { t: 'Sarili mong Boses', s: 'Boses mula sa sample, ginawa sa voice lab sa computer na ito.',
+        s__mac: 'Boses mula sa sample, ginawa sa voice lab sa Mac na ito.' },
         mShort: { t: 'Maikli at diretso', s: 'Isa o dalawang pangungusap, walang paligoy-ligoy. “Gaano katagal ang byahe papunta sa Trabaho?” “22 minutos.”' },
         mNanny: { t: 'Yaya', s: 'Malambot, simple at maalaga, para sa mga bata: fairy tale, “bakit blue ang langit”.' },
         mTeacher: { t: 'Guro ng English', s: 'Sumasagot at nagtatama habang nag-uusap: “ tama ay I went, hindi I goed”.' },

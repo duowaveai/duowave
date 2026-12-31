@@ -318,6 +318,7 @@ impl TokenAccess {
         anyhow::Error::new(SpokenFailure {
             phrase: crate::tr!(services::with_signin_ended, with = self.with),
             detail: format!("{}: {}", self.with, detail.into()),
+            held: None,
         })
     }
 
@@ -326,6 +327,7 @@ impl TokenAccess {
         anyhow::Error::new(SpokenFailure {
             phrase: crate::tr!(services::with_signin_needed, with = self.with),
             detail: format!("{}: no sign-in", self.with),
+            held: None,
         })
     }
 

@@ -34,6 +34,7 @@ const fr: PartialTranslation<typeof ru> = {
         rows: 'Lignes',
         rowTitle: 'Écoute',
         rowSub: 'Reconnaît la parole sur cet ordinateur',
+        rowSub__mac: 'Reconnaît la parole sur ce Mac',
         works: 'fonctionne',
         toggleTitle: 'Garder l’ordinateur éveillé',
         toggleSub: 'L’agent termine ses travaux pendant votre absence. L’écran peut s’éteindre.',

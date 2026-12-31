@@ -44,7 +44,7 @@ const tl: PartialTranslation<typeof ru> = {
     localSearching: 'Hinahanap ang Ollama at LM Studio…',
     localNone: 'Walang nahanap na Ollama o LM Studio',
     checking: (title: string) => `Sinusuri ang ${title}…`,
-    adminOnly: 'Ang admin ng Panel ang nagkokonekta ng AI.',
+    adminOnly: 'Ang may-ari ang nagkokonekta ng AI.',
 
     switchTitle: 'Hayaang sumagot ang AI mo',
     cmpHow: '“Kumusta ka?”',

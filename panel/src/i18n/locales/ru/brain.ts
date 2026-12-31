@@ -20,6 +20,7 @@ export default {
     stateBroken: 'не работает',
     stateSignIn: 'нужен вход',
     localFound: 'найдена на этом компьютере',
+    localFound__mac: 'найдена на этом Маке',
     connect: 'Подключить',
     connected: (title: string) => `Готово. Модели ${title} можно выбрать ниже.`,
     add: 'Добавить',
@@ -32,7 +33,9 @@ export default {
     // The lime button on «Добавить» while no account answers (screens/brain.tsx, owner 20.12).
     addFirst: 'Подключить ИИ',
     noProviders: 'Аккаунтов пока нет. Войдите в OpenRouter, добавьте сервис со своим ключом или подключите модель на этом компьютере.',
+    noProviders__mac: 'Аккаунтов пока нет. Войдите в OpenRouter, добавьте сервис со своим ключом или подключите модель на этом Маке.',
     noProvidersEnv: 'Аккаунтов пока нет, отвечает модель из настроек запуска. Войдите в OpenRouter, добавьте сервис со своим ключом или подключите модель на этом компьютере.',
+    noProvidersEnv__mac: 'Аккаунтов пока нет, отвечает модель из настроек запуска. Войдите в OpenRouter, добавьте сервис со своим ключом или подключите модель на этом Маке.',
 
     // Какая модель
     one: 'Модель',
@@ -55,7 +58,7 @@ export default {
     effortMediumSub: 'Думает чуть дольше и отвечает точнее.',
     effortHighName: 'Глубоко',
     effortHighSub: 'Думает дольше всех над трудным.',
-    adminChooses: 'Выбирать модели может только администратор.',
+    adminChooses: 'Выбирать модели может только владелец.',
     applied: 'Сохранено. Это работает со следующего вопроса.',
     smartNeedsFast: 'Сначала выберите быструю',
 
@@ -122,6 +125,7 @@ export default {
     whereNoneTitle: 'Никто не думает',
     whereNoneSub: 'Выберите модель выше',
     thisComputer: 'Этот компьютер',
+    thisComputer__mac: 'Этот Мак',
     inCloud: 'в облаке',
     alice: 'Алиса',
 
@@ -134,6 +138,7 @@ export default {
     nowReading: 'Читаю…',
     nowEmpty: 'Сейчас ничего не происходит. Этот текст пуст и в вопрос не идёт.',
     nowAbout: 'Этот текст модель получает с каждым вопросом на этом компьютере: что делается, что ждёт ответа, что стоит на столе. С моделью в облаке он уходит в облако.',
+    nowAbout__mac: 'Этот текст модель получает с каждым вопросом на этом Маке: что делается, что ждёт ответа, что стоит на столе. С моделью в облаке он уходит в облако.',
 
     // Окно аккаунта
     aboutCloud: 'Работает в облаке, вопросы уходят в интернет',
@@ -192,6 +197,48 @@ export default {
     /** Расход DuoWave: процент, без чисел (числа считает сервис в своих токенах). */
     quotaDay: (percent: number, at: string) => `Сегодня израсходовано ${percent}%${at ? `, обновится в ${at}` : ''}`,
     quotaWeek: (percent: number, date: string) => `За неделю израсходовано ${percent}%${date ? `, период кончится ${date}` : ''}`,
+    /**
+     * The account at DuoWave (docs/plans/cloud-subscription.md, stage 1): the plan by its name, what it holds, its
+     * budgets as shares with their dates, and the pages of the cabinet. A person sees a share, never the number.
+     */
+    planSection: 'Тариф',
+    planNone: 'Тарифа нет',
+    planNoneSub: 'Выбрать тариф можно в кабинете.',
+    planUntil: (date: string) => `Действует до ${date}`,
+    planRenews: (date: string) => `Продлится ${date}`,
+    planGrace: (date: string) => (date ? `Оплата не прошла. Тариф работает до ${date}` : 'Оплата не прошла. Тариф пока работает'),
+    planOver: (date: string) => (date ? `Закончился ${date}` : 'Закончился'),
+    /** What the plan holds, as a list: «В тарифе мышление, слух, голос и агент в облаке». */
+    planHolds: (list: string) => `В тарифе ${list}`,
+    planThinking: 'мышление',
+    planHearing: 'слух',
+    planVoice: 'голос',
+    planMachine: 'агент в облаке',
+    /** The plan's hearing and voice are turned on where every hearing and voice is chosen. */
+    planSpeech: 'Слух и голос DuoWave',
+    planSpeechSub: 'Включаются на странице «Разговор»',
+    pocketPlan: 'Бюджет тарифа',
+    pocketAgent: 'Бюджет задач',
+    pocketMachine: 'Облачная машина агента',
+    pocketTopup: 'Докупленные токены',
+    pocketSpent: (percent: number, date: string) => `Израсходовано ${percent}%${date ? `, обновится ${date}` : ''}`,
+    /** Bought tokens never refill: what is left of them burns on a date. */
+    pocketBurns: (percent: number, date: string) => `Израсходовано ${percent}%${date ? `, остаток сгорит ${date}` : ''}`,
+    pagePlans: 'Тарифы',
+    pageTopup: 'Докупить токены',
+    pageManage: 'Подписка',
+    /** A plan that is over: its page renews it. */
+    pageRenew: 'Продлить',
+    /** What a person answers when the tasks' budget is used up (stage 3): their own key, or waiting. */
+    ownKeyUse: 'Работать на своём ключе',
+    ownKeyAsk: (key: string) => `Задачи будет оплачивать ваш ключ ${key}. Когда DuoWave снова сможет, агент вернётся сам.`,
+    ownKeyYes: 'Перейти на свой ключ',
+    ownKeyNow: (key: string) => (key ? `Задачи сейчас оплачивает ваш ключ ${key}.` : 'Задачи сейчас оплачивает ваш ключ.'),
+    ownKeyCancel: 'Отмена',
+    waitBudget: 'Подождать',
+    waitingNow: 'Задачи ждут DuoWave и продолжатся сами.',
+    /** The browser did not open the page at the press: the button becomes a link to it. */
+    pageOpen: (page: string) => `Открыть «${page}»`,
     limitBackup: 'Пока лимит не обновится, отвечает запасная модель.',
     planLimit: (service: string) => `Лимит подписки ${service} исчерпан. Подождите, пока он восстановится, или выберите другую модель.`,
     inviteAsk: 'Есть код приглашения?',
@@ -223,6 +270,7 @@ export default {
     removeRow: (title: string) => `Убрать «${title}»`,
     removeTitle: (name: string) => `Убрать «${name}»?`,
     removeText: 'Ключ уберётся вместе с ним.',
+    removeKeyStays: 'Ключ останется, он нужен слуху или голосу.',
     removeOk: 'Убрать',
 
     // Окно «Добавить»
@@ -246,7 +294,9 @@ export default {
     whereKey: 'Где взять ключ',
     titleField: 'Название в пульте, если нужно своё',
     loginStoredSpeaker: 'Вход хранится зашифрованным и остаётся на этом компьютере. На колонку и другие компьютеры он не переезжает.',
+    loginStoredSpeaker__mac: 'Вход хранится зашифрованным и остаётся на этом Маке. На колонку и другие компьютеры он не переезжает.',
     loginStoredComputer: 'Вход хранится зашифрованным и остаётся на этом компьютере. На другие компьютеры он не переезжает.',
+    loginStoredComputer__mac: 'Вход хранится зашифрованным и остаётся на этом Маке. На другие компьютеры он не переезжает.',
     keyStored: 'Ключ хранится зашифрованным. Пульт потом покажет только его последние знаки.',
     savedOk: (text: string) => `Сохранено. Проверка: ${text}`,
     savedFailed: (text: string) => `Сохранено, но проверка не прошла: ${text}`,

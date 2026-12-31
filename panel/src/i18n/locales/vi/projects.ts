@@ -51,7 +51,7 @@ const vi: PartialTranslation<typeof ru> = {
     ruleOffPublish: 'Trong Dự án này, agent sẽ đẩy mã lên mà không hỏi.',
     ruleOff: 'Tắt',
     ruleKeep: 'Giữ nguyên',
-    ruleAdminOnly: 'Chỉ quản trị viên mới tắt được câu hỏi này.',
+    ruleAdminOnly: 'Chỉ chủ nhà mới tắt được câu hỏi này.',
     results: 'Kết quả',
     soFar: 'Đã làm được',
     week: 'Tuần này',

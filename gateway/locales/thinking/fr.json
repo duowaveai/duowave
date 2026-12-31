@@ -1,6 +1,6 @@
 {
   "language": "fr",
-  "version": 3,
+  "version": 4,
   "format": 1,
   "status": "draft",
   "not_that": [
@@ -20,7 +20,19 @@
     "done": "C'est fait.",
     "refused": "D'accord, je n'en fais rien.",
     "no_answer": "L'appareil n'a pas répondu.",
-    "no_device": "Il n'y a pas d'appareil de ce genre ici."
+    "no_device": "Il n'y a pas d'appareil de ce genre ici.",
+    "stopped": "C'est éteint {place}.",
+    "paused": "En pause {place}.",
+    "resumed": "La lecture reprend {place}.",
+    "next": "On passe au suivant {place}.",
+    "previous": "On revient au précédent {place}.",
+    "volume": "Volume {level} {place}.",
+    "muted": "Son coupé {place}.",
+    "unmuted": "Son rétabli {place}.",
+    "done_there": "C'est fait {place}.",
+    "on_named": "sur l'enceinte « {name} »",
+    "on_speaker": "sur l'enceinte",
+    "on_computer": "sur l'ordinateur"
   },
   "told": {
     "remembered": "C'est noté.",

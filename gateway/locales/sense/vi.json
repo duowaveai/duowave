@@ -1,6 +1,6 @@
 {
   "language": "vi",
-  "version": 6,
+  "version": 7,
   "format": 1,
   "status": "draft",
   "fold": {},
@@ -149,6 +149,19 @@
       "im lặng", "hãy im lặng", "đừng nói", "thôi đừng nói nữa", "ngừng nói", "câm đi", "đừng nói chuyện",
       "giữ im lặng", "im đi", "cậu im đi", "câm mồm", "đừng nói nữa", "yên lặng", "suỵt", "suỵt suỵt", "nói đủ rồi đấy",
       "làm ơn im giúp", "im giúp nhé", "im giúp", "đừng nói gì", "được rồi đủ rồi"
+    ]
+  },
+  "call": {
+    "end": [
+      "cúp máy", "cúp máy đi", "cúp máy nhé", "cúp máy giúp tôi", "gác máy", "gác máy đi", "dập máy", "dập máy đi",
+      "ngắt máy", "ngắt máy đi", "kết thúc cuộc gọi", "kết thúc cuộc gọi đi", "kết thúc cuộc gọi này", "ngắt cuộc gọi",
+      "ngắt cuộc gọi đi", "dừng cuộc gọi", "tắt cuộc gọi", "tắt cuộc gọi đi", "kết thúc cuộc trò chuyện",
+      "dừng cuộc trò chuyện", "kết thúc cuộc nói chuyện", "bạn cúp máy được rồi", "ngừng nghe", "ngừng nghe đi",
+      "đừng nghe nữa", "không cần nghe nữa"
+    ],
+    "bye": [
+      "tạm biệt", "tạm biệt nhé", "chào tạm biệt", "bai bai", "bái bai", "bye", "bye bye", "hẹn gặp lại",
+      "hẹn gặp lại nhé", "gặp lại sau", "gặp lại sau nhé", "chào nhé"
     ]
   }
 }

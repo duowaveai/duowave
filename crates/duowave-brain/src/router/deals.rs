@@ -247,6 +247,8 @@ impl Deals {
                         "place": deal.place,
                         "via": deal.via,
                         "billing": deal.billing,
+                        // What the call was for, as an account at DuoWave counts it: the conversation or a work.
+                        "use": super::Seat::parse(&deal.seat).map(|seat| seat.usage().as_str()),
                         "tokens_in": deal.tokens.input,
                         "tokens_out": deal.tokens.output,
                         "rounds": deal.rounds,

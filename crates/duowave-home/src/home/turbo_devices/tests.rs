@@ -11,6 +11,8 @@ struct Stand {
     letters: Mutex<Vec<(String, String, String, Value)>>,
     wakes_up: Mutex<bool>,
     mac_files: Mutex<Option<Arc<crate::bus::providers::files::Files>>>,
+    /// How long the Mac takes over a letter to its folders.
+    slow: Mutex<Option<Duration>>,
 }
 
 impl TurboSource for Stand {
@@ -45,7 +47,11 @@ impl TurboSource for Stand {
             files: Vec::new(),
             trail: crate::bus::Trail::system(),
         };
+        let slow = *self.slow.lock().unwrap();
         Box::pin(async move {
+            if let Some(slow) = slow {
+                tokio::time::sleep(slow).await;
+            }
             match files {
                 Some(files) => files.call(letter).await,
                 None => Err(BusError::Failed("no folders there".into())),
@@ -447,6 +453,52 @@ async fn the_homes_folders_are_seen_everywhere_read_where_a_file_is_and_put_at_o
     assert_eq!((link["file"].as_str(), link["place"].as_str()), (Some("turbo.mac.abc"), Some("mac")));
     assert_eq!(house.media_url("mac", "abc").as_deref(), Some("http://mac.local:7780/media/v/abc"));
     assert_eq!(house.media_url("pc", "abc"), None);
+}
+
+/// «Своя музыка» of a home whose hub has none (a speaker): the folder «Музыка» of its computer, found there by the song
+/// and the artist, named by its place, a link made only when it plays. A computer that is late, older than the letter,
+/// or reached over the link gives nothing, and says nothing of it.
+#[tokio::test(start_paused = true)]
+async fn the_homes_music_is_its_turbos_too() {
+    let (mac, mac_dir) = folders(false);
+    let album = mac_dir.path().join("content/music/Альбом");
+    std::fs::create_dir_all(&album).unwrap();
+    std::fs::write(album.join("Кино - Группа крови.mp3"), b"ID3\x04\x00\x00\x00\x00\x00\x00song").unwrap();
+    std::fs::write(album.join("Сплин - Выхода нет.m4a"), b"m4a").unwrap();
+    std::fs::write(album.join("обложка.jpg"), b"jpg").unwrap();
+    #[cfg(unix)]
+    std::fs::write(album.join("Кино - *.mp3"), b"ID3").unwrap();
+    let mut at_mac = turbo("mac", "Mac", Vec::new());
+    at_mac.files = true;
+    // The other one gives its folders, but no player can fetch from it.
+    let mut away = turbo("server", "Сервер", Vec::new());
+    away.files = true;
+    let (house, stand) = home_with(vec![at_mac, away]);
+    assert!(house.music(Some("кино"), 100).await.is_empty(), "one that does not know the letter");
+    *stand.mac_files.lock().unwrap() = Some(mac);
+
+    let found = house.music(Some("кино группа крови"), 100).await;
+    assert_eq!(found.len(), 1, "{found:?}");
+    let there = "music/turbo:mac/Альбом/Кино - Группа крови.mp3";
+    assert_eq!((found[0]["content"].as_str(), found[0]["id"].as_str()), (Some(there), Some(there)));
+    assert_eq!((found[0]["title"].as_str(), found[0]["subtitle"].as_str()), (Some("Группа крови"), Some("Кино")));
+    let all = house.music(None, 100).await;
+    assert_eq!(all.len(), 2, "the songs that can be fetched, not the cover: {all:?}");
+    assert!(all.iter().any(|item| item["codec"] == "AacMp4"), "an m4a is told so: {all:?}");
+    // «Кино - *.mp3» stands first by its name and cannot be fetched: it takes nobody's place.
+    let best = house.music(Some("кино"), 1).await;
+    assert_eq!(best.iter().map(|item| item["content"].as_str().unwrap()).collect::<Vec<_>>(), [there]);
+    assert_eq!(house.music(None, 1).await.len(), 1);
+    assert_eq!(house.music_at_turbo().as_deref(), Some("Mac"), "the window names only one whose music plays");
+
+    let url = house.music_url("mac", "Альбом/Кино - Группа крови.mp3").await.unwrap();
+    assert!(url.starts_with("http://mac.local:7780/media/v/"), "{url}");
+    assert_eq!(house.music_url("mac", "Альбом/обложка.jpg").await, None, "only sounds");
+    assert_eq!(house.music_url("mac", "Альбом/нет.mp3").await, None);
+    assert_eq!(house.music_url("pc", "a.mp3").await, None);
+
+    *stand.slow.lock().unwrap() = Some(MUSIC_WAIT * 2);
+    assert!(house.music(Some("кино"), 100).await.is_empty(), "a phrase waits no longer");
 }
 
 /// «Покажи фото с моря на экране»: a Mac's file is shown on the Mac's screen, with the key the Mac knows; files of two

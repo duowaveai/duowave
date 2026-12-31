@@ -5,7 +5,7 @@ import type { PartialTranslation } from '../../types';
 import type ru from '../ru/share';
 
 const tr: PartialTranslation<typeof ru> = {
-    rightsAdminOnly: 'Uygulamanın bağlantılarını yönetici izinler',
+    rightsAdminOnly: 'uygulamanın bağlantılarına evin sahibi izin verir',
     cannotAsk: 'Panel soramıyor',
     badSender: 'from: person veya app/<id>',
     cannotShare: 'Panel «Paylaş»ı gösteremiyor',
@@ -18,7 +18,7 @@ const tr: PartialTranslation<typeof ru> = {
     draftNoShare: 'taslak göndermez',
     draftNoFolder: 'taslağın kendi klasörü yoktur',
     draftSettings: 'taslağın ayarları atölyede değiştirilir',
-    settingsAdminOnly: 'Uygulamanın ayarlarını yönetici değiştirir',
+    settingsAdminOnly: 'uygulamanın ayarlarını evin sahibi değiştirir',
     title: 'Paylaş',
     textOnly: 'metin',
     fileNotReady: (why: string) => `Dosya hazır değil: ${why}`,

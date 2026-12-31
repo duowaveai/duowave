@@ -32,10 +32,10 @@ const ur: PartialTranslation<typeof ru> = {
     speechLabel: 'گھر کی بولی کی زبان',
     speechAbout:
         'جب جملے کی زبان واضح نہ ہو تو DuoWave اسی میں جواب دیتا ہے۔ ایپیں، شیڈول اور اطلاعات بھی اسی میں بولتی ہیں۔ فہرست کی کسی اور زبان کا جملہ سمجھ لیا جاتا ہے اور جواب اسی زبان میں دیا جاتا ہے۔',
-    speechOnlyAdmin: (name: string) => `گھر کی بولی کی زبان: ${name}۔ یہ منتظم بدلتا ہے۔`,
+    speechOnlyAdmin: (name: string) => `گھر کی بولی کی زبان: ${name}۔ یہ مالک بدلتا ہے۔`,
     speechUnset: 'منتخب نہیں',
+    roleAdmin: 'مالک',
 
-    roleAdmin: 'منتظم',
     roleMember: 'گھر والا',
     roleGuest: 'مہمان',
     people: 'لوگ',
@@ -165,12 +165,14 @@ const ur: PartialTranslation<typeof ru> = {
     // «Home networks» (docs/plans/self-host.md, decision 6)
     homeNetworksTitle: 'گھر کے نیٹ ورک',
     homeNetworksAbout:
-        'ہب ان نیٹ ورکس کے آلات کو گھر کا شمار کرتا ہے: وہ پینل کھول سکتے ہیں اور گھر میں شامل ہو سکتے ہیں۔ نجی نیٹ ورک فون اور Mac کو ایسا پتہ دیتا ہے جس سے ہب گھر سے باہر بھی نظر آتا ہے۔ کوئی بھی چل جائے گا: Tailscale، NetBird، ZeroTier، WireGuard یا راوٹر پر VPN۔',
+        'ہب ان نیٹ ورکس کے آلات کو گھر کا شمار کرتا ہے: وہ پینل کھول سکتے ہیں اور گھر میں شامل ہو سکتے ہیں۔ نجی نیٹ ورک فون اور کمپیوٹر کو ایسا پتہ دیتا ہے جس سے ہب گھر سے باہر بھی نظر آتا ہے۔ کوئی بھی چل جائے گا: Tailscale، NetBird، ZeroTier، WireGuard یا راوٹر پر VPN۔',
     homeNetworksBase: 'سرور کی ترتیبات سے',
     homeNetworksPrivate: 'گھر کے نیٹ ورک اور یہ کمپیوٹر',
+    homeNetworksPrivate__mac: 'گھر کے نیٹ ورک اور یہ Mac',
     homeNetworksRemove: 'ہٹائیں',
     homeNetworksAdd: 'شامل کریں',
     homeNetworksOffer: (name: string) => `${name} اس کمپیوٹر پر`,
+    homeNetworksOffer__mac: (name: string) => `${name} اس Mac پر`,
     homeNetworksOfferWarn: 'شامل کیے گئے نیٹ ورک کا ہر آلہ پینل کھول سکتا ہے۔ صرف اپنا نجی نیٹ ورک شامل کریں۔',
     homeNetworksTyped: 'کوئی اور نیٹ ورک',
     homeNetworksTypedNote: 'مثلاً 100.64.0.0/10 یا 10.8.0.0/24۔',

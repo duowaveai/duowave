@@ -16,19 +16,25 @@ const id: PartialTranslation<typeof ru> = {
     uninstallReboot: 'Speaker dimulai ulang',
     problemNoSsh: 'Speaker menjawab, tapi SSH tidak berjalan di dalamnya (port 2222 tertutup). Buka dulu root dan SSH dengan wiki hackalice, itu langkah 2 wiki.',
     problemStationOff: 'Speaker tidak menjawab di alamat ini: apakah menyala? Apakah komputer dan speaker di Wi-Fi yang sama, bukan jaringan tamu?',
+    problemStationOff__mac: 'Speaker tidak menjawab di alamat ini: apakah menyala? Apakah Mac dan speaker di Wi-Fi yang sama, bukan jaringan tamu?',
     problemNoRoute:
         'Tidak ada jalan ke speaker dari komputer ini. Speaker mati atau di jaringan lain, atau komputer menahan DuoWave dari jaringan rumah: VPN, firewall, atau antivirus menghalangi. Di Mac, periksa “Privasi & Keamanan” → “Jaringan Lokal” → DuoWave.',
+    problemNoRoute__mac:
+        'Tidak ada jalan ke speaker dari Mac ini. Speaker mati atau di jaringan lain, atau Mac menahan DuoWave dari jaringan rumah: VPN, firewall, atau antivirus menghalangi. Di Mac, periksa “Privasi & Keamanan” → “Jaringan Lokal” → DuoWave.',
     problemSshSlow:
         'Speaker menjawab dan port SSH-nya terbuka, tapi SSH tidak menjawab dalam 5 detik: speaker sedang sibuk. Tunggu semenit dan periksa lagi. Jika tidak membantu, mulai ulang speaker.',
     problemSshClosed:
         'Speaker menjawab dan port SSH-nya terbuka, tapi koneksi langsung tertutup. Tunggu beberapa menit dan periksa lagi. Jika tidak membantu, mulai ulang speaker.',
     problemNoConnect:
         'Komputer ini tidak bisa membuka koneksi ke speaker. Mungkin firewall atau antivirus menahan DuoWave. Apa yang dikatakan sistem tercatat di log DuoWave (gateway.log).',
+    problemNoConnect__mac:
+        'Mac ini tidak bisa membuka koneksi ke speaker. Mungkin firewall atau antivirus menahan DuoWave. Apa yang dikatakan sistem tercatat di log DuoWave (gateway.log).',
     problemNoConfig: 'Speaker tidak punya quasar.cfg di tempat yang diharapkan DuoWave: model ini belum dikenalnya.',
     problemHostKeyChanged: 'Kunci SSH speaker bukan yang terlihat sebelumnya: ini speaker lain di alamat yang sama, atau speakernya di-flash ulang. DuoWave berhenti tanpa mengubah apa pun.',
     problemAuthFailed: 'Speaker menolak SSH: DuoWave masuk sebagai root tanpa kata sandi, seperti yang diatur wiki. Jika root di speaker punya kata sandi sendiri, masukkan.',
     rootPasswordLabel: 'Kata sandi root speaker',
     rootPasswordAbout: 'DuoWave menyimpannya terenkripsi di komputer ini dan mulai sekarang masuk dengan itu. Kata sandi yang tidak cocok tidak disimpan.',
+    rootPasswordAbout__mac: 'DuoWave menyimpannya terenkripsi di Mac ini dan mulai sekarang masuk dengan itu. Kata sandi yang tidak cocok tidak disimpan.',
     rootPasswordCheck: 'Periksa dengan kata sandi',
     rootPasswordWrong: 'Kata sandi salah.',
     problemUnreachable: 'Speaker tidak merespons di alamat ini: jaringan sama? Bukan jaringan tamu? Tidak ada isolasi klien di router?',
@@ -48,7 +54,7 @@ const id: PartialTranslation<typeof ru> = {
     commandLabel: 'Perintah untuk speaker',
     copied: 'Disalin',
     copy: 'Salin',
-    adminConnects: 'Speaker dihubungkan oleh administrator.',
+    adminConnects: 'Speaker dihubungkan oleh pemilik.',
     phoneTitle: 'Panel di ponsel Anda',
     phoneText: 'Buka alamat ini di ponsel Anda di jaringan Wi-Fi yang sama dan masuk dengan kata sandi panel.',
     phonePrivate: (network: string) => `Melalui ${network}: buka alamat ini di ponsel dengan ${network} aktif dan masuk dengan kata sandi panel.`,
@@ -57,6 +63,7 @@ const id: PartialTranslation<typeof ru> = {
     findTitle: 'Halo! Mari temukan speaker Anda',
     stepOf: (step: number, all: number) => `Langkah ${step} dari ${all}`,
     findHint: 'Komputer dan speaker harus berada di jaringan Wi-Fi rumah yang sama',
+    findHint__mac: 'Mac dan speaker harus berada di jaringan Wi-Fi rumah yang sama',
     next: 'Lanjut',
     cancel: 'Batal',
     searching: 'Mencari speaker di jaringan…',
@@ -101,8 +108,7 @@ const id: PartialTranslation<typeof ru> = {
     planReboot: 'Butuh sekitar satu menit, lalu terhubung ke hub. Jika tidak terhubung dalam 3 menit, hub akan menawarkan untuk mengembalikan keadaan lama.',
     otherGatewayBefore: 'Speaker sudah bekerja dengan hub lain:',
     otherGatewayAfter: '. Setelah beralih, hub itu kehilangan speaker, dan “Kembalikan” akan mengembalikannya ke sana.',
-    voiceGoes: (where: string) =>
-        `Suara saat ini pergi ${where}. Setelah terhubung, speaker bekerja seperti biasa, dalam mode “Speaker”. Nyalakan fitur Anda sendiri satu per satu: “Pengaturan” → “Perangkat” → speaker → “Siapa yang menjawab”.`,
+    voiceGoes: (where: string) => `Suara saat ini pergi ${where}. Setelah terhubung, speaker bekerja seperti biasa, dalam mode “Speaker”. Nyalakan fitur Anda sendiri satu per satu: “Pengaturan”, speaker di daftar, “Siapa yang menjawab”.`,
     updatesBefore: 'Pembaruan firmware tidak dinonaktifkan. Pembaruan akan mengembalikan speaker ke kondisi awal dan bisa menutup root.',
     updatesLink: 'Nonaktifkan seperti yang dijelaskan wiki',
     firmwareChanged: 'Speaker diperbarui: firmware mengganti quasar.cfg-nya, dan salinan kami tidak terpasang saat menyala. Sekarang speaker kembali ke kondisi awal. “Hubungkan” akan membuat ulang salinan.',

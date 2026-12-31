@@ -128,6 +128,8 @@ const tr: PartialTranslation<typeof ru> = {
     cloudAsks: 'Bulut üzerinden sözlü sorular',
     cloudAsksNote:
         'Bir uygulama diğerine sözle soru sorabilir («yarın ne var?»). Cevabı bir Model verir ve bu bulut Model’iyse uygulamaların bildikleri buluta gidebilir. Kapalıyken sözlü sorular yalnızca bu bilgisayardaki kendi Model’inize gider.',
+    cloudAsksNote__mac:
+        'Bir uygulama diğerine sözle soru sorabilir («yarın ne var?»). Cevabı bir Model verir ve bu bulut Model’iyse uygulamaların bildikleri buluta gidebilir. Kapalıyken sözlü sorular yalnızca bu Mac’teki kendi Model’inize gider.',
     waitingYes: (n: number) => `Sizin «evet»inizi bekliyor: ${n}.`,
 };
 

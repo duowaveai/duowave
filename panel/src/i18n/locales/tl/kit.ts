@@ -33,6 +33,7 @@ const tl: PartialTranslation<typeof ru> = {
         rows: 'Mga row',
         rowTitle: 'Pakikinig',
         rowSub: 'Kilalanin ang pananalita sa computer na ito',
+        rowSub__mac: 'Kilalanin ang pananalita sa Mac na ito',
         works: 'gumagana',
         toggleTitle: 'Panatilihing gising ang computer',
         toggleSub: 'Tinatapos ng Agent ang mga trabaho habang wala ka. Maaari mamatay ang screen.',

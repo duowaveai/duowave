@@ -1,6 +1,6 @@
 {
   "language": "tl",
-  "version": 6,
+  "version": 7,
   "format": 1,
   "status": "draft",
   "fold": {},
@@ -189,6 +189,19 @@
       "tumahimik ka", "tumahimik", "wag kang magsalita", "huwag kang magsalita", "wag ka nang magsalita",
       "huwag ka nang magsalita", "tama na", "tama na yan", "tahimik ka", "tahimik", "tigilan mo ang pagsasalita", "sst",
       "dahan-dahan tahimik", "sobra nang salita", "hinaan mo", "walang satsat"
+    ]
+  },
+  "call": {
+    "end": [
+      "ibaba ang tawag", "ibaba mo ang tawag", "ibaba mo na ang tawag", "ibaba ang telepono",
+      "ibaba mo na ang telepono", "tapusin ang tawag", "tapusin mo ang tawag", "tapusin mo na ang tawag",
+      "tapusin na natin ang tawag", "patayin ang tawag", "patayin mo na ang tawag", "putulin ang tawag",
+      "putulin mo na ang tawag", "tapusin ang usapan", "tapusin mo na ang usapan", "tapusin na natin ang usapan",
+      "i-end ang call", "i-end mo na ang call", "end call", "end the call", "hang up", "mag-hang up ka na",
+      "tumigil ka nang makinig", "huwag ka nang makinig", "wag ka nang makinig"
+    ],
+    "bye": [
+      "bye", "bye bye", "ba-bye", "babay", "paalam", "paalam na", "hanggang sa muli", "kita-kits", "ingat", "ingat ka"
     ]
   }
 }

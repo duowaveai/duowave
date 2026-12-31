@@ -22,7 +22,8 @@ import ru, { Messages } from './locales/ru';
 import { FALLBACK_LANGUAGE, SOURCE_LANGUAGE, OfferedLanguage, baseOf, isBuiltIn, isSupported, languageInfo, offeredLanguage, setOffered } from './languages';
 import { language, setCurrentLanguage } from './state';
 import { fmt, formatDate, formatList, formatNumber, locale, pick, plural } from './format';
-import { merged } from './merge';
+import { merged, onAMac } from './merge';
+import { tellOwnOs, thisIsMac } from '../device-word';
 
 export { LANGUAGES, languageInfo, baseOf, isSupported, isBuiltIn, panelLanguages, offeredLanguage, SOURCE_LANGUAGE, FALLBACK_LANGUAGE } from './languages';
 export type { LanguageInfo, OfferedLanguage } from './languages';
@@ -46,20 +47,32 @@ const loaders = import.meta.glob<{ default: PartialTranslation<Messages> }>(['./
 
 const loaded = new Map<string, Messages>([[SOURCE_LANGUAGE, ru]]);
 
+/** The words speak of this computer by its own system (`<key>__mac`, device-word.ts): asked once, before any dictionary. */
+let named = false;
+
+function nameThisComputer(): void {
+    if (named) return;
+    named = true;
+    if (!thisIsMac()) return;
+    const words = onAMac(ru);
+    loaded.set(SOURCE_LANGUAGE, words);
+    if (language() === SOURCE_LANGUAGE) tr = words;
+}
+
 /** Словарь текущего языка. */
 export let tr: Messages = ru;
 
 const listeners = new Set<(code: string) => void>();
 
 /** Ответ шлюза о языках (`GET /api/v1/language`, без входа); языки пакетов пульта запоминаются. Шлюз молчит — null. */
-async function languageAnswer(): Promise<{ language?: string | null; panel?: OfferedLanguage[] } | null> {
+async function languageAnswer(): Promise<{ language?: string | null; panel?: OfferedLanguage[]; os?: string } | null> {
     try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 1500);
         const response = await fetch('/api/v1/language', { headers: { Accept: 'application/json' }, signal: controller.signal });
         clearTimeout(timer);
         if (!response.ok) return null;
-        const body = (await response.json()) as { message?: { language?: string | null; panel?: OfferedLanguage[] } } | null;
+        const body = (await response.json()) as { message?: { language?: string | null; panel?: OfferedLanguage[]; os?: string } } | null;
         const answer = body?.message ?? null;
         if (answer?.panel) setOffered(answer.panel);
         return answer;
@@ -82,14 +95,15 @@ async function remoteDictionary(code: string): Promise<PartialTranslation<Messag
 }
 
 async function dictionary(code: string): Promise<Messages> {
+    nameThisComputer();
     const ready = loaded.get(code);
     if (ready) return ready;
     const load = loaders[`./locales/${code}/index.ts`];
     const own = load ? (await load()).default : await remoteDictionary(code);
-    if (!own) return code === FALLBACK_LANGUAGE ? ru : dictionary(FALLBACK_LANGUAGE);
+    if (!own) return code === FALLBACK_LANGUAGE ? loaded.get(SOURCE_LANGUAGE)! : dictionary(FALLBACK_LANGUAGE);
     // Неполный язык: пропуски — из английского, затем из русского.
-    const base = code !== FALLBACK_LANGUAGE ? await dictionary(FALLBACK_LANGUAGE) : ru;
-    const full = merged(base, own);
+    const base = code !== FALLBACK_LANGUAGE ? await dictionary(FALLBACK_LANGUAGE) : loaded.get(SOURCE_LANGUAGE)!;
+    const full = merged(base, thisIsMac() ? onAMac(own) : own);
     loaded.set(code, full);
     return full;
 }
@@ -193,6 +207,7 @@ export async function setLanguage(code: string, remember = true): Promise<void> 
  */
 export async function setWindowLanguage(code: string, pack?: OfferedLanguage | null): Promise<void> {
     if (pack) setOffered([pack]);
+    nameThisComputer();
     const next = languageInfo(code) ? code : FALLBACK_LANGUAGE;
     if (next !== language()) apply(next, await dictionary(next));
 }
@@ -217,7 +232,10 @@ export async function refreshLanguages(): Promise<void> {
  * первой отрисовки; языки пакетов шлюз называет тем же ответом.
  */
 export async function initLanguage(): Promise<string> {
-    const household = (await languageAnswer())?.language;
+    const answer = await languageAnswer();
+    tellOwnOs(answer?.os);
+    nameThisComputer();
+    const household = answer?.language;
     const code = readChoice() ?? (isSupported(household) ? household : null) ?? detectLanguage();
     if (code !== language()) apply(code, await dictionary(code));
     else if (typeof document !== 'undefined') document.documentElement.lang = code;

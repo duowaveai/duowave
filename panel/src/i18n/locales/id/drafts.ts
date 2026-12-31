@@ -64,7 +64,7 @@ const id: PartialTranslation<typeof ru> = {
     // widget-agent
     askedSpeakerHint: 'atau “Ucapkan” di dok, atau ke speaker: “Buatkan widget…”',
     askedVoiceHint: 'atau “Ucapkan” di dok: “Buatkan widget…”',
-    adminOnly: 'Widget baru digambar oleh agen bengkel — hanya administrator yang bisa memintanya.',
+    adminOnly: 'Widget baru digambar oleh agen bengkel. Hanya pemilik yang bisa memintanya.',
     askTitle: 'Ucapkan atau tulis apa yang mau ditampilkan',
     askPlaceholder: 'Tugas saya hari ini dari Todoist — dengan opsi untuk mencentangnya',
     askLabel: 'Apa yang ditampilkan di widget',

@@ -6,8 +6,10 @@
 // - Linux: ufw or firewalld turned on (one password window, the home networks only).
 // Nothing shows while the network is open, or on a server.
 
+import type { ComponentChildren } from 'preact';
+
 import type { PermissionItem } from '../../api';
-import { PermissionRows, actionable, needs, usePermissions } from '../../ui/permissions';
+import { PermissionRows, actionable, needs, useGranted, usePermissions } from '../../ui/permissions';
 
 /** Everything that keeps the home network out. */
 const NETWORK_ITEMS: PermissionItem[] = ['localNetwork', 'firewall', 'networkProfile'];
@@ -20,15 +22,32 @@ function blocking(view: ReturnType<typeof usePermissions>['view'], incoming: boo
     return view && actionable(view) ? view.items.filter((row) => items.includes(row.item) && needs(row)).map((row) => row.item) : [];
 }
 
-/** The rows of what still keeps the network out; none, nothing to show. */
-export function NetworkAccess({ incoming = false, pictures = true }: { incoming?: boolean; pictures?: boolean }) {
+/**
+ * The rows of what still keeps the network out; none, nothing to show or `otherwise`. `onAllowed`: a search looks again
+ * by itself.
+ */
+export function NetworkAccess({
+    incoming = false,
+    onAllowed,
+    otherwise = null,
+}: {
+    incoming?: boolean;
+    onAllowed?: () => void;
+    otherwise?: ComponentChildren;
+}) {
     const perms = usePermissions(true);
     const items = blocking(perms.view, incoming);
-    if (items.length === 0) return null;
-    return <PermissionRows perms={perms} items={items} look="onb" pictures={pictures} />;
+    useGranted(perms, incoming ? INCOMING_ITEMS : NETWORK_ITEMS, () => onAllowed?.());
+    if (items.length === 0) return <>{otherwise}</>;
+    return <PermissionRows perms={perms} items={items} look="onb" pictures />;
 }
 
 /** Whether something keeps the network out now, for a line that would say the opposite. */
 export function useNetworkBlocked(incoming = false): boolean {
     return blocking(usePermissions(true).view, incoming).length > 0;
+}
+
+/** Whether the system itself refuses the home network (macOS): nothing there is reached, an address typed by hand neither. */
+export function useNetworkRefused(): boolean {
+    return blocking(usePermissions(true).view, false).includes('localNetwork');
 }

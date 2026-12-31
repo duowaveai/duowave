@@ -2,8 +2,8 @@
 // each chip is a set of the built-in character's three regulators, «Ирония», «Теплота» and «Подробность»
 // (crates/duowave-brain/src/dialog/system_prompt.rs: ids irony, warmth, detail, three steps each, the middle one by
 // default). The sets are kept in the panel, so the page «Персонаж» and the short setup of the character (board
-// `PcPersona`) show the same five chips. A character whose regulators are other ones has no chips: its regulators
-// stand under «Тонкая настройка».
+// `PcPersona`) show the same five chips. The regulators stand right under the chips (screens/characters.tsx,
+// `MannerBlock`). A character whose regulators are other ones has no chips, only its regulators.
 
 import type { CharacterTone } from '../api';
 import { tr } from '../i18n';

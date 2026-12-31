@@ -9,6 +9,7 @@
 
 use std::any::Any;
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -21,6 +22,7 @@ use serde_json::{json, Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use super::catalog_db::{AsrModelRecord, CatalogDb, VoiceEntry, VoiceModelRecord};
+use super::choices;
 use super::model_files::{safe_name, ModelFiles, Progress, Removed};
 use super::model_servers::{ModelServers, ModelServersOptions, ServerName, TtsLoaded, TtsStatus, HEALTH};
 use crate::config::{Config, TtsProvider, UniproxyMode};
@@ -33,7 +35,7 @@ use crate::settings::definitions::{
 use crate::settings::SettingsService;
 use crate::speech::asr::local::catalog as local_catalog;
 use crate::speech::asr::local::supervisor::{LocalAsr, LocalStatus};
-use crate::speech::cloud_speech::{ComputerSpeech, Side};
+use crate::speech::cloud_speech::{ComputerSpeech, Sex, Side};
 use crate::speech::tts::managed::{Kit, ManagedTts, TtsPhase, TtsStatus as ManagedTtsStatus, RUNTIME_ID};
 use crate::storage::Db;
 use crate::utils::time::now_iso;
@@ -53,8 +55,15 @@ fn by_hand() -> String {
     crate::tr!(services::this_voice_cannot)
 }
 
-/// The speakers a Silero model keeps inside; a Piper model is one voice.
-const SILERO_VOICES: &[&str] = &["aidar", "baya", "kseniya", "xenia", "eugene"];
+/// The five voices a Silero model keeps inside: the name its server knows, the name for people, and whose it sounds
+/// like. A Piper model is one voice.
+const SILERO_VOICES: &[(&str, &str, Sex)] = &[
+    ("aidar", "Айдар", Sex::Male),
+    ("baya", "Бая", Sex::Female),
+    ("kseniya", "Ксения 2", Sex::Female),
+    ("xenia", "Ксения", Sex::Female),
+    ("eugene", "Евгений", Sex::Male),
+];
 
 /// How long a new home waits for its person to settle its language; the system's stands after that.
 const GUESS_STANDS: Duration = Duration::from_secs(10 * 60);
@@ -104,9 +113,11 @@ struct ShowcaseTts {
     url: Option<String>,
     file: Option<String>,
     voice: Option<String>,
+    /// Whose voice it sounds like, of a model that is one voice.
+    sex: Option<Sex>,
     /// The voices a model of several keeps inside (Pokka, GigaEdge, Supertonic), with their names for people.
     #[serde(default)]
-    voices: Vec<VoiceEntry>,
+    voices: Vec<ShowcaseVoice>,
     /// The files the model needs beside its own, by the folder they come from.
     #[serde(default)]
     beside: Vec<Beside>,
@@ -114,10 +125,40 @@ struct ShowcaseTts {
     successor: Option<String>,
 }
 
+/// A voice inside a model: its row of the catalog, and what the catalog's tables do not keep of it.
+#[derive(Debug, Clone, Deserialize)]
+struct ShowcaseVoice {
+    #[serde(flatten)]
+    entry: VoiceEntry,
+    sex: Option<Sex>,
+    /// Its own language, where the model speaks several.
+    language: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 struct Beside {
     base: String,
     paths: Vec<String>,
+}
+
+/// A recognition model's name for people, by what the engine calls it: «GigaAM v4 RNNT». Without the words some have
+/// after it («Parakeet TDT v3 — 25 языков»): a helper's contract says it, in no language.
+pub fn asr_title(model: &str) -> Option<&'static str> {
+    let entry = SHOWCASE.asr.iter().find(|entry| entry.model == model)?;
+    entry.title.split(" — ").next()
+}
+
+/// Whose voice it sounds like and its own language, where the showcase says so. An open voice says neither: its card has
+/// the language it was recorded in.
+fn voice_told(record: &VoiceModelRecord, voice: &str) -> (Option<Sex>, Option<String>) {
+    if record.engine == SILERO {
+        return (SILERO_VOICES.iter().find(|(name, ..)| *name == voice).map(|(.., sex)| *sex), None);
+    }
+    let Some(card) = SHOWCASE.tts.iter().find(|card| card.id == record.id) else { return (None, None) };
+    match card.voices.iter().find(|one| one.entry.name == voice) {
+        Some(one) => (one.sex, one.language.clone()),
+        None => (card.sex, None),
+    }
 }
 
 /// The files a showcase model needs beside its own: `(path in its folder, URL)`.
@@ -336,6 +377,8 @@ pub trait OwnVoices: Send + Sync {
     fn stop_job(&self, kind: &str, engine: &str) -> bool;
     /// An own voice's engine; None: no such voice.
     fn voice_engine(&self, id: &str) -> Option<String>;
+    /// An own voice's name; None: no such voice.
+    fn voice_name(&self, id: &str) -> Option<String>;
 }
 
 /// The modules the shop drives besides its own parts; None in a test that gives none.
@@ -376,10 +419,16 @@ pub struct DownloadState {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct CardVoice {
     pub id: String,
     pub name: String,
+    /// Whose voice it sounds like, where the model says so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sex: Option<Sex>,
+    /// Its own language, where the model speaks several.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 /// An own voice's details: its id in the voice lab, when it was taken, its reference and samples.
@@ -478,6 +527,9 @@ pub struct TtsCard {
     pub active: bool,
     /// Can be downloaded from here (Silero's files are given out by hand).
     pub downloadable: bool,
+    /// Advised for the household's language: the panel's windows show these before the rest of the catalog.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub recommended: bool,
     /// ready, needs (its model or file is not here), installing (it is coming: `progress`), unsupported (`reason`).
     pub state: CardState,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -661,6 +713,9 @@ pub struct LocalCard {
     /// Its file, bytes (0 when it does not run here).
     pub size: u64,
     pub installed: bool,
+    /// The languages it knows. Empty: any (Whisper), or it does not run here.
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    pub languages: &'static [&'static str],
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -830,8 +885,13 @@ pub struct ModelsService {
     asr_chosen: Mutex<Option<AsrModelRecord>>,
     /// One look at the pending voice at a time.
     pending_turn: tokio::sync::Mutex<()>,
+    /// One who names a voice for this computer from its hub at a time: the home's character, or a person's choice
+    /// (home_server/computer.rs). Both come at once when this computer is on the line again.
+    pub voice_turn: tokio::sync::Mutex<()>,
     /// The gateway stops.
     stop: CancellationToken,
+    /// DuoWave's hearing, chosen for the cloud, does not serve now (`cloud_moved`): this computer's model stays in.
+    cloud_hearing_closed: AtomicBool,
 }
 
 impl ModelsService {
@@ -903,7 +963,9 @@ impl ModelsService {
             choice: Mutex::new(None),
             asr_chosen: Mutex::new(None),
             pending_turn: tokio::sync::Mutex::new(()),
+            voice_turn: tokio::sync::Mutex::new(()),
             stop: CancellationToken::new(),
+            cloud_hearing_closed: AtomicBool::new(false),
         }
     }
 
@@ -931,6 +993,21 @@ impl ModelsService {
     pub fn speaking_voice(&self) -> Option<ChosenVoice> {
         let ours = matches!(self.chosen_provider(), TtsProvider::Own | TtsProvider::Mixed);
         self.chosen_voice().filter(|_| ours)
+    }
+
+    /// The chosen voice as people name it. None: nothing is chosen, or it is no voice of the catalog or the lab.
+    pub fn voice_called(&self) -> Option<VoiceCalled> {
+        let choice = self.chosen_voice()?;
+        if let Some(id) = choice.model_id.strip_prefix(OWN_PREFIX) {
+            let title = self.links.own_voices.as_ref()?.voice_name(id)?;
+            return Some(VoiceCalled { title, name: None });
+        }
+        let record = self.card_record(&choice.model_id)?;
+        let title = title_alone(&shown(&record.title)).to_string();
+        let several = record.voices.len() > 1;
+        let voice = record.voices.iter().find(|voice| several && voice.name == choice.voice);
+        let name = voice.map(|voice| voice.short.as_deref().map(shown).unwrap_or_else(|| voice.name.clone()));
+        Some(VoiceCalled { title, name })
     }
 
     /// The recognition card chosen in the panel; its `model` is what the recognition server loads.
@@ -1010,7 +1087,8 @@ impl ModelsService {
         self.events.on("computer-speech", move |event| {
             let GatewayEvent::SettingsChanged { key, user_id: None, .. } = &*event else { return };
             let Some(shop) = me.upgrade() else { return };
-            if key == COMPUTER_SPEECH.key || key == DICTATION.key {
+            // The provider too: the voice given to Alice or taken back from her in «Голос» (helpers/charge.rs).
+            if key == COMPUTER_SPEECH.key || key == DICTATION.key || key == VOICE_PROVIDER.key {
                 shop.apply_sides();
             } else if key == LANGUAGE.key || key == VOICE_INPUT.key {
                 // This computer's own microphone is chosen: whoever did so is past the language.
@@ -1029,17 +1107,29 @@ impl ModelsService {
     /// Where this computer hears and speaks (`computer_speech`): hearing through the internet rests the computer's
     /// model out of memory, a voice through the internet gives the own voice's server its memory back. Dictation that
     /// hears on this computer keeps the model in (the owner's dictation, 19.12: talk in the cloud put it to rest and
-    /// dictation said «not ready»). At the start and on every change of either setting.
+    /// dictation said «not ready»). So does DuoWave's hearing while its budget or its plan closes it: the model here
+    /// hears until the cloud serves again. At the start, on every change of either setting and when DuoWave's parts
+    /// open or close.
     fn apply_sides(&self) {
         let sides = ComputerSpeech::read(&self.settings);
         if let Some(local) = &self.links.local_asr {
             let dictation: Dictation = self.settings.get(&DICTATION, None).unwrap_or_default();
-            local.rest(rests(sides.hearing, &dictation));
+            let cloud_closed = self.cloud_hearing_closed.load(Ordering::Relaxed);
+            local.rest(rests(sides.hearing, &dictation, cloud_closed));
         }
         if let Some(tts) = &self.links.managed_tts {
             let cloud = self.links.voice.as_ref().is_some_and(|voice| voice.cloud_speaks());
             tts.want(!cloud && self.own_voice_speaks());
         }
+    }
+
+    /// DuoWave's hearing or voice opened or closed (docs/plans/cloud-subscription.md, stage 2): a refusal by budget or
+    /// by plan moves on to what this computer has of its own. `hearing_closed`: DuoWave's hearing is the cloud's part
+    /// and does not serve now, so the model here is kept in though the cloud is chosen. The own voice's server follows
+    /// by itself: the cloud's voice does not count as speaking while it is closed.
+    pub fn cloud_moved(&self, hearing_closed: bool) {
+        self.cloud_hearing_closed.store(hearing_closed, Ordering::Relaxed);
+        self.apply_sides();
     }
 
     /// Recognition on this computer serves the person's choice. Nobody chose: a model that is here from before stays;
@@ -1134,20 +1224,36 @@ impl ModelsService {
         }
     }
 
-    /// A person chose a voice: it is theirs now — no default follows the language, and a voice of this computer
-    /// speaks instead of the cloud.
+    /// A voice of this computer speaks from now on. Chosen by a person it is theirs: no default follows the language, and
+    /// the cloud gives way to it. One the cloud spoke for till now takes the work by itself.
     fn voice_chosen_by(&self, actor: &Option<Actor>) {
-        if actor.is_none() {
-            return;
+        self.change_sides(actor, |sides| {
+            let awaited = std::mem::take(&mut sides.voice_comes);
+            if actor.is_some() {
+                sides.default_voice = None;
+            }
+            if sides.voice == Side::Cloud && (awaited || actor.is_some()) {
+                (sides.voice, sides.variant) = (Side::Here, None);
+            }
+        });
+    }
+
+    /// The same for a voice that is not here yet: the cloud speaks till it comes, if it does now. A home with no other
+    /// voice was mute until the download ended, and for good when it failed (30.12).
+    fn voice_awaited_by(&self, actor: &Option<Actor>) {
+        if actor.is_some() {
+            self.change_sides(actor, |sides| {
+                (sides.default_voice, sides.voice_comes) = (None, sides.voice == Side::Cloud);
+            });
         }
-        let mut sides = ComputerSpeech::read(&self.settings);
-        if sides.default_voice.is_none() && sides.voice == Side::Here {
+    }
+
+    fn change_sides(&self, actor: &Option<Actor>, change: impl FnOnce(&mut ComputerSpeech)) {
+        let before = ComputerSpeech::read(&self.settings);
+        let mut sides = before.clone();
+        change(&mut sides);
+        if sides == before {
             return;
-        }
-        sides.default_voice = None;
-        if sides.voice == Side::Cloud {
-            sides.voice = Side::Here;
-            sides.variant = None;
         }
         if let Err(error) = sides.write(&self.settings, actor.clone()) {
             tracing::warn!("tts: where the voice speaks is not remembered: {}", error.message);
@@ -1293,6 +1399,13 @@ impl ModelsService {
         let yandex_voice = self.whose(true) == Whose::Yandex;
         let choice = lock(&self.choice).clone();
         let own = if self.whose(yandex_allowed) == Whose::Own { choice.clone() } else { None };
+        let advised_ids = match crate::locale::household(&self.settings) {
+            Some(language) => {
+                let here = |record: &VoiceModelRecord| self.files.installed(&record.id, record.file.as_deref());
+                advised_voices(&language, &models, here)
+            }
+            None => Vec::new(),
+        };
         let card = |record: &VoiceModelRecord| {
             let installed = self.files.installed(&record.id, record.file.as_deref());
             let downloadable = self.files.allows(record.url.as_deref());
@@ -1319,15 +1432,17 @@ impl ModelsService {
                 voices: record
                     .voices
                     .iter()
-                    .map(|voice| CardVoice {
-                        id: format!("{}/{}", record.id, voice.name),
-                        name: voice.short.as_deref().map(shown).unwrap_or_else(|| voice.name.clone()),
+                    .map(|voice| {
+                        let (sex, language) = voice_told(record, &voice.name);
+                        let name = voice.short.as_deref().map(shown).unwrap_or_else(|| voice.name.clone());
+                        CardVoice { id: format!("{}/{}", record.id, voice.name), name, sex, language }
                     })
                     .collect(),
                 installed,
                 loaded: installed && is_loaded(record, tts_loaded.as_ref()),
                 active: own.as_ref().is_some_and(|own| own.model_id == record.id),
                 downloadable,
+                recommended: advised_ids.contains(&record.id),
                 state,
                 progress,
                 reason,
@@ -1380,11 +1495,12 @@ impl ModelsService {
                     url: None,
                     file: None,
                     voice: Some(voice.name.clone()),
-                    voices: vec![CardVoice { id: id.clone(), name: voice.name.clone() }],
+                    voices: vec![CardVoice { id: id.clone(), name: voice.name.clone(), ..CardVoice::default() }],
                     installed: voice.ready,
                     loaded: voice.ready,
                     active: own.as_ref().is_some_and(|own| own.model_id == id),
                     downloadable: false,
+                    recommended: false,
                     state,
                     progress,
                     reason,
@@ -1427,6 +1543,10 @@ impl ModelsService {
                             runs_here: gguf.is_some(),
                             size: gguf.map_or(0, |gguf| gguf.size),
                             installed: local.installed.contains(&entry.model),
+                            languages: gguf
+                                .filter(|gguf| !gguf.writes_told_language)
+                                .map(|gguf| gguf.languages)
+                                .unwrap_or_default(),
                         }
                     }),
                     record: AsrModelRecord {
@@ -1682,7 +1802,17 @@ impl ModelsService {
     /// for its restart. A voice whose engine or file is not here answers 409 with what it `needs` (in the error's
     /// `errors`); with `install` that is installed or downloaded and the choice waits for it (setting voice_pending)
     /// — then it is switched on by itself. Any choice that succeeds forgets a pending one.
+    /// A person's choice is noted with its time (choices.rs).
     pub async fn choose(self: &Arc<Self>, request: VoiceRequest, actor: Option<Actor>) -> Result<Chosen, ApiError> {
+        let by_person = actor.is_some();
+        let chosen = self.take_voice(request, actor).await?;
+        if by_person {
+            choices::note(&self.settings, choices::VOICE, chrono::Utc::now());
+        }
+        Ok(chosen)
+    }
+
+    async fn take_voice(self: &Arc<Self>, request: VoiceRequest, actor: Option<Actor>) -> Result<Chosen, ApiError> {
         let body = &request.body;
         let voice =
             self.links.voice.clone().ok_or_else(|| ApiError::unavailable(crate::tr!(services::speech_synthesis_is)))?;
@@ -1777,7 +1907,6 @@ impl ModelsService {
                     return Err(needed(&needs, tts.installing()));
                 }
                 tts.install_kit(kit);
-                self.voice_chosen_by(&actor);
                 let wait = PendingWait { kind: "engine".into(), id: RUNTIME_ID.into() };
                 let pending = self.set_pending(
                     &choice.model_id,
@@ -1791,9 +1920,6 @@ impl ModelsService {
             }
         }
         if !self.files.installed(&record.id, record.file.as_deref()) {
-            if request.install {
-                self.voice_chosen_by(&actor);
-            }
             return self.file_needed(&record, &choice, &request, actor).await.map(Chosen::Pending);
         }
         let ids = choice.ids();
@@ -1941,6 +2067,7 @@ impl ModelsService {
             recipe,
             since: now_iso(),
         };
+        self.voice_awaited_by(&actor);
         self.settings.set(&VOICE_PENDING, &pending, actor)?;
         tracing::info!("tts: {} waits for its {} {}", pending.model_id, pending.wait_for.kind, pending.wait_for.id);
         Ok(pending_view(&pending, None))
@@ -1989,7 +2116,9 @@ impl ModelsService {
         if self.settings.get(&VOICE_PENDING, None).is_none() {
             return;
         }
-        if let Err(error) = self.settings.forget(&VOICE_PENDING) {
+        let forgotten =
+            self.settings.forget(&VOICE_PENDING).and_then(|_| ComputerSpeech::no_voice_comes(&self.settings));
+        if let Err(error) = forgotten {
             tracing::warn!("tts: the pending voice is not forgotten: {}", error.message);
             return;
         }
@@ -2249,11 +2378,14 @@ impl ModelsService {
         if !safe_name(&card.model) {
             return Err(ApiError::bad_request(format!("not a model name: {}", card.model)));
         }
+        if self.links.local_asr.is_some() && local_catalog::find(&card.model).is_none() {
+            return Err(ApiError::bad_request(crate::tr!(services::this_model_works)));
+        }
+        if actor.is_some() {
+            choices::note(&self.settings, choices::HEARING, chrono::Utc::now());
+        }
         // On this computer: the model is fetched if it is not here and takes over once it is in — no restart.
         if let Some(local) = &self.links.local_asr {
-            if local_catalog::find(&card.model).is_none() {
-                return Err(ApiError::bad_request(crate::tr!(services::this_model_works)));
-            }
             *lock(&self.asr_chosen) = Some(card.clone());
             self.settings.set(&ASR_MODEL, &card.id, actor)?;
             local.serve(Some(&card.model));
@@ -2672,11 +2804,51 @@ fn is_loaded(record: &VoiceModelRecord, loaded: Option<&TtsLoaded>) -> bool {
     loaded.piper.iter().any(|name| name == short)
 }
 
-/// A voice of a model with several: the model's title, then the voice's name — «Pokka Mini, женский, английский (США)».
+/// A voice of a model with several: the model's title, then the voice's name — «Pokka Mini, женский, английский (США)»,
+/// «Silero v5.6, Ксения». A person's name keeps its capital.
 pub(crate) fn of_several(title: &str, voice: &str) -> String {
+    let title = title_alone(title);
+    if SILERO_VOICES.iter().any(|(_, name, _)| shown(name) == voice) {
+        return format!("{title}, {voice}");
+    }
     let mut letters = voice.chars();
     let first: String = letters.next().map(|first| first.to_lowercase().collect()).unwrap_or_default();
     format!("{title}, {first}{}", letters.as_str())
+}
+
+/// A catalog title without what it adds about the model: «Silero v5 — звук лучше» is «Silero v5».
+fn title_alone(title: &str) -> &str {
+    title.split(" — ").next().unwrap_or(title)
+}
+
+/// A chosen voice as people name it, told to the hub of this computer (`ModelsService::voice_called`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VoiceCalled {
+    /// Its model's title; a voice made here goes by its own name.
+    pub title: String,
+    /// The voice's own name, where the model has several.
+    pub name: Option<String>,
+}
+
+/// The voices advised for a household's language, by their cards: its default one, the ones one tap away on the first
+/// phrase, the catalog's own of that language that are here or light, and two more of the open registry's.
+fn advised_voices(
+    language: &str,
+    models: &[VoiceModelRecord],
+    here: impl Fn(&VoiceModelRecord) -> bool,
+) -> Vec<String> {
+    let pokka = Kit::Pokka.runs_here();
+    let mut ids: Vec<String> = vec![default_voice_where(language, pokka).0.to_string()];
+    ids.extend(super::variants::chips_of(language, pokka).iter().map(|(id, ..)| id.to_string()));
+    let speaks = |record: &&VoiceModelRecord| {
+        record.locale.as_deref().and_then(|locale| locale.split('_').next()) == Some(language)
+    };
+    let builtin = models.iter().filter(speaks).filter(|record| record.source == "builtin");
+    ids.extend(builtin.filter(|record| here(record) || record.engine == PIPER).map(|record| record.id.clone()));
+    let open = |record: &&VoiceModelRecord| record.source == "registry" && record.quality.as_deref() == Some("medium");
+    let more: Vec<String> = models.iter().filter(speaks).filter(open).map(|record| record.id.clone()).collect();
+    ids.extend(more.into_iter().filter(|id| !ids.contains(id)).take(2).collect::<Vec<_>>());
+    ids
 }
 
 /// The registry's order: our languages first, English next, the world alphabetically after.
@@ -2813,9 +2985,13 @@ fn registry_record(
 /// The showcase entry as catalog data: the Silero generations keep five voices, a Piper file is one voice.
 fn showcase_voice_model(entry: &ShowcaseTts) -> VoiceModelRecord {
     let voices = if !entry.voices.is_empty() {
-        entry.voices.clone()
+        entry.voices.iter().map(|voice| voice.entry.clone()).collect()
     } else if entry.engine == SILERO {
-        SILERO_VOICES.iter().map(|name| VoiceEntry { name: name.to_string(), short: None }).collect()
+        let entry = |(name, short, _): &(&str, &str, Sex)| VoiceEntry {
+            name: name.to_string(),
+            short: Some(short.to_string()),
+        };
+        SILERO_VOICES.iter().map(entry).collect()
     } else {
         let file = entry.file.as_deref().unwrap_or_default();
         vec![VoiceEntry { name: file.strip_suffix(".onnx").unwrap_or(file).into(), short: entry.voice.clone() }]
@@ -2866,6 +3042,7 @@ fn yandex_card(active: bool) -> TtsCard {
         loaded: true,
         active,
         downloadable: false,
+        recommended: false,
         state: CardState::Ready,
         progress: None,
         reason: None,
@@ -3025,6 +3202,7 @@ mod default_voices_tests {
         );
         assert_eq!(default_voice_card(default_voice_where("en", false)), "piper-en_GB-alba-medium");
         assert_eq!(of_several("Pokka Mini", "Женский, английский (США)"), "Pokka Mini, женский, английский (США)");
+        assert_eq!(of_several("Silero v4 — пять голосов", "Ксения"), "Silero v4, Ксения", "a person's name");
         assert_eq!(default_voice_for("uk"), ("piper-uk_UA-tetiana-high", "uk_UA-tetiana-high"));
         assert_eq!(default_voice_for("tl"), FALLBACK_VOICE, "no Filipino voice: Alba");
         assert_eq!(default_voice_for("ja"), FALLBACK_VOICE);
@@ -3103,6 +3281,7 @@ mod tests {
     use tokio::sync::broadcast;
 
     use crate::config::Env;
+    use crate::core::identity::PrincipalKind;
     use crate::models::model_files::UPLOAD_DEADLINE;
     use crate::models::model_servers::{Finished, Launcher, RunError};
 
@@ -3172,6 +3351,18 @@ mod tests {
         }
     }
 
+    /// The list of voices is divided by it (duowave-home, helpers/choices): one that says nothing is found by neither word.
+    #[test]
+    fn every_voice_of_the_showcase_says_whose_it_sounds_like() {
+        for entry in SHOWCASE.tts.iter().filter(|entry| entry.engine != "yandex") {
+            let record = showcase_voice_model(entry);
+            assert!(!record.voices.is_empty(), "{}", entry.id);
+            for voice in &record.voices {
+                assert!(voice_told(&record, &voice.name).0.is_some(), "{}/{}", entry.id, voice.name);
+            }
+        }
+    }
+
     /// Every Russian word of the showcase's cards has its English (locales/en/models.json): the panel shows them as
     /// they are, in the reader's language.
     #[test]
@@ -3185,7 +3376,8 @@ mod tests {
         for entry in &SHOWCASE.tts {
             texts.extend([entry.title.as_str(), entry.description.as_str()]);
             texts.extend([&entry.badge, &entry.license, &entry.size].into_iter().flatten().map(String::as_str));
-            texts.extend(entry.voices.iter().filter_map(|voice| voice.short.as_deref()));
+            texts.extend(entry.voices.iter().filter_map(|voice| voice.entry.short.as_deref()));
+            texts.extend(SILERO_VOICES.iter().map(|(_, name, _)| *name));
         }
         let missing: Vec<&str> = texts
             .into_iter()
@@ -3402,6 +3594,10 @@ mod tests {
 
         fn voice_engine(&self, id: &str) -> Option<String> {
             (id == "v1" || lock(&self.made).iter().any(|made| made == id)).then(|| "omnivoice".to_string())
+        }
+
+        fn voice_name(&self, id: &str) -> Option<String> {
+            (id == "v1").then(|| "Мой голос".to_string())
         }
     }
 
@@ -3722,10 +3918,18 @@ mod tests {
         assert!(view.tts[0].active, "Alice speaks as the station came");
         let silero = &view.tts[1];
         assert_eq!(silero.voices.len(), 5);
-        assert_eq!(silero.voice.as_deref(), Some("aidar"));
+        assert_eq!(silero.voice.as_deref(), Some("Айдар"));
         assert_eq!(silero.source.as_deref(), Some("builtin"));
         let denis = &view.tts[3];
-        assert_eq!(denis.voices, vec![CardVoice { id: "piper-denis/ru_RU-denis-medium".into(), name: "denis".into() }]);
+        assert_eq!(
+            denis.voices,
+            vec![CardVoice {
+                id: "piper-denis/ru_RU-denis-medium".into(),
+                name: "denis".into(),
+                sex: Some(Sex::Male),
+                language: None,
+            }]
+        );
         assert!(!denis.installed && !denis.loaded && !denis.active);
         let amy = view.tts.iter().find(|card| card.id == "piper-en_US-amy-medium").unwrap();
         assert_eq!(amy.title, "Amy · en");
@@ -3737,7 +3941,11 @@ mod tests {
         );
         assert_eq!(
             amy.voices,
-            vec![CardVoice { id: "piper-en_US-amy-medium/en_US-amy-medium".into(), name: "amy".into() }]
+            vec![CardVoice {
+                id: "piper-en_US-amy-medium/en_US-amy-medium".into(),
+                name: "amy".into(),
+                ..CardVoice::default()
+            }]
         );
         let alan = view.tts.iter().find(|card| card.id == "piper-en_GB-alan-low").unwrap();
         assert_eq!(alan.size.as_deref(), Some("1 МБ"), "never 0 МБ");
@@ -3825,8 +4033,41 @@ mod tests {
         assert_eq!(shop.shop.voice_card("pokka-mini"), Some(("Pokka Mini".into(), true)));
         assert_eq!(shop.shop.voice_card("pokka-mini/nobody"), None);
         assert_eq!(shop.shop.voice_card_mb("pokka-mini/ru"), Some(162));
+        let called =
+            |title: &str, name: Option<&str>| Some(VoiceCalled { title: title.into(), name: name.map(str::to_string) });
         shop.shop.choose(VoiceRequest::card("pokka-mini/ru"), None).await.unwrap();
         assert_eq!(shop.shop.chosen_voice().unwrap().voice_id, "pokka-mini/ru", "the man, though the woman is first");
+        assert_eq!(shop.shop.voice_called(), called("Pokka Mini", Some("Мужской")));
+        // One voice goes by its card's title, one of Silero's by its own name.
+        put_on_disk(&world, "piper-denis", "ru_RU-denis-medium.onnx");
+        shop.shop.choose(VoiceRequest::card("piper-denis"), None).await.unwrap();
+        assert_eq!(shop.shop.voice_called(), called("Денис", None));
+        put_on_disk(&world, "silero", "v4_ru.pt");
+        shop.shop
+            .choose(VoiceRequest::of(&json!({"modelId": "silero", "voiceId": "silero/baya"})), None)
+            .await
+            .unwrap();
+        assert_eq!(shop.shop.voice_called(), called("Silero v4", Some("Бая")));
+    }
+
+    /// docs/plans/hub-and-devices.md, stage 5: the windows of the hub's panel show these voices before the catalog's rest.
+    #[tokio::test]
+    async fn the_voices_advised_are_of_the_households_language() {
+        let world = world().await;
+        let shop = open_shop(&world, Setup::default());
+        shop.shop.start().await.unwrap();
+        let advised = || async {
+            let view = shop.shop.view().await.unwrap();
+            view.tts.into_iter().filter(|card| card.recommended).map(|card| card.id).collect::<Vec<_>>()
+        };
+        shop.shop.settings.set(&LANGUAGE, &"ru".to_string(), None).unwrap();
+        let russian = advised().await;
+        for id in ["piper-denis", "piper-dmitri", "piper-irina", "piper-ruslan"] {
+            assert!(russian.iter().any(|one| one == id), "{id}: {russian:?}");
+        }
+        assert!(!russian.iter().any(|id| id == "supertonic-3"), "Ukrainian: {russian:?}");
+        shop.shop.settings.set(&LANGUAGE, &"uk".to_string(), None).unwrap();
+        assert!(!advised().await.iter().any(|id| id == "piper-irina"), "none of another language");
     }
 
     #[tokio::test]
@@ -3853,6 +4094,42 @@ mod tests {
         assert!(pending(&shop).is_none(), "{:?}", pending(&shop));
         assert_eq!(shop.shop.chosen_voice().unwrap().model_id, id);
         assert!(world.models().join(id).join("xx_XX-test-low.onnx").exists());
+    }
+
+    #[tokio::test]
+    async fn the_cloud_speaks_until_the_voice_chosen_here_has_come() {
+        let world = world().await;
+        let shop = open_shop(&world, Setup::default());
+        shop.shop.start().await.unwrap();
+        shop.shop.catalog.save_voice_models(&[hosted_voice(&world)]).unwrap();
+        let settings = shop.shop.settings.clone();
+        let sides = || {
+            let sides = ComputerSpeech::read(&settings);
+            (sides.voice, sides.voice_comes)
+        };
+        let choose = || {
+            let person = Actor { kind: PrincipalKind::User, id: "u-1".into(), name: "Someone".into() };
+            let request = VoiceRequest::of(&json!({"modelId": "piper-xx_XX-test-low", "install": true}));
+            shop.shop.choose(request, Some(person))
+        };
+        let slow = world.root.path().join("slow");
+        std::fs::write(&slow, b"").unwrap();
+        ComputerSpeech { voice: Side::Cloud, ..Default::default() }.write(&settings, None).unwrap();
+
+        assert!(matches!(choose().await.unwrap(), Chosen::Pending(_)));
+        assert_eq!(sides(), (Side::Cloud, true), "somebody has to speak meanwhile");
+        shop.shop.cancel_pending(None).await;
+        assert_eq!(sides(), (Side::Cloud, false), "called off, and the cloud goes on");
+
+        assert!(matches!(choose().await.unwrap(), Chosen::Pending(_)));
+        std::fs::remove_file(&slow).unwrap();
+        for _ in 0..200 {
+            if pending(&shop).is_none() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!((sides(), pending(&shop).is_none()), ((Side::Here, false), true), "it is here and speaks");
     }
 
     /// 28.12: a password set in the first steps restarts the gateway in the app's process while the voice comes. The
@@ -4438,10 +4715,11 @@ mod tests {
 }
 
 /// Whether this computer's recognition model rests out of memory: talk hears through the internet, and dictation is
-/// off or hears through the internet too («Как в разговоре» does then).
-fn rests(talk: Side, dictation: &Dictation) -> bool {
+/// off or hears through the internet too («Как в разговоре» does then). Never while the cloud's hearing is DuoWave's
+/// and closed by its budget or its plan (`cloud_closed`): the model here hears until the cloud serves again.
+fn rests(talk: Side, dictation: &Dictation, cloud_closed: bool) -> bool {
     let dictation_here = crate::dictation::hearing::resolve(dictation.hearing, talk) == DictationHearing::Home;
-    talk == Side::Cloud && !(dictation.on && dictation_here)
+    talk == Side::Cloud && !cloud_closed && !(dictation.on && dictation_here)
 }
 
 #[cfg(test)]
@@ -4451,10 +4729,16 @@ mod rest_tests {
     #[test]
     fn the_model_rests_only_when_neither_talk_nor_dictation_hears_on_this_computer() {
         let dictation = |on, hearing| Dictation { on, hearing, ..Dictation::default() };
-        assert!(rests(Side::Cloud, &dictation(false, DictationHearing::Home)));
-        assert!(rests(Side::Cloud, &dictation(true, DictationHearing::Cloud)));
-        assert!(!rests(Side::Cloud, &dictation(true, DictationHearing::Home)), "dictation here keeps it in");
-        assert!(!rests(Side::Here, &dictation(false, DictationHearing::Cloud)));
-        assert!(rests(Side::Cloud, &dictation(true, DictationHearing::Talk)), "as in talk hears in the cloud too");
+        assert!(rests(Side::Cloud, &dictation(false, DictationHearing::Home), false));
+        assert!(rests(Side::Cloud, &dictation(true, DictationHearing::Cloud), false));
+        assert!(!rests(Side::Cloud, &dictation(true, DictationHearing::Home), false), "dictation here keeps it in");
+        assert!(!rests(Side::Here, &dictation(false, DictationHearing::Cloud), false));
+        assert!(
+            rests(Side::Cloud, &dictation(true, DictationHearing::Talk), false),
+            "as in talk hears in the cloud too"
+        );
+        // DuoWave's hearing closed by its budget or its plan: the model here hears until the cloud serves again.
+        assert!(!rests(Side::Cloud, &dictation(false, DictationHearing::Home), true));
+        assert!(!rests(Side::Cloud, &dictation(true, DictationHearing::Cloud), true));
     }
 }

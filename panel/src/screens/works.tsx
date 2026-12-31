@@ -112,6 +112,9 @@ export function waitLine(wait: WorkWait | undefined, skew: number): string {
 /** How a work that has not ended stands, in a word, as the hub counts it (an offer to tell more waits for nobody); it ended: none. */
 const openWord = (work: WorkView): string | null => (!work.group || work.group === 'recent' ? null : tr.tasks.states[work.group]);
 
+/** What the work said at its end. None of one stopped while it waited for an answer: it said that before the stop. */
+export const endLine = (work: WorkView): string | undefined => (work.result?.beforeStop ? undefined : work.result?.line);
+
 /** Чем кончилась работа: что стало с вещью, иначе — состояние. «Ответить быстро» — быстрый ответ, не остановка. */
 export function endWord(work: WorkView): string {
     const open = openWord(work);

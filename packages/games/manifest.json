@@ -2,9 +2,9 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-1d5783476a25",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "title": "Игры",
-  "description": "Голосовые игры: викторина, города и загадки. Колонка слушает ходы без слова «Алиса», пока игрок не скажет «хватит». Если приложение выключить, игры проведёт сам хаб.",
+  "description": "Голосовые игры: викторина, города и загадки. Колонка слушает ходы без слова «Алиса», пока игрок не скажет «хватит». Если приложение выключить, игры проведёт сам DuoWave.",
   "api": "^2",
   "runs": [
     "pc",
@@ -37,7 +37,7 @@
   "locales": {
     "en": {
       "title": "Games",
-      "description": "Voice games: a quiz, cities and riddles. The speaker listens to your moves without “Alice” until you say “stop”. If you turn the app off, the hub runs the games itself.",
+      "description": "Voice games: a quiz, cities and riddles. The speaker listens to your moves without “Alice” until you say “stop”. If you turn the app off, DuoWave runs the games itself.",
       "intents": {
         "start": [
           "let's play",
@@ -52,7 +52,7 @@
     },
     "de": {
       "title": "Spiele",
-      "description": "Sprachspiele: Quiz, Städte und Rätsel. Der Lautsprecher hört Ihre Züge ohne „Alice“, bis Sie „stopp“ sagen. Wenn Sie die App ausschalten, leitet der Hub die Spiele selbst.",
+      "description": "Sprachspiele: Quiz, Städte und Rätsel. Der Lautsprecher hört Ihre Züge ohne „Alice“, bis Sie „stopp“ sagen. Wenn Sie die App ausschalten, leitet DuoWave die Spiele selbst.",
       "intents": {
         "start": [
           "lass uns spielen",
@@ -66,7 +66,7 @@
     },
     "es": {
       "title": "Juegos",
-      "description": "Juegos de voz: preguntas, ciudades y adivinanzas. El altavoz escucha tus jugadas sin «Alice» hasta que digas «basta». Si desactivas la app, el hub se encarga de los juegos.",
+      "description": "Juegos de voz: preguntas, ciudades y adivinanzas. El altavoz escucha tus jugadas sin «Alice» hasta que digas «basta». Si desactivas la app, DuoWave se encarga de los juegos.",
       "intents": {
         "start": [
           "vamos a jugar",
@@ -80,7 +80,7 @@
     },
     "fr": {
       "title": "Jeux",
-      "description": "Jeux à la voix : un quiz, les villes et des devinettes. L’enceinte écoute vos coups sans « Alice » jusqu’à ce que vous disiez « stop ». Si vous désactivez l’application, le hub anime les jeux lui-même.",
+      "description": "Jeux à la voix : un quiz, les villes et des devinettes. L’enceinte écoute vos coups sans « Alice » jusqu’à ce que vous disiez « stop ». Si vous désactivez l’application, DuoWave anime les jeux lui-même.",
       "intents": {
         "start": [
           "on joue",
@@ -94,7 +94,7 @@
     },
     "pt": {
       "title": "Jogos",
-      "description": "Jogos de voz: quiz, cidades e adivinhas. O alto-falante ouve as suas jogadas sem “Alice” até você dizer “chega”. Se você desligar o app, o próprio hub conduz os jogos.",
+      "description": "Jogos de voz: quiz, cidades e adivinhas. O alto-falante ouve as suas jogadas sem “Alice” até você dizer “chega”. Se você desligar o app, o próprio DuoWave conduz os jogos.",
       "intents": {
         "start": [
           "vamos jogar",
@@ -108,7 +108,7 @@
     },
     "uk": {
       "title": "Ігри",
-      "description": "Голосові ігри: вікторина, міста й загадки. Колонка слухає ваші ходи без слова «Аліса», доки ви не скажете «досить». Якщо вимкнути додаток, ігри проведе сам хаб.",
+      "description": "Голосові ігри: вікторина, міста й загадки. Колонка слухає ваші ходи без слова «Аліса», доки ви не скажете «досить». Якщо вимкнути додаток, ігри проведе сам DuoWave.",
       "intents": {
         "start": [
           "давай пограємо",
@@ -122,7 +122,7 @@
     },
     "tr": {
       "title": "Oyunlar",
-      "description": "Sesli oyunlar: bilgi yarışması, şehirler ve bilmeceler. Siz “dur” diyene kadar hoparlör hamlelerinizi “Alice” demenize gerek kalmadan dinler. Uygulamayı kapatırsanız oyunları Hub kendisi yönetir.",
+      "description": "Sesli oyunlar: bilgi yarışması, şehirler ve bilmeceler. Siz “dur” diyene kadar hoparlör hamlelerinizi “Alice” demenize gerek kalmadan dinler. Uygulamayı kapatırsanız oyunları DuoWave kendisi yönetir.",
       "intents": {
         "start": [
           "hadi oynayalım",
@@ -136,7 +136,7 @@
     },
     "bn": {
       "title": "খেলা",
-      "description": "ভয়েসে খেলা: কুইজ, শহর আর ধাঁধা। আপনি “থামো” না বলা পর্যন্ত স্পিকার “Alice” ছাড়াই আপনার চাল শোনে। অ্যাপটি বন্ধ করলে হাব নিজেই খেলা চালায়।",
+      "description": "ভয়েসে খেলা: কুইজ, শহর আর ধাঁধা। আপনি “থামো” না বলা পর্যন্ত স্পিকার “Alice” ছাড়াই আপনার চাল শোনে। অ্যাপটি বন্ধ করলে DuoWave নিজেই খেলা চালায়।",
       "intents": {
         "start": [
           "চলো খেলি",
@@ -149,7 +149,7 @@
     },
     "hi": {
       "title": "खेल",
-      "description": "आवाज़ वाले खेल: क्विज़, शहर और पहेलियाँ। जब तक आप “बस” न कहें, स्पीकर बिना “Alice” के आपकी चालें सुनता है। अगर आप ऐप बंद कर दें, तो खेल हब खुद चलाता है।",
+      "description": "आवाज़ वाले खेल: क्विज़, शहर और पहेलियाँ। जब तक आप “बस” न कहें, स्पीकर बिना “Alice” के आपकी चालें सुनता है। अगर आप ऐप बंद कर दें, तो खेल DuoWave खुद चलाता है।",
       "intents": {
         "start": [
           "चलो खेलते हैं",
@@ -163,7 +163,7 @@
     },
     "id": {
       "title": "Permainan",
-      "description": "Permainan suara: kuis, kota, dan teka-teki. Speaker mendengarkan giliran Anda tanpa “Alice” sampai Anda bilang “berhenti”. Jika Anda mematikan aplikasi ini, hub sendiri yang memandu permainannya.",
+      "description": "Permainan suara: kuis, kota, dan teka-teki. Speaker mendengarkan giliran Anda tanpa “Alice” sampai Anda bilang “berhenti”. Jika Anda mematikan aplikasi ini, DuoWave sendiri yang memandu permainannya.",
       "intents": {
         "start": [
           "ayo main",
@@ -177,7 +177,7 @@
     },
     "tl": {
       "title": "Mga laro",
-      "description": "Mga larong nilalaro gamit ang boses: quiz, mga lungsod at mga bugtong. Nakikinig ang Speaker sa mga tira mo nang walang “Alice” hanggang sabihin mo ang “tama na”. Kapag in-off mo ang App, ang Hub mismo ang magpapatakbo ng mga laro.",
+      "description": "Mga larong nilalaro gamit ang boses: quiz, mga lungsod at mga bugtong. Nakikinig ang Speaker sa mga tira mo nang walang “Alice” hanggang sabihin mo ang “tama na”. Kapag in-off mo ang App, ang DuoWave mismo ang magpapatakbo ng mga laro.",
       "intents": {
         "start": [
           "maglaro tayo",
@@ -190,7 +190,7 @@
     },
     "ur": {
       "title": "کھیل",
-      "description": "آواز کے کھیل: کوئز، شہر اور پہیلیاں۔ جب تک آپ ”بس“ نہ کہیں، اسپیکر ”Alice“ کے بغیر آپ کی چالیں سنتا ہے۔ اگر آپ ایپ بند کر دیں تو کھیل ہب خود چلاتا ہے۔",
+      "description": "آواز کے کھیل: کوئز، شہر اور پہیلیاں۔ جب تک آپ ”بس“ نہ کہیں، اسپیکر ”Alice“ کے بغیر آپ کی چالیں سنتا ہے۔ اگر آپ ایپ بند کر دیں تو کھیل DuoWave خود چلاتا ہے۔",
       "intents": {
         "start": [
           "چلو کھیلتے ہیں",
@@ -204,7 +204,7 @@
     },
     "vi": {
       "title": "Trò chơi",
-      "description": "Trò chơi bằng giọng nói: đố vui, nối tên thành phố và câu đố. Loa nghe các lượt chơi của bạn mà không cần “Alice” cho đến khi bạn nói “dừng”. Nếu bạn tắt ứng dụng, Hub sẽ tự dẫn trò chơi.",
+      "description": "Trò chơi bằng giọng nói: đố vui, nối tên thành phố và câu đố. Loa nghe các lượt chơi của bạn mà không cần “Alice” cho đến khi bạn nói “dừng”. Nếu bạn tắt ứng dụng, DuoWave sẽ tự dẫn trò chơi.",
       "intents": {
         "start": [
           "chơi trò chơi nhé",

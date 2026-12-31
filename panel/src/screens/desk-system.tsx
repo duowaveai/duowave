@@ -20,7 +20,7 @@ import { timeAgo } from '../time';
 import { Sheet } from '../ui/sheet';
 import { useWidgetEmpty } from '../ui/widget';
 import { folderOf } from './projects';
-import { dollars, dotOf, endWord, kindWord, placeWord, progressLine } from './works';
+import { dollars, dotOf, endLine, endWord, kindWord, placeWord, progressLine } from './works';
 
 /** Rows a card shows at most. */
 const SHOWN = 5;
@@ -175,7 +175,7 @@ export function ProjectTeamCard() {
         <WorkRows
             thread={thread}
             works={team}
-            note={(work) => (work.group !== 'asking' && (work.result?.line || progressLine(work))) || endWord(work)}
+            note={(work) => (work.group !== 'asking' && (endLine(work) || progressLine(work))) || endWord(work)}
             time={(work) => timeAgo(new Date(when(work)).toISOString())}
         />
     );

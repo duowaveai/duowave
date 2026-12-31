@@ -1,255 +1,193 @@
-// «Настройки» → «Устройства» (docs/plans/one-interface-devices.md, stage D2; boards `SetDevices`, `SetAdd`): the home's
-// devices in one list with what each does and its state, the requests to join on top, the speakers found in the home
-// network with «Добавить в дом», «Добавить устройство», «Какое устройство главное» and «Что уходит из дома». A device
-// opens as a window over the list (device-window.tsx); `#/settings/devices/<id>` opens the list with that window, its
-// old `?view=` the nearest sub-window; `#/settings/devices/add?kind=<computer|station|phone>` is «Добавить
-// устройство». The words «хаб» and «Турбо» show only with a second device.
+// The devices of the home on «Дом» (docs/plans/hub-and-devices.md; board `AHome`): each with its marks, what it does for
+// the others, its version and its dot; the requests to join on top, the speakers found in the home network with «Добавить в
+// дом» — these two also around the scheme of the home (home-scheme.tsx). A press opens the device's page of the settings
+// (set/device.tsx). And «Добавить устройство», a page of its own (`#/settings/devices/add?kind=<computer|station|phone|server>`).
+// The words «хаб» and «Турбо» show only with a second device.
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
 import { api, can, ownCall, problemOf } from '../api';
-import type { HomeDevice, HomeDevices, Station } from '../api';
+import type { Health, HelpersView, HomeDevice, HomeDevices, Station } from '../api';
 import { useHelpers } from '../helpers';
 import { answerJoin, useHomeJoins } from '../home-join';
-import { centreOf, deviceStateWords, deviceTitle, readHomeDevices, useHomeDevices, useOwnHealth, useThisDevice } from '../home-devices';
-import { formatList, tr } from '../i18n';
-import { Back } from '../kit/frame';
-import { KComputer, KExternal, KGlobe, KPhone, KPlus } from '../kit/icons';
-import { KHomeIcon, KindArt, KOwnDevice, KSpeakerPill } from '../kit/areas/set-home';
-import { Button, Chip, Field, Input, Note, PageHead, Row, Section, SkeletonRows, State, Tile } from '../kit/parts';
-import { useLinkedItem, usePanel } from '../shell/context';
+import { deviceStateWords, deviceTitle, readHomeDevices, useHome, useOwnHealth } from '../home-devices';
+import { THIS, listedDevices } from '../home-model';
+import { tr } from '../i18n';
+import { KComputer, KExternal, KGlobe, KPlus } from '../kit/icons';
+import { KindArt, KOwnDevice, KSpeakerPill } from '../kit/areas/set-home';
+import { Button, Chip, Note, PageHead, Row, Section, SkeletonRows, State, Tile } from '../kit/parts';
+import { usePanel } from '../shell/context';
 import { clock } from '../time';
 import { FirstPassword, useWindowOnly } from '../ui/first-password';
-import { Sheet } from '../ui/sheet';
+import { askAtOnce } from '../ui/permissions';
 import { Step, Steps } from '../ui/steps';
-import {  VIA } from '../via';
+import { VIA } from '../via';
+import { sentence } from '../voice/talk-key';
 import { AddSpeakerWindow, FoundRows } from './add-speaker';
 import { DialSheet } from './dial';
 import { PhoneLine } from './connect';
-import { DeviceIcon, deviceName, deviceTone, helperOfDevice, roleChip } from './device-parts';
-import { THIS, openDevice, subOfView, useOpenedDevice } from './device-window';
+import { NetworkAccess } from './onb/net-access';
+import { DeviceChips, DeviceIcon, deviceTone, helperOfDevice, openDevice } from './device-parts';
+import { doesLine } from './device-work';
 import { AddHelperSheet } from './helpers';
-import { PlacementSheet } from './placement';
 import { drawingOf } from '../stations';
-import { MakeHubRow, displayName } from './stations';
+import { displayName } from './stations';
 
 /** The item of the address that opens «Добавить устройство» (device ids carry a colon: `turbo:…`, `station:…`). */
 export const ADD = 'add';
 
 /** A speaker's name in the list as its window says it: by its model while it keeps the factory name (`displayName`). */
-function speakerTitle(station: Station): string {
+export function speakerTitle(station: Station): string {
     const name = displayName(station, drawingOf(station.look, station.deviceModel));
     return name === tr.stations.speaker ? name : tr.devices.stationNamed(name);
 }
 type AddKind = 'computer' | 'server' | 'station' | 'phone';
 
-export { deviceName, helperOfDevice };
+// ─── The list on «Дом» ───────────────────────────────────────────
 
-// ─── Words of a device ───────────────────────────────────────────
-
-const capital = (text: string): string => (text ? text[0].toLocaleUpperCase() + text.slice(1) : text);
-
-/** What the centre does itself now, by the gateway's «Где сейчас»: hears, thinks, speaks. */
-function centreVerbs(view: ReturnType<typeof useHelpers>['view']): string[] {
-    if (!view) return [];
-    const t = tr.setHome;
-    const words = { hearing: t.verbHears, model: t.verbThinks, voice: t.verbSpeaks } as const;
-    return (['hearing', 'model', 'voice'] as const)
-        .filter((ability) => {
-            const row = view.now.find((entry) => entry.ability === ability);
-            if (!row) return false;
-            if (row.by === 'here') return true;
-            return row.by === 'helper' && !!view.helpers.find((helper) => helper.id === row.helper)?.builtin;
-        })
-        .map((ability) => words[ability]);
-}
-
-/** The second line of a device's row: what it does for the home. */
-function doesLine(device: HomeDevice, view: ReturnType<typeof useHelpers>['view'], several: boolean): string {
-    const t = tr.setHome;
-    const centre = device.roles.includes('centre');
-    // The home's relay takes no work: it carries the panel from outside (owner's hand check 15.12).
-    if (device.relay) return t.doesRelay;
-    if (device.kind === 'station') return centre && several ? t.doesHubStation : t.doesEar;
-    if (centre) {
-        const verbs = centreVerbs(view);
-        if (verbs.length === 3) return capital(formatList(verbs));
-        return verbs.length ? t.doesLeadAnd(formatList(verbs)) : t.doesLead;
-    }
-    const helper = helperOfDevice(device, view);
-    const nouns = { hearing: t.nounHearing, voice: t.nounVoice, model: t.nounModel, works: t.nounWorks, apps: t.nounApps, messages: t.nounMessages } as const;
-    const taken = (['hearing', 'voice', 'model', 'works', 'apps', 'messages'] as const).filter((id) =>
-        helper?.abilities.some((ability) => ability.id === id && ability.ready && helper.enabled && !helper.without.includes(id)),
-    );
-    return taken.length ? t.doesTakes(formatList(taken.map((id) => nouns[id]))) : t.doesNothing;
-}
-
-// ─── The page ────────────────────────────────────────────────────
-
-/**
- * «Устройства»: the list, with a device's window over it when the address names one, or «Добавить устройство».
- * `head` — the page's head above the list.
- */
-export function DevicesPage({ head }: { head?: ComponentChildren } = {}) {
-    const linked = useLinkedItem('settings', 'devices');
+/** The devices with what stands around them. `error`: why the list was not read, `older`: the hub gives none. */
+export function DevicesPage() {
     const panel = usePanel();
-    const { view, older, error } = useHomeDevices();
-    const shown = useOpenedDevice();
-    const item = linked.item && linked.item !== ADD ? linked.item : null;
-    // The address names a device: its window over the list; closed — the address of the list again.
-    useEffect(() => {
-        if (!item || shown?.id === item) return;
-        openDevice(item, { sub: subOfView(panel.link.query.view), onClose: () => linked.close() });
-    }, [item]);
-    if (linked.item === ADD) return <AddDevicePage view={view} onBack={linked.close} />;
+    const { view, older, error } = useHome();
     if (older || !view)
         return (
             <>
-                {head}
                 {older ? <Note>{tr.devices.older}</Note> : error ? <Note tone="danger">{error}</Note> : <SkeletonRows rows={2} icon label={tr.devices.reading} />}
-                {/* Through the pass: this computer's own window stays one press away whatever the home answers. */}
-                {VIA && <ThisComputerRow />}
+                {/* Through the pass: this computer's own page stays one press away whatever the home answers. */}
+                {VIA && (
+                    <Section group>
+                        <Row
+                            icon={
+                                <Tile>
+                                    <KComputer size={16} />
+                                </Tile>
+                            }
+                            title={tr.setHome.thisComputerTurbo}
+                            onClick={() => openDevice(panel, THIS)}
+                        />
+                    </Section>
+                )}
             </>
         );
-    return <DeviceList view={view} head={head} onOpen={(entry) => linked.open(entry.id)} onAdd={() => linked.open(ADD)} />;
+    return (
+        <>
+            <JoinRows />
+            <DevicesList view={view} waiting />
+            <SpeakersNear view={view} />
+        </>
+    );
 }
 
-/** «Этот компьютер» when the home gives no list (an older hub, one away or still read): its own window. */
-function ThisComputerRow() {
-    const t = tr.setHome;
+/** The list itself. `waiting`: with the speakers that wait for a yes; `inner`: under the heading of «Устройства и связи». */
+export function DevicesList({ view, waiting, inner }: { view: HomeDevices; waiting?: boolean; inner?: boolean }) {
+    const panel = usePanel();
+    const { mine, several } = useHome();
+    const helpers = useHelpers().view;
+    const may = addable();
     return (
-        <Section group>
-            <Row
-                icon={
-                    <Tile>
-                        <KComputer size={16} />
-                    </Tile>
-                }
-                title={t.thisComputerTurbo}
-                onClick={() => openDevice(THIS)}
-            />
+        <Section title={tr.hub.devices} inner={inner} group>
+            {listedDevices(view, mine?.id).map((device) => (
+                <DeviceRow key={device.id} device={device} mine={device.id === mine?.id} several={several} does={device.kind === 'phone' ? tr.where.lines.farPhone : doesLine(device, helpers, several)} version={versionOf(device, helpers, panel.health)} />
+            ))}
+            {waiting && <WaitingSpeakers view={view} />}
+            {/* Adding one is the list's last row, like the rows above (owner 19.12). */}
+            {(may.station || may.computer || may.phone) && (
+                <Row
+                    icon={
+                        <Tile>
+                            <KPlus size={16} />
+                        </Tile>
+                    }
+                    title={tr.setHome.addDevice}
+                    sub={tr.setHome.addDeviceRowSub}
+                    onClick={() => openDevice(panel, ADD)}
+                />
+            )}
         </Section>
     );
 }
 
-/** Who may add which device: speakers, computers, a phone (anyone who may change the settings). */
-function addable(): { station: boolean; computer: boolean; phone: boolean } {
-    return { station: can('stations.manage'), computer: can('connectors.manage'), phone: can('settings.edit') };
-}
-
-function DeviceList({ view, head, onOpen, onAdd }: { view: HomeDevices; head?: ComponentChildren; onOpen: (device: HomeDevice) => void; onAdd: () => void }) {
+/** Speakers that asked the hub and wait for a yes, or are kept out: a row each. */
+export function WaitingSpeakers({ view }: { view: HomeDevices }) {
     const panel = usePanel();
-    const t = tr.setHome;
-    const own = useOwnHealth();
-    const mine = useThisDevice(view, own ?? panel.health);
-    const helpers = useHelpers().view;
-    const several = view.devices.length > 1;
-    const centre = centreOf(view);
-    const may = addable();
-    const [main, setMain] = useState(false);
-    const [adding, setAdding] = useState<string | null>(null);
-    const waiting = useWaitingSpeakers(view);
     return (
         <>
-            {head}
-            {can('connectors.manage') && <JoinRows />}
-            <Section title={t.inHome} group>
-                {view.devices.map((device) => {
-                    const chip = several ? roleChip(device) : null;
-                    const tone = deviceTone(device);
-                    // The state stands at the left as a dot (owner 18.12, as in the sketch); away, its words lead the line.
-                    const does = doesLine(device, helpers, several);
-                    return (
-                        <Row
-                            key={device.id}
-                            icon={
-                                <span class="k-dev-lead">
-                                    <span class={`k-dot is-${tone}`} role="img" aria-label={deviceStateWords(device)} title={deviceStateWords(device)} />
-                                    <Tile>
-                                        <DeviceIcon device={device} mine={mine?.id === device.id} size={16} />
-                                    </Tile>
-                                </span>
-                            }
-                            title={deviceName(device, mine?.id === device.id)}
-                            sub={tone === 'ok' ? does : [deviceStateWords(device), does].filter(Boolean).join(' · ')}
-                            end={chip ? <span class="k-dev-role">{chip}</span> : undefined}
-                            onClick={() => onOpen(device)}
-                        />
-                    );
-                })}
-                {waiting.map((station) => (
-                    <Row
-                        key={station.device}
-                        icon={
-                            <Tile>
-                                <KSpeakerPill size={16} />
-                            </Tile>
-                        }
-                        title={speakerTitle(station)}
-                        sub={station.status === 'pending' ? t.stationPending : t.stationBlocked}
-                        end={<State tone={station.status === 'pending' ? 'warn' : 'off'}>{station.status === 'pending' ? tr.device.waitsTitle : tr.device.blockedTitle}</State>}
-                        onClick={() => openDevice(`station:${station.device}`)}
-                    />
-                ))}
-                {/* Adding one is the list's last row, like the rows above (owner 19.12); its tile stands where theirs do. */}
-                {(may.station || may.computer || may.phone) && (
-                    <Row
-                        icon={
-                            <span class="k-dev-lead">
-                                <span class="k-dot is-blank" aria-hidden="true" />
-                                <Tile>
-                                    <KPlus size={16} />
-                                </Tile>
-                            </span>
-                        }
-                        title={t.addDevice}
-                        sub={t.addDeviceRowSub}
-                        chevron={false}
-                        onClick={onAdd}
-                    />
-                )}
-            </Section>
-            {may.station && <FoundRows view={view} onAdd={(key) => setAdding(key)} />}
-            {((several && centre) || can('connectors.view')) && (
-                <Section title={t.homeSection} group>
-                    {several && centre && (
-                        <Row
-                            icon={
-                                <Tile>
-                                    <KHomeIcon size={16} />
-                                </Tile>
-                            }
-                            title={t.mainDevice}
-                            sub={t.mainDeviceSub}
-                            value={deviceName(centre, mine?.id === centre.id)}
-                            onClick={() => setMain(true)}
-                        />
-                    )}
-                    {can('connectors.view') && (
-                        <Row
-                            icon={
-                                <Tile>
-                                    <KGlobe size={16} />
-                                </Tile>
-                            }
-                            title={tr.devices.awayTitle}
-                            sub={several ? tr.devices.awaySub : t.awaySubAlone}
-                            onClick={() => panel.go('settings', 'privacy', 'away')}
-                        />
-                    )}
-                </Section>
-            )}
-            {main && <MainWindow view={view} mine={mine} onClose={() => setMain(false)} />}
+            {useWaitingSpeakers(view).map((station) => (
+                <Row
+                    key={station.device}
+                    icon={
+                        <Tile>
+                            <KSpeakerPill size={16} />
+                        </Tile>
+                    }
+                    title={speakerTitle(station)}
+                    sub={station.status === 'pending' ? tr.setHome.stationPending : tr.setHome.stationBlocked}
+                    end={<State tone={station.status === 'pending' ? 'warn' : 'off'}>{station.status === 'pending' ? tr.device.waitsTitle : tr.device.blockedTitle}</State>}
+                    onClick={() => openDevice(panel, `station:${station.device}`)}
+                />
+            ))}
+        </>
+    );
+}
+
+/** The speakers found in the home network, with «Добавить в дом». */
+export function SpeakersNear({ view }: { view: HomeDevices }) {
+    const [adding, setAdding] = useState<string | null>(null);
+    return (
+        <>
+            {addable().station && <FoundRows view={view} onAdd={(key) => setAdding(key)} />}
             {adding !== null && <AddSpeakerWindow first={adding || undefined} onClose={() => setAdding(null)} />}
         </>
     );
 }
 
-/** Speakers that asked the hub and are not in the home's list: waiting for a yes or kept out. */
-function useWaitingSpeakers(view: HomeDevices): Station[] {
+/** A device in the list: its marks beside its name, what it does under it, its version and its dot at the end. */
+function DeviceRow({ device, mine, several, does, version }: { device: HomeDevice; mine: boolean; several: boolean; does?: string; version?: string }) {
     const panel = usePanel();
-    const inHome = new Set(view.devices.map((device) => device.device).filter(Boolean));
+    const words = deviceStateWords(device);
+    // A phone in a pocket is off the line most of the day: that is no trouble, so it has no dot.
+    const tone = device.kind === 'phone' ? undefined : deviceTone(device);
+    return (
+        <Row
+            icon={
+                <Tile>
+                    <DeviceIcon device={device} mine={mine} size={16} />
+                </Tile>
+            }
+            title={
+                <span class="k-dev-name">
+                    {deviceTitle(device)}
+                    {several && <DeviceChips device={device} mine={mine} />}
+                </span>
+            }
+            sub={!tone || tone === 'ok' ? does : [`${sentence(words)}.`, does].filter(Boolean).join(' ')}
+            value={
+                <span class="k-dev-end">
+                    {version && <span class="k-dev-version">{version}</span>}
+                    {tone && <span class={`k-dot is-${tone}`} role="img" aria-label={words} title={words} />}
+                </span>
+            }
+            onClick={() => openDevice(panel, device.id)}
+        />
+    );
+}
+
+/** The version of DuoWave on a device, where the hub knows it. */
+export function versionOf(device: HomeDevice, view: HelpersView | null | undefined, health: Health | null): string | undefined {
+    if (device.roles.includes('centre')) return health?.build?.version;
+    return helperOfDevice(device, view)?.version ?? undefined;
+}
+
+/** Who may add which device: speakers, computers, a phone (anyone who may change the settings). */
+export function addable(): { station: boolean; computer: boolean; phone: boolean } {
+    return { station: can('stations.manage'), computer: can('connectors.manage'), phone: can('settings.edit') };
+}
+
+/** Speakers that asked the hub and are not in the home's list: waiting for a yes or kept out. */
+export function useWaitingSpeakers(view: HomeDevices | undefined): Station[] {
+    const panel = usePanel();
+    const inHome = new Set((view?.devices ?? []).map((device) => device.device).filter(Boolean));
     return (panel.stations ?? []).filter((station) => station.status !== 'approved' && !inHome.has(station.device));
 }
 
@@ -257,12 +195,12 @@ function useWaitingSpeakers(view: HomeDevices): Station[] {
  * «Просится в дом» (board `SetDevices`): each open request to join by a code, its code big, «Разрешить» and «Это не я».
  * The same request stands over every place as a card for an admin (home-join.tsx).
  */
-function JoinRows() {
+export function JoinRows() {
     const t = tr.devices;
     const requests = useHomeJoins();
     const [busy, setBusy] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
-    if (requests.length === 0) return null;
+    if (requests.length === 0 || !can('connectors.manage')) return null;
     const answer = async (id: string, allow: boolean): Promise<void> => {
         setBusy(id);
         setError(null);
@@ -303,47 +241,6 @@ function JoinRows() {
     );
 }
 
-/**
- * «Какое устройство главное» (the plan's answer 2: «Сделать хабом» stands here alone): the home's devices with the hub
- * marked. A speaker with a copy of the home becomes the hub by «Сделать хабом»; the hub moves between a speaker and
- * the computer in «Где работает хаб».
- */
-function MainWindow({ view, mine, onClose }: { view: HomeDevices; mine: HomeDevice | undefined; onClose: () => void }) {
-    const t = tr.device;
-    const panel = usePanel();
-    const [placing, setPlacing] = useState(false);
-    const placement = panel.health?.placement;
-    const movable = can('station.view') && (placement?.role === 'station' || (placement?.stations ?? []).length > 0 || !!placement?.station);
-    return (
-        <>
-            <Sheet title={t.mainTitle} about={t.mainLead} onClose={onClose}>
-                <Section group>
-                    {view.devices.map((device) => {
-                        const hub = device.roles.includes('centre');
-                        return hub || device.kind !== 'station' || !device.device ? (
-                            <Row
-                                key={device.id}
-                                icon={
-                                    <Tile>
-                                        <DeviceIcon device={device} mine={mine?.id === device.id} size={16} />
-                                    </Tile>
-                                }
-                                title={deviceName(device, mine?.id === device.id)}
-                                value={hub ? <Chip>{t.mainHere}</Chip> : undefined}
-                            />
-                        ) : (
-                            <MakeHubRow key={device.id} device={device} />
-                        );
-                    })}
-                    {movable && <Row title={tr.setHome.placementRow} sub={tr.setHome.placementSub} onClick={() => setPlacing(true)} />}
-                </Section>
-                <p class="k-sub">{t.mainNoCopy}</p>
-            </Sheet>
-            {placing && <PlacementSheet onClose={() => setPlacing(false)} />}
-        </>
-    );
-}
-
 // ─── «Добавить устройство» (board `SetAdd`) ───────────────────────
 
 /**
@@ -353,7 +250,7 @@ function MainWindow({ view, mine, onClose }: { view: HomeDevices; mine: HomeDevi
  * about the local network too. A second computer asks to join by a six-digit code; one with a connection key is added
  * by address and key.
  */
-function AddDevicePage({ view, onBack }: { view?: HomeDevices; onBack: () => void }) {
+export function AddDevicePage({ view }: { view?: HomeDevices }) {
     const panel = usePanel();
     const t = tr.setHome;
     const own = tr.onbHub.more;
@@ -363,7 +260,7 @@ function AddDevicePage({ view, onBack }: { view?: HomeDevices; onBack: () => voi
     const kinds: AddKind[] = [...(may.computer ? (['computer'] as const) : []), ...(may.phone ? (['phone'] as const) : []), ...(may.computer ? (['server'] as const) : []), ...(may.station ? (['station'] as const) : [])];
     const kind: AddKind | undefined = asked && kinds.includes(asked) ? asked : kinds[0];
     useEffect(() => {
-        if (windowOnly === false) void api.askPermission('localNetwork').catch(() => undefined);
+        if (windowOnly === false) void askAtOnce('localNetwork');
     }, [windowOnly]);
     const pick = (next: AddKind): void => panel.openItem('settings', 'devices', ADD, { kind: next }, true);
     // What most people have comes first (owner 22.12): a computer, a phone, then a server and a speaker.
@@ -377,9 +274,6 @@ function AddDevicePage({ view, onBack }: { view?: HomeDevices; onBack: () => voi
     // steps at once, the other ways right under them. The password shows only while there is none.
     return (
         <div class="k-page k-set-home-add">
-            <div>
-                <Back label={tr.devices.pageTitle} onClick={onBack} />
-            </div>
             <PageHead title={t.addDevice} lead={t.addLead} />
             <div class="k-set-home-kinds has-art" role="group" aria-label={t.kindsLabel}>
                 {cards
@@ -387,13 +281,15 @@ function AddDevicePage({ view, onBack }: { view?: HomeDevices; onBack: () => voi
                     .map((card) => (
                         <button key={card.id} type="button" class="k-set-home-kind" aria-pressed={kind === card.id} onClick={() => pick(card.id)}>
                             <span class="k-set-home-kind-pic">
-                                <KindArt kind={card.id} />
+                                <KindArt kind={card.id} lit={kind === card.id} />
                             </span>
                             <span class="k-set-home-kind-t">{card.title}</span>
                             <span class="k-set-home-kind-s">{card.sub}</span>
                         </button>
                     ))}
             </div>
+            {/* The devices meet in the home network: what keeps it out stands before the steps. */}
+            {windowOnly === false && <NetworkAccess incoming={kind === 'phone'} />}
             {kind === 'computer' && <ComputerSteps view={view} windowOnly={windowOnly} onPassword={reread} />}
             {kind === 'server' && <ServerSteps windowOnly={windowOnly} onPassword={reread} />}
             {kind === 'station' && <StationSteps view={view} windowOnly={windowOnly} onPassword={reread} />}
@@ -412,11 +308,6 @@ function AddDevicePage({ view, onBack }: { view?: HomeDevices; onBack: () => voi
                     <p class="k-set-home-soon-s">{own.deviceLead}</p>
                 </div>
             </section>
-            <div class="k-set-home-actions">
-                <Button kind="dark" onClick={onBack}>
-                    {t.done}
-                </Button>
-            </div>
         </div>
     );
 }
@@ -654,6 +545,8 @@ function PhoneSteps({ windowOnly, onPassword }: { windowOnly: boolean | null; on
     const t = tr.setHome;
     const [dialing, setDialing] = useState(false);
     const [web, setWeb] = useState(false);
+    // A hub on a speaker has no relay: its phones call it at home only.
+    const speaker = !!usePanel().health?.build?.station;
     const admin = can('users.manage');
     if (windowOnly === true)
         return (
@@ -679,7 +572,7 @@ function PhoneSteps({ windowOnly, onPassword }: { windowOnly: boolean | null; on
                         </Button>
                     }
                 />
-                <Step mark={3} state="next" title={t.phoneAppScan} sub={t.phoneAppScanSub} />
+                <Step mark={3} state="next" title={t.phoneAppScan} sub={speaker ? t.phoneAppScanHome : t.phoneAppScanSub} />
             </Steps>
             <OtherWays>
                 <Button size="sm" icon={<KGlobe size={16} />} aria-pressed={web} onClick={() => setWeb(!web)}>

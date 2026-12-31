@@ -91,6 +91,7 @@ const id: PartialTranslation<typeof ru> = {
     stateFailed: 'tidak berhasil',
     stateStopped: 'dihentikan',
     statePaused: 'dijeda',
+    stateUnchanged: 'tidak ada perubahan',
     stateUnfinished: 'belum selesai',
     progressLabel: (title: string) => `Bagaimana «${title}» berjalan`,
     foldedWorking: 'diserahkan',
@@ -120,6 +121,7 @@ const id: PartialTranslation<typeof ru> = {
     keyPlaceholder: 'Tempel kuncinya',
     keySave: 'Simpan',
     keyNote: 'Kunci tetap di komputer ini. Kunci tidak pernah masuk ke percakapan atau ke model.',
+    keyNote__mac: 'Kunci tetap di Mac ini. Kunci tidak pernah masuk ke percakapan atau ke model.',
     keySaved: (title: string) => `Kunci ${title} disimpan`,
     // The sentence that took back what the answer said was done (docs/plans/agent-first-decisions.md, stage 6).
     correction: 'Koreksi: ini tidak dilakukan',

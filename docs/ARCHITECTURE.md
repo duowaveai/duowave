@@ -22,11 +22,11 @@ voice](architecture/talk-by-voice.md).
 
 ## Hardware as a speaker
 
-Hardware joins as an ear: an adapter to the ear contract on the Ears floor and the small build. The first such device
+Hardware joins as an ear: an adapter to the ear contract and the small build. The first such device
 is a rooted Yandex Station. Its voice server's address (`aliced.uniProxyUrl` in `quasar.cfg`) points at the hub.
 Activation and the account stay with Yandex, and only the voice connection comes to us. The station's voice protocol
 (uniproxy) is our own implementation, not a port of someone else's code: it is described from the station's observed
-behaviour and the smallest field schema needed for compatibility (`crates/duowave-ears/proto/station-protocol.proto`).
+behaviour and the smallest field schema needed for compatibility (`crates/duowave-yandex-station/proto/station-protocol.proto`).
 A feature the home gave to Yandex (the `yandex` route) goes to Yandex as it is.
 
 Other hardware, such as a Raspberry Pi with a microphone and a speaker, is meant to join the same way: the same small
@@ -38,13 +38,16 @@ The hub's modules stand on floors. A module uses its own floor and the ones belo
 the kitchen to the cellar for a jar, not the other way round. The floors are workspace crates ([the
 plan](plans/modular-gateway.md)):
 
+- Speech core: `crates/duowave-speech`
 - Base: `crates/duowave-base`
 - Files: `crates/duowave-files`
 - Rights: `crates/duowave-rights`
 - Search: `crates/duowave-search`
 - Voice: `crates/duowave-voice`
-- Thinking: `crates/duowave-brain`
 - Ears: `crates/duowave-ears`
+- Thinking: `crates/duowave-brain`
+- Request journal: `crates/duowave-request-logs`
+- Yandex Station: `crates/duowave-yandex-station`
 - Apps: `crates/duowave-apps`
 - Home: `crates/duowave-home`
 - Computer only: `crates/duowave-pc`
@@ -59,15 +62,18 @@ behind the `testing` feature.
 |---|---|---|
 | The computer's screen | what is on the screen of a Windows or Linux computer, for «Управление экраном»: the button under a press, the program in front, a program by its name, the few keys of instant commands, the line around the screens. Only the desktop app takes it, a Mac's app does all this itself (`crates/duowave-screen`, none of our floors under it, plan) | the crate's own files |
 | Hearing core | recognition on the computer itself (the worker, the models' catalog and their download), VAD, the end of speech, whose voice a phrase was said in, the sound's levels; the capture, dictation and call-notes cores beside it (`crates/duowave-hearing`, `duowave-capture`, `duowave-dictation`, `duowave-meetings`, none of our floors under them) | `audio` `endpoint` `heard` `language` `level` `local` `recognizer` `says` `vad` `voices` |
+| Speech core | a text said and speech heard by a service or a server outside the program: the clouds with a card each and any server of OpenAI's form, the live talk with a model, ready phrases, the audio and its codecs (`crates/duowave-speech`, none of our floors under it but the hearing core, plan) | `asr` `audio` `languages` `program` `services` `test_audio` `tts` |
 | Door | the door between the audio interface and Thinking: its messages, the `Thinking` trait, a hand's spec (`crates/duowave-door`, none of our floors under it) | `door` |
 | Base | settings and `.env`, the SQLite database and migrations, secrets, outgoing HTTP, API answers and who asks, languages, shared types and events, home networks and how long data is kept | `config` `storage` `secrets` `utils` `platform` `locale` `core` `settings` `operations` |
 | Files | what files were and what is marked in them: a number for each file, its versions with their bytes, one step for each run or press, working copies, into the person's folder and back; the shape of a mark. It knows no chats and no tasks: whoever uses it gives a label, a key and words (`crates/duowave-files`, plan) | `files` |
 | Sense | one judge of phrases for both sides of the door: is the thought over, is it ours, what a phrase in the window is (`crates/duowave-sense`) | `sense` |
 | Rights | the core of Links: addresses, steps, the rule, the call chain, consent, the journal, the provider contract, saved links; people, roles and API keys | `rights` `access` |
-| Search | one search of the home for the model and, later, for agents: the source's contract, the registry, the FTS5 index in the same database, words of any language split and stemmed (charabia, rust-stemmers); each floor above brings its own sources: Thinking the works and the chat, Ears the journal ([contract](architecture/search.md), plan) | `search` |
+| Search | one search of the home for the model and, later, for agents: the source's contract, the registry, the FTS5 index in the same database, words of any language split and stemmed (charabia, rust-stemmers); each floor above brings its own sources: Thinking the works and the chat, Request journal the requests ([contract](architecture/search.md), plan) | `search` |
 | Voice | VAD, recognition, synthesis, the end of a phrase; stubs of own voices and the model store¹; the ear contract: what an ear says about itself, what it can do (volume, player, timers…), the home's modes and the choice of station or microphone | `speech` `voice_lab` `models` `ear` |
+| Ears | the voice channel: the computer's own, and a phone's talk on every hub. It talks to Thinking through the door and builds without it (plan) | `channel` |
 | Thinking | Thinking behind the door, models and the roads to them (Settings → Thinking), sign-in to providers, talk without a speaker, memory, characters, skills and routes, long tasks, night work; the inbox, the clock, the outbox and the Dispatcher | `dialog` `router` `oauth` `talk` `thinking` `memory` `characters` `skills` `tasks` `sleep` `inbox` `clock` `outbox` `dispatch` |
-| Ears | adapters of ears to the contract, one for now, the Yandex Station: its protocol, sessions and commands, the link to Yandex (behind the `yandex-station` feature), media, journal and debugging; stations and their approval; the wake word; the panel's live channel; the request journal; the computer's own voice channel (feature `computer-ear`, the computer's build only) | `gateway` `stations` `activator` `live` `requests` `channel` |
+| Request journal | the journal of requests, and the panel's live channel, which shows each request as it goes | `requests` `live` |
+| Yandex Station | the Station's adapter to the ear contract: its protocol, sessions and commands, the link to Yandex (behind the `yandex-station` feature), media, journal and debugging; stations and their approval; the wake word | `gateway` `stations` `activator` |
 | Apps | the package engine (QuickJS, WASM), app programs, the upper part of Links: cards, panel routes, providers, capabilities, connections, MCP, the screen, MIDI, the client protocol (the Now feed for the panel and the phone) | `plugins` `apps` `bus` `capabilities` `client` `connectors` `mcp` `screen` `midi` |
 | Home | where the hub runs, helpers, the home and devices, the home server, the way out to the internet, updates, `/health` | `placement` `helpers` `home` `home_server` `egress` `updates` `health_status` |
 | Computer only² | calls (WebRTC, LiveKit, SIP, Telegram), agents' works, the own agent and its machine, dictation in any program, call notes, «Управление экраном» (clicks and types on the computer's screen with Dexter-1: a Mac with Apple silicon, Windows and Linux with an NVIDIA card); the computer parts of lower floors' modules under the same names: the voice lab and the model store, own recognition and own voice, character voices, being a Turbo (the built-in Turbo, taking a link, helping a home, finding the home), Turbo devices, installing a station over SSH and finding it, moves, watching the stations' gateways, running MCP programs, ElevenLabs, system permissions (local network, microphone, firewall) | `calls` `works` `permissions` `own_agent` `dictation` `meetings` `touch` + parts of `voice_lab` `models` `speech` `characters` `helpers` `home` `home_server` `placement` `stations` `mcp` `capabilities` `platform` `settings` |
@@ -77,9 +83,9 @@ behind the `testing` feature.
 
 The core of Links, the rights for everything in the system, stands on its own floor, Rights, right above Base
 (`rights`). Up in `bus` stay the cards, the panel routes and the providers. Thinking talks not to a device but to the
-ear contract on Voice (`ear`). The Yandex Station, the computer's microphone or other hardware are adapters to it on
-the Ears floor. The Station's adapter (`gateway/commands` and the protocol) is behind the `yandex-station` feature, and DuoWave
-builds without it.
+ear contract on Voice (`ear`). The Yandex Station, the computer's microphone or other hardware are adapters to it. The
+Station's adapter (`gateway/commands` and the protocol) is behind the `yandex-station` feature, and DuoWave builds
+without it.
 
 Everything only the computer has, the Turbo side included, is on the Computer only floor (`crates/duowave-pc`). Its
 piece of a lower floor's module lives there under the same name (`pub mod models { pub use duowave_voice::models::*; … }`),
@@ -92,13 +98,26 @@ asks `core::build::computer()` whether the program has the computer floor (`duow
 The door and Sense (27.11.2026, the contract): the door is a crate below every
 floor, so either side can move to a repository of its own and take the door by its version. Sense stands right above
 Base and gets its model steps from above. The audio side (an ear's session, the computer's channel) holds
-`Arc<dyn Thinking>` and talks to Thinking only through the door.
+`Arc<dyn Thinking>`.
+
+The wall of the voice engine (30.12.2026, the plan): the voice channel stands below Thinking,
+talks to it only through the door, and is given the rest at its start (`channel::Deps`: the computer's player, the
+home's clock, the journal of its requests). So `duowave-ears` builds without `duowave-brain`, and
+`scripts/check-core-deps.sh` holds it. The Station's session still calls Thinking past the door in places, so its
+adapter stands above Thinking, in a crate of its own.
 
 The hearing core (04.12.2026, the plan) stands below every floor, and no floor of
 ours is among its dependencies (`scripts/check-core-deps.sh` checks this with `cargo tree`). So the dictation and
 call-notes programs can take it from the public repository by tag. It holds no language of its own: what it tells a
 person comes out as a `Say`, and DuoWave words it as before (`duowave-pc`, `speech/asr/local/words.rs`). Voice and
 the computer's floor pass its modules on under their old names (`speech::vad`, `speech::asr::local`).
+
+The speech core (30.12.2026, the plan, step 3) is made the same way: it reads no settings, no
+database and no secrets. What it needs of the program is handed in as a `Program`: the HTTP client, the household's
+language, how a text's language is told, what is at home. The account's board counts a subscription's calls as its
+`Counter`. Voice passes the core on under the old names (`speech::tts`, `speech::asr`, `speech::services`,
+`speech::audio`) with DuoWave's `Program` already in (`speech/program.rs`), and keeps the state: which voice, which
+keys, which models (`cloud_speech.rs`, `voice_service.rs`, `speech_service.rs`).
 
 Always-on (05.12.2026, the plan): what comes to the home from outside (a Telegram message, a
 timer's run, a work's result) is an event in one inbox (`inbox`, table `agent_inbox`), and one worker runs a
@@ -145,6 +164,7 @@ gateway, which is in git under the tag `node-gateway-last` ([gateway/PORTING.md]
 | The voice path: how an ear reaches the hub, layers, speech, the answer | [architecture/voice-path.md](architecture/voice-path.md) |
 | Sessions a person begins in Claude Code or Codex by hand: the common layer, the cards, the plugin, a program's own sign-in | [architecture/program-sessions.md](architecture/program-sessions.md) |
 | Talk by voice, with diagrams: the computer's and a phone's ear, whose voice, speaking over the answer, who decides | [architecture/talk-by-voice.md](architecture/talk-by-voice.md) |
+| How to make an ear: the request, its events and limits, a sample client | [ear.md](ear.md) |
 | The platform: people, rights, settings, connections; how to add a setting, a right, a route, an event, a migration | [architecture/platform.md](architecture/platform.md) |
 | Where the hub runs: a computer, a speaker, helpers | [architecture/placement.md](architecture/placement.md) |
 | The home and devices | [architecture/home.md](architecture/home.md) |

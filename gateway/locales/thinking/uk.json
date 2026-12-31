@@ -1,6 +1,6 @@
 {
   "language": "uk",
-  "version": 3,
+  "version": 4,
   "format": 1,
   "status": "draft",
   "not_that": [
@@ -51,7 +51,19 @@
     "done": "Готово.",
     "refused": "Гаразд, не буду.",
     "no_answer": "Пристрій не відповів.",
-    "no_device": "Тут такого пристрою немає."
+    "no_device": "Тут такого пристрою немає.",
+    "stopped": "Вимкнено {place}.",
+    "paused": "Пауза {place}.",
+    "resumed": "Знову грає {place}.",
+    "next": "Увімкнено наступне {place}.",
+    "previous": "Увімкнено попереднє {place}.",
+    "volume": "Гучність {level} {place}.",
+    "muted": "Звук вимкнено {place}.",
+    "unmuted": "Звук увімкнено {place}.",
+    "done_there": "Зроблено {place}.",
+    "on_named": "на колонці «{name}»",
+    "on_speaker": "на колонці",
+    "on_computer": "на комп'ютері"
   },
   "told": {
     "remembered": "Запам'ятовано.",

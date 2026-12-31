@@ -5,7 +5,7 @@ import type { Translation } from '../../types';
 import type ru from '../ru/share';
 
 const en: Translation<typeof ru> = {
-    rightsAdminOnly: 'an app’s links are allowed by the admin',
+    rightsAdminOnly: 'an app’s links are allowed by the owner',
     cannotAsk: 'the panel cannot ask',
     badSender: 'from: person or app/<id>',
     cannotShare: 'the panel cannot show “Share”',
@@ -18,7 +18,7 @@ const en: Translation<typeof ru> = {
     draftNoShare: 'a draft does not send',
     draftNoFolder: 'a draft has no folder of its own',
     draftSettings: 'a draft’s settings are changed in the workshop',
-    settingsAdminOnly: 'an app’s settings are changed by the admin',
+    settingsAdminOnly: 'an app’s settings are changed by the owner',
     title: 'Share',
     textOnly: 'text',
     fileNotReady: (why: string) => `The file is not ready: ${why}`,

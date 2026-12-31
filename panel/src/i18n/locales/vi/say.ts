@@ -18,9 +18,11 @@ const words: PartialTranslation<typeof ru> = {
     voiceAlice: 'Loa',
     onStation: 'Sẽ phát trên Loa.',
     onComputer: 'Sẽ phát trên máy tính này.',
+    onComputer__mac: 'Sẽ phát trên máy Mac này.',
     saying: 'Đang đọc…',
     saidHere: 'Đã đọc.',
     noOwnVoiceHere: 'Máy tính này không có giọng nói riêng. Hãy chọn giọng trong “Cài đặt” → “Deevi”.',
+    noOwnVoiceHere__mac: 'Máy Mac này không có giọng nói riêng. Hãy chọn giọng trong “Cài đặt” → “Deevi”.',
     rowTitle: 'Đọc văn bản',
     rowSub: 'DuoWave sẽ đọc những gì bạn viết',
 };

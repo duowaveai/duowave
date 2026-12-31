@@ -9,10 +9,10 @@ build = "build.rs"
 
 [features]
 # The gateway's own switches, passed down (gateway/Cargo.toml).
-station = ["yandex-station", "duowave-base/station", "duowave-rights/station", "duowave-voice/station", "duowave-brain/station", "duowave-ears/station", "duowave-apps/station"]
-yandex-station = ["duowave-ears/yandex-station", "duowave-apps/yandex-station"]
+station = ["yandex-station", "duowave-base/station", "duowave-rights/station", "duowave-voice/station", "duowave-brain/station", "duowave-request-logs/station", "duowave-yandex-station/station", "duowave-apps/station"]
+yandex-station = ["duowave-yandex-station/yandex-station", "duowave-apps/yandex-station"]
 # What the tests of the crates above take from this one (a helper's `/home/v1` and a station, an update's archive).
-testing = ["duowave-base/testing", "duowave-rights/testing", "duowave-voice/testing", "duowave-brain/testing", "duowave-ears/testing", "duowave-apps/testing", "dep:tempfile", "dep:minisign"]
+testing = ["duowave-base/testing", "duowave-rights/testing", "duowave-voice/testing", "duowave-brain/testing", "duowave-yandex-station/testing", "duowave-apps/testing", "dep:tempfile", "dep:minisign"]
 
 [dependencies]
 async-trait.workspace = true
@@ -20,7 +20,8 @@ duowave-base = { path = "../duowave-base" }
 duowave-rights = { path = "../duowave-rights" }
 duowave-voice = { path = "../duowave-voice" }
 duowave-brain = { path = "../duowave-brain" }
-duowave-ears = { path = "../duowave-ears" }
+duowave-request-logs = { path = "../duowave-request-logs" }
+duowave-yandex-station = { path = "../duowave-yandex-station" }
 duowave-apps = { path = "../duowave-apps" }
 aes-gcm.workspace = true
 anyhow.workspace = true
@@ -31,11 +32,13 @@ flate2.workspace = true
 futures.workspace = true
 hex.workspace = true
 hmac.workspace = true
+if-addrs.workspace = true
 minisign-verify.workspace = true
 # The updates' tests' own signing key (updates/testing.rs), for the computer's floor's tests too (feature testing).
 minisign = { workspace = true, optional = true }
 rand.workspace = true
 reqwest.workspace = true
+ring.workspace = true
 rusqlite.workspace = true
 rustls.workspace = true
 semver.workspace = true
@@ -62,7 +65,7 @@ duowave-base = { path = "../duowave-base", features = ["testing"] }
 duowave-rights = { path = "../duowave-rights", features = ["testing"] }
 duowave-voice = { path = "../duowave-voice", features = ["testing"] }
 duowave-brain = { path = "../duowave-brain", features = ["testing"] }
-duowave-ears = { path = "../duowave-ears", features = ["testing"] }
+duowave-yandex-station = { path = "../duowave-yandex-station", features = ["testing"] }
 duowave-apps = { path = "../duowave-apps", features = ["testing"] }
 http-body-util.workspace = true
 minisign.workspace = true

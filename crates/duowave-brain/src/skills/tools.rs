@@ -270,7 +270,10 @@ pub static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
             capability: Radio,
             tool: tool("play_radio", "Play a radio station, by name or any.", object(json!({"station": {"type": "string"}}), &[])),
             to_intent: |input| Ok(intent(Radio, "play", vec![("station", text_value(text(input, "station", false)?.as_deref()))])),
-            question: None,
+            question: Some(|input| {
+                let station = text(input, "station", false)?;
+                Ok(Some(station.map_or("Включи радио".into(), |station| format!("Включи радио {station}"))))
+            }),
         },
         ToolSpec {
             capability: Music,
@@ -280,7 +283,10 @@ pub static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
                 object(json!({"query": {"type": "string"}}), &[]),
             ),
             to_intent: |input| Ok(intent(Music, "play", vec![("query", text_value(text(input, "query", false)?.as_deref()))])),
-            question: None,
+            question: Some(|input| {
+                let query = text(input, "query", false)?;
+                Ok(Some(query.map_or("Включи музыку".into(), |query| format!("Включи {query}"))))
+            }),
         },
         ToolSpec {
             capability: Games,
@@ -485,8 +491,10 @@ pub static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
     ]
 });
 
-/// The station's tools still offered after a text from outside the house: lookups that change nothing.
-pub const SAFE_AFTER_OUTSIDE: &[&str] = &["get_weather", "get_news"];
+/// The station's tools still offered after a text from outside the house: lookups that change nothing, and what plays
+/// and how loud, which is heard at once and undone with a word. «Найди джаз и включи» takes both in one answer.
+pub const SAFE_AFTER_OUTSIDE: &[&str] =
+    &["get_weather", "get_news", "control_playback", "set_volume", "play_radio", "play_music"];
 
 /// Our lookups that give way to a built-in app's tool for the same thing: get_weather asks Yandex, weather_now the
 /// app «Погода»; get_news and «Новости» alike. Two tools for one wish cost every question their words and leave the
@@ -607,6 +615,9 @@ mod tests {
             ask("smart_home", json!({"action": "set_brightness", "device": "лампа", "value": 40}), news),
             "Установи яркость лампа 40 процентов"
         );
+        assert_eq!(ask("play_music", json!({"query": "джаз"}), "джаз"), "Включи джаз");
+        assert_eq!(ask("play_music", json!({}), "давай"), "Включи музыку");
+        assert_eq!(ask("play_radio", json!({"station": "Маяк"}), "Маяк"), "Включи радио Маяк");
         assert_eq!(ask("yandex_skill", json!({"name": "Города"}), news), "Запусти навык Города");
         assert_eq!(ask("yandex_account", json!({"request": "что в списке покупок"}), news), "что в списке покупок");
     }

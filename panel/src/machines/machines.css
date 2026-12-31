@@ -1,0 +1,20 @@
+/* The pictures of computers, phones and DuoWave's own things on the cards (machines/index.tsx). The place gives them their
+   size; what the panel draws on a display is in the theme's colours. */
+.machine-art { display: block; overflow: visible; transition: opacity 0.2s; }
+.machine-art.is-waiting { opacity: 0; }
+
+.machine-qr { fill: #14161C; transition: fill 0.2s; }
+.machine-qr-paper { fill: #F4F5F8; transition: fill 0.2s; }
+.machine-qr-eyes { fill: none; stroke: #14161C; stroke-width: 3.6; stroke-linejoin: round; transition: stroke 0.2s; }
+.machine-qr.is-lit { fill: var(--k-on-accent); }
+.machine-qr.is-lit .machine-qr-paper { fill: var(--k-accent); }
+.machine-qr.is-lit .machine-qr-eyes { stroke: var(--k-on-accent); }
+
+.machine-display { fill: #12151C; stroke: #12151C; stroke-width: 3.2; stroke-linejoin: round; }
+.machine-mic { fill: none; stroke: var(--k-accent); stroke-width: 10; stroke-linecap: round; }
+.machine-mic-body { fill: var(--k-accent); stroke: none; }
+.machine-mic-light { fill: var(--k-accent); stroke: none; opacity: 0.1; }
+
+/* A speaker (stations/) stands in its own frame, six by five: as high as the others. */
+.machine-speaker { display: flex; justify-content: center; }
+.machine-speaker > .st2-frame { flex: none; width: auto; height: 100%; }

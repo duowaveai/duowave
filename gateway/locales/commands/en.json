@@ -481,7 +481,10 @@
       "last": "That was the last one.",
       "first": "This is the first one.",
       "nothing_to_play": "There's nothing to play.",
-      "nothing_to_add": "There's nothing to add to the queue."
+      "nothing_to_add": "There's nothing to add to the queue.",
+      "radio_silent": "The radio didn't start playing.",
+      "music_silent": "The music didn't start playing.",
+      "silent": "I couldn't start “{title}”."
     },
     "smart_home": {
       "not_connected": "The smart home isn't connected.",

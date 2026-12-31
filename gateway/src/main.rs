@@ -30,6 +30,11 @@ compile_error!("the profile `station` goes without unwinding tables: it must abo
 /// 57 MB in an hour (16.11.2026), and the apps' budget is what is left. mimalloc, told to purge freed pages at once and
 /// not to commit its arenas ahead, stayed at ~19 MB under the same requests in a container with the station's build
 /// and data. Only in the station's build for the station: a PC keeps its system's allocator.
+///
+/// And no transparent huge pages. Where the kernel gives them to everybody (`always`), one touched page of 4 KB takes
+/// 2 MB, and the kernel puts together again what the allocator has just given back: 26 ready phrases of our own voice
+/// left 76 MB held instead of 25, a talk of a few answers 49 to 63 instead of 23 (29.12.2026, in a container;
+/// docs/plans/station-huge-pages.md). A Lite 2's own kernel has none: this keeps a container's numbers true to it.
 #[cfg(all(feature = "station", target_env = "musl"))]
 #[global_allocator]
 static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
@@ -39,6 +44,28 @@ static MEMORY: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod station_memory {
     const ARENA_EAGER_COMMIT: libmimalloc_sys::mi_option_t = 4;
     const PURGE_DELAY: libmimalloc_sys::mi_option_t = 15;
+
+    /// The kernel's word on huge pages: `always [madvise] never`, the chosen one in brackets; no file where it has none.
+    const HUGE_PAGES: &str = "/sys/kernel/mm/transparent_hugepage/enabled";
+    /// linux/prctl.h, since Linux 3.15.
+    const PR_SET_THP_DISABLE: core::ffi::c_int = 41;
+
+    extern "C" {
+        fn prctl(option: core::ffi::c_int, ...) -> core::ffi::c_int;
+    }
+
+    /// No huge pages for this process and the programs it starts (the apps' own). mimalloc has an option for the same,
+    /// but reads it before `main`. False: the kernel knows no such thing, so it gives none either.
+    pub fn no_huge_pages() -> bool {
+        let (on, none): (core::ffi::c_ulong, core::ffi::c_ulong) = (1, 0);
+        // SAFETY: prctl(2) with this option takes numbers alone and touches no memory of ours.
+        unsafe { prctl(PR_SET_THP_DISABLE, on, none, none, none) == 0 }
+    }
+
+    /// What the kernel would have given, for the log.
+    pub fn kernels_huge_pages() -> String {
+        std::fs::read_to_string(HUGE_PAGES).map_or_else(|_| "none".into(), |word| word.trim().to_string())
+    }
 
     /// Freed pages go back to the system at once (the default waits 10 ms, ×10 for arenas), and an arena is committed
     /// as it is used. What was there before, for the log: MIMALLOC_* in the environment shows here.
@@ -64,11 +91,13 @@ fn main() -> anyhow::Result<()> {
         std::process::exit(ended);
     }
     #[cfg(all(feature = "station", target_env = "musl"))]
-    let memory_was = station_memory::tune();
+    let memory_was = (station_memory::no_huge_pages(), station_memory::tune());
     #[cfg(not(all(feature = "station", target_env = "musl")))]
     let memory_was = ();
     // The computer's floor says it is here first: before the configuration is read, a password asked, a station set up.
     duowave::computer::install();
+    // A Mac calls itself «этот Мак», every other computer «этот компьютер» (src/locale/text.rs).
+    duowave::locale::text::speak_of_a_mac(duowave::core::build::own_os() == Some("mac"));
     // A recognition worker of this program's own gateway (src/speech/asr/local): nothing else starts in it.
     #[cfg(feature = "local-asr")]
     if duowave::speech::asr::local::is_worker_invocation() {
@@ -122,7 +151,7 @@ fn main() -> anyhow::Result<()> {
 }
 
 #[cfg(all(feature = "station", target_env = "musl"))]
-type MemoryWas = (i64, i64);
+type MemoryWas = (bool, (i64, i64));
 #[cfg(not(all(feature = "station", target_env = "musl")))]
 type MemoryWas = ();
 
@@ -143,11 +172,15 @@ fn put_update_in(order: &std::path::Path) -> anyhow::Error {
 fn serve(memory_was: MemoryWas) -> anyhow::Result<()> {
     duowave::init_logging(None);
     #[cfg(all(feature = "station", target_env = "musl"))]
-    tracing::info!(
-        "memory: mimalloc, freed pages back at once (purge delay {} → 0 ms, arena eager commit {} → 0)",
-        memory_was.0,
-        memory_was.1
-    );
+    {
+        let (no_huge_pages, (purge_delay, eager_commit)) = memory_was;
+        tracing::info!(
+            "memory: mimalloc, freed pages back at once (purge delay {purge_delay} → 0 ms, arena eager commit \
+             {eager_commit} → 0), huge pages {} (the kernel's: {})",
+            if no_huge_pages { "off" } else { "not turned off" },
+            station_memory::kernels_huge_pages()
+        );
+    }
     #[cfg(not(all(feature = "station", target_env = "musl")))]
     let () = memory_was;
     // One process-wide TLS provider: ring, the same on the station and on a PC.

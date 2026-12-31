@@ -1,112 +1,224 @@
-import { useEffect, useState } from 'preact/hooks';
+// What the home knows of new versions, one for the whole panel: the dots, the strip over a place, «Обновления» and the
+// devices' pages say the same (docs/plans/hub-and-devices.md, stage 6). The hub gathers it. From a hub of a release
+// before this list, and while the hub is away, it is put together here (home-updates.ts, `pieced`).
 
-import { UpdateStatus, api, can } from './api';
-import { BannerOffer, Offered, bannerOffer } from './update-offer';
-import { VIA } from './via';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 
-export type { BannerOffer, Offered } from './update-offer';
+import { ApiError, HubAway, api, can, ownApi, problemOf } from './api';
+import type { HomeDevice, HomeUpdateDevice, HomeUpdates, UpdateStatus } from './api';
+import { ownOs } from './device-word';
+import { centreOf, useHome } from './home-devices';
+import { type NamedDevice, type Pieces, goes, offersOf, pieced, whileAway } from './home-updates';
+import { tr } from './i18n';
+import { stationUpdatePressable, stationUpdateStep } from './station-update';
+import { VIA, VIA_LINK } from './via';
 
-// Что шлюз знает о новой версии — одно на весь пульт: точка на «Дом» и «Шлюз», строка на главном экране и раздел
-// «Обновления» читают и пишут одно и то же. Видят это только те, кому можно ставить обновления (system.update).
-// В окне колонки (`?via=`) таких знаний два: шлюза пульта (колонки-центра, через проход) и самого компьютера (мимо
-// прохода, api.ownUpdates) — компьютер обновляется первым и отдаёт новую версию колонке.
+/** «Обновления» asks the releases by itself when they were read longer ago than this. */
+const FRESH_MS = 10 * 60_000;
+/** While an update goes; the page while nothing does; the rest of the panel. A window through the pass hears its hub's
+ * news only, so what this computer found is read for more often. */
+const GOING_MS = 2500;
+const PAGE_MS = 30_000;
+const READ_MS = VIA ? 5 * 60_000 : 60 * 60_000;
+/** A device that puts a new version in is back within this. */
+const RESTARTS_MS = 10 * 60_000;
 
-/** Раздел «Обновления» сам спрашивает ленту, если с прошлой проверки прошло больше этого. */
-export const FRESH_MS = 10 * 60_000;
+interface Known {
+    view?: HomeUpdates;
+    pieces?: Pieces;
+    /** The gateway asked did not answer since: it starts again with its new version. */
+    away?: boolean;
+}
 
-/** Как часто окно колонки перечитывает, что знает о новой версии сам компьютер: живой канал окна колонки несёт
- * только её события, о находке компьютера он молчит. Это вопрос своему шлюзу, без похода в ленту. */
-export const OWN_READ_MS = 5 * 60_000;
+let known: Known | null = null;
+let problem: string | null = null;
+let answeredAt = 0;
+let reading: Promise<void> | null = null;
+const listeners = new Set<() => void>();
 
-type Listener = (status: UpdateStatus | null) => void;
+function tell(next: Known | null): void {
+    known = next;
+    listeners.forEach((listener) => listener());
+}
 
-function store() {
-    let current: UpdateStatus | null = null;
-    const listeners = new Set<Listener>();
-    return {
-        set(status: UpdateStatus | null): void {
-            current = status;
-            listeners.forEach((listener) => listener(status));
-        },
-        use(): UpdateStatus | null {
-            const [status, setStatus] = useState(current);
-            useEffect(() => {
-                listeners.add(setStatus);
-                setStatus(current);
-                return () => void listeners.delete(setStatus);
-            }, []);
-            return status;
-        },
+function take(next: Known | null): void {
+    answeredAt = Date.now();
+    tell(next);
+}
+
+function going({ view, pieces }: Known): boolean {
+    if (view) return goes(view);
+    const { hub, own, station } = pieces ?? {};
+    return !!((hub?.installing && !hub.trial) || own?.installing || station?.live.updating || station?.afterComputer);
+}
+
+async function read(): Promise<void> {
+    const pieces = async (hub: boolean): Promise<Pieces> => {
+        const [status, own, station] = await Promise.all([
+            hub ? api.updates().catch(() => null) : null,
+            api.ownUpdates().catch(() => null),
+            VIA && !VIA_LINK ? api.stationFromComputer(VIA).then((view) => view.station ?? null).catch(() => null) : null,
+        ]);
+        return { hub: status, own, station };
     };
+    try {
+        take({ view: await api.homeUpdates() });
+    } catch (e) {
+        if (e instanceof ApiError && e.status === 404) take(VIA ? { pieces: await pieces(true) } : null);
+        else if (known && going(known) && Date.now() - answeredAt < RESTARTS_MS) tell({ ...known, away: true });
+        else if (e instanceof HubAway) take({ pieces: await pieces(false) });
+    }
 }
 
-const pult = store();
-const own = store();
-
-export function setUpdateStatus(status: UpdateStatus | null): void {
-    pult.set(status);
+/** What is known now, without a look into the releases. */
+export function readHomeUpdates(): Promise<void> {
+    reading ??= read().finally(() => {
+        reading = null;
+    });
+    return reading;
 }
 
-/** Что знает о новой версии сам компьютер, в окне колонки (раздел «Обновления» → «Этот компьютер»). */
-export function setOwnUpdateStatus(status: UpdateStatus | null): void {
-    own.set(status);
+function useKnown(): Known | null {
+    const [, rerender] = useState(0);
+    useEffect(() => {
+        const update = (): void => rerender((n) => n + 1);
+        listeners.add(update);
+        update();
+        return () => void listeners.delete(update);
+    }, []);
+    return known;
 }
 
-/** Что знает о новой версии шлюз пульта: окно обновления (ui/update-window.tsx) следит по нему за установкой. */
-export function useUpdateStatus(): UpdateStatus | null {
-    return pult.use();
+const named = (device: HomeDevice | undefined): NamedDevice | undefined =>
+    device && { id: device.id, kind: device.kind === 'station' ? 'speaker' : 'computer', name: device.name, os: device.os };
+
+/** The list of «Обновления»; null while it is not read. */
+export function useHomeUpdates(): HomeUpdates | null {
+    const now = useKnown();
+    const { view: home, mine } = useHome();
+    return useMemo(() => {
+        const view =
+            now?.view ??
+            (now?.pieces &&
+                pieced(now.pieces, {
+                    hub: named(centreOf(home)) ?? { id: 'hub', kind: VIA_LINK ? 'computer' : 'speaker', name: '' },
+                    own: named(mine) ?? { id: 'this', kind: 'computer', name: tr.one.thisComputer, os: ownOs() },
+                }));
+        return (now?.away && view ? whileAway(view) : view) ?? null;
+    }, [now, home, mine]);
 }
 
-/** Перечитать, что знает шлюз (без похода в ленту). */
-export function readUpdateStatus(): Promise<void> {
-    if (!can('system.update')) return Promise.resolve();
-    return api
-        .updates()
-        .then(setUpdateStatus)
-        .catch(() => {});
+/** Reads the list for the whole panel (app.tsx) while someone who may update is signed in. */
+export function useUpdatesReader(on: boolean): void {
+    const now = useKnown();
+    const every = now && going(now) ? GOING_MS : READ_MS;
+    useEffect(() => {
+        if (!on) return;
+        void readHomeUpdates();
+        const timer = window.setInterval(() => void readHomeUpdates(), every);
+        return () => window.clearInterval(timer);
+    }, [on, every]);
 }
 
-/** Перечитать, что знает о новой версии сам компьютер; только в окне колонки — иначе это тот же шлюз пульта. */
-export function readOwnUpdateStatus(): Promise<void> {
-    if (!VIA || !can('system.update')) return Promise.resolve();
-    return api
-        .ownUpdates()
-        .then(setOwnUpdateStatus)
-        .catch(() => {});
+/** «Обновления» is open: the list is kept fresh, and the releases are looked at when that was long ago. */
+export function useUpdatesPage(): { view: HomeUpdates | null; checking: boolean; problem: string | null } {
+    const now = useKnown();
+    const view = useHomeUpdates();
+    const [checking, setChecking] = useState(false);
+    // While it goes, the panel's own reader asks often enough; for one who may not update there is none.
+    const every = !now || !going(now) ? PAGE_MS : can('system.update') ? null : GOING_MS;
+    useEffect(() => {
+        if (every === null) return;
+        const timer = window.setInterval(() => void readHomeUpdates(), every);
+        return () => window.clearInterval(timer);
+    }, [every]);
+    useEffect(() => {
+        let alive = true;
+        const open = async (): Promise<void> => {
+            await readHomeUpdates();
+            if (!alive || !known || going(known) || !can('system.update')) return;
+            const { hub, own } = known.pieces ?? {};
+            const read = known.view ? [known.view] : [hub, own].filter((status): status is UpdateStatus => !!status);
+            if (!read.some(({ feed, checkedAt }) => feed && (!checkedAt || Date.now() - Date.parse(checkedAt) > FRESH_MS))) return;
+            setChecking(true);
+            await checkHomeUpdates().catch(() => undefined);
+            if (alive) setChecking(false);
+        };
+        void open();
+        return () => {
+            alive = false;
+        };
+    }, []);
+    return { view, checking, problem };
 }
 
-/** Проверка ленты нужна: её давно не было или не было вовсе. */
-export function checkIsStale(status: UpdateStatus, now = Date.now()): boolean {
-    return status.feed && (!status.checkedAt || now - Date.parse(status.checkedAt) > FRESH_MS);
+/** A button of the page or of the strip: what went wrong stands on the page until the next press. */
+export async function pressed(job: () => Promise<void>): Promise<void> {
+    problem = null;
+    try {
+        await job();
+    } catch (e) {
+        problem = problemOf(e);
+    }
+    tell(known);
 }
 
-/** Версия, которую стоит поставить: предложена и ещё не ставится; null, если нет или смотреть не положено. */
+/** «Проверить сейчас»: the releases are read anew everywhere. */
+export async function checkHomeUpdates(): Promise<void> {
+    if (!known?.pieces) return take({ view: await api.checkHomeUpdates() });
+    await Promise.allSettled([api.checkUpdates(), api.ownCheckUpdates()]);
+    await readHomeUpdates();
+}
+
+/** «Обновить всё». `alone`: the speaker from the releases, without its computer. */
+export async function updateHome(alone = false): Promise<void> {
+    if (!known?.pieces) return take({ view: await api.installHomeUpdates(alone) });
+    // An older hub: the two buttons there were. This computer gives its speaker the new version, after itself if need be.
+    const { hub, own, station } = known.pieces;
+    const offer = hub?.available?.version;
+    if (alone) await api.installUpdateAlone();
+    else if (VIA && station && stationUpdatePressable(stationUpdateStep(station, offer))) await api.updateStationFromComputer(VIA, offer);
+    else {
+        if (hub?.available && (hub.canInstall || hub.canInstallAlone)) await (hub.canInstall ? api.installUpdate() : api.installUpdateAlone());
+        if (own?.available && own.canInstall) await api.ownInstallUpdate();
+    }
+    await readHomeUpdates();
+}
+
+export async function callOffUpdates(): Promise<void> {
+    take({ view: await api.callOffHomeUpdates() });
+}
+
+/** «Обновлять колонку автоматически»: the computer that updates it keeps the switch. */
+export async function setSpeakerAuto(on: boolean): Promise<void> {
+    if (!known?.pieces) return take({ view: await api.setSpeakerAutoUpdate(on) });
+    await ownApi.setStationAutoUpdate(on, VIA ?? undefined);
+    await readHomeUpdates();
+}
+
+/** The version a gateway offers itself, when it does not go in already. */
 export function offeredVersion(status: UpdateStatus | null): string | null {
     if (!status?.available || status.installing || !can('system.update')) return null;
     return status.available.version;
 }
 
-/** Предложенная версия для строки на главном экране: срочная ли она и поставит ли её шлюз сам. */
-export function offeredUpdate(status: UpdateStatus | null): Offered | null {
-    const version = offeredVersion(status);
-    if (!version || !status?.available) return null;
-    return { version, critical: !!status.available.critical, auto: !!status.autoCritical };
-}
-
-/** What the panel's own hub is offered: in a speaker's window the speaker's version, never this computer's. */
-export function useHubOffered(): string | null {
-    return offeredVersion(pult.use());
-}
-
-/** Есть ли что поставить — у шлюза пульта или, в окне колонки, у самого компьютера: для точек на «Дом» и «Шлюз». */
+/** There is something newer at home: for the dots. */
 export function useOfferedVersion(): string | null {
-    // Оба хука — всегда, в одном порядке: `??` пропустил бы второй.
-    const [hub, computer] = [pult.use(), own.use()];
-    return offeredVersion(hub) ?? offeredVersion(computer);
+    const view = useHomeUpdates();
+    return can('system.update') ? offersOf(view) : null;
 }
 
-/** Строка на главном экране: версия шлюза пульта или самого компьютера (update-offer.ts — какая из двух). */
-export function useOfferedUpdate(): BannerOffer | null {
-    const [hub, computer] = [pult.use(), own.use()];
-    return bannerOffer(offeredUpdate(hub), offeredUpdate(computer));
+/** The newer version a row has on offer. */
+export const offerOf = (row: HomeUpdateDevice | undefined): string | null => (can('system.update') && row && row.state !== 'done' && row.to) || null;
+
+/** What the hub itself is offered: never this computer's version in a speaker's window. */
+export function useHubOffered(): string | null {
+    return offerOf(useHomeUpdates()?.devices.find((row) => row.hub));
+}
+
+/** What this computer is offered: its own row, or the hub's where the panel is the computer's own. */
+export function useOwnOffered(): string | null {
+    const rows = useHomeUpdates()?.devices;
+    const { mine } = useHome();
+    return offerOf(rows?.find((row) => row.id === mine?.id) ?? (VIA ? undefined : rows?.find((row) => row.hub)));
 }

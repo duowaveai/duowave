@@ -598,6 +598,8 @@ function AdvancedWindow({
                     ))}
                 </RowGroup>
             )}
+            {/* DuoWave by subscription hears while the model of this computer downloads (docs/plans/cloud-subscription.md, stage 5). */}
+            {view?.bridge.on && view.duowave?.hearing && <p class="k-sub">{tr.variants.bridgeOn}</p>}
             {part && <PartWindow part={part} variants={variants} onClose={() => setPart(null)} />}
         </Sheet>
     );

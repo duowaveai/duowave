@@ -27,6 +27,8 @@ pub mod agent_pages;
 pub mod agent_servers;
 pub mod ask_controller;
 pub mod for_systems;
+/// A question the home has about an agent's call, seen through to its answer (docs/plans/home-questions.md).
+mod home_asks;
 /// `/mcp/home`: DuoWave's MCP server for an agent on this computer (docs/plans/own-agent.md, stage 1).
 pub mod home_line;
 /// The picture an item's page names for itself, for an agent's card (docs/plans/own-agent/result-cards.md).

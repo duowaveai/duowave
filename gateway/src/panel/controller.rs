@@ -151,14 +151,20 @@ fn mime(path: &str) -> &'static str {
         Some("woff") => "font/woff",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
+        Some("webp") => "image/webp",
         _ => "application/octet-stream",
     }
 }
 
 /// The app shell, with its content policy (read from the page inflated).
 pub fn index(files: &dyn PanelFiles, request: &HeaderMap) -> Result<Response, ApiError> {
+    shell(files, request, panel_policy)
+}
+
+/// The app shell under one of the policies of its pages.
+fn shell(files: &dyn PanelFiles, request: &HeaderMap, policy: fn(&str) -> String) -> Result<Response, ApiError> {
     let html = files.get("index.html").ok_or_else(|| ApiError::not_found(NOT_BUILT))?;
-    let policy = panel_policy(&String::from_utf8_lossy(&html.plain()?));
+    let policy = policy(&String::from_utf8_lossy(&html.plain()?));
     let mut response = html.answer(request)?;
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
@@ -188,8 +194,11 @@ pub fn asset(files: &dyn PanelFiles, relative: &str, request: &HeaderMap) -> Res
     if relative == "frame.html" {
         return frame(files, request);
     }
-    let shell = relative.is_empty() || relative == "index.html" || relative.ends_with("/index.html");
-    match files.get(relative).filter(|_| !shell) {
+    if relative == PLAYER {
+        return shell(files, request, player_policy);
+    }
+    let page = relative.is_empty() || relative == "index.html" || relative.ends_with("/index.html");
+    match files.get(relative).filter(|_| !page) {
         Some(file) => {
             let mut response = file.answer(request)?;
             let headers = response.headers_mut();
@@ -253,6 +262,20 @@ pub fn frame_policy(html: &str) -> String {
 /// <audio src> cannot send the key); so may images — the packages' avatars and the catalog's previews come the same
 /// way; media never runs. The recording worklet is the panel's own file.
 pub fn panel_policy(html: &str) -> String {
+    policy_with(html, "media-src 'self' blob:")
+}
+
+/// The page of the computer's own player (panel/src/player/here.tsx): `/panel/player`, in the app's hidden window.
+const PLAYER: &str = "player";
+
+/// The policy of the computer's own player: the panel's, but its sound may come from any address — a radio station
+/// plays from its own. Under the panel's policy every station was refused (31.12: eighteen of them in half a second).
+/// This page alone, and nothing but sound.
+fn player_policy(html: &str) -> String {
+    policy_with(html, "media-src 'self' blob: https: http:")
+}
+
+fn policy_with(html: &str, media: &str) -> String {
     // Inline scripts by their hash: the theme's boot and the import map (`<script type="importmap">`) that gives the
     // plugins' panel modules the panel's own Preact and SDK (docs/plans/plugins.md, stage 5).
     let scripts = format!("script-src 'self' {}", inline_hashes(html).join(" "));
@@ -261,7 +284,7 @@ pub fn panel_policy(html: &str) -> String {
         scripts.trim_end(),
         "style-src 'self' 'unsafe-inline'",
         "img-src 'self' data: blob:",
-        "media-src 'self' blob:",
+        media,
         "font-src 'self' data:",
         "connect-src 'self'",
         "object-src 'none'",
@@ -393,6 +416,28 @@ mod tests {
             "the packages' avatars"
         );
         assert_eq!(directive(&policy, "frame-ancestors").as_deref(), Some("frame-ancestors 'self'"));
+    }
+
+    /// The owner's remark of 31.12: the radio asked of the Mac stayed silent — the page of its player was refused every
+    /// station's address. It takes sound from anywhere, and that is all it may do more than the panel; every other
+    /// address of the panel stays as it was.
+    #[tokio::test]
+    async fn only_the_computers_player_takes_sound_from_the_stations_addresses() {
+        let files = plain(&[("index.html", SHELL), ("assets/app.js", "x")]);
+        let policy = |route: &str| {
+            let page = asset(&files, route, &accepting(BROWSER)).unwrap();
+            page.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().to_string()
+        };
+        let own = policy("");
+        assert_eq!(directive(&own, "media-src").as_deref(), Some("media-src 'self' blob:"));
+        let player = policy("player");
+        assert_eq!(directive(&player, "media-src").as_deref(), Some("media-src 'self' blob: https: http:"));
+        assert_eq!(player.replace("blob: https: http:", "blob:"), own, "nothing else is let in");
+        for other in ["index.html", "people", "player/x", "players", "x/player", "assets/missing.js"] {
+            assert_eq!(policy(other), own, "{other}");
+        }
+        let (status, _, body) = sent(asset(&files, "player", &accepting(BROWSER)).unwrap()).await;
+        assert_eq!((status, body.as_slice()), (StatusCode::OK, SHELL.as_bytes()), "the same page");
     }
 
     /// An app's window: sandboxed by its own policy, no connection anywhere, the import map by its hash — read from

@@ -107,6 +107,7 @@ const words: PartialTranslation<typeof ru> = {
     addFolder: 'Work folder',
     addNoFolder: 'Walang folder',
     addFolderNote: 'Folder na may code sa computer na ito. Sa sarili nitong kopya gumagawa ang agent, hindi nagbabago ang mga file mo.',
+    addFolderNote__mac: 'Folder na may code sa Mac na ito. Sa sarili nitong kopya gumagawa ang agent, hindi nagbabago ang mga file mo.',
     addFolders: 'I-set up ang mga folder',
     addNoFiles: 'Walang kasamang file ang task sa work folder.',
     addAtOnceNote: 'Magsisimula agad ang agent',

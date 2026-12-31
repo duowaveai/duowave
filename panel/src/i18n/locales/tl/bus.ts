@@ -128,6 +128,8 @@ const tl: PartialTranslation<typeof ru> = {
     cloudAsks: 'Mga tanong sa salita sa cloud',
     cloudAsksNote:
         'Pwedeng magtanong ang isang App sa iba gamit ang salita (“ano ang meron ako bukas?”). Sasagot ang isang Model, at kung cloud Model ito, maaaring mapunta sa cloud ang alam ng mga App. Kapag naka-off, ang sarili mong Model lang sa computer na ito ang pwedeng magtanong sa salita.',
+    cloudAsksNote__mac:
+        'Pwedeng magtanong ang isang App sa iba gamit ang salita (“ano ang meron ako bukas?”). Sasagot ang isang Model, at kung cloud Model ito, maaaring mapunta sa cloud ang alam ng mga App. Kapag naka-off, ang sarili mong Model lang sa Mac na ito ang pwedeng magtanong sa salita.',
     waitingYes: (n: number) => `Hinihintay ang iyong “yes”: ${n}.`,
 };
 

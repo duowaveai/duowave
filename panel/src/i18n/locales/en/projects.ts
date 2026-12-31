@@ -51,7 +51,7 @@ const en: Translation<typeof ru> = {
     ruleOffPublish: 'In this project the agent will push code without asking.',
     ruleOff: 'Switch off',
     ruleKeep: 'Keep',
-    ruleAdminOnly: 'Only an admin can switch the question off.',
+    ruleAdminOnly: 'Only the owner can switch the question off.',
     results: 'Results',
     soFar: 'Done so far',
     week: 'This week',

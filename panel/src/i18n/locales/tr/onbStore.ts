@@ -44,7 +44,8 @@ const tr: PartialTranslation<typeof ru> = {
     examples: {
         own: { t: 'Kendi Uygulamanızı yapın', s: 'İhtiyacınızı anlatın: bir Widget, bir Beceri veya bir pencere. Atölye yapıp gösterir.' },
         vEn: { t: 'İngilizce sesler', s: 'İngilizce için sesler: karakter, sorduğunuz dilde cevap verir.' },
-        vOwn: { t: 'Kendi sesiniz', s: 'Bir örnek kayıttan yapılan ses. Bu bilgisayardaki ses laboratuvarında hazırlanır.' },
+        vOwn: { t: 'Kendi sesiniz', s: 'Bir örnek kayıttan yapılan ses. Bu bilgisayardaki ses laboratuvarında hazırlanır.',
+        s__mac: 'Bir örnek kayıttan yapılan ses. Bu Mac’teki ses laboratuvarında hazırlanır.' },
         mShort: { t: 'Kısa ve net', s: 'Bir-iki cümle, giriş yok. “İşe varmak ne kadar sürer?” — “22 dakika.”' },
         mNanny: { t: 'Bakıcı', s: 'Çocuklar için yumuşak, basit ve şefkatli: masallar, “gökyüzü neden mavi”.' },
         mTeacher: { t: 'İngilizce öğretmeni', s: 'Cevap verir ve yol boyunca düzeltir: “it is I went, not I goed”.' },

@@ -87,6 +87,7 @@ const words: PartialTranslation<typeof ru> = {
         'desk.change': 'ڈیسک بدلا',
         'card.updated': 'کارڈ اپ ڈیٹ ہوا',
         'home.call': 'ایجنٹ نے گھر کو بلایا',
+        'home.asked': 'گھر نے ایجنٹ کی درخواست کے بارے میں پوچھا',
         'skill.change': 'مہارت',
         'connection.change': 'کنکشن',
         'set.change': 'سیٹ',

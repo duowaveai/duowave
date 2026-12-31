@@ -6,11 +6,29 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
-import { BrainPick, BrainView, DeciderKind, DeciderView, LlmEffort, LocalBrainView, OnLimit, ProviderCheck, ProviderPreset, ProviderQuota, ProviderView, api, can, problemOf } from '../api';
+import {
+    type AccountPage,
+    BrainPick,
+    BrainView,
+    DeciderKind,
+    DeciderView,
+    LlmEffort,
+    LocalBrainView,
+    OnLimit,
+    ProviderCheck,
+    ProviderPreset,
+    ProviderQuota,
+    type ProviderSubscription,
+    ProviderView,
+    type SubscriptionPocket,
+    api,
+    can,
+    problemOf,
+} from '../api';
 import { BRANDS, type BrandId } from '../brand-icons';
 import { placeIcon, placeTitle, useHelpers } from '../helpers';
 import { useHomeDevices, useOwnHealth, useThisDevice } from '../home-devices';
-import { formatNumber, locale, tr } from '../i18n';
+import { formatDate, formatList, formatNumber, locale, tr } from '../i18n';
 import { modelName } from './model-name';
 import { type ComboGroup, type ComboOption, ModelCombo } from './model-combo';
 import { inviteCode } from '../invite-code';
@@ -24,6 +42,8 @@ import { clock } from '../time';
 import { BrandMark } from '../ui/brand';
 import { ask } from '../ui/confirm';
 import { DuoWaveMark } from '../ui/duowave';
+import { inPhoneApp } from '../phone-app';
+import { openAccountPage } from '../ui/account-page';
 import { SaveBar, Sheet } from '../ui/sheet';
 import { useSignIn } from '../ui/sign-in';
 import { byMode } from '../words';
@@ -67,7 +87,7 @@ const efforts = (): Array<{ id: LlmEffort; name: string; sub: string }> => [
 ];
 
 /** The service's mark: its brand, DuoWave's own mark, the first letter of its name, else a key. */
-function ProviderMark({ brand, title, big }: { brand?: string; title?: string; big?: boolean }) {
+export function ProviderMark({ brand, title, big }: { brand?: string; title?: string; big?: boolean }) {
     if (brand === 'duowave') return <DuoWaveMark size={big ? 30 : 22} />;
     if (brand && brand in BRANDS) return <BrandMark id={brand as BrandId} size={big ? 22 : 16} />;
     const letter = title?.trim().charAt(0).toUpperCase();
@@ -676,7 +696,7 @@ export function BrainTab({ spend }: { spend?: ComponentChildren } = {}) {
     };
 
     const remove = async (provider: ProviderView) => {
-        if (!(await ask({ title: t.removeTitle(provider.title), text: t.removeText, ok: t.removeOk, danger: true }))) return;
+        if (!(await ask({ title: t.removeTitle(provider.title), text: provider.keyStays ? t.removeKeyStays : t.removeText, ok: t.removeOk, danger: true }))) return;
         mark(provider.id, true);
         try {
             await api.removeProvider(provider.id);
@@ -952,7 +972,17 @@ export function BrainTab({ spend }: { spend?: ComponentChildren } = {}) {
                         )}
                     </Section>
                 )}
-                {provider.quota && <QuotaRows quota={provider.quota} />}
+                {provider.subscription ? (
+                    <SubscriptionRows
+                        subscription={provider.subscription}
+                        onView={setView}
+                        onBackup={() => setOpen({ kind: 'backup' })}
+                        // The window's own note above already says the provider's limit: the same words are not said twice.
+                        held={[...new Set((provider.useLimits ?? []).map((limit) => limit.words).filter((words) => words !== provider.limit?.words))]}
+                    />
+                ) : (
+                    provider.quota && <QuotaRows quota={provider.quota} />
+                )}
                 {mayManage && !f.managed && (
                     <Section title={t.waitSection}>
                         <form
@@ -1076,7 +1106,7 @@ export function BrainTab({ spend }: { spend?: ComponentChildren } = {}) {
                         <SaidNote said={notes[`decision:${provider.id}`]} />
                     </Section>
                 )}
-                {preset?.usageUrl && (
+                {preset?.usageUrl && !provider.subscription?.links.includes('usage') && !(provider.brand === 'duowave' && view.subscriptionOn && inPhoneApp()) && (
                     <div class="k-set-main-links">
                         <Button kind="outline" href={preset.usageUrl} target="_blank">
                             {provider.brand === 'duowave' ? t.cabinet : t.limits}
@@ -1398,6 +1428,209 @@ export function BrainTab({ spend }: { spend?: ComponentChildren } = {}) {
                 />
             )}
         </>
+    );
+}
+
+/** A day of the month by the panel's language: «23 января». */
+const dayOf = (iso: string | undefined): string => (iso ? formatDate(iso, { day: 'numeric', month: 'long' }) : '');
+
+/** A budget's name: the hub's own words for the four it knows, the cloud's title for any other. */
+function pocketName(pocket: SubscriptionPocket): string {
+    const t = tr.brain;
+    switch (pocket.id) {
+        case 'plan':
+            return t.pocketPlan;
+        case 'agent':
+            return t.pocketAgent;
+        case 'machine':
+            return t.pocketMachine;
+        case 'topup':
+            return t.pocketTopup;
+        default:
+            return pocket.title ?? pocket.id;
+    }
+}
+
+/**
+ * A budget's line and the share its bar shows. A budget with no period of its own (the trial week) is counted by its
+ * day alone. Bought tokens never refill: what is left of them burns on a date.
+ */
+function pocketLine(pocket: SubscriptionPocket): { text: string; value: number } {
+    const t = tr.brain;
+    const day = pocket.day ? t.quotaDay(pocket.day.percent, pocket.day.resetsAt ? clock(pocket.day.resetsAt) : '') : '';
+    if (pocket.day && !pocket.resetsAt && !pocket.expiresAt) return { text: day, value: pocket.day.percent };
+    const whole = pocket.expiresAt ? t.pocketBurns(pocket.percent, dayOf(pocket.expiresAt)) : t.pocketSpent(pocket.percent, dayOf(pocket.resetsAt));
+    return { text: day ? `${whole}. ${day}` : whole, value: pocket.percent };
+}
+
+/** The plan's line under its name: what it holds and its date. */
+function planLine(plan: ProviderSubscription['plan'], services: ProviderSubscription['services']): string {
+    const t = tr.brain;
+    const words = { thinking: t.planThinking, hearing: t.planHearing, voice: t.planVoice, machine: t.planMachine };
+    const holds = services.length > 0 ? t.planHolds(formatList(services.map((service) => words[service]))) : '';
+    const date = dayOf(plan.endsAt);
+    const when =
+        plan.state === 'ended'
+            ? t.planOver(date)
+            : plan.state === 'grace'
+              ? t.planGrace(date)
+              : plan.state === 'active' && date
+                ? plan.renews
+                    ? t.planRenews(date)
+                    : t.planUntil(date)
+                : '';
+    if (plan.state === 'none') return holds || t.planNoneSub;
+    return [holds, when].filter(Boolean).join('. ');
+}
+
+/** The cabinet's pages in the order of their buttons: the last one is the cabinet itself, where the spending is shown. */
+const PAGES: AccountPage[] = ['plans', 'topup', 'manage', 'usage'];
+
+/**
+ * The account at DuoWave (docs/plans/cloud-subscription.md, stage 1): the plan by its name, every budget as a share
+ * with its date (from 80% amber, spent red: a person sees a share, never the number), and the pages of the cabinet
+ * the account offers. A page is asked from the hub at the press: it adds the way back here and the panel's language,
+ * and then asks the account often, so a new plan or bought tokens show here by themselves.
+ */
+function SubscriptionRows({
+    subscription,
+    held,
+    onView,
+    onBackup,
+}: {
+    subscription: ProviderSubscription;
+    held: string[];
+    onView: (view: BrainView) => void;
+    /** Where a key of the person's own is chosen: the backup's window. */
+    onBackup: () => void;
+}) {
+    const t = tr.brain;
+    const panel = usePanel();
+    const { plan, pockets } = subscription;
+    // The plan's hearing and voice are chosen where every hearing and voice is (stage 2): the way there.
+    const speech = subscription.services.some((service) => service === 'hearing' || service === 'voice');
+    const [opening, setOpening] = useState<AccountPage | null>(null);
+    /** A page the browser did not let open at the press: its button is a link to it. */
+    const [link, setLink] = useState<{ name: AccountPage; url: string } | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const labels: Record<AccountPage, string> = { plans: plan.state === 'ended' ? t.pageRenew : t.pagePlans, topup: t.pageTopup, manage: t.pageManage, usage: t.cabinet };
+    const spent = pockets.some((pocket) => pocket.level === 'out' || pocket.level === 'last');
+    // The one button that answers what is wrong now: no plan — the plans, a budget near its end — more tokens.
+    const main: AccountPage | null = plan.state === 'none' || plan.state === 'ended' ? 'plans' : spent ? 'topup' : null;
+    // The tasks: the one use a person answers for at a budget's end (stage 3). Held, they wait or go to their own key;
+    // the answer may be changed while DuoWave holds them.
+    const tasks = subscription.uses.find((one) => one.use === 'agent');
+    const asking = subscription.uses.find((one) => one.asks);
+    const [sure, setSure] = useState(false);
+    const [choosing, setChoosing] = useState<'own' | 'wait' | null>(null);
+    const choose = (choice: 'own' | 'wait') => {
+        setError(null);
+        setChoosing(choice);
+        api.accountChoose('agent', choice)
+            .then((view) => {
+                setSure(false);
+                onView(view);
+            })
+            .catch((e) => setError(problemOf(e)))
+            .finally(() => setChoosing(null));
+    };
+    const tasksHeld = can('models.manage') && !!tasks && (!!tasks.asks || tasks.state === 'own' || tasks.state === 'waiting');
+    const open = (name: AccountPage) => {
+        setError(null);
+        setLink(null);
+        setOpening(name);
+        openAccountPage(name, asking?.use)
+            .then((url) => url && setLink({ name, url }))
+            .catch((e) => setError(problemOf(e)))
+            .finally(() => setOpening(null));
+    };
+    // In a phone's app no page where one pays: the stores allow such a link in some countries only (stage 5).
+    const pages = inPhoneApp() ? [] : PAGES.filter((name) => subscription.links.includes(name));
+    const title = plan.state === 'none' ? t.planNone : plan.tier === 'trial' ? t.accessTrial : (plan.title ?? plan.tier ?? t.planNone);
+    return (
+        <Section title={t.planSection}>
+            {[...new Set([...held, ...subscription.uses.flatMap((one) => (one.asks && one.state !== 'absent' && one.words ? [one.words] : []))])].map((words) => (
+                <Note key={words} tone="warn">
+                    {words}
+                </Note>
+            ))}
+            <RowGroup>
+                <Row title={title} sub={planLine(plan, subscription.services)} />
+                {speech && <Row compact title={t.planSpeech} sub={t.planSpeechSub} onClick={() => panel.go('settings', 'talk')} />}
+                {pockets.map((pocket) => {
+                    const line = pocketLine(pocket);
+                    const tone = pocket.level === 'out' ? ' is-danger' : pocket.level === 'fine' ? '' : ' is-warn';
+                    return (
+                        <Row
+                            key={pocket.id}
+                            title={
+                                <span class={`k-set-main-quota${tone}`}>
+                                    <span>{pocketName(pocket)}</span>
+                                    <Progress value={line.value} label={`${pocketName(pocket)}. ${line.text}`} />
+                                </span>
+                            }
+                            sub={line.text}
+                        />
+                    );
+                })}
+            </RowGroup>
+            {pages.length > 0 && (
+                <div class="k-set-main-links">
+                    {pages.map((name) =>
+                        link?.name === name ? (
+                            <Button key={name} kind="dark" href={link.url} target="_blank">
+                                {t.pageOpen(labels[name])}
+                            </Button>
+                        ) : (
+                            // One dark button per place: a page waiting to be opened by hand takes it from the main one.
+                            <Button key={name} kind={main === name && !link ? 'dark' : 'outline'} busy={opening === name} disabled={opening !== null} onClick={() => open(name)}>
+                                {labels[name]}
+                            </Button>
+                        ),
+                    )}
+                </div>
+            )}
+            {tasksHeld && (
+                <>
+                    {tasks.state === 'own' ? (
+                        <Note>{t.ownKeyNow(subscription.own?.title ?? '')}</Note>
+                    ) : tasks.state === 'waiting' ? (
+                        <Note>{t.waitingNow}</Note>
+                    ) : (
+                        // A plan that never held the tasks is no trouble: said quietly.
+                        tasks.state === 'absent' && tasks.words && <Note>{tasks.words}</Note>
+                    )}
+                    {/* Whose key pays is said before the switch, never after it. */}
+                    {sure && subscription.own ? (
+                        <>
+                            <Note>{t.ownKeyAsk(subscription.own.title)}</Note>
+                            <div class="k-set-main-links">
+                                <Button kind="dark" busy={choosing === 'own'} disabled={choosing !== null} onClick={() => choose('own')}>
+                                    {t.ownKeyYes}
+                                </Button>
+                                <Button disabled={choosing !== null} onClick={() => setSure(false)}>
+                                    {t.ownKeyCancel}
+                                </Button>
+                            </div>
+                        </>
+                    ) : (
+                        <div class="k-set-main-links">
+                            {tasks.state !== 'own' && (
+                                <Button disabled={choosing !== null} onClick={() => (subscription.own ? setSure(true) : onBackup())}>
+                                    {t.ownKeyUse}
+                                </Button>
+                            )}
+                            {tasks.state !== 'waiting' && tasks.state !== 'absent' && (
+                                <Button busy={choosing === 'wait'} disabled={choosing !== null} onClick={() => choose('wait')}>
+                                    {t.waitBudget}
+                                </Button>
+                            )}
+                        </div>
+                    )}
+                </>
+            )}
+            {error && <Note tone="danger">{error}</Note>}
+        </Section>
     );
 }
 

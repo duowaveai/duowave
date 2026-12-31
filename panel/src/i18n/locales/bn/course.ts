@@ -87,6 +87,7 @@ const bn: PartialTranslation<typeof ru> = {
         'desk.change': 'ডেস্ক বদলেছে',
         'card.updated': 'কার্ড আপডেট হয়েছে',
         'home.call': 'এজেন্ট বাড়িকে ডেকেছে',
+        'home.asked': 'এজেন্টের অনুরোধ নিয়ে বাড়ি জিজ্ঞেস করেছে',
         'skill.change': 'স্কিল',
         'connection.change': 'সংযোগ',
         'set.change': 'সেট',

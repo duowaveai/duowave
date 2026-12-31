@@ -130,7 +130,9 @@ export function DeskAsk({ desk }: { desk?: DeskKey }) {
     usePoll({
         on: allowed,
         every: 60_000,
+        // A station changes something many times in one answer: the offer can wait, her processor cannot.
         version: panel.version,
+        settle: 20_000,
         deps: [thread],
         read: (signal) =>
             Promise.all([api.requests({ limit: 80 }), api.packages()]).then(([journal, list]) => {

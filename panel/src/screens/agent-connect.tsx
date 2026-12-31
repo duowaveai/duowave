@@ -9,12 +9,13 @@
 // downloads a machine with Linux and Hermes inside, runs it and connects the agent itself. `useOwnAgent` reads its
 // state; the page «Агент» and the first steps' step «Агент» (screens/onb/agent.tsx) show it.
 
-import { useId, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 
 import { AgentConnected, AgentKind, AgentLinkView, AgentSnippet, ApiError, OwnAgentStatus, api, can, problemOf } from '../api';
 import { formatNumber, tr } from '../i18n';
 import { KPlug } from '../kit/icons';
 import { Button, Field, Input, Note, Row, State } from '../kit/parts';
+import { useUid } from '../kit/uid';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
 import { sizeText } from '../ui/needs';
@@ -152,7 +153,7 @@ function WhereLine({ text, code }: { text: string; code: string }) {
 
 export function AgentConnectSheet({ onClose, onConnected }: { onClose: () => void; onConnected: () => void }) {
     const t = tr.agentConnect;
-    const formId = useId();
+    const formId = useUid();
     const [address, setAddress] = useState('');
     const [key, setKey] = useState('');
     const [busy, setBusy] = useState(false);

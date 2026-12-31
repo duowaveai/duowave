@@ -38,8 +38,8 @@
 
 Внутренняя модель (`src/gateway/protocol/protocol_types.rs`) — свои типы событий, не JSON-формат старых
 прошивок. Кодек (`aapi_codec.rs`) переводит провод в модель и обратно; сессия не знает про protobuf. Типы
-провода (`pb`) собираются из `crates/duowave-ears/proto/station-protocol.proto` при сборке (`crates/duowave-ears/build.rs`, protox и
-prost, без protoc).
+провода (`pb`) собираются из `crates/duowave-yandex-station/proto/station-protocol.proto` при сборке
+(`crates/duowave-yandex-station/build.rs`, protox и prost, без protoc).
 
 ## Речь (этап 2, `src/speech/`)
 
@@ -105,6 +105,30 @@ LLM и синтез отменяются, поток закрывается с `
 или падает до первой фразы — звучит «Не получилось получить ответ.»; фраза без звука
 пропускается; если не озвучилось ничего — `AliceResponse` с одним текстом. `TtsGenerate` от
 самой колонки (`alice-say.py`, вокализация) озвучивается так же, без `AliceResponse`.
+
+## The assistant's voice and the services behind it
+
+`OwnSpeech` (`crates/duowave-speech/src/tts/own_speech.rs`) says every phrase that is not said by Yandex. What is
+common to all voices is in it: the queue, the time a phrase may take, the cancel, the ready phrases, Yandex's markup taken
+out, the sound made for a speaker (Ogg/Opus) or a computer (WAV). The request itself goes one of two ways:
+
+- The common form, `POST /audio/speech`: the home's own servers, an address of one's own, most clouds. No code is needed.
+- A form of the service's own: one file in `crates/duowave-speech/src/services/`, behind the trait `Says`: OpenAI,
+  Gemini, ElevenLabs, Soniox. OpenAI's current models speak only over a WebSocket (`openai_voice.rs`). They are made for
+  a talk and may stray from the text, so the words they said are compared with it before the phrase is heard.
+
+A Russian text goes to the home's own voices and to OpenAI's with its numbers in words (`tts/say_numbers.rs`): days and
+years, phones, sums, «1-й», «млн». From digits some voices are silent and OpenAI's says other numbers. OpenAI's gets long
+numbers in words in nine more languages (`tts/say_long_numbers.rs`).
+
+**A card for every service** (`services/cards.rs`): whose key it takes and how such a key begins, the models and the last
+day of one, the voices, what an hour costs, its form when it is not the common one. The setting (`cloud_speech.rs`), the
+panel, the apps' voices and «Выход в интернет» read the cards and name no service themselves. Hearing stands on the same
+cards: by phrase in the common form or behind `Hears`, while one speaks by a line (`services/line.rs`), and in a live talk
+([talk-by-voice.md](talk-by-voice.md), «A live model in a call»).
+
+How a service is replaced and how a new one is added:
+plans/audio-providers.md, «The interface».
 
 ## «Чутьё» and decision models
 

@@ -597,7 +597,6 @@ html[data-theme='dark'] .widget-tools .widget-more:hover { background: #48484a; 
 .turbo-link { position: relative; flex: none; width: 2px; height: 22px; background: var(--bar-agent); }
 .turbo-link.is-net { background: none; border-left: 2px dashed var(--bar-agent); width: 0; }
 .turbo-link.is-off, .turbo-link.is-empty { background: none; border-left: 2px dashed var(--bar-off); width: 0; }
-.turbo-link.is-same { background: none; border-left: 2px dotted var(--bar-agent); width: 0; }
 .turbo-link > span { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; line-height: 14px; color: var(--sub); white-space: nowrap; }
 .turbo-body {
     display: flex;
@@ -641,8 +640,6 @@ html[data-theme='dark'] .widget-tools .widget-more:hover { background: #48484a; 
 .turbo-body.is-off .turbo-state,
 .turbo-body.is-off .turbo-chip > em { color: var(--sub); }
 .turbo-body.is-off .turbo-state > i { background: var(--bar-off); }
-/* Встроенный Турбо — часть этого же компьютера: блок плотнее. */
-.turbo-body.is-inner { border-radius: 14px; padding: 10px 12px 12px; gap: 8px; }
 /* Пустое место для Турбо у колонки без него. */
 .turbo-slot { display: flex; flex-direction: column; gap: 8px; width: 100%; padding: 14px 16px; border-radius: 18px; border: 1.5px dashed var(--bar-off); color: var(--sub); font-size: 13px; line-height: 18px; }
 .turbo-slot > b { color: var(--text); font-size: 14px; line-height: 20px; font-weight: 500; }

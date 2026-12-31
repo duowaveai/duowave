@@ -44,7 +44,8 @@ const id: PartialTranslation<typeof ru> = {
     examples: {
         own: { t: 'Buat sendiri', s: 'Jelaskan apa yang Anda butuhkan: widget, keahlian, atau jendela. Bengkel akan membuat dan menunjukkannya.' },
         vEn: { t: 'Suara bahasa Inggris', s: 'Suara untuk bahasa Inggris: karakter menjawab dalam bahasa yang Anda pakai saat bertanya.' },
-        vOwn: { t: 'Suara Anda sendiri', s: 'Suara dari sampel rekaman, dibuat di lab suara di komputer ini.' },
+        vOwn: { t: 'Suara Anda sendiri', s: 'Suara dari sampel rekaman, dibuat di lab suara di komputer ini.',
+        s__mac: 'Suara dari sampel rekaman, dibuat di lab suara di Mac ini.' },
         mShort: { t: 'Singkat dan tepat', s: 'Satu atau dua kalimat, tanpa basa-basi. “Berapa lama ke kantor?” “22 menit.”' },
         mNanny: { t: 'Pengasuh', s: 'Lembut, sederhana, dan penyayang, untuk anak-anak: dongeng, “kenapa langit berwarna biru”.' },
         mTeacher: { t: 'Guru bahasa Inggris', s: 'Menjawab sekaligus mengoreksi: “harusnya I went, bukan I goed”.' },

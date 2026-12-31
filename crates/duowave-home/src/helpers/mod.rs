@@ -20,16 +20,34 @@
 //! - builtin (crates/duowave-pc) — the built-in helper: the computer's heavy part behind the same contract, which
 //!   `/home/v1` answers through and a computer that is not in the station role takes its own parts from.
 //! - now.rs — «Где сейчас»: who gives each ability now, and why not the first.
+//! - computer.rs — a computer's models, voice and update changed from the hub, and what waits while it sleeps.
+//! - choices — everybody who can hear or speak for the home in one list, and one press that chooses.
 //! - registry.rs — what works where (core/availability.rs) as the helpers give it.
 //! - routes.rs — `/api/v1/helpers*`.
 //! - link.rs — the link a gateway opens to its helper: pairing, the pinned TLS, frames, the bridge (stage 7).
 //! - link_serve, clients (crates/duowave-pc) — the helper's side of the link and «Помогаю».
 //! - wake.rs — waking a sleeping Турбо over the home network (docs/plans/turbo-devices.md).
 
+/// This machine's network adapters.
+pub mod adapters;
+/// Who recognises the speech and who speaks for the home, by a person's choice (docs/plans/hub-and-devices.md, stage 5).
+mod charge;
+/// One list of all who can hear and speak, for the phones and for the panel's search (docs/plans/phone-live-voice.md).
+pub mod choices;
+/// A computer of the home led from its hub: its models, its voice, its update (docs/plans/hub-and-devices.md, stage 4).
+pub mod computer;
+/// A station hub's port for the devices that dial it.
+pub mod device_port;
+/// The devices that dial the hub, a phone first: pairing and the later calls.
+pub mod dial_in;
+/// The devices' direct entry: where it is reached, whether a call is at home.
+pub mod direct;
 pub mod door;
 /// The house's voice: the computer's own or a Turbo's (was models/home_voice.rs).
 pub mod home_voice;
 pub mod link;
+/// The link port's own parts: the certificate, the listener, the throttle.
+pub mod link_port;
 pub mod models;
 pub mod now;
 pub mod pipes;
@@ -46,8 +64,8 @@ pub mod wake;
 /// entry of the setting `helpers`, the contract of `/home/v1` and the reasons «Свой» gives way.
 pub use crate::core::helpers::{
     abilities_lenient, contract, parse_helpers, sorted, valid_id, Away, DialMark, HelperKind, HelperSetting,
-    HelperState, Reach, AWAY, BACK, GIVEN, HEARING_NOT_READY, NAME_MAX, NO_HEARING, NO_VOICE, RESERVED, SHUT,
-    VOICE_NOT_READY,
+    HelperState, Reach, AWAY, BACK, BY_CLOUD, BY_YANDEX, DUOWAVE_BACK, FOR_DUOWAVE, GIVEN, HEARING_NOT_READY, NAME_MAX,
+    NO_HEARING, NO_VOICE, RESERVED, SHUT, VOICE_NOT_READY,
 };
 
 use std::collections::BTreeMap;
@@ -97,6 +115,9 @@ pub struct Parts {
     pub placement: Arc<crate::placement::PlacementService>,
     pub voice: Arc<crate::speech::VoiceService>,
     pub own_bot: OwnBot,
+    /// The models and voices of this computer; none on a speaker.
+    pub own_models: Option<Arc<dyn choices::OwnModels>>,
+    pub stations: Arc<crate::stations::StationsService>,
 }
 
 /// Whether this computer's own Telegram bot is on (none on the station).
@@ -109,12 +130,37 @@ crate::route_needs!(
     Arc<crate::settings::SettingsService>,
     crate::core::events::EventBus,
     Arc<crate::oauth::OAuthService>,
+    home_voice::HomeVoice,
 );
+
+/// The longest name kept of a home, a gateway or a device.
+const NAME_KEPT: usize = 60;
+
+/// A name as kept: cleaned, at most 60 characters.
+pub fn kept_name(name: &str) -> String {
+    clean_name(name).chars().take(NAME_KEPT).collect()
+}
+
+/// An administrator signed in by password: a connection key — and whatever pairs with one — is no one else's.
+pub fn password_admin(caller: &crate::platform::http::Caller) -> Result<(), ApiError> {
+    let principal = caller.permitted(crate::core::identity::permissions::USERS_MANAGE)?;
+    if principal.kind != crate::core::identity::PrincipalKind::User
+        || principal.role != Some(crate::core::identity::Role::Admin)
+        || principal.id == "helper"
+    {
+        return Err(ApiError::forbidden(crate::tr!(placement::connection_key_is_shown)));
+    }
+    Ok(())
+}
 
 /// A phone's entry: the device said so at its pairing (its dial mark, docs/plans/self-host-phone-spec.md). Its kind
 /// in the home's list is `phone`, not a computer (home/devices.rs).
 pub fn phone_entry(entry: &HelperSetting) -> bool {
-    entry.dial.as_ref().is_some_and(|mark| mark.device == "phone")
+    entry.dial.as_ref().is_some_and(phone)
+}
+
+pub fn phone(mark: &DialMark) -> bool {
+    mark.device == "phone"
 }
 
 /// How far an entry's road goes: the larger of its kind's reach and its address's (a home address — home, any other —
@@ -333,6 +379,8 @@ pub struct Helpers {
     outside_changes: watch::Sender<u64>,
     /// What each relay told last of its panel: its names, a second link of this home seen there.
     outside_told: Mutex<BTreeMap<String, OutsideTold>>,
+    /// The home's computers led from here (computer.rs): one talk with each at a time, the updates asked of them.
+    pub(crate) led: computer::Led,
     /// The admins' notices, once the gateway is built.
     notices: OnceLock<Arc<dyn AdminNotices>>,
 }
@@ -413,6 +461,7 @@ impl Helpers {
             dial_armed: AtomicBool::new(false),
             outside_changes: watch::Sender::new(0),
             outside_told: Mutex::new(BTreeMap::new()),
+            led: computer::Led::default(),
             notices: OnceLock::new(),
         });
         let _ = helpers.this.set(Arc::downgrade(&helpers));
@@ -494,6 +543,12 @@ impl Helpers {
         }
         let me = Arc::downgrade(self);
         let follower = self.events.on("helpers", move |event| {
+            if let GatewayEvent::VoiceChanged { model_id: Some(_), .. } = &*event {
+                if let Some(helpers) = me.upgrade() {
+                    helpers.own_voice_on();
+                }
+                return;
+            }
             let GatewayEvent::SettingsChanged { key, user_id: None, .. } = &*event else { return };
             if key == OUTSIDE_PANEL.key {
                 if let Some(helpers) = me.upgrade() {
@@ -992,6 +1047,9 @@ impl Helpers {
                     enabled: true,
                     without: Vec::new(),
                     helper_id: Some(helper.id.clone()),
+                    os: None,
+                    form: None,
+                    program: None,
                     also: Vec::new(),
                     dial: Some(mark),
                 };
@@ -1038,16 +1096,18 @@ impl Helpers {
     /// (as a look's, `look_at`).
     fn on_link(&self, id: &str, news: LinkNews) {
         let Some(remote) = locked(&self.remotes).get(id).cloned() else { return };
-        let before = remote.status().map(|status| declared_of(&status.contract));
+        let before = remote.status().map(|status| status.contract);
         let changed = remote.linked_seen(&news);
         self.links_told(&remote, &news);
+        self.note_status(&remote);
         self.outside_news(&remote, &news);
         if self.kept_out(id) {
             remote.reset();
             return;
         }
-        let after = remote.status().map(|status| declared_of(&status.contract));
-        self.after_look(&remote, changed, before != after && after.is_some());
+        let after = remote.status().map(|status| status.contract);
+        let moved = remote.moved().then_some(DEVICE);
+        self.after_look(&remote, changed, news_of(before.as_ref(), after.as_ref()).or(moved));
         if changed == Some(true) && remote.declares(Ability::Messages) {
             let (remote, me) = (remote.clone(), self.this.get().cloned().unwrap_or_default());
             tokio::spawn(async move {
@@ -1087,7 +1147,7 @@ impl Helpers {
     /// registry, as a look's is (`after_look`) — what it gives changed —, unless the regulator keeps it out now.
     fn bot_news(&self, remote: &RemoteHelper) {
         if !self.kept_out(remote.id()) {
-            self.after_look(remote, None, true);
+            self.after_look(remote, None, Some(CONTRACT));
         }
     }
 
@@ -1162,7 +1222,7 @@ impl Helpers {
     /// it — no event, no contacts read: checked after `seen`, so a `set_away` on either side of the check leaves no
     /// watch behind (it forgets the watches after it has changed the snapshot).
     async fn look_at(&self, remote: &Arc<RemoteHelper>) {
-        let before = remote.status().map(|status| declared_of(&status.contract));
+        let before = remote.status().map(|status| status.contract);
         let outcome = remote.look().await;
         if let Ok(status) = &outcome {
             let named = status.contract.helper.id.clone();
@@ -1174,6 +1234,9 @@ impl Helpers {
             }
         }
         let changed = remote.seen(&outcome);
+        if outcome.is_ok() {
+            self.note_status(remote);
+        }
         if self.kept_out(remote.id()) {
             remote.reset();
             return;
@@ -1182,13 +1245,23 @@ impl Helpers {
         if remote.up() && remote.declares(Ability::Messages) && !remote.itself() {
             bot = remote.read_contacts().await;
         }
-        let after = remote.status().map(|status| declared_of(&status.contract));
-        self.after_look(remote, changed, (before != after && after.is_some()) || bot);
+        let after = remote.status().map(|status| status.contract);
+        let news = if bot { Some(CONTRACT) } else { news_of(before.as_ref(), after.as_ref()) };
+        self.after_look(remote, changed, news);
     }
 
-    /// The events of a look: up or down when the state changed — and the old ones for the pair's door —, a new
-    /// contract when what it declares changed, or its bot was found or gone (what it gives: the registry reads again).
-    fn after_look(&self, remote: &RemoteHelper, changed: Option<bool>, contract: bool) {
+    /// A model or a voice was changed there from here: its look now rather than at the next tick, so that every page
+    /// names the new one at once. A linked computer tells it over its link by itself.
+    async fn look_now(&self, remote: &Arc<RemoteHelper>) {
+        if !remote.linked() {
+            self.look_at(remote).await;
+            self.settle();
+        }
+    }
+
+    /// The events of a look: up or down when the state changed — and the old ones for the pair's door —, and the news of
+    /// what it says of itself (`news_of`), its bot found or gone among them (what it gives: the registry reads again).
+    fn after_look(&self, remote: &RemoteHelper, changed: Option<bool>, news: Option<&str>) {
         let (id, url) = (remote.id().to_string(), remote.url().to_string());
         match changed {
             Some(true) => {
@@ -1208,8 +1281,70 @@ impl Helpers {
             }
             None => {}
         }
-        if contract {
-            self.events.emit(GatewayEvent::HelpersChanged { id: Some(id), change: "contract".into(), actor: None });
+        if let Some(change) = news {
+            self.events.emit(GatewayEvent::HelpersChanged { id: Some(id), change: change.into(), actor: None });
+        }
+    }
+
+    /// The system, the look and the version of DuoWave a computer's status said, kept in its entry — one write, only when
+    /// they change: a computer that sleeps is still «Мак» with its version after the hub's restart. A version seen after
+    /// another one is an update of that computer (`device.updated`, docs/plans/hub-and-devices.md, stage 4).
+    fn note_status(&self, remote: &RemoteHelper) {
+        let Some(status) = remote.status() else { return };
+        let id = remote.id().to_string();
+        let same = |entry: &HelperSetting| {
+            (status.os.is_none() || entry.os == status.os)
+                && (status.form.is_none() || entry.form == status.form)
+                && (status.program.is_none() || entry.program == status.program)
+        };
+        if self.entry(&id).is_none_or(|entry| same(&entry)) {
+            return;
+        }
+        let written = self.write(None, |list| {
+            let Some(entry) = list.iter_mut().find(|entry| entry.id == id && !same(entry)) else { return Ok(None) };
+            let before = entry.program.clone();
+            if status.os.is_some() {
+                entry.os = status.os.clone();
+            }
+            if status.form.is_some() {
+                entry.form = status.form.clone();
+            }
+            if status.program.is_some() {
+                entry.program = status.program.clone();
+            }
+            Ok(Some(before))
+        });
+        match written {
+            Ok(Some(Some(before))) => {
+                if let Some(now) = status.program.as_deref().filter(|now| *now != before) {
+                    self.computer_updated(&id, &before, now);
+                }
+            }
+            Ok(_) => {}
+            Err(error) => tracing::warn!("helpers: what «{id}» says of itself is not kept: {}", error.message),
+        }
+    }
+
+    /// A phone's app names itself in its own requests (`x-duowave-client: ios/…`): its system is kept in its entry, one
+    /// write, only when it changes. Its status names none.
+    fn note_client(&self, id: &str, client: &str) {
+        let Some(os) = contract::phone_os(client) else { return };
+        let other = |entry: &HelperSetting| phone_entry(entry) && entry.os.as_deref() != Some(os);
+        if !self.entry(id).is_some_and(|entry| other(&entry)) {
+            return;
+        }
+        let written = self.write(None, |list| {
+            let Some(entry) = list.iter_mut().find(|entry| entry.id == id && other(entry)) else { return Ok(None) };
+            entry.os = Some(os.to_string());
+            Ok(Some(()))
+        });
+        match written {
+            Ok(Some(())) => {
+                let id = Some(id.to_string());
+                self.events.emit(GatewayEvent::HelpersChanged { id, change: DEVICE.into(), actor: None });
+            }
+            Ok(None) => {}
+            Err(error) => tracing::warn!("helpers: the system of «{id}» is not kept: {}", error.message),
         }
     }
 
@@ -1256,6 +1391,11 @@ impl Helpers {
 
     pub fn entry(&self, id: &str) -> Option<HelperSetting> {
         self.snap().list.iter().find(|entry| entry.id == id).cloned()
+    }
+
+    /// Whether an entry still names this computer by its own id: one may be reached by two (at home, and dialing in).
+    fn named(&self, computer: &str) -> bool {
+        self.snap().list.iter().any(|entry| entry.helper_id.as_deref() == Some(computer))
     }
 
     pub fn away(&self) -> Away {
@@ -1473,6 +1613,13 @@ impl Helpers {
         self.snap().chosen.get(ability.as_str()).cloned()
     }
 
+    /// The cloud was chosen for a work on a speaker's hub («Кто распознаёт речь», «Голос»: docs/plans/hub-and-devices.md,
+    /// stage 5): it goes before the computers that could do it, while it can. A computer keeps this choice itself
+    /// (`ComputerSpeech`).
+    pub fn cloud_chosen(&self, ability: Ability) -> bool {
+        self.snap().chosen.get(ability.as_str()).map(String::as_str) == Some(BY_CLOUD)
+    }
+
     /// Every ability's chosen device, by the ability's name.
     pub fn chosen_all(&self) -> BTreeMap<String, String> {
         self.snap().chosen.clone()
@@ -1488,17 +1635,21 @@ impl Helpers {
 
     /// «Где работает»: a device for one ability — hearing, voice, the model —, or none (`device` None: the list's order
     /// alone). The device is this computer (`self`, where it has its own parts) or an entry of the list that does not
-    /// refuse it: it may be away now — the home takes it again once it gives the ability.
+    /// refuse it: it may be away now — the home takes it again once it gives the ability. The cloud (`BY_CLOUD`) and
+    /// Yandex (`BY_YANDEX`) are chosen by `put_in_charge` (charge.rs), which sees to all a choice needs.
     pub fn choose_device(&self, ability: Ability, device: Option<&str>, actor: Option<Actor>) -> Result<(), ApiError> {
         if !CHOSEN_ABILITIES.contains(&ability) {
             return Err(ApiError::bad_request(crate::tr!(placement::ability_hearing_voice)));
         }
-        if let Some(id) = device {
-            if id == SELF {
-                if self.own.get().is_none() {
-                    return Err(ApiError::bad_request(crate::tr!(placement::this_device_does)));
-                }
-            } else {
+        match device {
+            None => {}
+            Some(SELF) if self.own.get().is_none() => {
+                return Err(ApiError::bad_request(crate::tr!(placement::this_device_does)));
+            }
+            Some(SELF) => {}
+            Some(BY_CLOUD) if self.profile.station && ability != Ability::Model => {}
+            Some(BY_YANDEX) if ability == Ability::Hearing => {}
+            Some(id) => {
                 let entry = self.entry(id).ok_or_else(no_such_helper)?;
                 if entry.without.contains(&ability) {
                     return Err(ApiError::conflict(crate::tr!(services::this_is_not_taken, name = entry.name)));
@@ -1650,16 +1801,56 @@ impl Helpers {
             }
             changed
         };
-        // The cloud hears and speaks for the station (docs/plans/speaker-alone.md): «Свой» stays on it.
+        // The cloud hears and speaks for the station (docs/plans/speaker-alone.md): «Свой» stays on it. When the cloud
+        // was DuoWave's and it is closed, that is the reason said: DuoWave's return then brings «Свой» back.
         let cloud = self.cloud_hears() && self.cloud_speaks();
+        let closed = self.cloud.get().and_then(|cloud| cloud.closed_reason());
         match state {
-            HomeServer::Down if changed && !cloud => self.leave_svoi(AWAY),
-            HomeServer::None if changed && !cloud => self.leave_svoi(if self.shut() { SHUT } else { AWAY }),
+            HomeServer::Down if changed && !cloud => self.leave_svoi(closed.unwrap_or(AWAY)),
+            HomeServer::None if changed && !cloud => {
+                self.leave_svoi(closed.unwrap_or(if self.shut() { SHUT } else { AWAY }))
+            }
             HomeServer::Up => match self.svoi_lacks() {
                 Some(reason) => self.leave_svoi(reason),
                 None => self.maybe_return(),
             },
             _ => {}
+        }
+    }
+
+    /// DuoWave's hearing or voice closed, or serves again (its budget, its plan: docs/plans/cloud-subscription.md,
+    /// stage 2). A station in «Свой» has no Yandex to fall back on: while nothing of the home gives the part, «Свой»
+    /// gives way to «Вместе» saying why, and comes back once DuoWave serves, if that switch was the gateway's own.
+    pub fn cloud_moved(&self) {
+        if !self.profile.station {
+            return;
+        }
+        let closed = self.cloud.get().and_then(|cloud| cloud.closed_reason());
+        if self.state() == HomeServer::Up {
+            // Helpers on the line: a part one of them gives is given, the cloud's or not.
+            match self.svoi_lacks() {
+                Some(reason) => self.leave_svoi(closed.unwrap_or(reason)),
+                None => self.maybe_return(),
+            }
+            return;
+        }
+        match closed {
+            Some(reason) => self.leave_svoi(reason),
+            None if self.cloud_hears() && self.cloud_speaks() => self.return_for_duowave(),
+            None => {}
+        }
+    }
+
+    /// «Свой» back on DuoWave's hearing and voice, when it was left for them.
+    fn return_for_duowave(&self) {
+        let Some(modes) = self.modes.get() else { return };
+        if !modes.state().auto.is_some_and(|auto| FOR_DUOWAVE.contains(&auto.reason.as_str())) {
+            return;
+        }
+        match modes.return_by_itself(DUOWAVE_BACK) {
+            Ok(true) => tracing::info!("mode: «Свой» is back by itself: {DUOWAVE_BACK}"),
+            Ok(false) => {}
+            Err(error) => tracing::warn!("mode: «Свой» not back: {}", error.message),
         }
     }
 
@@ -1681,8 +1872,18 @@ impl Helpers {
         if !long_enough || self.svoi_lacks().is_some() {
             return;
         }
-        let for_a_part = modes.state().auto.is_some_and(|auto| FOR_A_PART.contains(&auto.reason.as_str()));
-        let reason = if for_a_part { GIVEN } else { BACK };
+        let left_for = modes.state().auto.map(|auto| auto.reason);
+        let left_for = left_for.as_deref().unwrap_or_default();
+        // Left for DuoWave, and a helper gives the parts now while DuoWave is still closed: the helper is the reason.
+        let duowave_serves = self.cloud.get().is_some_and(|cloud| {
+            use crate::speech::cloud_speech::Part;
+            (cloud.by_duowave(Part::Hearing) || cloud.by_duowave(Part::Voice)) && cloud.closed_reason().is_none()
+        });
+        let reason = match left_for {
+            reason if FOR_DUOWAVE.contains(&reason) && duowave_serves => DUOWAVE_BACK,
+            reason if FOR_DUOWAVE.contains(&reason) || FOR_A_PART.contains(&reason) => GIVEN,
+            _ => BACK,
+        };
         match modes.return_by_itself(reason) {
             Ok(true) => tracing::info!("mode: «Свой» is back by itself: {reason}"),
             Ok(false) => {}
@@ -1798,6 +1999,9 @@ impl Helpers {
             enabled: true,
             without: sorted(input.without.iter().copied()),
             helper_id: None,
+            os: None,
+            form: None,
+            program: None,
             also: Vec::new(),
             dial: None,
         };
@@ -1984,6 +2188,9 @@ impl Helpers {
                     enabled: true,
                     without: sorted(without.iter().copied()),
                     helper_id: Some(paired.helper.id.clone()),
+                    os: None,
+                    form: None,
+                    program: None,
                     also: Vec::new(),
                     dial: None,
                 };
@@ -2034,6 +2241,9 @@ impl Helpers {
             enabled: true,
             without: Vec::new(),
             helper_id: Some(paired.helper.id.clone()),
+            os: None,
+            form: None,
+            program: None,
             also: Vec::new(),
             dial: None,
         };
@@ -2208,6 +2418,7 @@ impl Helpers {
             .get(id)
             .and_then(|remote| remote.status())
             .and_then(|status| PanelDetails::of(&status.contract));
+        let computer = self.entry(id).and_then(|entry| entry.helper_id);
         let dialed = self.write(actor.clone(), |list| {
             let at = list.iter().position(|entry| entry.id == id).ok_or_else(no_such_helper)?;
             let removed = list.remove(at);
@@ -2217,6 +2428,9 @@ impl Helpers {
         self.set_pin(id, None)?;
         self.secrets.delete(&key_secret(id))?;
         self.forget_chosen(id);
+        if let Some(computer) = computer.filter(|computer| !self.named(computer)) {
+            computer::forget(&self.settings, &computer);
+        }
         tracing::info!("helpers: «{id}» removed");
         if let Some(relay) = relay {
             locked(&self.outside_told).remove(id);
@@ -2293,7 +2507,10 @@ impl Helpers {
             allowed,
             contract: None,
             helper: None,
-            version: None,
+            version: entry.program.clone(),
+            os: entry.os.clone(),
+            form: entry.form.clone(),
+            outside: None,
             abilities: Vec::new(),
             link: snap.pins.get(&entry.id).map(|pin| LinkView::of(pin, None)),
             dial: entry.dial.clone(),
@@ -2323,6 +2540,7 @@ impl Helpers {
             view.since = remote.since();
             view.error = remote.error().map(|error| crate::core::tx_dyn(&error));
         }
+        view.outside = remote.outside().filter(|_| view.state == HelperState::Up);
         view
     }
 
@@ -2408,9 +2626,31 @@ impl Helpers {
     }
 }
 
+/// The news that a helper gives something else, or is ready otherwise: the registry reads it again.
+const CONTRACT: &str = "contract";
+/// The news that only the model or the voice it works with changed: the panels name another.
+const MODELS: &str = "models";
+/// The news that a device left the home or came back, or named its system: its picture on the scheme of the home.
+const DEVICE: &str = "device";
+
 /// What a contract declares and how ready, for «what it declares changed».
 fn declared_of(contract: &Contract) -> (String, Vec<(Ability, bool)>) {
     (contract.helper.id.clone(), contract.abilities.iter().map(|state| (state.id, state.ready)).collect())
+}
+
+/// What it recognizes speech with and speaks with, by the names of its status.
+fn works_with(contract: &Contract) -> Vec<Option<&serde_json::Value>> {
+    let parts = contract.abilities.iter().filter(|state| matches!(state.id, Ability::Hearing | Ability::Voice));
+    parts.flat_map(|state| ["title", "name", "model", "voice"].map(|name| state.details.get(name))).collect()
+}
+
+/// What of a helper's word on itself is news after a look.
+fn news_of(before: Option<&Contract>, after: Option<&Contract>) -> Option<&'static str> {
+    let after = after?;
+    if before.map(declared_of) != Some(declared_of(after)) {
+        return Some(CONTRACT);
+    }
+    (before.map(works_with) != Some(works_with(after))).then_some(MODELS)
 }
 
 fn no_such_helper() -> ApiError {
@@ -2467,6 +2707,9 @@ fn own_view(own: &dyn OwnParts) -> HelperView {
         contract: Some(contract.version),
         helper: (!contract.helper.id.is_empty()).then_some(contract.helper),
         version: None,
+        os: crate::core::build::own_os().map(str::to_string),
+        form: crate::core::build::own_form().map(str::to_string),
+        outside: None,
         abilities: contract.abilities,
         link: None,
         dial: None,
@@ -2478,7 +2721,15 @@ fn own_view(own: &dyn OwnParts) -> HelperView {
 fn fill_status(view: &mut HelperView, status: &HelperStatus) {
     view.contract = Some(status.contract.version);
     view.helper = (!status.contract.helper.id.is_empty()).then(|| status.contract.helper.clone());
-    view.version = status.program.clone();
+    if status.program.is_some() {
+        view.version = status.program.clone();
+    }
+    if status.os.is_some() {
+        view.os = status.os.clone();
+    }
+    if status.form.is_some() {
+        view.form = status.form.clone();
+    }
     view.abilities = status.contract.abilities.clone();
     view.relay = status.contract.declares(Ability::Panel);
 }
@@ -2533,6 +2784,12 @@ impl link::UpDoor for EntryDoor {
 
     fn leave(&self) -> bool {
         self.helpers.upgrade().is_some_and(|helpers| helpers.leave(&self.entry))
+    }
+
+    fn client(&self, name: &str) {
+        if let Some(helpers) = self.helpers.upgrade() {
+            helpers.note_client(&self.entry, name);
+        }
     }
 }
 
@@ -2599,9 +2856,20 @@ pub struct HelperView {
     pub contract: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub helper: Option<HelperIdentity>,
-    /// Its program's version.
+    /// Its program's version, as its status said it last.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// The system of the computer it runs on, as its status said it last: `mac`, `windows`, `linux`; of a phone, as its
+    /// app names itself: `ios`, `android`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub os: Option<String>,
+    /// What the computer looks like, as its status said it last: `laptop`, `mini`, `imac`, `pc`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub form: Option<String>,
+    /// The device on the line now is not at home: it came by the home's `relay` or by a `private` network of its owner
+    /// (`link::Link::outside`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outside: Option<&'static str>,
     /// What it declares, as last read.
     pub abilities: Vec<AbilityState>,
     /// A linked helper's link (stage 7).
@@ -2703,6 +2971,10 @@ impl crate::speech::voice_service::HomeVoice for Helpers {
 
     fn leans(&self) -> bool {
         self.profile.station
+    }
+
+    fn cloud_first(&self) -> bool {
+        self.cloud_chosen(Ability::Voice)
     }
 
     fn speaks_at_home(&self) -> bool {

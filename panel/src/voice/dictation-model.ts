@@ -9,7 +9,8 @@ import type { DictationEnding, DictationEvent } from '../api';
  * dictation never flashes the old line. */
 export const DONE_FOR_MS = 2_000;
 export const PROBLEM_FOR_MS = 4_000;
-/** Its sound is kept: «Ещё раз» is there long enough to press (`KEPT_SHOWN`). */
+/** A line with a button is there long enough to press it: «Ещё раз» for a kept sound, a Mac's «Разрешить»
+ * (`KEPT_SHOWN`). */
 export const KEPT_FOR_MS = 10_000;
 /** An earlier dictation that did not go in is named beside the one listening for this long. */
 export const NOTE_FOR_MS = 3_000;
@@ -84,9 +85,14 @@ export function endingKind(ending: DictationEnding): 'inserted' | 'clipboard' | 
     return delivered(ending) ? 'clipboard' : 'problem';
 }
 
-export function holdFor(ending: DictationEnding): number {
+/** macOS did not let DuoWave type: the line has «Разрешить» on it. The other systems have nothing to allow there. */
+export function mayAllow(ending: DictationEnding, mac: boolean): boolean {
+    return mac && ending === 'no_permission';
+}
+
+export function holdFor(ending: DictationEnding, mac = false): number {
     if (ending === 'cancelled') return CANCELLED_FOR_MS;
-    if (ending === 'kept') return KEPT_FOR_MS;
+    if (ending === 'kept' || mayAllow(ending, mac)) return KEPT_FOR_MS;
     return delivered(ending) ? DONE_FOR_MS : PROBLEM_FOR_MS;
 }
 
@@ -96,8 +102,8 @@ function joined(state: PillState, now: number): PillState {
     return { ...PILL_IDLE, phase: 'listening', since: now };
 }
 
-/** The pill after one event of the stream. */
-export function pillNext(state: PillState, event: DictationEvent, now: number): PillState {
+/** The pill after one event of the stream; `mac`: this computer is one. */
+export function pillNext(state: PillState, event: DictationEvent, now: number, mac = false): PillState {
     switch (event.type) {
         case 'opening':
             // Gone hands-free while it opens: said again, the same dictation.
@@ -142,7 +148,7 @@ export function pillNext(state: PillState, event: DictationEvent, now: number): 
         case 'finishing':
             return { ...joined(state, now), phase: 'finishing', soonUntil: 0 };
         case 'done':
-            return { ...state, phase: 'done', ending: event.ending, kept: event.kept, soonUntil: 0, until: now + holdFor(event.ending) };
+            return { ...state, phase: 'done', ending: event.ending, kept: event.kept, soonUntil: 0, until: now + holdFor(event.ending, mac) };
         case 'tried':
             return { ...state, phase: 'tried', text: event.text, soonUntil: 0, until: now + TRIED_FOR_MS };
     }

@@ -56,6 +56,7 @@ const tl: PartialTranslation<typeof ru> = {
     weatherCity: 'Lungsod',
     weatherCityPlaceholderSpeaker: 'Walang laman: ang lungsod ayon sa time zone ng Speaker',
     weatherCityPlaceholderOwn: 'Walang laman: ang lungsod ayon sa time zone ng computer',
+    weatherCityPlaceholderOwn__mac: 'Walang laman: ang lungsod ayon sa time zone ng Mac',
     check: 'I-check',
     checkedOk: (ago: string, text: string) => `Na-check ${ago}: ${text}`,
     checkedFail: (ago: string, text: string) => `Hindi gumagana: ${text}. Na-check ${ago}.`,
@@ -157,6 +158,7 @@ const tl: PartialTranslation<typeof ru> = {
     systemReady: 'handa',
     systemNotReady: 'hindi handa',
     systemsAbout: 'Bukod sa DuoWave, may ibang sistema sa computer na itong kayang gumawa ng Trabaho, halimbawa ang bb at T3 Code. Hinahanap sila ng DuoWave nang mag-isa kapag naka-install sila.',
+    systemsAbout__mac: 'Bukod sa DuoWave, may ibang sistema sa Mac na itong kayang gumawa ng Trabaho, halimbawa ang bb at T3 Code. Hinahanap sila ng DuoWave nang mag-isa kapag naka-install sila.',
     systemCanTitle: 'Kaya nitong gawin',
     systemCan: (list: string) => `Kaya nitong ${list}.`,
     toolReady: 'handa',
@@ -226,6 +228,13 @@ const tl: PartialTranslation<typeof ru> = {
     byHandInstall: 'I-install ang plugin',
     byHandRemove: 'Alisin ang plugin',
     byHandElsewhere: (title: string, path: string) => `Kilala na ng ${title} ang ibang plugin ng DuoWave, mula sa folder na ${path}. Alisin muna ito gamit ang mga command ng «Alisin ang plugin», saka i-install ito.`,
+    byHandElsewhereLine: 'Nakakonekta sa ibang DuoWave',
+    byHandElsewhereAbout: (title: string) =>
+        `May isa pang DuoWave sa computer na ito, at doon ngayon nag-uulat ang ${title} ng mga session nito. Hindi naririnig ang mga iyon dito: hindi ka makakapagdagdag sa gawain, makakasagot sa tanong, o makakapaghinto ng session.`,
+    byHandElsewhereAbout__mac: (title: string) =>
+        `May isa pang DuoWave sa Mac na ito, at doon ngayon nag-uulat ang ${title} ng mga session nito. Hindi naririnig ang mga iyon dito: hindi ka makakapagdagdag sa gawain, makakasagot sa tanong, o makakapaghinto ng session.`,
+    byHandMove: 'Ikonekta dito',
+    byHandMoved: (title: string) => `Tapos na. Maririnig ng DuoWave ang mga session ng ${title} na sisimulan pagkatapos nito.`,
     byHandOldLine: 'Kailangang i-update ang plugin ng DuoWave',
     byHandOld: (title: string, heard: string, need: string) =>
         `Luma na ang plugin ng DuoWave para sa ${title}: naka-install ang bersyon ${heard}, kailangan ang ${need}. Hangga't hindi ito naa-update, hindi nakikita ng DuoWave ang mga hakbang sa mga session ng terminal at hindi makakapagpigil ng mapanganib na hakbang bago ito maisagawa.`,

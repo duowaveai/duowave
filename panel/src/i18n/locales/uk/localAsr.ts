@@ -9,6 +9,7 @@ const uk: PartialTranslation<typeof ru> = {
     backendRocm: 'відеокарті AMD',
     backendCpu: 'процесорі',
     backendThis: 'цьому комп’ютері',
+    backendThis__mac: 'цьому Mac',
 
     downloading: (done: number, total: number) => `завантажую модель · ${done} з ${total} МБ`,
     loadingWhile: (serving: string) => `завантажую нову модель, поки працює ${serving}`,
@@ -22,6 +23,7 @@ const uk: PartialTranslation<typeof ru> = {
     titleFailed: 'Слух не запустився',
     titleSetup: 'Готую слух',
     downloadingNote: 'Завантажую модель розпізнавання мови один раз. Далі вона працює на цьому комп’ютері, без інтернету.',
+    downloadingNote__mac: 'Завантажую модель розпізнавання мови один раз. Далі вона працює на цьому Mac, без інтернету.',
     progressLabel: 'Модель розпізнавання',
     notStarted: 'Розпізнавання не запустилося.',
     listening: (serving: string) => `Поки слухає ${serving}.`,

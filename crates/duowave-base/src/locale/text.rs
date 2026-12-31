@@ -20,11 +20,16 @@
 //!
 //! A new text: its key in the code, its Russian in `ru/<area>.json`, its English in `en/<area>.json`.
 //!
+//! A sentence about this computer reads by its own system (docs/plans/hub-and-devices.md, «Words»): a key may have a
+//! sibling `<key>__mac`, «на этом Маке» beside «на этом компьютере», and a gateway on a Mac takes it. The code calls
+//! the key alone. A language without the sibling keeps its common words, never another language's Mac ones.
+//!
 //! Every other language is a pack of kind `texts` from our server (docs/plans/panel-languages.md, stage 1), held as the
 //! speech packs are: `{language, version, format, status, texts: {"area.key": "…"}, tables: {"Русский": "…"}}`. A line
 //! of a key this build does not have, or whose `{names}` are not the Russian's, is left out: English shows there.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{OnceLock, RwLock};
 
 /// A key of the gateway's words: `area.key` and its Russian. build.rs writes one constant per key of
@@ -33,13 +38,42 @@ use std::sync::{OnceLock, RwLock};
 pub struct Key {
     pub id: &'static str,
     pub source: &'static str,
+    /// The Russian on a Mac, the key's sibling, where it has one.
+    pub mac: Option<&'static str>,
 }
 
-/// One language's words: by key, and the tables' words by their Russian.
+/// The end of a sibling's name: `<key>__mac` (build.rs knows it too).
+const ON_A_MAC: &str = "__mac";
+
+/// One language's words: by key, those that read otherwise on a Mac by the same key, and the tables' by their Russian.
 #[derive(Default)]
 struct Catalog {
     by_key: HashMap<String, String>,
+    on_a_mac: HashMap<String, String>,
     by_text: HashMap<String, String>,
+}
+
+impl Catalog {
+    /// `area.key` and its text; a sibling goes beside its key.
+    fn take(&mut self, id: String, text: String) {
+        match id.strip_suffix(ON_A_MAC) {
+            Some(common) => self.on_a_mac.insert(common.to_string(), text),
+            None => self.by_key.insert(id, text),
+        };
+    }
+
+    fn text(&self, id: &str, mac: bool) -> Option<&str> {
+        let own = if mac { self.on_a_mac.get(id) } else { None };
+        own.or_else(|| self.by_key.get(id)).map(String::as_str)
+    }
+}
+
+static MAC: AtomicBool = AtomicBool::new(false);
+
+/// The words speak of a Mac from now on: the program says so at its start (main.rs), before it says anything. A test
+/// says nothing, so its words are the same on every system.
+pub fn speak_of_a_mac(mac: bool) {
+    MAC.store(mac, Ordering::Relaxed);
 }
 
 static HOUSEHOLD: RwLock<Option<String>> = RwLock::new(None);
@@ -71,17 +105,20 @@ fn catalogs() -> &'static HashMap<&'static str, Catalog> {
             if *area == "tables" {
                 catalog.by_text.extend(texts);
             } else {
-                catalog.by_key.extend(texts.into_iter().map(|(key, text)| (format!("{area}.{key}"), text)));
+                texts.into_iter().for_each(|(key, text)| catalog.take(format!("{area}.{key}"), text));
             }
         }
         all
     })
 }
 
-/// A Russian text → its key, for the texts that have one.
+/// A Russian text → its key, for the texts that have one; a text said on a Mac is found too.
 fn keys_of_sources() -> &'static HashMap<&'static str, &'static str> {
     static KEYS: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
-    KEYS.get_or_init(|| super::keys::ALL.iter().map(|key| (key.source, key.id)).collect())
+    KEYS.get_or_init(|| {
+        let on_a_mac = super::keys::ALL.iter().filter_map(|key| key.mac.map(|text| (text, key.id)));
+        on_a_mac.chain(super::keys::ALL.iter().map(|key| (key.source, key.id))).collect()
+    })
 }
 
 /// The highest `texts` pack format this build reads.
@@ -114,13 +151,15 @@ fn parse_pack(text: &str) -> Result<super::packs::Parsed, String> {
     let file: PackFile = serde_json::from_str(text).map_err(|error| error.to_string())?;
     let sources = sources_of_keys();
     let fits = |source: &str, line: &str| names_of(source) == names_of(line);
-    let by_key = file
-        .texts
-        .into_iter()
-        .filter(|(key, line)| sources.get(key.as_str()).is_some_and(|source| fits(source, line)))
-        .collect();
-    let by_text = file.tables.into_iter().filter(|(source, line)| fits(source, line)).collect();
-    Ok(super::packs::leak(Catalog { by_key, by_text }))
+    let mut catalog = Catalog::default();
+    for (id, line) in file.texts {
+        let key = id.strip_suffix(ON_A_MAC).unwrap_or(&id);
+        if sources.get(key).is_some_and(|source| fits(source, &line)) {
+            catalog.take(id, line);
+        }
+    }
+    catalog.by_text = file.tables.into_iter().filter(|(source, line)| fits(source, line)).collect();
+    Ok(super::packs::leak(catalog))
 }
 
 /// The `{names}` of a text.
@@ -154,11 +193,16 @@ pub fn language_now() -> Option<String> {
 
 /// A key's text in `language`: its own, else the English, else the Russian.
 pub fn text_of(key: Key, language: Option<&str>) -> &'static str {
-    let Some(language) = language.filter(|code| *code != super::SOURCE) else { return key.source };
+    text_on(key, language, MAC.load(Ordering::Relaxed))
+}
+
+fn text_on(key: Key, language: Option<&str>, mac: bool) -> &'static str {
+    let source = key.mac.filter(|_| mac).unwrap_or(key.source);
+    let Some(language) = language.filter(|code| *code != super::SOURCE) else { return source };
     [language, super::FALLBACK]
         .iter()
-        .find_map(|code| catalog_of(code).and_then(|catalog| catalog.by_key.get(key.id)))
-        .map_or(key.source, |text| text.as_str())
+        .find_map(|code| catalog_of(code).and_then(|catalog| catalog.text(key.id, mac)))
+        .unwrap_or(source)
 }
 
 /// What `tr!(area::key)` does: the key's text in the language of now, its `{names}` filled.
@@ -169,9 +213,10 @@ pub fn translate_key(key: Key, params: &[(&str, String)]) -> String {
 /// A Russian text in `language`: a table's word by its text, a keyed text through its key; else English; else itself.
 fn by_source(source: &str, language: &str) -> Option<&'static str> {
     let key = keys_of_sources().get(source);
+    let mac = MAC.load(Ordering::Relaxed);
     [language, super::FALLBACK].iter().find_map(|code| {
         let catalog = catalog_of(code)?;
-        catalog.by_text.get(source).or_else(|| key.and_then(|key| catalog.by_key.get(*key))).map(|text| text.as_str())
+        catalog.by_text.get(source).map(String::as_str).or_else(|| key.and_then(|key| catalog.text(key, mac)))
     })
 }
 
@@ -292,6 +337,71 @@ mod tests {
         out.into_iter().map(|part| part.trim().to_string()).filter(|part| !part.is_empty()).collect()
     }
 
+    /// Every sibling for a Mac says what its key says, in both built-in languages: only the computer's word differs
+    /// («на этом компьютере», «на этом Маке»), so a key changed without its sibling is seen here.
+    #[test]
+    fn a_mac_s_words_differ_from_the_common_ones_in_the_computer_s_word_alone() {
+        let word = |text: &str, computer: &str, mac: &str| {
+            let whole = |name: &str| regex::Regex::new(&format!(r"(?i)\b{name}(а|у|ом|е|’s|'s)?\b")).unwrap();
+            let common = whole(computer).replace_all(text, "#$1").to_string();
+            whole(mac).replace_all(&common, "#$1").to_string()
+        };
+        let mut faults = Vec::new();
+        for key in super::super::keys::ALL.iter() {
+            let Some(mac) = key.mac else {
+                if catalogs()["en"].on_a_mac.contains_key(key.id) {
+                    faults.push(format!("{}: a Mac's English without its Russian", key.id));
+                }
+                continue;
+            };
+            if word(key.source, "компьютер", "Мак") != word(mac, "компьютер", "Мак") || key.source == mac
+            {
+                faults.push(format!("{}: {} → {mac}", key.id, key.source));
+            }
+            match (catalogs()["en"].by_key.get(key.id), catalogs()["en"].on_a_mac.get(key.id)) {
+                (Some(common), Some(mac)) if word(common, "computer", "Mac") == word(mac, "computer", "Mac") => {}
+                (common, mac) => faults.push(format!("{}: {common:?} → {mac:?}", key.id)),
+            }
+        }
+        assert!(faults.is_empty(), "the words of a Mac:\n{}", faults.join("\n"));
+    }
+
+    /// «Этот Мак» on a Mac alone, and a language that has no such words keeps its own, not the English ones.
+    #[test]
+    fn a_key_reads_by_the_system_it_runs_on() {
+        let key = super::super::keys::services::this_computer_has;
+        assert!(
+            text_on(key, None, false).contains("этом компьютере") && text_on(key, None, true).contains("этом Маке")
+        );
+        assert!(
+            text_on(key, Some("en"), true).contains("This Mac") && !text_on(key, Some("en"), false).contains("Mac")
+        );
+        let mut other = Catalog::default();
+        other.take("services.this_computer_has".into(), "Nichts auf diesem Computer.".into());
+        assert_eq!(other.text("services.this_computer_has", true), Some("Nichts auf diesem Computer."));
+        other.take("services.this_computer_has__mac".into(), "Nichts auf diesem Mac.".into());
+        assert_eq!(other.text("services.this_computer_has", true), Some("Nichts auf diesem Mac."));
+        assert_eq!(other.text("services.this_computer_has", false), Some("Nichts auf diesem Computer."));
+    }
+
+    /// A key written twice in a file keeps only its last text, and the first one's caller says the other's words.
+    #[test]
+    fn no_key_is_written_twice_in_a_file() {
+        let key = regex::Regex::new(r#"(?m)^  ("(?:[^"\\]|\\.)*"):"#).unwrap();
+        let locales = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gateway/locales");
+        let mut faults = Vec::new();
+        for language in std::fs::read_dir(locales).unwrap().flatten().filter(|entry| entry.path().is_dir()) {
+            for file in std::fs::read_dir(language.path()).unwrap().flatten() {
+                let text = std::fs::read_to_string(file.path()).unwrap();
+                let mut seen = BTreeSet::new();
+                for found in key.captures_iter(&text).filter(|found| !seen.insert(found[1].to_string())) {
+                    faults.push(format!("{}: {}", file.path().display(), &found[1]));
+                }
+            }
+        }
+        assert!(faults.is_empty(), "written twice:\n{}", faults.join("\n"));
+    }
+
     /// Every key has its English, with the same `{names}`; the tables' lines are keyed by a Russian text.
     #[test]
     fn every_key_has_its_english_with_the_same_names() {
@@ -307,7 +417,9 @@ mod tests {
                 Some(_) => {}
             }
         }
-        for key in english.by_key.keys().filter(|key| !russian.contains_key(key.as_str())) {
+        for key in
+            english.by_key.keys().chain(english.on_a_mac.keys()).filter(|key| !russian.contains_key(key.as_str()))
+        {
             faults.push(format!("{key}: English without Russian"));
         }
         for (source, line) in &english.by_text {

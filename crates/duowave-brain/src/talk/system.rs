@@ -426,6 +426,10 @@ pub struct Question {
     /// check of 11.12, finding 24). False: a permission, as before.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub own: bool,
+    /// The home's own question about what the system asked it to do (docs/plans/home-questions.md), put into the system's
+    /// work: said as it is, never as the system's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub home: bool,
     /// How long the system itself waits for the answer, in ms: the person can give it this long. After it the system
     /// asks in a place of its own (Claude Code, in its terminal), goes on without them, or the hub keeps the question
     /// (`TalkLayer::hold_unanswered`). None: it did not say (`systems::ASK_FOR`).
@@ -501,10 +505,23 @@ pub struct Artifact {
     pub at: String,
 }
 
+/// How far a task came, by the word of whoever did it (docs/plans/home-questions.md): the end of a run says only that
+/// nothing more is done, not that what was asked is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HowFar {
+    Done,
+    Part,
+    Not,
+}
+
 /// What came of a work: a summary, more of it for «подробнее», what it left.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Outcome {
+    /// How far it came. None: its doer did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub how_far: Option<HowFar>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -565,8 +582,14 @@ pub enum SystemEvent {
     Answered { work: String, ask: String },
     /// What it spent so far, in millionths of a dollar, and how exact that is.
     Spent { work: String, usd_micro: u64, mark: Spend },
-    /// A limit holds it: until when, if said.
-    Limit { work: String, until: Option<u64> },
+    /// A limit holds it: until when, if said. `account`: the limit is the home's account at DuoWave, whose use it is
+    /// (docs/plans/cloud-subscription.md, stage 3). The work then asks what to do.
+    Limit {
+        work: String,
+        until: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        account: Option<crate::core::account::Use>,
+    },
     /// It left something.
     Left { work: String, artifact: Artifact },
     /// It ended: how, and what came of it.
@@ -889,6 +912,8 @@ pub mod stand_in {
         starts: Mutex<Vec<Start>>,
         /// How long it takes to answer a start.
         answers_in: Mutex<std::time::Duration>,
+        /// Its next runs are over, with these words, before their starts are answered.
+        over_with: Mutex<Option<String>>,
     }
 
     impl StandIn {
@@ -910,12 +935,18 @@ pub mod stand_in {
                 tasks: Mutex::new(Vec::new()),
                 starts: Mutex::new(Vec::new()),
                 answers_in: Mutex::new(std::time::Duration::ZERO),
+                over_with: Mutex::new(None),
             }
         }
 
         /// It answers a start only after this long.
         pub fn start_after(&self, wait: std::time::Duration) {
             *self.answers_in.lock().unwrap() = wait;
+        }
+
+        /// A run from now on is over with these words before its start is answered.
+        pub fn end_at_once(&self, words: &str) {
+            *self.over_with.lock().unwrap() = Some(words.to_string());
         }
 
         /// Everything it can.
@@ -998,7 +1029,7 @@ pub mod stand_in {
 
         /// A limit holds a work.
         pub fn limit(&self, work: &str, until: Option<u64>) {
-            self.tell_all(SystemEvent::Limit { work: work.into(), until });
+            self.tell_all(SystemEvent::Limit { work: work.into(), until, account: None });
         }
 
         /// The system asks the person about a work.
@@ -1020,6 +1051,7 @@ pub mod stand_in {
                 wait_ms: None,
                 step: None,
                 aloud_after_ms: None,
+                home: false,
                 about: None,
             };
             self.asks(work, question);
@@ -1041,6 +1073,7 @@ pub mod stand_in {
                 wait_ms: Some(wait.as_millis() as u64),
                 step: Some(step.into()),
                 aloud_after_ms: None,
+                home: false,
                 about: None,
             };
             self.asks(work, question);
@@ -1061,6 +1094,7 @@ pub mod stand_in {
                 wait_ms: None,
                 step: None,
                 aloud_after_ms: None,
+                home: false,
                 about: None,
             };
             self.asks(work, question);
@@ -1177,6 +1211,10 @@ pub mod stand_in {
             };
             self.works.lock().unwrap().insert(id, (seen.clone(), Vec::new()));
             self.tell_all(SystemEvent::Began { seen: seen.clone() });
+            let over = self.over_with.lock().unwrap().clone();
+            if let Some(words) = over {
+                self.end(&seen.id, SystemState::Ready, &words);
+            }
             Ok(seen)
         }
 

@@ -29,8 +29,8 @@ use super::works::{brief_of_person, Work, SYSTEM};
 use crate::core::capabilities::CAPABILITY_NAMES;
 use crate::dialog::TalkOf;
 
-/// The block at most this long, in tokens, the hot result apart.
-pub const BUDGET: usize = 320;
+/// The block at most this long, in tokens; the hot result, the home's players and the phrase's own line apart.
+pub const BUDGET: usize = 330;
 /// The result said last on a device is given whole this long after it was said.
 pub const HOT_MS: u64 = super::windows::HOT;
 /// What the hot result keeps of a work, in characters.
@@ -96,6 +96,8 @@ pub struct Sources<'a> {
     pub works: &'a [Work],
     /// The agent's last step of a work going on, in its own words.
     pub step: &'a dyn Fn(&Work) -> Option<String>,
+    /// Whether a work takes no words from here (`TalkLayer::unheard`).
+    pub unheard: &'a dyn Fn(&Work) -> bool,
     pub question: Option<Open>,
     /// The face's offer there.
     pub offer: Option<Offered>,
@@ -112,6 +114,8 @@ pub struct Sources<'a> {
     /// The hands' groups of a speaker's that this device has itself (the computer's timers, which the gateway keeps
     /// and rings there: stage 6 of docs/plans/agent-first-decisions.md): not «not here».
     pub own: Vec<String>,
+    /// The home's devices, for a computer and a phone: what plays there is told from here (skills/media/players.rs).
+    pub home: Vec<crate::door::Device>,
     /// «Чутьё»'s word on the phrase being answered, which it left to the face: the face's own, or leaned to the agent
     /// under the bar (the hand check of 11.12, finding 13; the re-check, N43).
     pub judged: Option<super::handover::Judged>,
@@ -469,6 +473,9 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
         if let Some(at) = talked(work) {
             text.push_str(&format!("; talked about here {}", ago(now.saturating_sub(at))));
         }
+        if (sources.unheard)(work) {
+            text.push_str("; watched only: words said here cannot reach it");
+        }
         text.push('.');
         lines.push(Line { text, rank: rank_of_going(n, work) });
     }
@@ -667,11 +674,19 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
         lines.push(Line { text: format!("- Phrases here: {}.", said.join("; ")), rank: 5 });
     }
 
-    // What this device can and cannot do (its hands): the computer has none of the speaker's own but its timers.
-    let abilities = if device == COMPUTER {
+    // What this device can and cannot do (its hands): a computer and a phone have none of the speaker's own but what
+    // they declare (the computer's timers) and what is told to the home's players from anywhere.
+    let phone = crate::core::origin::is_phone(device);
+    let screen = device == COMPUTER || phone;
+    // What the players do is outside the budget, as the phrase's own line is: the works' lines do not give way to it.
+    let mut players = None;
+    let abilities = if screen {
+        use crate::skills::media::players;
+        let told = players::told_from_here(&sources.home);
         let names: Vec<String> = CAPABILITY_NAMES
             .iter()
             .filter(|name| name.info().station && !sources.own.iter().any(|own| own == name.as_str()))
+            .filter(|name| told.is_none() || !players::AWAY.contains(name))
             .map(|name| name.as_str().replace('_', " "))
             .collect();
         let own: Vec<String> = sources.own.iter().map(|group| group.replace('_', " ")).collect();
@@ -681,23 +696,22 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
             format!("- Here too, as on the speaker: {}.\n", own.join(", "))
         };
         // Plainly, and where it can be done when a speaker of the home can (stage 6): never «done» with nothing done.
-        here + &match &sources.speaker {
-            Some(there) => format!(
-                "- Not here, the speaker's only: {}. Asked for one, say plainly that it cannot be done here and that \
-                 they can ask you on {there}; never say it is done.",
-                names.join(", ")
-            ),
-            None => format!(
-                "- Not here, the speaker's only: {}. Asked for one, say plainly that it cannot be done here; never say \
-                 it is done.",
-                names.join(", ")
-            ),
-        }
+        // An app's tool that plays works from anywhere (31.12: a phone was told the radio is the speaker's only).
+        let there =
+            sources.speaker.as_ref().map(|there| format!(" and that they can ask you on {there}")).unwrap_or_default();
+        let line = format!(
+            "{here}- Not here, the speaker's only: {}. Asked for one that none of your tools does, say plainly that it \
+             cannot be done here{there}; never say it is done.",
+            names.join(", ")
+        );
+        players = told;
+        line
     } else {
         "- A speaker without a screen: what is to be looked at goes to the chat in the panel.".to_string()
     };
     let head = match device {
         COMPUTER => "Recent on this device (the computer with the panel), to decide with, not to retell:",
+        _ if phone => "Recent on this device (a phone, its chat on its screen), to decide with, not to retell:",
         _ => "Recent on this device (a speaker), to decide with, not to retell:",
     };
     // «Ответить быстро»: the face's first line says the person took the phrase back from the work to have it answered
@@ -733,8 +747,9 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
         }
     });
 
-    // Nothing went on here: the device's own line alone is no picture — but the computer's «not here» is always worth it.
-    if lines.is_empty() && device != COMPUTER && ear.is_none() {
+    // Nothing went on here: a speaker's own line alone is no picture. A computer's and a phone's «not here» is always
+    // worth it.
+    if lines.is_empty() && !screen && ear.is_none() {
         return String::new();
     }
     lines.push(Line { text: abilities, rank: 0 });
@@ -762,9 +777,9 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
         text.push('\n');
         text.push_str(&line.text);
     }
-    if let Some(ear) = ear {
+    for apart in [players, ear].into_iter().flatten() {
         text.push('\n');
-        text.push_str(&ear);
+        text.push_str(&apart);
     }
     if reader == Reader::Face {
         let given_back = |work: &&Work| sources.quick.as_ref().is_none_or(|(id, _)| *id != work.id);
@@ -936,6 +951,7 @@ mod tests {
             device,
             works,
             step,
+            unheard: &|_| false,
             question: None,
             offer: None,
             cut: false,
@@ -944,6 +960,7 @@ mod tests {
             now,
             speaker: None,
             own: Vec::new(),
+            home: Vec::new(),
             judged: None,
             read: None,
             quick: None,
@@ -952,6 +969,36 @@ mod tests {
             talks: Vec::new(),
             within: None,
             inside: Vec::new(),
+        }
+    }
+
+    /// A speaker of the home with something on.
+    fn playing(device: &str, room: &str, title: &str) -> crate::door::Device {
+        use crate::door::{hands::HandSpec, Device, Kind, Plays};
+        Device {
+            device: device.into(),
+            room: Some(room.into()),
+            kind: Kind::Station,
+            screen: false,
+            speaker: true,
+            hands: ["playback", "volume", "alarms"].iter().map(|group| HandSpec::group(group, group)).collect(),
+            busy: false,
+            plays: Some(Plays { title: Some(title.into()), on: true }),
+            volume: Some(4.0),
+        }
+    }
+
+    /// A session DuoWave only watches says so in the picture: nobody promises to pass words on to it (29.12).
+    #[test]
+    fn a_work_that_takes_no_words_says_so() {
+        let now = 1_000_000;
+        let none = |_: &Work| None;
+        let works = [work("1", "Анализ видео", WorkState::Working, COMPUTER, now - 5 * MIN)];
+        let watched = Sources { unheard: &|_| true, ..sources(COMPUTER, &works, &none, &[], now) };
+        for reader in [Reader::Face, Reader::Sense] {
+            assert!(block(reader, &watched).contains("watched only: words said here cannot reach it"));
+            let heard = block(reader, &sources(COMPUTER, &works, &none, &[], now));
+            assert!(heard.contains("Анализ видео") && !heard.contains("watched only"), "{heard}");
         }
     }
 
@@ -1206,6 +1253,8 @@ mod tests {
             speaker: true,
             hands: groups.iter().map(|group| HandSpec::group(group, group)).collect(),
             busy: false,
+            plays: None,
+            volume: None,
         };
         let computer = Device { kind: Kind::Computer, ..station(COMPUTER, None, &[]) };
         let kitchen = station("kitchen", Some("Кухня"), &["timers", "volume"]);
@@ -1234,6 +1283,28 @@ mod tests {
             ),
             "{face}"
         );
+    }
+
+    /// 31.12: a phone was told it is a speaker without a screen, and a computer that what plays is the speaker's only, so
+    /// both refused to stop the kitchen's music. What the home's players do is told to both, and that they are told from
+    /// here; a speaker acts itself.
+    #[test]
+    fn a_computer_and_a_phone_are_told_what_plays_in_the_home_and_that_it_is_ruled_from_here() {
+        let now = 1_000 * MIN;
+        let step = |_: &Work| None;
+        let kitchen = playing("kitchen", "Кухня", "Jazz FM");
+        for device in [COMPUTER, "phone:1"] {
+            let sources = Sources { home: vec![kitchen.clone()], ..sources(device, &[], &step, &[], now) };
+            let face = block(Reader::Face, &sources);
+            assert!(face.contains("«Кухня» plays «Jazz FM», volume 4."), "{device}: {face}");
+            let not_here = face.lines().find(|line| line.starts_with("- Not here")).unwrap_or_default();
+            assert!(not_here.contains("alarms"), "{device}: {face}");
+            assert!(!not_here.contains("playback") && !not_here.contains("volume"), "{device}: {face}");
+            assert!(not_here.contains("that none of your tools does"), "{device}: {face}");
+            assert_eq!(face.contains("(a phone, its chat on its screen)"), device != COMPUTER, "{face}");
+        }
+        let itself = Sources { home: vec![kitchen], ..sources("kitchen", &[], &step, &[], now) };
+        assert_eq!(block(Reader::Face, &itself), "", "a speaker with nothing going on has no picture");
     }
 
     /// Stage 6, second half: a computer that rings its own timers has them «here too»; the rest stays the speaker's.
@@ -1355,6 +1426,15 @@ mod tests {
         assert!(!picture.contains("- Phrases here:"), "the phrases go before the works going: {face}");
         assert!(tokens(picture) <= BUDGET, "{} tokens: {picture}", tokens(picture));
         assert!(face.contains("курица с рисом и овощной суп — всё в карточке"), "the hot result whole: {face}");
+        // What plays in the home is told beside it, and no line about the works goes for that.
+        let home = vec![playing("kitchen", "Кухня", "Jazz FM"), playing("hall", "Зал", "Rock FM")];
+        let there = sources.speaker.clone();
+        let beside = Sources { speaker: there, home, ..self::sources(COMPUTER, &works, &none, &phrases, now) };
+        let with_players = block(Reader::Face, &beside);
+        for line in picture.lines().filter(|line| !line.starts_with("- Not here")) {
+            assert!(with_players.lines().any(|kept| kept == line), "«{line}» is gone: {with_players}");
+        }
+        assert!(with_players.contains("«Зал» plays «Rock FM»"), "{with_players}");
 
         // Finding 28 of the hand checks of 26.12: «ждёт разрешения», said of a session that did, was taken for a claim
         // with no receipt, since the check was not shown where the work stands.

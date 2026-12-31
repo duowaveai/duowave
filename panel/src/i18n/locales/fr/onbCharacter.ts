@@ -9,6 +9,7 @@ const fr: PartialTranslation<typeof ru> = {
     more: 'D’autres personnages dans le catalogue : installez-les d’un geste, retirez-les pareil.',
     noteStation: 'Le personnage choisi répond à ce que vous dites à l’enceinte. Musique et réveils restent avec l’enceinte.',
     noteComputer: 'Le personnage parle par l’ordinateur : ses haut-parleurs ou votre casque.',
+    noteComputer__mac: 'Le personnage parle par le Mac : ses haut-parleurs ou votre casque.',
     listen: 'Écouter',
     playing: 'Lecture…',
     listenTo: (name: string) => `Écouter : ${name}`,
@@ -26,6 +27,7 @@ const fr: PartialTranslation<typeof ru> = {
     stationMissed: (problem: string) => `La voix est choisie, mais l’enceinte a gardé son personnage : ${problem}`,
 
     stationNotCentre: 'L’enceinte est connectée, mais DuoWave ne s’y est pas encore installé — cet ordinateur reste le hub pour l’instant. Ce que vous choisissez ici suivra.',
+    stationNotCentre__mac: 'L’enceinte est connectée, mais DuoWave ne s’y est pas encore installé — ce Mac reste le hub pour l’instant. Ce que vous choisissez ici suivra.',
     moveNow: 'Déplacer maintenant',
     moveNoStation: 'L’enceinte n’est pas en ligne — connectez-la à l’étape « Enceinte ». D’ici là, cet ordinateur reste le hub ; ce que vous choisissez suivra.',
     moveLost: 'Le transfert s’est interrompu et n’a pas repris — appuyez sur « Déplacer maintenant » à l’étape « Personnage ».',

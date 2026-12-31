@@ -16,6 +16,7 @@ const words: PartialTranslation<typeof ru> = {
     hearing: 'tanıma mikrofon duyma duyuyor model whisper',
     key: 'kısayol tuşu düğme option klavye',
     sounds: 'ses seviyesi zil sinyal bip',
+    liveTalk: 'arama görüşme model openai gemini ses bulut',
     whoDoes: 'müzik alarm ışık zamanlayıcı yönlendirme',
     agentMay: 'site dosya komut izin yetki',
     people: 'kullanıcı misafir aile rol',
@@ -30,8 +31,9 @@ const words: PartialTranslation<typeof ru> = {
     background: 'renk duvar kâğıdı duvar kağıdı arka plan',
     language: 'türkçe ingilizce çeviri dil',
     login: 'otomatik başlatma açılış başlangıç',
-    updates: 'sürüm yeni güncelleme güncelle',
+    updates: 'sürüm versiyon yeni güncelleme güncelle kontrol et denetle',
     themes: 'tema cam renk koyu açık',
+    lightDark: 'açık koyu karanlık gece modu görünüm',
 };
 
 export default words;

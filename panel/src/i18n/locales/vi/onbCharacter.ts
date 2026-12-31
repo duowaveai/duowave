@@ -9,6 +9,7 @@ const words: PartialTranslation<typeof ru> = {
     more: 'Nhân vật khác có trong danh mục: cài một chạm, gỡ cũng vậy.',
     noteStation: 'Nhân vật bạn chọn sẽ trả lời khi bạn nói với Loa. Nhạc và báo thức vẫn do Loa lo.',
     noteComputer: 'Nhân vật nói qua máy tính: loa của nó hoặc tai nghe của bạn.',
+    noteComputer__mac: 'Nhân vật nói qua máy Mac: loa của nó hoặc tai nghe của bạn.',
     listen: 'Nghe thử',
     playing: 'Đang phát…',
     listenTo: (name: string) => `Nghe thử: ${name}`,
@@ -26,6 +27,7 @@ const words: PartialTranslation<typeof ru> = {
     stationMissed: (problem: string) => `Đã chọn giọng nói, nhưng Loa chưa đổi nhân vật: ${problem}`,
 
     stationNotCentre: 'Loa đã kết nối, nhưng DuoWave chưa chuyển sang Loa — máy tính này vẫn là Hub. Những gì bạn chọn ở đây sẽ được chuyển theo.',
+    stationNotCentre__mac: 'Loa đã kết nối, nhưng DuoWave chưa chuyển sang Loa — máy Mac này vẫn là Hub. Những gì bạn chọn ở đây sẽ được chuyển theo.',
     moveNow: 'Chuyển ngay',
     moveNoStation: 'Loa đang không trực tuyến — hãy kết nối ở bước “Loa”. Trước đó máy tính này vẫn là Hub; những gì bạn chọn sẽ được chuyển theo.',
     moveLost: 'Việc chuyển bị gián đoạn và không tiếp tục — nhấn “Chuyển ngay” ở bước “Nhân vật”.',

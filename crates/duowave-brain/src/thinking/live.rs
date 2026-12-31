@@ -1,6 +1,8 @@
-//! Live voice (docs/plans/thinking.md, §12; the owner, 26.11: live voice will come into use more and more, and our
-//! system must be its amplifier, not a second mind): `LiveThinking`, one more Thinking behind the door, with the same
-//! agent's persona, memory and card.
+//! A live model that thinks by itself (docs/plans/thinking.md, §12; the owner, 26.11: live voice will come into use more
+//! and more, and our system must be its amplifier, not a second mind): `LiveThinking`, one more Thinking behind the door,
+//! with the same agent's persona, memory and card. **Nobody uses it in the product.** The live talk of
+//! docs/plans/audio-providers.md, stage 4, thinks here in DuoWave, and the model only talks (the owner, 29.12). If a model
+//! is to think by itself one day, it is another `LiveTalks` of the channel, and the card and the rounds below are its.
 //!
 //! - **The card is the session's instructions**: the agent's prompt, the memory's wake-up, «how to ask for more» and
 //!   the catalog; its tools are the card's.
@@ -10,10 +12,9 @@
 //! - **Hands, works and notices** go through the door as `hands`, `work` and `notice`, as the pipeline sends them.
 //! - **The transcript** of each exchange goes to the history of the place, so the pipeline goes on with it.
 //! - **The fallback is the pipeline**: no network, a limit, a broken session — the phrase goes to ours, with the same
-//!   history.
+//!   history. A phrase that has done something already does not go twice: the person hears that it broke off.
 //!
-//! The provider stands behind `LiveProvider`; the audio side's pipe and the contract's `live` message are not built
-//! yet, so the provider here takes the person's words as text. A scripted provider tests it.
+//! The provider stands behind `LiveProvider` and takes the person's words as text. A scripted provider tests it.
 
 use std::sync::{Arc, Mutex};
 
@@ -97,6 +98,8 @@ impl door::Thinking for LiveThinking {
             let send = |what: What| sender.unbounded_send(Event::new(&turn, made.speaker.as_deref(), what)).is_ok();
             session.send(&phrase.text);
             let mut said: Vec<String> = Vec::new();
+            // One of its calls has run.
+            let mut acted = false;
             let mut events = session.events();
             loop {
                 match events.next().await {
@@ -105,6 +108,7 @@ impl door::Thinking for LiveThinking {
                         send(What::say(text));
                     }
                     Some(Ok(LiveEvent::Call(call))) => {
+                        acted = true;
                         let outcome = (made.run)(call.clone(), CancellationToken::new()).await;
                         let outcome = outcome
                             .unwrap_or_else(|error| crate::dialog::ToolOutcome::error(format!("error: {error}")));
@@ -131,9 +135,22 @@ impl door::Thinking for LiveThinking {
                         return;
                     }
                     Some(Err(error)) => {
+                        *broken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+                        if acted {
+                            tracing::warn!(target: "thinking", "the live session broke in the middle of a turn: {error}");
+                            let lang = crate::talk::thinking::language_of(&phrase);
+                            send(What::say(crate::talk::pack::of(&lang).failed));
+                            send(What::End {
+                                outcome: Outcome::Failed,
+                                reason: Some(door::Failure::Error),
+                                said: said.join(" "),
+                                ms: 0,
+                                error: Some(error.to_string()),
+                            });
+                            return;
+                        }
                         // The session broke: the pipeline goes on with the same phrase and history.
                         tracing::info!(target: "thinking", "the live session broke ({error}): the pipeline answers");
-                        *broken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
                         let mut rest = door::Thinking::phrase(&*ours, phrase.clone());
                         while let Some(event) = rest.next().await {
                             if sender.unbounded_send(event).is_err() {

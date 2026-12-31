@@ -15,7 +15,8 @@
 //! `filler` the words a person puts around them and that change nothing («ээ», «ну», «пожалуйста»; stage Б of
 //! docs/plans/continuous-talk-b.md, Б4): «ээ стоп» stops as «стоп» does; `cancel`, `resume` and `quiet` (Б9,
 //! docs/plans/continuous-talk-b9.md): the words that end a work and do not only hold it («отмени»), that let a held
-//! one go on («продолжай»), and that stop our voice and not the work («замолчи»).
+//! one go on («продолжай»), and that stop our voice and not the work («замолчи»); `call` — the end of a call, whatever
+//! work goes on in it: `end` asks for it («сбрось звонок», «положи трубку»), `bye` are goodbyes («пока»).
 //! Every entry is compared word by word after the same normalization as the heard text: lower case, the folds, no
 //! punctuation, a long sound as its short one («эээээ» as «ээ»). A pack without `steer` (one made before it) reads:
 //! every phrase said during a work goes into it.
@@ -60,6 +61,16 @@ struct File {
     window: WindowFile,
     #[serde(default)]
     steer: SteerFile,
+    #[serde(default)]
+    call: CallFile,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct CallFile {
+    #[serde(default)]
+    end: Vec<String>,
+    #[serde(default)]
+    bye: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -117,6 +128,8 @@ pub struct Words {
     cancel: Vec<Vec<String>>,
     resume: Vec<Vec<String>>,
     quiet: Vec<Vec<String>>,
+    call_end: Vec<Vec<String>>,
+    bye: Vec<Vec<String>>,
 }
 
 impl Words {
@@ -145,6 +158,8 @@ impl Words {
         words.cancel = entries(&words, file.steer.cancel);
         words.resume = entries(&words, file.steer.resume);
         words.quiet = entries(&words, file.steer.quiet);
+        words.call_end = entries(&words, file.call.end);
+        words.bye = entries(&words, file.call.bye);
         Ok(words)
     }
 
@@ -290,8 +305,7 @@ impl Words {
     /// but the assistant's name, a thanks or fillers, or «подожди». None: it says something more, or something else.
     pub fn hush(&self, text: &str, names: &[String]) -> Option<Hush> {
         let words = self.split(text);
-        let names: Vec<Vec<String>> =
-            names.iter().map(|name| self.split(name)).filter(|name| !name.is_empty()).collect();
+        let names = self.names(names);
         let stops = |part: &[String]| {
             Words::chain(&self.stop, part)
                 || Words::chain_with(&self.stop, &self.cancel, part)
@@ -301,6 +315,28 @@ impl Words {
             return Some(Hush::Stop(stop.join(" ")));
         }
         self.beside(&words, &names, |part| Words::chain_with(&self.stop, &self.wait, part)).map(|_| Hush::Wait)
+    }
+
+    /// How a phrase ends the call it is said in, the whole of it: it asks to («ладно, положи трубку, спасибо»), or it is
+    /// a goodbye and nothing after it («ну всё, спасибо, пока»). A goodbye that also begins a thought is none right
+    /// after a filler: «а пока…» goes on.
+    pub fn ends_call(&self, text: &str, names: &[String]) -> Option<EndsCall> {
+        let (words, names) = (self.split(text), self.names(names));
+        let said = unnamed(&names, &words);
+        let polite = [self.nods.as_slice(), &self.close, &self.bye].concat();
+        let around = [polite.as_slice(), &self.filler].concat();
+        if Words::chain_with(&around, &self.call_end, said) {
+            return Some(EndsCall::Asked);
+        }
+        let (before, bye) = said.split_at(said.len() - Words::tail(&self.bye, said));
+        let goes_on = Words::whole(&self.hanging, bye) && Words::tail(&polite, before) == 0;
+        let bids = !bye.is_empty() && (before.is_empty() || Words::chain(&around, before) && !goes_on);
+        bids.then_some(EndsCall::Bye)
+    }
+
+    /// The assistant's names as the lists compare words.
+    fn names(&self, names: &[String]) -> Vec<Vec<String>> {
+        names.iter().map(|name| self.split(name)).filter(|name| !name.is_empty()).collect()
     }
 
     /// Whether the whole phrase, fillers around it let go, is one of `entries` — words of another pack (the talk's
@@ -488,6 +524,8 @@ impl Words {
             && self.cancel.is_empty()
             && self.resume.is_empty()
             && self.quiet.is_empty()
+            && self.call_end.is_empty()
+            && self.bye.is_empty()
     }
 }
 
@@ -498,6 +536,15 @@ pub enum Hush {
     Stop(String),
     /// «Подожди», «дай подумать»: our voice stops, and nothing else is asked.
     Wait,
+}
+
+/// How a phrase ends the call it is said in (`Words::ends_call`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndsCall {
+    /// It asks to: «сбрось звонок», «положи трубку».
+    Asked,
+    /// A goodbye. To a question asked before it, it may be an answer.
+    Bye,
 }
 
 /// A name takes this many heard words at most: «Ди Ви», «Эй Ди Ви».
@@ -512,6 +559,17 @@ fn named(names: &[Vec<String>], heard: &[String]) -> bool {
         let name: Vec<char> = name.concat().chars().collect();
         name == heard || name.len() >= NAME_ROUGH && one_letter_off(&name, &heard)
     })
+}
+
+/// The words without the names before and after them: «ДиВи, пока», «пока, ДиВи».
+fn unnamed<'a>(names: &[Vec<String>], mut words: &'a [String]) -> &'a [String] {
+    while let Some(len) = (1..=NAME_WORDS).find(|&len| len < words.len() && named(names, &words[..len])) {
+        words = &words[len..];
+    }
+    while let Some(len) = (1..=NAME_WORDS).find(|&len| len < words.len() && named(names, &words[words.len() - len..])) {
+        words = &words[..words.len() - len];
+    }
+    words
 }
 
 /// Whether one letter changed, left out or put in makes the one word the other.
@@ -570,6 +628,8 @@ mod tests {
                 ("steer.cancel", &words.cancel),
                 ("steer.resume", &words.resume),
                 ("steer.quiet", &words.quiet),
+                ("call.end", &words.call_end),
+                ("call.bye", &words.bye),
             ] {
                 assert!(!list.is_empty(), "{code}: {name} is empty");
             }
@@ -682,18 +742,111 @@ mod tests {
         assert_eq!(of("en").hush("Deevi, stop it, thanks", &["Deevi".to_string()]), stop("stop it"));
     }
 
+    /// A person ends a call as they do any other, by the handset's words or a goodbye. «Отмени звонок» is of the
+    /// calendar, «выключи звонок» of the door, and «пока» also means «not yet» and «meanwhile».
+    #[test]
+    fn a_call_is_ended_by_the_handsets_words_and_by_a_goodbye() {
+        let ru = of("ru");
+        let names = ["ДиВи".to_string()];
+        let ends = |said: &str| ru.ends_call(said, &names);
+        for said in [
+            "Сбрось звонок.",
+            "Ну всё, сбрось звонок",
+            "ДиВи, положи трубку, пожалуйста",
+            "Хорошо, спасибо, заканчивай разговор!",
+            "давай закончим разговор",
+            "отключайся",
+            "Можешь больше не слушать.",
+        ] {
+            assert_eq!(ends(said), Some(EndsCall::Asked), "{said}");
+        }
+        for said in [
+            "Пока!",
+            "Спасибо, пока.",
+            "Ну всё, пока-пока",
+            "Ну всё, спасибо, пока.",
+            "ладно, всё, пока",
+            "ну ладно, вообще спасибо, до связи",
+            "Понятно, спасибо, до свидания!",
+            "ДиВи, пока",
+            "Пока, ДиВи!",
+            "до связи",
+        ] {
+            assert_eq!(ends(said), Some(EndsCall::Bye), "{said}");
+        }
+        for said in [
+            "не сбрасывай звонок",
+            "отмени звонок",
+            "выключи звонок",
+            "сбрось звонок маме",
+            "положи трубку в корзину",
+            "спасибо",
+            "стоп",
+            "а пока",
+            "хорошо, а пока…",
+            "пока нет",
+            "пока не надо",
+            "пока я еду, включи музыку",
+            "ДиВи",
+            "",
+        ] {
+            assert_eq!(ends(said), None, "{said}");
+        }
+        let en = |said: &str| of("en").ends_call(said, &["Deevi".to_string()]);
+        assert_eq!((en("Okay, hang up, please."), en("End the call")), (Some(EndsCall::Asked), Some(EndsCall::Asked)));
+        for said in ["Thanks, bye!", "Goodbye, Deevi.", "well, thank you, goodbye"] {
+            assert_eq!(en(said), Some(EndsCall::Bye), "{said}");
+        }
+        assert_eq!((en("call mom"), en("say goodbye to mom")), (None, None));
+        let before = Words::read(r#"{"steer": {"stop": ["stopp"]}}"#).unwrap();
+        assert_eq!(before.ends_call("leg auf", &[]), None, "a pack of before has none of them");
+    }
+
+    /// The words of every language there is a pack of.
+    fn packs() -> Vec<(String, Words)> {
+        let dir = format!("{}/../../gateway/locales/sense", env!("CARGO_MANIFEST_DIR"));
+        let read = |path: std::path::PathBuf| {
+            let words = Words::read(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            (path.file_stem().unwrap().to_string_lossy().into_owned(), words)
+        };
+        let packs: Vec<_> = std::fs::read_dir(dir).unwrap().map(|file| read(file.unwrap().path())).collect();
+        assert_eq!(packs.len(), 14);
+        packs
+    }
+
+    /// Every word of every language's pack ends a call, alone and with the name, a thanks or a filler beside it. One that
+    /// asks to is no stop, which would only quiet our voice.
+    #[test]
+    fn every_end_of_a_call_of_every_pack_is_one() {
+        let mut wrong = Vec::new();
+        for (lang, words) in packs() {
+            let names = ["Deevi".to_string()];
+            assert!(!words.call_end.is_empty() && !words.bye.is_empty(), "{lang}");
+            let asked = words.call_end.iter().map(|entry| (entry, EndsCall::Asked));
+            for (entry, ends) in asked.chain(words.bye.iter().map(|entry| (entry, EndsCall::Bye))) {
+                // «Ну, пока» is one, «а пока» is not.
+                let goes_on = Words::whole(&words.hanging, entry);
+                let entry = entry.join(" ");
+                let mut said = vec![entry.clone(), format!("Deevi, {entry}"), format!("{entry}, Deevi")];
+                let before = words.close.first().into_iter().chain(words.filler.iter().filter(|_| !goes_on));
+                said.extend(before.map(|before| format!("{}, {entry}", before.join(" "))));
+                let not = said.into_iter().filter(|said| words.ends_call(said, &names) != Some(ends));
+                wrong.extend(not.map(|said| format!("{lang}: «{said}»")));
+                if ends == EndsCall::Asked && words.hush(&entry, &names).is_some() {
+                    wrong.push(format!("{lang}: «{entry}», a stop"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
     /// Every word of every language's pack: a stop, a cancel and «quiet» stop our voice, alone and with the name and a
     /// thanks beside them, and every «wait» is one, or a stop.
     #[test]
     fn every_stop_and_wait_of_every_pack_is_one_over_our_voice() {
-        let dir = format!("{}/../../gateway/locales/sense", env!("CARGO_MANIFEST_DIR"));
-        let (mut packs, mut wrong) = (0, Vec::new());
-        for file in std::fs::read_dir(dir).unwrap() {
-            let path = file.unwrap().path();
-            let words = Words::read(&std::fs::read_to_string(&path).unwrap()).unwrap();
-            let lang = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let mut wrong = Vec::new();
+        for (lang, words) in packs() {
             let names = ["Deevi".to_string()];
-            packs += 1;
             assert!(!words.stop.is_empty() && !words.wait.is_empty(), "{lang}");
             for entry in words.stop.iter().chain(&words.cancel).chain(&words.quiet) {
                 let entry = entry.join(" ");
@@ -709,7 +862,6 @@ mod tests {
                 }
             }
         }
-        assert_eq!(packs, 14);
         assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
     }
 

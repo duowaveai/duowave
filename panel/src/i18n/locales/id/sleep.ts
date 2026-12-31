@@ -92,6 +92,7 @@ const words: PartialTranslation<typeof ru> = {
     modelTitle: 'Model ingatan',
     modelAbout: 'Berpikir untuk ingatan di malam hari. Dipilih terpisah dari model jawaban.',
     addHomeModel: 'Model di rumah ditambahkan di halaman “Berpikir”: Ollama atau LM Studio di komputer ini.',
+    addHomeModel__mac: 'Model di rumah ditambahkan di halaman “Berpikir”: Ollama atau LM Studio di Mac ini.',
     optionHome: 'Sendiri, di rumah',
     optionHomeIs: (title: string, model: string) => `Sendiri, di rumah: ${title}, ${model}`,
     optionBrain: 'Sama dengan model jawaban',

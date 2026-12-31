@@ -51,7 +51,7 @@ const es: PartialTranslation<typeof ru> = {
     appOffTitle: 'La VPN está apagada',
     appOffAbout: 'Tus suscripciones y ajustes siguen aquí. Enciende la VPN y funcionará como antes.',
     appOffTurnOn: 'Encender la VPN',
-    appOffAdmin: 'Un administrador del hogar puede encender la VPN.',
+    appOffAdmin: 'El dueño del hogar puede encender la VPN.',
 
     placesSearch: 'Buscar un país o una ciudad',
     sortLabel: 'Orden de los servidores',
@@ -106,6 +106,7 @@ const es: PartialTranslation<typeof ru> = {
     customRemoveOf: (host: string) => `Quitar ${host}`,
     customEmpty: 'No hay direcciones propias.',
     always: 'El hogar, este equipo y los altavoces siempre se abren directo.',
+    always__mac: 'El hogar, este Mac y los altavoces siempre se abren directo.',
 
     subscriptions: 'Suscripciones',
     aboutTitle: 'Qué puedes conectar',

@@ -39,9 +39,9 @@ const words: PartialTranslation<typeof ru> = {
     emptyComputer: 'Rien pour l’instant. Appuyez sur « Dire » et posez une question, et la requête apparaît ici pendant que DuoWave répond.',
     loading: 'Chargement…',
     more: 'Plus',
+    noRightStation: 'Ce qui a été dit à l’enceinte est visible par toute personne à qui le propriétaire a donné le droit au journal.',
+    noRightComputer: 'Ce qui a été dit à DuoWave est visible par toute personne à qui le propriétaire a donné le droit au journal.',
 
-    noRightStation: 'Ce qui a été dit à l’enceinte est visible par toute personne à qui l’administrateur a donné le droit au journal.',
-    noRightComputer: 'Ce qui a été dit à DuoWave est visible par toute personne à qui l’administrateur a donné le droit au journal.',
     unsupported: 'Pas encore pris en charge',
     unsupportedEmpty: 'Vide : tout ce qui a été demandé a été traité par quelqu’un.',
     opened: (activator: 'word' | 'button' | 'answer' | 'text', name?: string) =>

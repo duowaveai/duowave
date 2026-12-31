@@ -82,6 +82,7 @@ impl Connector for PageConnector {
                 Box::pin(async move { read(guard, &input).await.map_err(|why| ModelWords(why).into()) })
             }),
             read_only: true,
+            plays: false,
             outside: true,
             spoken: false,
             kept: None,

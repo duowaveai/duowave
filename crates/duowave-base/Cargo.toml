@@ -17,6 +17,9 @@ testing = []
 [dependencies]
 # The hearing core: the speech settings' VAD and end-of-speech types are its own (config/mod.rs).
 duowave-hearing = { path = "../duowave-hearing" }
+# The speech core: a voice's and a recognizer's settings are its own (config/mod.rs), the languages by name
+# (locale/mod.rs), and who counts the calls of a paid plan (core/account.rs).
+duowave-speech = { path = "../duowave-speech" }
 aes-gcm.workspace = true
 anyhow.workspace = true
 axum.workspace = true

@@ -15,6 +15,7 @@ const en: Translation<typeof ru> = {
     unpin: 'Unpin',
     waitsShort: 'waits',
     footHere: 'this computer',
+    footHere__mac: 'this Mac',
     footSpeaker: 'speaker',
     footHome: (where: string) => `Home · ${where}`,
     footNear: (n: number) => (n === 1 ? 'Online, 1 device' : `Online, ${n} devices`),
@@ -66,15 +67,16 @@ const en: Translation<typeof ru> = {
     cardTurnOffTitle: (title: string) => `Turn off “${title}”?`,
     cardTurnOffText: 'Agents and apps stop taking its tools. You can turn it on here again.',
     // «Дом» (stage 4).
-    thisMac: 'This Mac',
     hubName: 'Hub',
     hubHere: 'Runs on this computer',
     hubOnSpeaker: 'Runs on the speaker',
     hubOn: (name: string) => `Runs on “${name}”`,
-    hubTitleHere: 'The hub on this computer',
-    hubTitleSpeaker: 'The hub on the speaker',
-    hubTitleOn: (name: string) => `The hub on «${name}»`,
-    hubOnline: 'Online',
+    hubLine: (name: string, state: string) => `Hub: ${name}, ${state}`,
+    whoDoesAll: 'Who does what for all devices',
+    whoDoes: 'Who does what',
+    thinks: 'Thinks',
+    cloud: 'Cloud',
+    agentOn: 'The agent is on',
     allInTasks: 'All in «Tasks»',
     needsAnswer: 'Needs an answer',
     workCopy: (what: string) => `Copy: ${what}`,
@@ -82,6 +84,7 @@ const en: Translation<typeof ru> = {
     agents: 'Agents',
     agentsAdd: 'Connect your own agent',
     agentsAddSub: 'Hermes, OpenClaw or another one you already have',
+    agentsSettings: 'Agent settings',
     agentsPage: 'How the agent works, its skills and models',
     devices: 'Devices',
     // Settings (stage 5).
@@ -95,7 +98,8 @@ const en: Translation<typeof ru> = {
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     settingWords: {
         features: 'features dictation meetings screen',
-        app: 'app look theme dark light colour background desk first steps language languages translation speech updates versions',
+        look: 'app look theme dark light colour background desk first steps language languages translation speech',
+        updates: 'update updates check versions new version',
         persona: 'character manner voice speaks time clock time zone quiet hours night morning schedule reminders watches',
         thinking: 'model thinking ai key openrouter chatgpt spend money ollama lm studio cloud roles fast smart spare depth',
         memory: 'memory remembers forget',
@@ -114,6 +118,7 @@ const en: Translation<typeof ru> = {
         developer: 'developer hidden debug',
     } as Partial<Record<string, string>>,
     weakComputer: 'This computer is weak for models on itself: answers will be slow. A cloud model is better.',
+    weakComputer__mac: 'This Mac is weak for models on itself: answers will be slow. A cloud model is better.',
 };
 
 export default en;

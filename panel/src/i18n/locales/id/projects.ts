@@ -51,7 +51,7 @@ const id: PartialTranslation<typeof ru> = {
     ruleOffPublish: 'Di proyek ini agen akan mengirim kode tanpa bertanya.',
     ruleOff: 'Matikan',
     ruleKeep: 'Biarkan',
-    ruleAdminOnly: 'Hanya admin yang bisa mematikan pertanyaan.',
+    ruleAdminOnly: 'Hanya pemilik yang bisa mematikan pertanyaan.',
     results: 'Hasil',
     soFar: 'Yang sudah selesai',
     week: 'Minggu ini',

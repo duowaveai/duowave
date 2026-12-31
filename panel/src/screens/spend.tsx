@@ -11,7 +11,7 @@
 // The words of a deal (seat, reason, outcome, money) and the deal's row live here: the tab «Сделки» of a work
 // (screens/work.tsx) and the journal of requests (screens/journal.tsx) take them.
 
-import { useId, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 
 import { DealSums, ModelDeal, ModelPrice, PriceNow, PriceWrite, RouterStats, api, problemOf } from '../api';
 import { formatDate, formatNumber, tr } from '../i18n';
@@ -19,6 +19,7 @@ import { Back } from '../kit/frame';
 import { KCheck, type KIcon } from '../kit/icons';
 import { Button, ChipButton, Chips, Field, Input, Note, PageHead, Row, RowGroup, Section, Segments, SkeletonRows, Tile } from '../kit/parts';
 import { More } from '../kit/more';
+import { useUid } from '../kit/uid';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
 import { Sheet, WinRow, WinSection } from '../ui/sheet';
@@ -126,6 +127,10 @@ export function moneyOf(usdMicro: number | null | undefined, billing: string | u
     // An agent of a card pays from its own account: its dollars are its own estimate, without a price «цена неизвестна».
     if (billing === 'agent') {
         return usdMicro === null || usdMicro === undefined ? { main: tr.router.moneyAgentNone } : { main: dollars(usdMicro), sub: tr.router.priceFromAgent };
+    }
+    // The account at DuoWave pays: the dollars are what its cloud counted off the budget, at its own price.
+    if (billing === 'duowave') {
+        return usdMicro === null || usdMicro === undefined ? { main: tr.router.moneyBudget } : { main: dollars(usdMicro), sub: tr.router.moneyBudget };
     }
     if (usdMicro === null || usdMicro === undefined) return { main: tr.router.noPrice };
     return { main: dollars(usdMicro), plain: true };
@@ -460,6 +465,7 @@ function Seats({ rows, picked, onPick }: { rows: DealSums[]; picked: string | nu
 function billingWord(billing: string | null): string | null {
     if (billing === 'local') return tr.router.moneyHome;
     if (billing === 'plan') return tr.router.moneyPlan;
+    if (billing === 'duowave') return tr.router.moneyBudget;
     return null;
 }
 
@@ -578,6 +584,8 @@ function sourceWord(from: string): string {
             return tr.router.priceFromHarness;
         case 'agent':
             return tr.router.priceFromAgent;
+        case 'service':
+            return tr.router.priceFromService;
         default:
             return from;
     }
@@ -604,7 +612,7 @@ function PriceSheet({ provider, model, billing, onClose }: { provider: string; m
     const [busy, setBusy] = useState(false);
     const [fields, setFields] = useState({ input: '', output: '', cacheRead: '', cacheWrite: '' });
     const home = billing === 'local';
-    const formId = useId();
+    const formId = useUid();
 
     const fill = (fresh: PriceNow) => {
         setNow(fresh);
@@ -700,6 +708,7 @@ function PriceSheet({ provider, model, billing, onClose }: { provider: string; m
                             <WinRow title={tr.router.priceNone} />
                         )}
                         {(now.plan || billing === 'plan') && <WinRow title={tr.router.pricePlan} />}
+                        {billing === 'duowave' && <WinRow title={tr.router.priceBudget} />}
                     </WinSection>
                     <div class="k-set-main-fields">
                         {field('input', tr.router.priceInput)}

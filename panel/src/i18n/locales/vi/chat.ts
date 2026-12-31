@@ -91,6 +91,7 @@ const words: PartialTranslation<typeof ru> = {
     stateFailed: 'không thành công',
     stateStopped: 'đã dừng',
     statePaused: 'tạm dừng',
+    stateUnchanged: 'không có thay đổi',
     stateUnfinished: 'chưa xong',
     progressLabel: (title: string) => `Diễn tiến của «${title}»`,
     foldedWorking: 'đã giao',
@@ -120,6 +121,7 @@ const words: PartialTranslation<typeof ru> = {
     keyPlaceholder: 'Dán Khóa API',
     keySave: 'Lưu',
     keyNote: 'Khóa API được lưu trên máy tính này. Nó không bao giờ vào cuộc trò chuyện hay tới mô hình.',
+    keyNote__mac: 'Khóa API được lưu trên máy Mac này. Nó không bao giờ vào cuộc trò chuyện hay tới mô hình.',
     keySaved: (title: string) => `Đã lưu Khóa API ${title}`,
     // The sentence that took back what the answer said was done (docs/plans/agent-first-decisions.md, stage 6).
     correction: 'Đính chính: việc này chưa được làm',

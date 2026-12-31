@@ -16,19 +16,25 @@ const words: PartialTranslation<typeof ru> = {
     uninstallReboot: 'L’enceinte redémarre',
     problemNoSsh: 'L’enceinte répond, mais SSH n’y tourne pas (le port 2222 est fermé). Ouvrez d’abord root et SSH avec le wiki hackalice, c’est son étape 2.',
     problemStationOff: 'L’enceinte ne répond pas à cette adresse : est-elle allumée ? L’ordinateur et l’enceinte sont-ils sur le même Wi-Fi, pas l’invité ?',
+    problemStationOff__mac: 'L’enceinte ne répond pas à cette adresse : est-elle allumée ? Le Mac et l’enceinte sont-ils sur le même Wi-Fi, pas l’invité ?',
     problemNoRoute:
         'Aucun chemin vers l’enceinte depuis cet ordinateur. Elle est éteinte ou sur un autre réseau, ou l’ordinateur empêche DuoWave d’accéder au réseau maison : un VPN, un pare-feu ou un antivirus gêne. Sur Mac, vérifiez « Confidentialité et sécurité » → « Réseau local » → DuoWave.',
+    problemNoRoute__mac:
+        'Aucun chemin vers l’enceinte depuis ce Mac. Elle est éteinte ou sur un autre réseau, ou le Mac empêche DuoWave d’accéder au réseau maison : un VPN, un pare-feu ou un antivirus gêne. Sur Mac, vérifiez « Confidentialité et sécurité » → « Réseau local » → DuoWave.',
     problemSshSlow:
         'L’enceinte répond et son port SSH est ouvert, mais SSH n’a pas répondu en 5 secondes : l’enceinte est occupée. Attendez une minute et vérifiez à nouveau. Si ça ne suffit pas, redémarrez l’enceinte.',
     problemSshClosed:
         'L’enceinte répond et son port SSH est ouvert, mais la connexion s’est fermée aussitôt. Attendez quelques minutes et vérifiez à nouveau. Si ça ne suffit pas, redémarrez l’enceinte.',
     problemNoConnect:
         'Cet ordinateur n’a pas pu ouvrir de connexion vers l’enceinte. Peut-être qu’un pare-feu ou un antivirus bloque DuoWave. Ce que le système a répondu est écrit dans le journal de DuoWave (gateway.log).',
+    problemNoConnect__mac:
+        'Ce Mac n’a pas pu ouvrir de connexion vers l’enceinte. Peut-être qu’un pare-feu ou un antivirus bloque DuoWave. Ce que le système a répondu est écrit dans le journal de DuoWave (gateway.log).',
     problemNoConfig: 'L’enceinte n’a pas de quasar.cfg là où DuoWave l’attend : il ne connaît pas encore ce modèle.',
     problemHostKeyChanged: 'La clé SSH de l’enceinte n’est pas celle vue avant : c’est une autre enceinte à la même adresse, ou elle a été reflashée. DuoWave s’est arrêté sans rien changer.',
     problemAuthFailed: 'L’enceinte a refusé SSH : DuoWave se connecte en root sans mot de passe, comme le wiki l’installe. Si root sur l’enceinte a son propre mot de passe, saisissez-le.',
     rootPasswordLabel: 'Mot de passe root de l’enceinte',
     rootPasswordAbout: 'DuoWave le garde chiffré sur cet ordinateur et se connecte avec dès maintenant. Un mot de passe qui ne convient pas n’est pas gardé.',
+    rootPasswordAbout__mac: 'DuoWave le garde chiffré sur ce Mac et se connecte avec dès maintenant. Un mot de passe qui ne convient pas n’est pas gardé.',
     rootPasswordCheck: 'Vérifier avec le mot de passe',
     rootPasswordWrong: 'Mot de passe incorrect.',
     problemUnreachable: 'L’enceinte ne répond pas à cette adresse : même réseau ? Pas l’invité ? Pas d’isolation des clients dans le routeur ?',
@@ -48,7 +54,7 @@ const words: PartialTranslation<typeof ru> = {
     commandLabel: 'Commande pour l’enceinte',
     copied: 'Copié',
     copy: 'Copier',
-    adminConnects: 'C’est un administrateur qui connecte l’enceinte.',
+    adminConnects: 'C’est le propriétaire qui connecte l’enceinte.',
     phoneTitle: 'Tableau de bord sur votre téléphone',
     phoneText: 'Ouvrez cette adresse sur votre téléphone, sur le même réseau Wi-Fi, et connectez-vous avec le mot de passe du tableau de bord.',
     phonePrivate: (network: string) => `Via ${network} : ouvrez cette adresse sur un téléphone avec ${network} activé et connectez-vous avec le mot de passe du tableau de bord.`,
@@ -57,6 +63,7 @@ const words: PartialTranslation<typeof ru> = {
     findTitle: 'Bonjour ! Trouvons votre enceinte',
     stepOf: (step: number, all: number) => `Étape ${step} sur ${all}`,
     findHint: 'L’ordinateur et l’enceinte doivent être sur le même réseau Wi-Fi maison',
+    findHint__mac: 'Le Mac et l’enceinte doivent être sur le même réseau Wi-Fi maison',
     next: 'Suivant',
     cancel: 'Annuler',
     searching: 'Recherche d’enceintes sur le réseau…',
@@ -101,8 +108,7 @@ const words: PartialTranslation<typeof ru> = {
     planReboot: 'Cela prend environ une minute, puis elle rejoint le hub. Si elle n’y arrive pas en 3 minutes, le hub propose de restaurer l’ancien état.',
     otherGatewayBefore: 'L’enceinte travaille déjà avec un autre hub :',
     otherGatewayAfter: '. Après le changement, ce hub la perd, et « Restaurer » la lui rendra.',
-    voiceGoes: (where: string) =>
-        `La voix va actuellement ${where}. Après la connexion, l’enceinte marche comme avant, en mode « Enceinte ». Activez vos fonctions une par une : « Paramètres » → « Appareils » → l’enceinte → « Qui répond ».`,
+    voiceGoes: (where: string) => `La voix va actuellement ${where}. Après la connexion, l’enceinte marche comme avant, en mode « Enceinte ». Activez vos fonctions une par une : « Paramètres », l’enceinte dans la liste, « Qui répond ».`,
     updatesBefore: 'Les mises à jour du firmware ne sont pas désactivées. Une mise à jour rendrait l’enceinte à son état d’origine et pourrait fermer root.',
     updatesLink: 'Désactivez-les comme le wiki l’explique',
     firmwareChanged: 'L’enceinte s’est mise à jour : le firmware a remplacé son quasar.cfg, et notre copie ne s’est pas montée au démarrage. C’est l’enceinte d’origine désormais. « Connecter » reconstruira la copie.',

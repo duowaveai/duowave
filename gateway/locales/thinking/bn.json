@@ -1,6 +1,6 @@
 {
   "language": "bn",
-  "version": 3,
+  "version": 4,
   "format": 1,
   "status": "draft",
   "not_that": ["ওটা না", "সেটা নয়", "আমি ওটা বলিনি", "আমার মানে ওটা না", "ভুল বুঝেছ", "ভুল", "না, আমার মানে"],
@@ -11,7 +11,19 @@
     "done": "হয়ে গেছে।",
     "refused": "ঠিক আছে, করব না।",
     "no_answer": "ডিভাইস উত্তর দেয়নি।",
-    "no_device": "এখানে এমন কোনো ডিভাইস নেই।"
+    "no_device": "এখানে এমন কোনো ডিভাইস নেই।",
+    "stopped": "{place} বন্ধ করা হয়েছে।",
+    "paused": "{place} থামানো হয়েছে।",
+    "resumed": "{place} আবার বাজছে।",
+    "next": "{place} পরেরটা বাজছে।",
+    "previous": "{place} আগেরটা বাজছে।",
+    "volume": "{place} ভলিউম {level}।",
+    "muted": "{place} শব্দ বন্ধ।",
+    "unmuted": "{place} শব্দ চালু।",
+    "done_there": "{place} হয়ে গেছে।",
+    "on_named": "«{name}» স্পিকারে",
+    "on_speaker": "স্পিকারে",
+    "on_computer": "কম্পিউটারে"
   },
   "told": {
     "remembered": "মনে রাখা হয়েছে।",

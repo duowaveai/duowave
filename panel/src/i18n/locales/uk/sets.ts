@@ -56,7 +56,7 @@ const words: PartialTranslation<typeof ru> = {
     appMissing: 'Немає в каталогах цього дому',
     appWaits: 'Не встановлено',
     appThere: 'Уже тут',
-    appAdmin: 'Додатки встановлює адміністратор',
+    appAdmin: 'Додатки встановлює власник',
     update: 'Оновити',
 
     stepSet: (name: string) => `Додаю набір ${name}`,
@@ -111,6 +111,7 @@ const words: PartialTranslation<typeof ru> = {
     importZipNote: 'Архів плагіна з файлом .claude-plugin/plugin.json усередині.',
     importZipPick: 'Обрати архів',
     importFolder: 'Тека на цьому комп’ютері',
+    importFolder__mac: 'Тека на цьому Mac',
     importFolderPlaceholder: '/шлях/до/плагіна',
     importFolderNote: 'Повний шлях до теки плагіна.',
     importReading: 'Читаю плагін…',

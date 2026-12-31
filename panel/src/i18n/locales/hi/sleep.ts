@@ -92,6 +92,7 @@ const hi: PartialTranslation<typeof ru> = {
     modelTitle: 'मेमोरी मॉडल',
     modelAbout: 'रात में मेमोरी के लिए सोचता है। इसे जवाब देने वाले मॉडल से अलग चुना जाता है।',
     addHomeModel: 'घर का मॉडल “सोच” पेज पर जोड़ा जाता है: इस कंप्यूटर पर Ollama या LM Studio।',
+    addHomeModel__mac: 'घर का मॉडल “सोच” पेज पर जोड़ा जाता है: इस Mac पर Ollama या LM Studio।',
     optionHome: 'अपना, घर में',
     optionHomeIs: (title: string, model: string) => `अपना, घर में: ${title}, ${model}`,
     optionBrain: 'जवाबों जैसा ही',

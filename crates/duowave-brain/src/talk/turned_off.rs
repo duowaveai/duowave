@@ -259,7 +259,7 @@ impl TalkLayer {
             question: Some(question.clone()),
             ..Pending::default()
         };
-        self.asked.ask_with(&origin.device, "", Kind::Off, waits);
+        self.asked.ask_from(origin, "", Kind::Off, waits);
         Some(question)
     }
 

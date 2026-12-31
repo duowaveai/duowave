@@ -58,12 +58,12 @@ use crate::skills::capabilities::CapabilityName;
 use crate::skills::own::timers_skill::{TimerView, TimersSkill};
 use crate::skills::SkillsService;
 use crate::talk::allow::{act_of, gives, sum_of, Act, Gives};
-use crate::talk::asked::{offer_tap, Answers, ByTap};
+use crate::talk::asked::{account_page, offer_tap, Answers, ByTap};
 use crate::talk::board;
 use crate::talk::ready::Answer;
 use crate::talk::system::{Expects, Reply};
 use crate::talk::works::{End, Face, Question, Work, WorkState};
-use crate::talk::{Activator, Origin, TalkLayer, WorkNotes};
+use crate::talk::{TalkLayer, WorkNotes};
 
 crate::route_needs!(Arc<TalkLayer>, Arc<Identity>, Arc<BrainService>, Arc<SkillsService>, Arc<Bus>, desk::Parts);
 
@@ -223,6 +223,9 @@ pub struct ClientCard {
     /// quick answer, not a stop (the hand check of 11.12, finding 15). None while it goes or asks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end: Option<End>,
+    /// A done work left its folder as it was: the work's `result.unchanged`, drawn without a tick.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unchanged: bool,
     /// An agent's card of the work, drawn under the work's own card (docs/plans/own-agent/result-cards.md). None in
     /// the pill: there the work's one button opens DuoWave at it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -443,7 +446,8 @@ fn question_parts(
 /// room for beside its own.
 fn taps_of(question: &Question, taps: &[ByTap], client: &Client) -> Vec<Value> {
     let own = taps.iter().filter(|tap| matches!(tap, ByTap::Own(..))).count();
-    let mut offers = question.offers.iter().filter_map(offer_tap).take(BUTTONS.saturating_sub(own));
+    let offers = question.offers.iter().filter_map(|offer| offer_button(question, offer, client));
+    let mut offers = offers.take(BUTTONS.saturating_sub(own));
     let mut buttons = Vec::new();
     for tap in taps {
         match tap {
@@ -451,13 +455,22 @@ fn taps_of(question: &Question, taps: &[ByTap], client: &Client) -> Vec<Value> {
             // the example and stays.
             ByTap::Own(Answer::Yes, _) if question.fill.is_some() => {}
             ByTap::Own(given, text) => buttons.extend(own_button(question, given, text, client)),
-            ByTap::Offers => {
-                buttons.extend(offers.by_ref().filter_map(|(given, text)| answered_by(question, text, &given)));
-            }
+            ByTap::Offers => buttons.extend(offers.by_ref()),
         }
     }
     buttons.truncate(BUTTONS);
     buttons
+}
+
+/// An offer's button: the answer it is, or a place of the home's account at DuoWave (`account`: the cabinet's page, or
+/// where a key of the person's own is chosen). A place is opened by the screen itself, so only this computer's own
+/// screens, the panel and the pill, have its button: on a phone the stores let no app lead to a payment of its own.
+fn offer_button(question: &Question, offer: &crate::talk::works::Offer, client: &Client) -> Option<Value> {
+    if let Some(page) = account_page(offer) {
+        let button = || button(offer.title.clone(), "account", json!({ "page": page, "use": offer.id }));
+        return (client.panel() || client.strip()).then(button);
+    }
+    offer_tap(offer).and_then(|(given, text)| answered_by(question, text, &given))
 }
 
 /// A button of a kind's own answer. A permission's yes and no name what they allow; a dangerous question's yes stands
@@ -691,6 +704,7 @@ pub fn card_handed(
         chat: false,
         watched: !notes.stops && !work.ended(),
         end: (!asking && work.ended()).then(|| work.result.as_ref()?.end).flatten(),
+        unchanged: state == "done" && work.result.as_ref().is_some_and(|result| result.unchanged),
         shown: shown_of(work, client),
     }
 }
@@ -799,6 +813,7 @@ pub(crate) fn timer_card(timer: &TimerView, client: &Client) -> ClientCard {
         chat: false,
         watched: false,
         end: None,
+        unchanged: false,
         shown: None,
     }
 }
@@ -886,18 +901,6 @@ pub fn feed(talk: &TalkLayer, timers: &TimersSkill, client: &Client, reader: Opt
 /// Whether this person sees and taps the computer's timers: who may use timers.
 fn may_use_timers(principal: Option<&Principal>) -> bool {
     can(principal, &use_of(CapabilityName::Timers))
-}
-
-/// The person who tapped, typing on a computer's panel or a phone: the talk takes their role (a system's question
-/// takes only the admin's answer).
-fn origin_of(caller: &Caller) -> Origin {
-    let origin = Origin::computer(Activator::Text)
-        .at_home(caller.zone != crate::platform::http::Zone::Remote)
-        .from_place(caller.place());
-    match caller.principal() {
-        Some(principal) => origin.of(principal),
-        None => origin,
-    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -990,7 +993,7 @@ pub async fn tap_card(
         .ok_or_else(|| ApiError::not_found(crate::tr!(services::there_is_no_such)))?;
     // Who answers a project's question (docs/plans/projects-board.md, §10): «Подробнее» is anyone's.
     let field = |name: &str| tap.with.as_ref().and_then(|with| with.get(name)).and_then(Value::as_str);
-    let origin = origin_of(caller).from_place(caller.place_unlocked(tap.unlocked)).to_question(field("q"));
+    let origin = caller.typed().from_place(caller.place_unlocked(tap.unlocked)).to_question(field("q"));
     let details = tap.with.as_ref().and_then(|with| with.get("answer")).and_then(Value::as_str) == Some("details");
     if tap.tap == "answer" && !details {
         talk.may_answer(caller.principal(), &work).map_err(ApiError::forbidden)?;
@@ -1114,6 +1117,7 @@ mod tests {
     use super::*;
     use crate::core::danger::Allows;
     use crate::talk::asked::Kind;
+    use crate::talk::{Activator, Origin};
 
     fn headers(value: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();
@@ -1336,6 +1340,51 @@ mod tests {
         assert!(crate::bus::cards::check(&Value::Object(card)).is_empty(), "a card the panel draws");
     }
 
+    /// A task the budget holds: the cabinet's page and the person's key are places this computer's own screens open;
+    /// a phone has only the answers.
+    #[test]
+    fn a_page_of_the_account_is_a_button_on_the_computers_own_screens_only() {
+        let offer = |kind: &str, title: &str| crate::talk::works::Offer {
+            kind: kind.into(),
+            id: "agent".into(),
+            title: title.into(),
+        };
+        let mut asked = question(Kind::Account, None, false);
+        asked.offers = vec![
+            offer("topup", "Докупить токены"),
+            offer("own", "Работать на своём ключе"),
+            offer("wait", "Подождать"),
+        ];
+        let card = |client: &Client| {
+            let mut card = Map::new();
+            question_parts(&asked, None, client, Beside::Card, &mut card);
+            card
+        };
+        let of = |name: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(CLIENT_HEADER, axum::http::HeaderValue::from_static(name));
+            Client::from_headers(&headers)
+        };
+        for screen in [Client::from_headers(&HeaderMap::new()), of("strip")] {
+            let card = card(&screen);
+            assert_eq!(
+                &texts(&card)[..3],
+                ["Докупить токены", "Работать на своём ключе", "Подождать"],
+                "{}",
+                screen.name
+            );
+            let first = &card["buttons"][0];
+            assert_eq!(
+                (&first["tap"], &first["with"]),
+                (&json!("account"), &json!({ "page": "topup", "use": "agent" }))
+            );
+        }
+        for phone in ["ios", "android"] {
+            let said = texts(&card(&of(phone)));
+            assert_eq!(&said[..2], ["Работать на своём ключе", "Подождать"], "{phone}");
+        }
+    }
+
     /// The stage's hand check of 11.12, finding 9: every kind's card has the answers its kind says
     /// (`asked::Kind::answers`), in its order and words, each one a tap carries back to that answer, with what the
     /// question offers in its place and «Не сейчас» of a gate when there is room; a kind only a phrase answers says so.
@@ -1457,7 +1506,6 @@ mod tests {
         use crate::core::identity::principal::{household_principal, user_principal, Restrictions};
         use crate::core::identity::Role;
         use crate::talk::threads::{set_field, Field};
-        use crate::talk::Activator;
         let db = Arc::new(crate::storage::Db::memory());
         let events = crate::core::events::EventBus::new();
         let talk = TalkLayer::new(Some(db.clone()), events.clone());

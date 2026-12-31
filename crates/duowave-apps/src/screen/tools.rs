@@ -153,6 +153,7 @@ impl Connector for ScreenConnector {
                 permission: use_of(CapabilityName::Playback),
                 run: run(&self.screen, handle),
                 read_only,
+                plays: false,
                 outside: false,
                 spoken: false,
                 kept: None,

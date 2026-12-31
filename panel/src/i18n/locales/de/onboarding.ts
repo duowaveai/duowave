@@ -43,6 +43,7 @@ const words: PartialTranslation<typeof ru> = {
     byAddressOpen: 'Ein Hub auf einem Server oder in einem anderen Netzwerk',
     byAddressLabel: 'Die Adresse des Hubs',
     byAddressNote: 'Zum Beispiel 100.101.102.103 oder ein Name in einem privaten Netzwerk. Ein Port ist nur nötig, wenn er geändert wurde. Dieser Computer und der Hub müssen im selben Netzwerk sein: im Heimnetzwerk oder in einem privaten.',
+    byAddressNote__mac: 'Zum Beispiel 100.101.102.103 oder ein Name in einem privaten Netzwerk. Ein Port ist nur nötig, wenn er geändert wurde. Dieser Mac und der Hub müssen im selben Netzwerk sein: im Heimnetzwerk oder in einem privaten.',
     byAddressWrong: 'Das ist keine Adresse. Beispiel: 100.101.102.103:7780',
     byAddressGo: 'Verbinden',
     whereComputer: 'Hub: dieser Computer',
@@ -91,6 +92,7 @@ const words: PartialTranslation<typeof ru> = {
 
     helperTitle: (name: string) => `Das Zuhause gibt es schon: Sein Hub ist der Lautsprecher „${name}“`,
     helperAbout: 'Dieser Computer wird zum Turbo: Er hilft dem Hub, solange er an ist. Ein eigenes Zuhause bekommt er nicht. Die Charaktere, das Gedächtnis und die Menschen bleiben auf dem Hub.',
+    helperAbout__mac: 'Dieser Mac wird zum Turbo: Er hilft dem Hub, solange er an ist. Ein eigenes Zuhause bekommt er nicht. Die Charaktere, das Gedächtnis und die Menschen bleiben auf dem Hub.',
     helperVoice: 'Spricht die Antworten',
     helperVoiceSub: 'die Antworten klingen in der Stimme des Charakters',
     helperEar: 'Erkennt Sprache',
@@ -98,6 +100,7 @@ const words: PartialTranslation<typeof ru> = {
     helperHeavy: 'Übernimmt schwere Aufgaben',
     helperHeavySub: 'ein Modell auf dem Computer, Widgets und Spiele auf Wunsch',
     helperStays: 'Gedächtnis, Charaktere, Apps und Einstellungen bleiben auf dem Hub, geteilt vom ganzen Zuhause. Wenn dieser Computer in den Schlaf geht, arbeitet der Hub weiter.',
+    helperStays__mac: 'Gedächtnis, Charaktere, Apps und Einstellungen bleiben auf dem Hub, geteilt vom ganzen Zuhause. Wenn dieser Mac in den Schlaf geht, arbeitet der Hub weiter.',
     helperPassword: (name: string) => `Passwort der Steuerzentrale des Hubs „${name}“`,
     helperPasswordHint: 'das, das Sie auf dem Hub festgelegt haben',
     helperLinkNote: 'Computer und Hub reden nur innerhalb Ihres Netzwerks miteinander. Zum Trennen: „Einstellungen“ → „Geräte“.',
@@ -131,8 +134,11 @@ const words: PartialTranslation<typeof ru> = {
     helperByCode: 'Mit einem Code',
     // “What this computer gives” (onb/turbo.tsx)
     turboTitle: (name: string) => `Was dieser Computer dem Zuhause „${name}“ gibt`,
+    turboTitle__mac: (name: string) => `Was dieser Mac dem Zuhause „${name}“ gibt`,
     turboAbout:
         'Solange der Computer an ist, erkennt er Sprache für den Lautsprecher, spricht in der Stimme des Charakters und lässt das Modell laufen. Schalten Sie ab, was Sie nicht brauchen. Der Lautsprecher nimmt dann die Cloud oder seine eigene Stimme.',
+    turboAbout__mac:
+        'Solange der Mac an ist, erkennt er Sprache für den Lautsprecher, spricht in der Stimme des Charakters und lässt das Modell laufen. Schalten Sie ab, was Sie nicht brauchen. Der Lautsprecher nimmt dann die Cloud oder seine eigene Stimme.',
     turboLink: (name: string) => `Verbindung mit dem Lautsprecher „${name}“`,
     turboLinkUp: 'Der Lautsprecher sieht den Computer, die Hilfe funktioniert.',
     turboLinkDown: 'Der Lautsprecher sieht den Computer nicht. Erlauben Sie DuoWave in der Firewall und prüfen Sie, dass beide im selben Netzwerk sind.',
@@ -195,7 +201,6 @@ const words: PartialTranslation<typeof ru> = {
     moveAlready: 'Schon erledigt: DuoWave läuft so, wie Sie es gewählt haben.',
     moveNoStation: 'Verbinden Sie zuerst den Lautsprecher: Gehen Sie einen Schritt zurück.',
     moveRoom: 'Wenn dem Lautsprecher der Platz fehlt, bleibt DuoWave auf dem Computer, und der Lautsprecher verbindet sich damit. Auch das funktioniert.',
-    moveLater: 'Das können Sie später machen: „Einstellungen“ → „Zuhause“ → „Hub“.',
 
     characterTitle: 'Wer wird mit Ihnen sprechen?',
     characterAbout: 'Ein Charakter ist eine Art und eine Stimme. Das Modell bleibt dasselbe. Ändern Sie ihn jederzeit: „Charakter“ im Dock.',

@@ -6,13 +6,15 @@
 // walks the other steps. The warnings of the internet and of memory stand above the first button. The try is an instant
 // command («Прокрути вниз»): no model and no Screen Recording are needed for it, only Accessibility. DuoWave steps aside
 // for it, and it scrolls the app behind. Opened while ScreenWave is off, the window turns it on: every way in (the
-// island, the dock, «Первые шаги») means «set it up».
+// island, the dock, «Первые шаги») means «set it up». The two permissions are the common row with its drawing and the
+// guide window beside System Settings (docs/plans/permissions.md).
 
 import { useEffect, useState } from 'preact/hooks';
 
 import { type TouchSetupStep, type TouchView, api, problemOf } from '../api';
 import { tr } from '../i18n';
 import { Button, Note, Progress, Row, State } from '../kit/parts';
+import { PermissionRows, useGranted, usePermissions } from '../ui/permissions';
 import { Sheet, WinSection } from '../ui/sheet';
 import { dictationKeyLabel } from '../voice/dictation';
 import { SCREEN_NAME, readTouch, setTouchView } from '../voice/touch';
@@ -31,7 +33,9 @@ export function TouchSetupWindow({ view, onClose, onKey }: { view: TouchView; on
     const [tried, setTried] = useState(false);
     const [busy, setBusy] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
-    const [asked, setAsked] = useState(false);
+    // Read before their steps come too, so that a step opens with its row in place.
+    const perms = usePermissions(steps.some((one) => (one.id === 'screen' || one.id === 'access') && (!one.done || one === steps[at])));
+    useGranted(perms, ['screenRecording', 'accessibility'], () => void readTouch());
 
     // The download and the permissions move by themselves: the view is read every 2 s while the window is open.
     useEffect(() => {
@@ -120,37 +124,16 @@ export function TouchSetupWindow({ view, onClose, onKey }: { view: TouchView; on
                     </>
                 );
             case 'screen':
-            case 'access': {
-                const screen = step.id === 'screen';
+            case 'access':
                 return (
-                    <>
-                        <WinSection group>
-                            <Row
-                                title={screen ? t.setupScreenTitle : t.setupAccessTitle}
-                                sub={screen ? t.screenSub : t.accessibilitySub}
-                                end={
-                                    step.done ? (
-                                        <State tone="ok">{t.allowed}</State>
-                                    ) : (
-                                        <Button
-                                            kind="dark"
-                                            size="sm"
-                                            busy={busy === step.id}
-                                            onClick={() => {
-                                                setAsked(true);
-                                                void run(step.id, () => api.touchPermission(screen));
-                                            }}
-                                        >
-                                            {t.allow}
-                                        </Button>
-                                    )
-                                }
-                            />
-                        </WinSection>
-                        {asked && !step.done && <p class="k-set-voice-note">{t.permissionHint}</p>}
-                    </>
+                    <PermissionRows
+                        perms={perms}
+                        items={[step.id === 'screen' ? 'screenRecording' : 'accessibility']}
+                        look="onb"
+                        pictures
+                        why={{ screenRecording: t.screenSub, accessibility: t.accessibilitySub }}
+                    />
                 );
-            }
             case 'key':
                 return (
                     <>

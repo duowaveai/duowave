@@ -35,6 +35,7 @@ const id: PartialTranslation<typeof ru> = {
     cancel: 'Batal',
     retry: 'Coba lagi',
     stepChecking: 'Memeriksa komputer',
+    stepChecking__mac: 'Memeriksa Mac',
     stepServer: "Menyiapkan lingkungan server Dexter",
     stepClient: "Menyiapkan lingkungan klien Dexter",
     stepModel: (got: string, total: string) => `Mengunduh model: ${got} dari ${total}`,
@@ -49,6 +50,7 @@ const id: PartialTranslation<typeof ru> = {
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, memori grafis ${cardMemory} GB, RAM ${memory} GB`,
     machineNoCard: (chip: string, memory: number) => `${chip}, tanpa kartu NVIDIA, RAM ${memory} GB`,
     machineOther: 'Komputer ini',
+    machineOther__mac: 'Mac ini',
     checkAgain: 'Periksa lagi',
     // What this computer lacks (docs/plans/touch-windows-linux.md, «What the others are told»)
     lack: {
@@ -72,13 +74,9 @@ const id: PartialTranslation<typeof ru> = {
 
     // Permissions
     permissionsSection: 'Izin macOS',
-    accessibility: 'Aksesibilitas',
     accessibilitySub: 'Mengklik dan mengetik di program lain.',
-    screen: 'Rekaman Layar',
     screenSub: 'Melihat layar untuk tahu ke mana harus klik.',
-    allowed: 'Diizinkan',
-    allow: 'Izinkan',
-    permissionHint: 'Jika sistem tidak bertanya, nyalakan DuoWave di «Pengaturan Sistem» yang terbuka. Rekaman Layar mungkin baru bekerja setelah DuoWave dimulai ulang.',
+    permissionHint: 'Rekaman Layar mungkin baru bekerja setelah DuoWave dimulai ulang.',
 
     // Shared with DuoWave
     thinkingTitle: 'Pemikiran untuk layar',
@@ -120,10 +118,13 @@ const id: PartialTranslation<typeof ru> = {
     whoValue: 'Hanya Anda',
     whoStations: 'Anda dan speaker rumah',
     whoSub: 'Dari komputer ini: dengan kuncinya sendiri, tombolnya, dan kata «Di komputer …» atau «ScreenWave …». Tidak dari speaker.',
+    whoSub__mac: 'Dari Mac ini: dengan kuncinya sendiri, tombolnya, dan kata «Di komputer …» atau «ScreenWave …». Tidak dari speaker.',
     whoStationsSub: 'Dari komputer ini dan speaker rumah: «Alice, di komputer …».',
+    whoStationsSub__mac: 'Dari Mac ini dan speaker rumah: «Alice, di komputer …».',
     whoStationsWarn: 'Suara belum dibedakan: siapa pun di dekat speaker bisa memberi perintah ke layar.',
     phonesTitle: 'Ponsel',
     phonesSub: 'Perintah suara untuk layar dari ponsel rumah, di rumah dan di luar. Mengirim, membeli, atau menghapus hanya di komputer ini.',
+    phonesSub__mac: 'Perintah suara untuk layar dari ponsel rumah, di rumah dan di luar. Mengirim, membeli, atau menghapus hanya di Mac ini.',
 
     // A work acts
     actingTitle: 'DuoWave mengendalikan layar',
@@ -141,6 +142,7 @@ const id: PartialTranslation<typeof ru> = {
     rightDangerousSub: 'Hanya dengan izin. Siapa yang boleh memberi izin dipilih di “Pengaturan” → “Orang dan akses”.',
     rightOnline: 'Tunjukkan layar ke model lewat internet',
     rightOnlineSub: 'Saat pemikiran berjalan di luar komputer ini, tangkapan layar dikirim ke sana.',
+    rightOnlineSub__mac: 'Saat pemikiran berjalan di luar Mac ini, tangkapan layar dikirim ke sana.',
     passwords: 'Kata sandi dan data kartu',
     passwordsSub: 'Hanya Anda yang mengetiknya.',
     never: 'Tidak pernah',
@@ -183,6 +185,7 @@ const id: PartialTranslation<typeof ru> = {
     setupStepOf: (step: number, of: number) => `Langkah ${step} dari ${of}`,
     setupModelTitle: (model: string) => `Unduh model ${model}`,
     setupModelSub: 'Ia melihat layar dan mencari ke mana harus menekan. Ia berjalan di komputer ini.',
+    setupModelSub__mac: 'Ia melihat layar dan mencari ke mana harus menekan. Ia berjalan di Mac ini.',
     setupModelGoOn: 'Anda bisa lanjut selagi model diunduh.',
     setupShareNote: 'Pada perintah pertama, Linux bertanya apakah layar boleh dibagikan dan kontrol diizinkan. Pilih layarnya dan izinkan keduanya.',
     setupScreenTitle: 'Izinkan Rekaman Layar',

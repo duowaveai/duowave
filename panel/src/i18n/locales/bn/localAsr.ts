@@ -9,6 +9,7 @@ const bn: PartialTranslation<typeof ru> = {
     backendRocm: 'AMD GPU-তে',
     backendCpu: 'CPU-তে',
     backendThis: 'এই কম্পিউটারে',
+    backendThis__mac: 'এই Mac-এ',
 
     downloading: (done: number, total: number) => `মডেল ডাউনলোড হচ্ছে · ${done} / ${total} MB`,
     loadingWhile: (serving: string) => `${serving} কাজ চালিয়ে যাচ্ছে, ততক্ষণে নতুন মডেল লোড হচ্ছে`,
@@ -22,6 +23,7 @@ const bn: PartialTranslation<typeof ru> = {
     titleFailed: 'শোনা শুরু হয়নি',
     titleSetup: 'শোনার প্রস্তুতি চলছে',
     downloadingNote: 'স্পিচ রিকগনিশন মডেল একবারই ডাউনলোড হবে। এরপর এটি এই কম্পিউটারেই, ইন্টারনেট ছাড়া চলবে।',
+    downloadingNote__mac: 'স্পিচ রিকগনিশন মডেল একবারই ডাউনলোড হবে। এরপর এটি এই Mac-এই, ইন্টারনেট ছাড়া চলবে।',
     progressLabel: 'রিকগনিশন মডেল',
     notStarted: 'রিকগনিশন শুরু হয়নি।',
     listening: (serving: string) => `আপাতত ${serving} শুনছে।`,

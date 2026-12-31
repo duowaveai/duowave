@@ -99,7 +99,7 @@ const es: PartialTranslation<typeof ru> = {
     worksWith: (titles: string) => `funciona con ${titles}`,
     setOpen: 'Abrir en ajustes',
     languagesTitle: 'Idiomas de voz',
-    languagesNote: 'En estos idiomas DuoWave escucha y responde. El idioma de voz del hogar se elige en «Apariencia».',
+    languagesNote: 'En estos idiomas DuoWave escucha y responde. El idioma de voz del hogar se elige en «Apariencia e idioma».',
     languagesChoose: 'Elige el idioma de voz',
     languagesDraftNote: 'Un hablante nativo aún no ha revisado los idiomas del recuadro.',
     languagesNone: 'Este hub no envió ninguna lista de idiomas.',

@@ -56,11 +56,12 @@ pub const END: &str = "end";
 pub const TALK: Mode = Mode {
     part: "talk",
     name: "the talk («Разговор»)",
-    what: "this device keeps listening after each answer, with no key or wake word",
+    what: "this device keeps listening after each answer, with no key or wake word; the person may call it a call",
     acts: &[ModeAct {
         act: END,
         asked: "end the talk: stop listening after the answers. Asked in any words — to stop listening or talking, \
-                that this is all for now, to be left alone; the face does it with talk_mode off.",
+                to hang up or drop the call, that this is all for now, to be left alone; the face does it with \
+                talk_mode off.",
     }],
     face: &["talk_mode"],
 };

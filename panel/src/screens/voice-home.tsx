@@ -1,116 +1,42 @@
-// What the pages «ДиВи» and «Разговор» share about hearing and voice (docs/plans/settings-simple.md): who hears and who
-// speaks now, the state of a part that is not ready, the wake word with its window, the model of a character's voice on a
-// Turbo. The rows and the common window «Слух и голос» are screens/speech-window.tsx.
+// What the pages «ДиВи» and «Разговор» share about hearing and voice (docs/plans/settings-simple.md): the state of a part
+// that is not ready, the wake word with its window, the model of a character's voice on a Turbo. The rows and the windows
+// of who recognizes the speech and who speaks are screens/speech-window.tsx.
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { CharactersView, HomeVoice, HomeVoicePlan, PartNow, VariantsView, WhereRow, api, can, problemOf } from '../api';
-import { useHelpers } from '../helpers';
-import { centreOf, useHomeDevices, useThisDevice } from '../home-devices';
+import { CharactersView, HomeVoicePlan, PartNow, api, can, problemOf } from '../api';
 import { tr } from '../i18n';
-import { KChat, KDevices, KWarn } from '../kit/icons';
+import { KChat, KWarn } from '../kit/icons';
 import { Button, DangerRow, Note, Progress, Row, Section, Tile } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
 import { Sheet, WinSection } from '../ui/sheet';
 import { defaultEngine, engineStatus, fitsDisk, planGb, usableEngines } from '../ui/voice-plan';
-import { onComputer, useOnComputer } from '../voice-input';
+import { sentence } from '../voice/talk-key';
+import { onComputer } from '../voice-input';
 import { aliceOnly, chooseWord, removeWords, restWord, useCallWords } from './call-words';
+import { plainTitle } from './speech-rows';
+import { shareOf, stateWords } from './variants';
 import { KPackage } from './voice-icons';
 import { RadioRows } from './voice-input';
-import { useWhereChoice } from './where-choice';
 import '../kit/areas/set-voice.css';
 
-/** Who gives the ability now (`/api/v1/helpers` → `now`) and what the helper said of it: the model, the voice, languages. */
-export function useWhere(ability: 'voice' | 'hearing'): { row?: WhereRow; details?: { model?: string; voice?: string; languages?: string[] } } {
-    const { view } = useHelpers();
-    const row = view?.now.find((entry) => entry.ability === ability);
-    const helper =
-        row?.by === 'helper'
-            ? view?.helpers.find((entry) => entry.id === row.helper)
-            : row?.by === 'here'
-              ? view?.helpers.find((entry) => entry.builtin)
-              : undefined;
-    return { row, details: helper?.abilities.find((entry) => entry.id === ability)?.details };
-}
-
 /**
- * «Где работает» (later-note, item 4): which device hears or speaks now. With more than this computer to do it, the row
- * opens the choice of the device (stage 10, item 6); else it leads to the device's page. A cloud leads to its settings.
+ * A part that is not ready: its state in words, its problem, and the button that mends it (variants.tsx, `fix`). What this
+ * computer has of its own goes by its name, «Pokka Mini: готовится, 45%»: the former voice may speak till then.
  */
-export function WhereNowRow({ ability, onCloud }: { ability: 'voice' | 'hearing'; onCloud: () => void }) {
-    const t = tr.setVoice;
-    const panel = usePanel();
-    const { row } = useWhere(ability);
-    const devices = useHomeDevices();
-    const centre = centreOf(devices.view);
-    const mine = useThisDevice(devices.view, panel.health);
-    // «Где работает» as a choice (stage 10, item 6): with more than this computer to do it, a window to pick the device.
-    const choice = useWhereChoice(ability);
-    if (!row) return null;
-    const here = row.by === 'here';
-    const device = here ? centre : row.by === 'helper' ? devices.view?.devices.find((entry) => entry.id === `turbo:${row.helper}`) : undefined;
-    const value =
-        here && (!centre || mine?.id === centre.id)
-            ? tr.one.thisComputer
-            : device
-              ? device.name
-              : row.by === 'helper'
-                ? (row.name ?? row.helper ?? '')
-                : row.by === 'cloud'
-                  ? t.whereCloud
-                  : row.by === 'yandex'
-                    ? t.whereYandex
-                    : t.whereNone;
-    const open =
-        row.by === 'cloud'
-            ? onCloud
-            : device
-              ? () => panel.go('settings', 'devices', device.id)
-              : row.by === 'here' || row.by === 'helper' || row.by === 'yandex'
-                ? () => panel.go('settings', 'devices')
-                : undefined;
-    return (
-        <>
-            <Row
-                compact
-                icon={
-                    <Tile>
-                        <KDevices size={16} />
-                    </Tile>
-                }
-                title={t.where}
-                value={value}
-                onClick={choice.offered ? choice.open : open}
-            />
-            {choice.window}
-        </>
-    );
-}
-
-/** Is the voice given by another device than the hearing: then «Голос» has its own «Где работает». */
-export function useVoiceElsewhere(): boolean {
-    const hearing = useWhere('hearing').row;
-    const voice = useWhere('voice').row;
-    return !!voice && !!hearing && (voice.by !== hearing.by || voice.helper !== hearing.helper);
-}
-
-/** A part that is not ready: its state in words, its problem, and the button that mends it (variants.tsx, `fix`). */
 export function PartProblem({ part, now, onFix }: { part: 'hearing' | 'voice'; now: PartNow; onFix: (fix: NonNullable<PartNow['fix']>) => void }) {
-    const words = now.state === 'preparing' ? (now.progress != null ? tr.variants.preparingPercent(now.progress) : tr.variants.preparing) : now.state === 'failed' ? tr.variants.failed : null;
+    const words = stateWords(now);
     if (!words && !now.problem) return null;
+    const share = shareOf(now);
+    const problem = now.problem && sentence(now.problem);
     const fix = now.fix && now.fix !== 'language' && can('models.manage') ? now.fix : null;
     return (
         <div>
             <Row
-                icon={
-                    <Tile>
-                        <KWarn size={16} />
-                    </Tile>
-                }
-                // It stands right under the part's own row: the name is not said twice.
-                title={words ? `${tr.variants.parts[part]}: ${words}` : now.problem!}
-                sub={words ? now.problem : undefined}
+                icon={<Tile>{now.state === 'preparing' ? <span class="k-spinner" aria-hidden="true" /> : <KWarn size={16} />}</Tile>}
+                title={words ? `${now.side === 'here' ? plainTitle(now.title) : tr.variants.parts[part]}: ${words}` : problem}
+                sub={words ? problem : undefined}
                 end={
                     fix && (
                         <Button size="sm" onClick={() => onFix(fix)}>
@@ -119,33 +45,19 @@ export function PartProblem({ part, now, onFix }: { part: 'hearing' | 'voice'; n
                     )
                 }
             />
-            {now.state === 'preparing' && now.progress != null && (
+            {share !== undefined && (
                 <div class="k-set-voice-under">
-                    <Progress value={now.progress} label={tr.variants.parts[part]} />
+                    <Progress value={share} label={tr.variants.parts[part]} />
                 </div>
             )}
         </div>
     );
 }
 
-/** «Слово-активатор»: the word the speaker (or the computer's ear) answers to now. */
-export function WordRow({ onOpen }: { onOpen: () => void }) {
+/** The word a speaker answers to now: one of the home's own, else the «Алиса» every Station hears by itself. */
+export function useSpeakerWord(): string {
     const { words } = useCallWords();
-    const on = words?.find((word) => word.enabled);
-    const fallback = onComputer() ? tr.core.assistant : tr.wizard.alice;
-    return (
-        <Row
-            compact
-            icon={
-                <Tile>
-                    <KChat size={16} />
-                </Tile>
-            }
-            title={tr.voiceHome.wordTitle}
-            value={on ? on.word : fallback}
-            onClick={onOpen}
-        />
-    );
+    return words?.find((word) => word.enabled)?.word ?? tr.wizard.alice;
 }
 
 /**
@@ -385,32 +297,4 @@ function CharacterVoiceWindow({ voice, onClose }: { voice: ReturnType<typeof use
             )}
         </Sheet>
     );
-}
-
-/** The name of the voice that answers now, short, for the row «Голос ответа»; `cloud` — a cloud voice answers. */
-export function useVoiceName(view: VariantsView | null, loading: boolean): { name: string; cloud: boolean } {
-    const t = tr.setVoice;
-    const panel = usePanel();
-    const [home, setHome] = useState<HomeVoice | null>(null);
-    const { row, details } = useWhere('voice');
-    // Without a speaker (the mode «Микрофон», or no speaker yet) there is no Alice's voice: the speaker gave it.
-    const stationless = useOnComputer() || panel.noStation;
-    useEffect(() => {
-        if (view) return;
-        let alive = true;
-        api.homeVoice()
-            .then((fresh) => alive && setHome(fresh))
-            .catch(() => undefined);
-        return () => {
-            alive = false;
-        };
-    }, [panel.version, !!view]);
-    if (loading) return { name: '', cloud: false };
-    if (view) return { name: view.voice.side === 'none' || !view.voice.title ? t.noVoice : view.voice.title, cloud: view.voice.side === 'cloud' };
-    // The speaker chose Alice or the cloud: so it is, whoever gives the voice; otherwise the one who gives it now.
-    const chosen = home && (home.offered || home.cloud) ? home.chosen : null;
-    if (chosen === 'alice' && !stationless) return { name: t.aliceVoice, cloud: false };
-    if (chosen === 'cloud' || row?.by === 'cloud') return { name: t.cloudVoice, cloud: true };
-    if (row?.by === 'helper' || row?.by === 'here') return { name: details?.voice ?? (chosen === 'computer' ? home?.voice : undefined) ?? t.computerVoice, cloud: false };
-    return { name: stationless ? t.noVoice : t.aliceVoice, cloud: false };
 }

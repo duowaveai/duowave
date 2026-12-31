@@ -3,9 +3,9 @@
 // kit.css under the prefix `k-`. A screen never adds its own look to these: a new look means a new part here.
 
 import type { ComponentChildren, JSX } from 'preact';
-import { useId } from 'preact/hooks';
 
 import { KCheck, KChevron, KClose, KSearch, type KIcon } from './icons';
+import { useUid } from './uid';
 
 type ButtonAttrs = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, 'icon' | 'size' | 'label'>;
 
@@ -223,8 +223,8 @@ export function Badge({ count, dot, label, corner, accent }: { count?: number; d
     );
 }
 
-/** A label that is not a button: «виджет», «сделано вами», «новое». */
-export function Chip({ tone, children }: { tone?: 'ok' | 'warn' | 'outline'; children: ComponentChildren }) {
+/** A label that is not a button: «виджет», «сделано вами», «новое». `here`: the one the person is at, in the page's ink. */
+export function Chip({ tone, children }: { tone?: 'ok' | 'warn' | 'outline' | 'here'; children: ComponentChildren }) {
     return <span class={`k-chip${tone ? ` is-${tone}` : ''}`}>{children}</span>;
 }
 
@@ -380,7 +380,7 @@ export function Field({
     children: (id: string) => ComponentChildren;
     id?: string;
 }) {
-    const own = useId();
+    const own = useUid();
     const field = id ?? own;
     return (
         <div class="k-field">
@@ -412,26 +412,39 @@ export function Select({ class: cls, children, ...rest }: JSX.SelectHTMLAttribut
 
 /** Title of a page: big light heading, one line under it, and, if needed, buttons on the right. */
 /** A page's big title and the line under it. `kicker`: a small line above the title, what a page with a name of its own
- * is (ScreenWave: «Управление экраном»). */
+ * is (ScreenWave: «Управление экраном»). `where`: beside the title, where the page's settings work (kit/where.tsx) or
+ * what a device is and how it is doing. */
 export function PageHead({
     title,
     kicker,
     lead,
     end,
     id,
+    where,
 }: {
     title: ComponentChildren;
     kicker?: ComponentChildren;
     lead?: ComponentChildren;
     end?: ComponentChildren;
     id?: string;
+    where?: ComponentChildren;
 }) {
+    const name = (
+        <h1 class="k-h1" id={id}>
+            {title}
+        </h1>
+    );
     const head = (
         <div class="k-page-head">
             {kicker && <p class="k-small">{kicker}</p>}
-            <h1 class="k-h1" id={id}>
-                {title}
-            </h1>
+            {where ? (
+                <div class="k-where-head">
+                    {name}
+                    {where}
+                </div>
+            ) : (
+                name
+            )}
             {lead && <p class="k-lead">{lead}</p>}
         </div>
     );
@@ -444,13 +457,21 @@ export function PageHead({
     );
 }
 
-/** A part of a page: a small grey caption and the rows under it. `group` puts the children in one framed group. */
+/**
+ * A part of a page: a small grey caption and the rows under it. `group` puts the children in one framed group. `where`:
+ * the part says itself where it works (kit/where.tsx), so its caption is a heading, with the label beside it and `lead`
+ * under them; `big`: such a heading without a label. `inner`: a part of such a part.
+ */
 export function Section({
     title,
     aside,
     group,
     children,
     label,
+    where,
+    lead,
+    big = !!where || !!lead,
+    inner = false,
 }: {
     title?: ComponentChildren;
     aside?: ComponentChildren;
@@ -458,17 +479,24 @@ export function Section({
     children: ComponentChildren;
     /** Name for screen readers when there is no caption. */
     label?: string;
+    where?: ComponentChildren;
+    lead?: ComponentChildren;
+    big?: boolean;
+    inner?: boolean;
 }) {
-    const id = useId();
+    const id = useUid();
+    const Heading = inner ? 'h3' : 'h2';
     return (
-        <section class="k-section" aria-labelledby={title ? id : undefined} aria-label={title ? undefined : label}>
+        <section class={`k-section${big ? ' is-big' : ''}`} aria-labelledby={title ? id : undefined} aria-label={title ? undefined : label}>
             {(title || aside) && (
                 <div class="k-section-head">
                     {title && (
-                        <h2 class="k-section-title" id={id}>
+                        <Heading class={big ? 'k-section-big' : 'k-section-title'} id={id}>
                             {title}
-                        </h2>
+                        </Heading>
                     )}
+                    {where}
+                    {lead && <p class="k-section-lead">{lead}</p>}
                     {aside && <span class="k-section-aside">{aside}</span>}
                 </div>
             )}
@@ -493,6 +521,8 @@ interface RowProps {
     sub?: ComponentChildren;
     /** Grey words on the right: «работает», «подключено 3». */
     value?: ComponentChildren;
+    /** Where a press leads, in grey words: «Обновления», «Разговор». On a narrow screen only the arrow stays. */
+    to?: ComponentChildren;
     /** Controls on the right: a switch, a button. */
     end?: ComponentChildren;
     /** The row opens something: it becomes a button with a chevron. */
@@ -506,7 +536,7 @@ interface RowProps {
 }
 
 /** One row of a group: icon, title and a line under it, a value or controls on the right. */
-export function Row({ icon, title, sub, value, end, onClick, href, chevron, compact, top, label, disabled }: RowProps) {
+export function Row({ icon, title, sub, value, to, end, onClick, href, chevron, compact, top, label, disabled }: RowProps) {
     const link = !!onClick || !!href;
     const body = (
         <>
@@ -516,6 +546,7 @@ export function Row({ icon, title, sub, value, end, onClick, href, chevron, comp
                 {sub && <span class="k-row-s">{sub}</span>}
             </span>
             {value !== undefined && value !== null && value !== false && <span class="k-row-value">{value}</span>}
+            {to && <span class="k-row-value k-row-to">{to}</span>}
             {end && <span class="k-row-end">{end}</span>}
             {link && chevron !== false && <KChevron size={16} class="k-row-chev" />}
         </>
@@ -536,11 +567,18 @@ export function Row({ icon, title, sub, value, end, onClick, href, chevron, comp
     return <div class={cls}>{body}</div>;
 }
 
-/** A red row at the end of a page or a window: «Отключить Telegram», «Удалить агента». */
-export function DangerRow({ children, onClick, disabled }: { children: ComponentChildren; onClick: () => void; disabled?: boolean }) {
+/** A red row at the end of a page or a window: «Отключить Telegram», «Удалить агента». `sub`: what stays after it. */
+export function DangerRow({ children, sub, onClick, disabled }: { children: ComponentChildren; sub?: ComponentChildren; onClick: () => void; disabled?: boolean }) {
     return (
         <button type="button" class="k-row-danger" disabled={disabled} onClick={onClick}>
-            {children}
+            {sub ? (
+                <span class="k-row-main">
+                    <span>{children}</span>
+                    <span class="k-row-s">{sub}</span>
+                </span>
+            ) : (
+                children
+            )}
         </button>
     );
 }
@@ -655,11 +693,16 @@ export function Banner({
                 {short && <span class="k-row-t k-banner-short">{short}</span>}
                 {text && <span class="k-row-s">{text}</span>}
             </div>
-            {actions && <div class="k-row-end">{actions}</div>}
-            {onHide && (
-                <button type="button" class="k-icon-btn is-plain" aria-label={hideLabel} title={hideLabel} onClick={onHide}>
-                    <KClose size={16} />
-                </button>
+            {(actions || onHide) && (
+                // «×» goes with the buttons: where the banner is narrow, it never stands on a line of its own.
+                <div class="k-row-end">
+                    {actions}
+                    {onHide && (
+                        <button type="button" class="k-icon-btn is-plain" aria-label={hideLabel} title={hideLabel} onClick={onHide}>
+                            <KClose size={16} />
+                        </button>
+                    )}
+                </div>
             )}
         </section>
     );

@@ -44,7 +44,8 @@ const words: PartialTranslation<typeof ru> = {
     examples: {
         own: { t: 'Créer la vôtre', s: 'Décrivez ce qu’il vous faut : un widget, une compétence ou une fenêtre. L’atelier la crée et la montre.' },
         vEn: { t: 'Voix anglaises', s: 'Des voix pour l’anglais : le personnage répond dans la langue de votre demande.' },
-        vOwn: { t: 'Votre propre voix', s: 'Une voix faite à partir d’un enregistrement, créée dans le laboratoire de voix de cet ordinateur.' },
+        vOwn: { t: 'Votre propre voix', s: 'Une voix faite à partir d’un enregistrement, créée dans le laboratoire de voix de cet ordinateur.',
+        s__mac: 'Une voix faite à partir d’un enregistrement, créée dans le laboratoire de voix de ce Mac.' },
         mShort: { t: 'Court et direct', s: 'Une ou deux phrases, sans préambule. « Combien de temps pour aller au travail ? » — « 22 minutes. »' },
         mNanny: { t: 'Nounou', s: 'Douce, simple et attentionnée, pour les enfants : contes, « pourquoi le ciel est bleu ».' },
         mTeacher: { t: 'Professeur d’anglais', s: 'Répond et corrige au passage : « it is I went, not I goed ».' },

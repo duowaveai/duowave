@@ -15,6 +15,7 @@ const hi: PartialTranslation<typeof ru> = {
     unpin: 'अनपिन करें',
     waitsShort: 'इंतज़ार में',
     footHere: 'यह कंप्यूटर',
+    footHere__mac: 'यह Mac',
     footSpeaker: 'स्पीकर',
     footHome: (where: string) => `घर · ${where}`,
     footNear: (n: number) => (n === 1 ? 'ऑनलाइन, 1 डिवाइस' : `ऑनलाइन, ${n} डिवाइस`),
@@ -66,15 +67,16 @@ const hi: PartialTranslation<typeof ru> = {
     cardTurnOffTitle: (title: string) => `“${title}” बंद करें?`,
     cardTurnOffText: 'एजेंट और ऐप इसके टूल लेना बंद कर देंगे। यहीं से फिर चालू कर सकते हैं।',
     // «Дом» (stage 4).
-    thisMac: 'यह Mac',
     hubName: 'हब',
     hubHere: 'इस कंप्यूटर पर चल रहा है',
     hubOnSpeaker: 'स्पीकर पर चल रहा है',
     hubOn: (name: string) => `“${name}” पर चल रहा है`,
-    hubTitleHere: 'इस कंप्यूटर का हब',
-    hubTitleSpeaker: 'स्पीकर का हब',
-    hubTitleOn: (name: string) => `“${name}” का हब`,
-    hubOnline: 'ऑनलाइन',
+    hubLine: (name: string, state: string) => `हब: ${name}, ${state}`,
+    whoDoesAll: 'सभी डिवाइस के लिए कौन क्या करता है',
+    whoDoes: 'कौन क्या करता है',
+    thinks: 'सोचता है',
+    cloud: 'क्लाउड',
+    agentOn: 'एजेंट चालू है',
     allInTasks: 'सब «काम» में',
     needsAnswer: 'जवाब चाहिए',
     workCopy: (what: string) => `कॉपी करें: ${what}`,
@@ -82,6 +84,7 @@ const hi: PartialTranslation<typeof ru> = {
     agents: 'एजेंट',
     agentsAdd: 'अपना एजेंट कनेक्ट करें',
     agentsAddSub: 'Hermes, OpenClaw या कोई और जो आपके पास पहले से है',
+    agentsSettings: 'एजेंट की सेटिंग्स',
     agentsPage: 'एजेंट कैसे काम करता है, उसकी स्किल और मॉडल',
     devices: 'डिवाइस',
     // Settings (stage 5).
@@ -95,7 +98,8 @@ const hi: PartialTranslation<typeof ru> = {
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     settingWords: {
         features: 'फ़ीचर सुविधाएँ डिक्टेशन मीटिंग स्क्रीन',
-        app: 'ऐप दिखावट थीम डार्क लाइट रंग कलर बैकग्राउंड वॉलपेपर होम स्क्रीन पहले कदम भाषा भाषाएँ अनुवाद बोली अपडेट वर्ज़न',
+        look: 'ऐप दिखावट थीम डार्क लाइट रंग कलर बैकग्राउंड वॉलपेपर होम स्क्रीन पहले कदम भाषा भाषाएँ अनुवाद बोली अपडेट वर्ज़न',
+        updates: 'अपडेट update चेक जाँच वर्ज़न version नया वर्ज़न',
         persona: 'किरदार स्वभाव अंदाज़ आवाज़ बोलना समय घड़ी टाइम ज़ोन शांत समय रात सुबह शेड्यूल रिमाइंडर निगरानी अलार्म',
         thinking: 'मॉडल सोच सोचना एआई ai दिमाग कुंजी openrouter chatgpt खर्च पैसा ollama lm studio क्लाउड रोल तेज़ फ़ास्ट स्मार्ट बैकअप गहराई',
         memory: 'मेमोरी याद याद रखना यादें भूलना',
@@ -115,6 +119,7 @@ const hi: PartialTranslation<typeof ru> = {
     } as Partial<Record<string, string>>,
     /** Words «Find a setting» finds a page by, besides its title and its line. */
     weakComputer: 'यह कंप्यूटर अपने आप पर मॉडल चलाने के लिए कमज़ोर है: जवाब धीमे आएँगे। क्लाउड मॉडल बेहतर है।',
+    weakComputer__mac: 'यह Mac अपने आप पर मॉडल चलाने के लिए कमज़ोर है: जवाब धीमे आएँगे। क्लाउड मॉडल बेहतर है।',
 };
 
 export default hi;

@@ -9,7 +9,8 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { tr } from '../i18n';
-import { LONE_MARKS, type TalkKey, functionKey, isLone, keyFromName, loneKey, macKeyboard, othersHeld, same, usualTalkKey } from './talk-key-model';
+import { LONE_MARKS, type TalkKey, functionKey, isLone, keyFromName, loneKey, othersHeld, same, usualTalkKey } from './talk-key-model';
+import { keyboardOs, macKeyboard } from '../device-word';
 
 export * from './talk-key-model';
 
@@ -157,13 +158,19 @@ export function recordTalkKey(on: { picked: (key: TalkKey) => void; problem: (te
 /** A line that begins with a key's name («правый ⌥ уже у разговора»), with its capital letter. */
 export const sentence = (text: string): string => text.charAt(0).toLocaleUpperCase() + text.slice(1);
 
-/** Название клавиши, как на Mac: «⌥Пробел», «⌃⇧D», «F5». */
+/** The key as it is written on the keyboard in front of the person: «⌥ Пробел» on a Mac, «Alt+Пробел» elsewhere, «F5». */
 export function keyLabel(key: TalkKey): string {
-    if (isLone(key)) return tr.dictation.sideRight(LONE_MARKS[key.code]);
+    if (isLone(key)) return tr.dictation.sideRight(macKeyboard() ? LONE_MARKS[key.code] : PC_LONE[key.code]);
+    if (!macKeyboard()) {
+        const meta = keyboardOs() === 'windows' ? 'Win' : 'Super';
+        return [key.ctrl && 'Ctrl', key.alt && 'Alt', key.shift && 'Shift', key.meta && meta, codeName(key.code)].filter(Boolean).join('+');
+    }
     const marks = `${key.ctrl ? '⌃' : ''}${key.alt ? '⌥' : ''}${key.shift ? '⇧' : ''}${key.meta ? '⌘' : ''}`;
     // The boards write «⌥ Пробел»: the marks, a space, the key.
     return marks ? `${marks} ${codeName(key.code)}` : codeName(key.code);
 }
+
+const PC_LONE: Record<string, string> = { AltRight: 'Alt', MetaRight: 'Win', ControlRight: 'Ctrl' };
 
 function codeName(code: string): string {
     if (code === 'Space') return tr.voiceInput.keySpace;

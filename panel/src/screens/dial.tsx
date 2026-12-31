@@ -185,7 +185,7 @@ export function DialSheet({ onClose, phone = false, simple = false }: { onClose:
                 phone={phone}
                 view={view}
                 failure={failure}
-                door={door}
+                door={door && !view?.homeOnly}
                 shown={shown}
                 joined={joined}
                 expired={expired}
@@ -249,7 +249,7 @@ function PhoneQuick({ view, shown, joined, expired, busy, error, onArm }: { view
                     </li>
                 </ol>
             </div>
-            {view && !view.name && <p class="k-sub m-0">{t.phoneQuickHome}</p>}
+            {view && !view.name && <p class="k-sub m-0">{view.homeOnly ? t.phoneSpeaker : t.phoneQuickHome}</p>}
             {error && <Note tone="danger">{error}</Note>}
         </>
     );
@@ -336,8 +336,8 @@ function PairBody({
     if (!ready)
         return (
             <>
-                <p class="k-dial-lead">{phone ? t.phoneLeadShort : t.leadShort}</p>
-                <p class="win-callout m-0">{phone ? t.phoneNoWay : t.noName}</p>
+                <p class="k-dial-lead">{phone ? (view.homeOnly ? t.phoneSpeaker : t.phoneLeadShort) : t.leadShort}</p>
+                <p class="win-callout m-0">{phone ? (view.homeOnly ? t.phoneSpeakerOff : t.phoneNoWay) : t.noName}</p>
                 {door && (
                     <div>
                         <Button kind="dark" onClick={onGuide}>
@@ -358,7 +358,7 @@ function PairBody({
     const listed = view.devices.filter((device) => (device.device === 'phone' || !!device.person) === phone);
     return (
         <>
-            <p class="k-dial-lead">{phone ? t.phoneLeadShort : t.leadShort}</p>
+            <p class="k-dial-lead">{phone ? (view.homeOnly ? t.phoneSpeaker : t.phoneLeadShort) : t.leadShort}</p>
             <div class="k-dial-pair">
                 <div class={`k-dial-qr${shown ? ' is-on' : ''}${joined ? ' is-joined' : ''}`}>
                     {joined && !shown ? (
@@ -500,7 +500,7 @@ function PairBody({
                     </li>
                 </ol>
             </div>
-            {phone && !view.name && (
+            {phone && !view.name && !view.homeOnly && (
                 <div class="k-dial-note">
                     <span>{t.phoneHomeOnly}</span>
                     <Button size="sm" onClick={onGuide}>
@@ -527,7 +527,7 @@ function PairBody({
                     {view.name && <Row compact title={t.path.relay} value={<span class="k-mono">{view.name}</span>} />}
                 </Section>
                 )}
-                {paths.length > 0 && <p class="k-dial-foot">{t.firewall}</p>}
+                {paths.length > 0 && !view.homeOnly && <p class="k-dial-foot">{t.firewall}</p>}
                 <Section title={phone ? t.phonesTitle : t.devices} group>
                     {listed.length === 0 ? (
                         <Row compact title={t.noDevices} />

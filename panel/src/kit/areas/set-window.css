@@ -63,6 +63,7 @@ html[data-backdrop='on'] .k-setwin { background: color-mix(in srgb, var(--k-grou
 
 .k-nav-head { margin: 2px 10px 12px; font-size: 20px; line-height: 26px; font-weight: 600; }
 .k-setwin .k-nav-item { min-height: 38px; padding: 0 10px; gap: 10px; border-radius: 10px; font-size: 14px; font-weight: 500; }
+.k-setwin .k-nav-item.has-sub { padding-block: 6px; }
 .k-setwin .k-nav-item[aria-current='page'] { background: var(--k-side-sel, color-mix(in srgb, var(--k-text) 12%, transparent)); }
 .k-setwin .k-nav-me { min-height: 48px; }
 .k-setwin .k-nav-group { margin: 16px 4px 2px 10px; font-size: 12px; line-height: 16px; font-weight: 600; }

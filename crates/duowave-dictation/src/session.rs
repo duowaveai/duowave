@@ -4,6 +4,10 @@
 //! comes back first, the pieces are joined in the order they were said, with the language pack's rules
 //! ([`crate::joining`]); the text so far goes out as an [`Event::Text`] after each piece.
 //!
+//! A recognizer that hears while one speaks ([`Recognizer::line`]) is given the open piece as it grows, once there is a
+//! voice in it: its words are in the text at once, and may change until the piece is known. A piece its line loses is
+//! recognized whole, as any other.
+//!
 //! A microphone that was opened does not hear yet: a Bluetooth headset gives nothing, or zeros, for a few tenths of a
 //! second. [`Event::Hearing`] comes with its first real sound: that is when the program may say «speak».
 //!
@@ -22,6 +26,7 @@ use std::time::Duration;
 
 use duowave_hearing::heard::Heard;
 use duowave_hearing::level::{dbfs, levels};
+use duowave_hearing::line::{self, Coming, Line};
 use duowave_hearing::recognizer::Recognizer;
 use duowave_hearing::vad::vad_engine::VadEngine;
 use duowave_hearing::SAMPLE_RATE;
@@ -29,7 +34,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use crate::joining::{Joiner, Rules};
+use crate::joining::{after, Joiner, Rules};
 use crate::pieces::{Cutter, Cutting, Piece};
 
 /// How a dictation goes.
@@ -47,6 +52,9 @@ pub struct Settings {
     pub ceiling: Duration,
     /// How long before the ceiling the warning comes.
     pub warning: Duration,
+    /// The words as they are said, where the recognizer hears them so. Not for a sound recorded before: it comes all at
+    /// once.
+    pub as_said: bool,
 }
 
 impl Default for Settings {
@@ -59,6 +67,7 @@ impl Default for Settings {
             at_once: 1,
             ceiling: Duration::from_secs(30 * 60),
             warning: Duration::from_secs(30),
+            as_said: true,
         }
     }
 }
@@ -100,7 +109,7 @@ pub enum Event {
     Hearing,
     /// The microphone's level in dBFS, about twenty times a second.
     Level(f32),
-    /// The text so far, after another piece was recognized.
+    /// The text so far, after another piece was recognized, or more words of the open one were heard.
     Text(String),
     /// The ceiling is near.
     CeilingSoon { left: Duration },
@@ -167,14 +176,39 @@ impl Text<'_> {
         if language.is_some() {
             self.language = language;
         }
-        let _ = self.events.send(Event::Text(self.joiner.text()));
     }
+
+    /// The text so far, with the words not known yet at its end.
+    fn show(&self, line: Option<&Line>) {
+        let text = self.joiner.text();
+        let words = line.map(Line::words).unwrap_or_default();
+        let _ = self.events.send(Event::Text(format!("{text}{}", after(&text, &words))));
+    }
+}
+
+/// A piece to recognize, and its words when they are on their way already.
+type Cut = (Piece, Option<Coming>);
+/// What was heard in a piece, and whether it was cut by force.
+type Said = Result<(Heard, bool), String>;
+
+/// The piece's words: those its line has settled, else it is recognized whole.
+async fn hear((piece, coming): Cut, recognizer: &dyn Recognizer, cancel: &CancellationToken) -> Said {
+    if let Some(coming) = coming {
+        match coming.settled(line::SETTLES_IN).await {
+            Ok(heard) => return Ok((heard, piece.forced)),
+            Err(error) => {
+                tracing::warn!(target: "dictation", "the line lost a piece, it is recognized whole: {error:#}");
+            }
+        }
+    }
+    let heard = recognizer.recognize(&piece.pcm, SAMPLE_RATE, false, cancel).await;
+    heard.map(|heard| (heard, piece.forced)).map_err(|error| format!("{error:#}"))
 }
 
 /// Recognizes the pieces, `at_once` at a time, and gives them back in the order they were cut; the first failure ends it.
 async fn recognize_in_order(
-    mut pieces: mpsc::UnboundedReceiver<Piece>,
-    heard: mpsc::UnboundedSender<Result<(Heard, bool), String>>,
+    mut pieces: mpsc::UnboundedReceiver<Cut>,
+    heard: mpsc::UnboundedSender<Said>,
     recognizer: Arc<dyn Recognizer>,
     at_once: usize,
     cancel: CancellationToken,
@@ -186,12 +220,10 @@ async fn recognize_in_order(
         let result = tokio::select! {
             piece = pieces.recv(), if more && asked.len() < at_once.max(1) => {
                 match piece {
-                    Some(piece) => {
+                    Some(cut) => {
                         let (recognizer, cancel) = (recognizer.clone(), cancel.clone());
-                        asked.push_back(AbortOnDrop(tokio::spawn(async move {
-                            let said = recognizer.recognize(&piece.pcm, SAMPLE_RATE, false, &cancel).await;
-                            said.map(|said| (said, piece.forced)).map_err(|error| format!("{error:#}"))
-                        })));
+                        let said = async move { hear(cut, recognizer.as_ref(), &cancel).await };
+                        asked.push_back(AbortOnDrop(tokio::spawn(said)));
                     }
                     None => more = false,
                 }
@@ -207,8 +239,6 @@ async fn recognize_in_order(
         }
     }
 }
-
-type Said = Result<(Heard, bool), String>;
 
 struct AbortOnDrop(tokio::task::JoinHandle<Said>);
 
@@ -229,7 +259,9 @@ async fn first(asked: &mut VecDeque<AbortOnDrop>) -> Said {
 /// The sound taken: cut into pieces sent to recognition, the level, the ceiling.
 struct Intake<'a> {
     cutter: Cutter,
-    to_recognize: Option<mpsc::UnboundedSender<Piece>>,
+    /// The recognizer's line, when it hears while one speaks.
+    line: Option<Line>,
+    to_recognize: Option<mpsc::UnboundedSender<Cut>>,
     events: &'a mpsc::UnboundedSender<Event>,
     keep: &'a mut dyn Keep,
     /// The microphone gave a real sound ([`Event::Hearing`] was told).
@@ -262,9 +294,10 @@ impl Intake<'_> {
             let _ = self.events.send(Event::Level(dbfs((energy / samples as f64).sqrt()) as f32));
         }
         for piece in self.cutter.push(pcm) {
-            if let Some(to_recognize) = &self.to_recognize {
-                let _ = to_recognize.send(piece);
-            }
+            self.recognize(piece);
+        }
+        if let (Some(line), Some(open)) = (self.line.as_mut(), self.cutter.open()) {
+            line.grows(open);
         }
         if !self.warned && self.taken >= self.warn_at {
             self.warned = true;
@@ -274,12 +307,26 @@ impl Intake<'_> {
         self.taken >= self.ceiling
     }
 
+    fn recognize(&mut self, piece: Piece) {
+        let coming = self.line.as_mut().and_then(|line| line.ends(&piece.pcm));
+        if let Some(to_recognize) = &self.to_recognize {
+            let _ = to_recognize.send((piece, coming));
+        }
+    }
+
     /// The last piece goes to recognition, and nothing after it.
     fn close(&mut self) {
-        if let (Some(piece), Some(to_recognize)) = (self.cutter.finish(), &self.to_recognize) {
-            let _ = to_recognize.send(piece);
+        if let Some(piece) = self.cutter.finish() {
+            self.recognize(piece);
         }
         self.to_recognize = None;
+    }
+
+    /// The earliest piece not known yet is known now.
+    fn known(&mut self) {
+        if let Some(line) = self.line.as_mut() {
+            line.known();
+        }
     }
 }
 
@@ -310,11 +357,13 @@ pub async fn dictate_kept(
     let _cancel_on_drop = cancel.clone().drop_guard();
     let (to_recognize, pieces) = mpsc::unbounded_channel();
     let (heard_tx, mut heard) = mpsc::unbounded_channel();
+    let line = if settings.as_said { recognizer.line() } else { None };
     let worker = tokio::spawn(recognize_in_order(pieces, heard_tx, recognizer, settings.at_once, cancel.clone()));
     let mut text = Text { joiner: Joiner::new(settings.rules), language: None, settings, events: &events };
     let ceiling = samples(settings.ceiling);
     let mut intake = Intake {
         cutter: Cutter::new(vad, settings.cutting),
+        line,
         to_recognize: Some(to_recognize),
         events: &events,
         keep,
@@ -340,10 +389,15 @@ pub async fn dictate_kept(
                 None => control_open = false,
             },
             said = heard.recv(), if failed.is_none() => match said {
-                Some(Ok((said, forced))) => text.heard(said, forced),
+                Some(Ok((said, forced))) => {
+                    intake.known();
+                    text.heard(said, forced);
+                    text.show(intake.line.as_ref());
+                }
                 Some(Err(error)) => failed = Some(error),
                 None => failed = Some("the recognition stopped".into()),
             },
+            _ = line::changed(&mut intake.line), if failed.is_none() => text.show(intake.line.as_ref()),
             frame = frames.recv() => match frame {
                 Some(pcm) => {
                     quiet_until = Instant::now() + NO_SOUND;
@@ -404,7 +458,11 @@ pub async fn dictate_kept(
                 None => control_open = false,
             },
             said = heard.recv() => match said {
-                Some(Ok((said, forced))) => text.heard(said, forced),
+                Some(Ok((said, forced))) => {
+                    intake.known();
+                    text.heard(said, forced);
+                    text.show(intake.line.as_ref());
+                }
                 Some(Err(error)) => failed = Some(error),
                 None => break,
             },
@@ -431,6 +489,8 @@ mod tests {
     use std::sync::Mutex;
 
     use async_trait::async_trait;
+    use duowave_hearing::line::Order;
+    use tokio::sync::oneshot;
 
     use super::*;
     use crate::pieces::tests::{energy, silence, tone};
@@ -502,6 +562,36 @@ mod tests {
         }
     }
 
+    /// Hears while one speaks: the test holds the other end of its line. By phrase it says it had to.
+    struct ByLine(Mutex<Option<Line>>);
+
+    #[async_trait]
+    impl Recognizer for ByLine {
+        async fn recognize(&self, _: &[i16], _: u32, _: bool, _: &CancellationToken) -> anyhow::Result<Heard> {
+            Ok(Heard { text: "Распознано целиком.".into(), ..Heard::default() })
+        }
+
+        fn ready(&self) -> bool {
+            true
+        }
+
+        fn line(&self) -> Option<Line> {
+            self.0.lock().unwrap().take()
+        }
+    }
+
+    /// The sound of the phrase the line's end has got, up to the phrase's end or for a while.
+    async fn sound_of(hearing: &mut line::Hearing) -> (usize, Option<oneshot::Sender<anyhow::Result<Heard>>>) {
+        let mut sound = 0;
+        while let Ok(Some(order)) = tokio::time::timeout(Duration::from_millis(50), hearing.next()).await {
+            match order {
+                Order::Sound(pcm) => sound += pcm.len(),
+                Order::End(settled) => return (sound, Some(settled)),
+            }
+        }
+        (sound, None)
+    }
+
     struct Run {
         frames: mpsc::Sender<Vec<i16>>,
         control: mpsc::UnboundedSender<Control>,
@@ -509,7 +599,7 @@ mod tests {
         done: tokio::task::JoinHandle<Result<Dictated, DictationError>>,
     }
 
-    fn start(recognizer: Arc<Scripted>, settings: Settings) -> Run {
+    fn start(recognizer: Arc<dyn Recognizer>, settings: Settings) -> Run {
         let (frames, frames_rx) = mpsc::channel(1024);
         let (control, control_rx) = mpsc::unbounded_channel();
         let (events_tx, events) = mpsc::unbounded_channel();
@@ -533,6 +623,55 @@ mod tests {
     async fn finish(run: &Run) {
         run.control.send(Control::Finish).unwrap();
         tokio::task::yield_now().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_words_show_while_they_are_said_and_a_piece_the_line_loses_is_recognized_whole() {
+        async fn text(run: &mut Run) -> String {
+            loop {
+                if let Some(Event::Text(text)) = run.events.recv().await {
+                    return text;
+                }
+            }
+        }
+        let (line, mut hearing) = Line::open();
+        let mut run = start(Arc::new(ByLine(Mutex::new(Some(line)))), Settings::default());
+        say(&run, silence(2000)).await;
+        assert_eq!(sound_of(&mut hearing).await.0, 0, "a quiet room goes nowhere");
+        say(&run, tone(1000)).await;
+        let (sound, end) = sound_of(&mut hearing).await;
+        assert!((14_000..=22_000).contains(&sound) && end.is_none(), "the speech and a short lead-in: {sound}");
+        hearing.say("посмотри до".into());
+        assert_eq!(text(&mut run).await, "посмотри до");
+        hearing.say("посмотри до пятницы".into());
+        assert_eq!(text(&mut run).await, "посмотри до пятницы");
+        say(&run, silence(700)).await;
+        let (_, end) = sound_of(&mut hearing).await;
+        end.unwrap().send(Ok(Heard { text: "Посмотри до пятницы.".into(), ..Heard::default() })).unwrap();
+        assert_eq!(text(&mut run).await, "Посмотри до пятницы.", "settled");
+        // The next piece begins: its words stand after the text. Then the line is lost with it.
+        say(&run, tone(500)).await;
+        sound_of(&mut hearing).await;
+        hearing.say("и".into());
+        assert_eq!(text(&mut run).await, "Посмотри до пятницы. и");
+        drop(hearing);
+        finish(&run).await;
+        say(&run, silence(300)).await;
+        let dictated = run.done.await.unwrap().unwrap();
+        assert_eq!(dictated.text, "Посмотри до пятницы. Распознано целиком.");
+    }
+
+    #[tokio::test]
+    async fn a_sound_recorded_before_goes_by_no_line() {
+        let (line, mut hearing) = Line::open();
+        let recognizer = Arc::new(ByLine(Mutex::new(Some(line))));
+        let run = start(recognizer.clone(), Settings { as_said: false, ..Settings::default() });
+        say(&run, tone(1000)).await;
+        finish(&run).await;
+        say(&run, silence(300)).await;
+        assert_eq!(run.done.await.unwrap().unwrap().text, "Распознано целиком.");
+        assert!(recognizer.0.lock().unwrap().is_some(), "nobody took it");
+        assert_eq!(sound_of(&mut hearing).await.0, 0);
     }
 
     #[tokio::test]

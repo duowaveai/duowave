@@ -24,7 +24,7 @@ const bn: PartialTranslation<typeof ru> = {
     screenRecording: 'স্ক্রিন রেকর্ডিং',
     screenRecordingWhy: 'ভয়েস দিয়ে স্ক্রিন চালাতে: DuoWave দেখতে পায় কোথায় ক্লিক করতে হবে।',
     firewall: 'ফায়ারওয়াল',
-    firewallWhy: 'Windows ফায়ারওয়াল স্পিকারকে এই কম্পিউটারে পৌঁছাতে দিচ্ছে না।',
+    firewallWhy: 'Windows ফায়ারওয়াল অন্য ডিভাইসকে এই কম্পিউটারে পৌঁছাতে দিচ্ছে না: স্পিকার, ফোন, দ্বিতীয় কম্পিউটার।',
     firewallWhyLinux: 'ফায়ারওয়াল (ufw বা firewalld) স্পিকার, ফোন আর হাবকে এই কম্পিউটারে পৌঁছাতে দিচ্ছে না, খুঁজেও পাওয়া যায় না।',
     networkProfile: 'পাবলিক নেটওয়ার্ক',
     networkProfileWhy: (names: string) =>
@@ -42,6 +42,7 @@ const bn: PartialTranslation<typeof ru> = {
     stepsFirewall: 'Windows অ্যাডমিনের অনুমতি চাইবে।',
     stepsFirewallLinux: 'সিস্টেম আপনার পাসওয়ার্ড চাইবে। DuoWave তার পোর্ট আর ডিভাইস খোঁজা শুধু বাড়ির নেটওয়ার্কের জন্য খুলবে।',
     notHere: 'বোতামগুলো শুধু এই কম্পিউটারের DuoWave অ্যাপে কাজ করে।',
+    notHere__mac: 'বোতামগুলো শুধু এই Mac-এর DuoWave অ্যাপে কাজ করে।',
     failed: 'হয়নি। আবার চেষ্টা করুন।',
 
     pictureCaption: 'macOS-এর উইন্ডোটি এমন দেখায়। এতে “অনুমতি দিন” চাপুন।',
@@ -64,6 +65,7 @@ const bn: PartialTranslation<typeof ru> = {
     guideClose: 'হিন্টটি বন্ধ করুন',
 
     sectionTitle: 'এই কম্পিউটারের অনুমতি',
+    sectionTitle__mac: 'এই Mac-এর অনুমতি',
     sectionAbout: 'সিস্টেমকে DuoWave-কে কী অনুমতি দিতে হবে। টিকগুলো নিজে নিজে আপডেট হয়।',
     sectionEmpty: 'এই কম্পিউটারে কিছুই অনুমতি দিতে হবে না।',
 

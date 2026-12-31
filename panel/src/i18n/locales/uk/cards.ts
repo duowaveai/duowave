@@ -69,7 +69,7 @@ const words: PartialTranslation<typeof ru> = {
         minimal: 'Мінімал',
         light: 'Світлий',
         dark: 'Темний',
-        themeNote: 'Ці перемикачі міняють тему всієї панелі, як «Оформлення».',
+        themeNote: 'Ці перемикачі міняють тему всієї панелі, як на сторінці «Вигляд і мова».',
         tableTitle: 'Таблиця місць',
         part: 'Частина',
         places: {

@@ -182,14 +182,14 @@ impl WorkSystem for DuowaveSystem {
             .then(|| Artifact { kind: ArtifactKind::Branch, title: told.folder.clone(), at: told.branch.clone() })
             .into_iter()
             .collect();
-        Some(Outcome { summary: told.last.clone(), more: None, artifacts })
+        Some(Outcome { summary: told.last.clone(), artifacts, ..Outcome::default() })
     }
 
     fn listen(&self, events: SystemListener) {
         let works = Arc::downgrade(&self.works);
         self.works.listen(Arc::new(move |event: PortEvent| {
             let event = match event {
-                PortEvent::Waits { id, until, .. } => SystemEvent::Limit { work: id, until },
+                PortEvent::Waits { id, until, .. } => SystemEvent::Limit { work: id, until, account: None },
                 PortEvent::Goes { id } => SystemEvent::State { work: id, state: SystemState::Working, line: None },
                 PortEvent::Budget { id, .. } => {
                     SystemEvent::State { work: id, state: SystemState::WaitsPerson, line: None }

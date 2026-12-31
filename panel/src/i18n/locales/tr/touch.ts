@@ -35,6 +35,7 @@ const words: PartialTranslation<typeof ru> = {
     cancel: 'Vazgeç',
     retry: 'Yeniden dene',
     stepChecking: 'Bilgisayar denetleniyor',
+    stepChecking__mac: 'Mac denetleniyor',
     stepServer: "Dexter sunucusunun ortamı hazırlanıyor",
     stepClient: "Dexter istemcisinin ortamı hazırlanıyor",
     stepModel: (got: string, total: string) => `Model indiriliyor: ${total} içinden ${got}`,
@@ -49,6 +50,7 @@ const words: PartialTranslation<typeof ru> = {
     machineCard: (card: string, cardMemory: number, memory: number) => `${card}, ${cardMemory} GB ekran kartı belleği, ${memory} GB bellek`,
     machineNoCard: (chip: string, memory: number) => `${chip}, NVIDIA kartı yok, ${memory} GB bellek`,
     machineOther: 'Bu bilgisayar',
+    machineOther__mac: 'Bu Mac',
     checkAgain: 'Yeniden denetle',
     // What this computer lacks (docs/plans/touch-windows-linux.md, «What the others are told»)
     lack: {
@@ -72,13 +74,9 @@ const words: PartialTranslation<typeof ru> = {
 
     // Permissions
     permissionsSection: 'macOS izinleri',
-    accessibility: 'Erişilebilirlik',
     accessibilitySub: 'Diğer programlarda tıklayın ve yazın.',
-    screen: 'Ekran Kaydı',
     screenSub: 'Nereye tıklanacağını bilmek için ekranı görün.',
-    allowed: 'İzin verildi',
-    allow: 'İzin ver',
-    permissionHint: "Sistem sormadıysa, açılan Sistem Ayarları'nda DuoWave'i açın. Ekran Kaydı yalnızca DuoWave yeniden başladıktan sonra çalışabilir.",
+    permissionHint: "Ekran Kaydı yalnızca DuoWave yeniden başladıktan sonra çalışabilir.",
 
     // Shared with DuoWave
     thinkingTitle: 'Ekran için düşünme',
@@ -120,10 +118,13 @@ const words: PartialTranslation<typeof ru> = {
     whoValue: 'Yalnızca siz',
     whoStations: "Siz ve Evin hoparlörleri",
     whoSub: 'Bu bilgisayardan: kendi tuşu, düğme ve «Bilgisayarda …» ya da «ScreenWave …» sözleri. Hoparlörlerden değil.',
+    whoSub__mac: 'Bu Mac’ten: kendi tuşu, düğme ve «Bilgisayarda …» ya da «ScreenWave …» sözleri. Hoparlörlerden değil.',
     whoStationsSub: 'Bu bilgisayardan ve Evin hoparlörlerinden: «Alice, bilgisayarda …».',
+    whoStationsSub__mac: 'Bu Mac’ten ve Evin hoparlörlerinden: «Alice, bilgisayarda …».',
     whoStationsWarn: 'Sesler henüz birbirinden ayırt edilmiyor: hoparlörün yanındaki herkes ekrana komut verebilir.',
     phonesTitle: 'Telefonlar',
     phonesSub: "Evin telefonlarından, Ev'de ve dışarıdan ekrana sesli komutlar. Gönderme, satın alma veya silme yalnızca bu bilgisayarda.",
+    phonesSub__mac: "Evin telefonlarından, Ev'de ve dışarıdan ekrana sesli komutlar. Gönderme, satın alma veya silme yalnızca bu Mac’te.",
 
     // A work acts
     actingTitle: 'DuoWave ekranı kontrol ediyor',
@@ -141,6 +142,7 @@ const words: PartialTranslation<typeof ru> = {
     rightDangerousSub: 'Yalnızca izinle. Kimin izin verebileceği “Ayarlar” → “Kişiler ve erişim” bölümünde seçilir.',
     rightOnline: 'Ekranı internet üzerinden bir modele gösterme',
     rightOnlineSub: 'Düşünme bu bilgisayarda yapılmadığında, ekran görüntüleri oraya gider.',
+    rightOnlineSub__mac: 'Düşünme bu Mac’te yapılmadığında, ekran görüntüleri oraya gider.',
     passwords: 'Parolalar ve kart bilgileri',
     passwordsSub: 'Bunları yalnızca siz yazarsınız.',
     never: 'Hiçbir zaman',
@@ -183,6 +185,7 @@ const words: PartialTranslation<typeof ru> = {
     setupStepOf: (step: number, of: number) => `Adım ${step} / ${of}`,
     setupModelTitle: (model: string) => `${model} modelini indir`,
     setupModelSub: 'Ekrana bakar ve nereye basılacağını bulur. Bu bilgisayarda çalışır.',
+    setupModelSub__mac: 'Ekrana bakar ve nereye basılacağını bulur. Bu Mac’te çalışır.',
     setupModelGoOn: 'Model inerken devam edebilirsiniz.',
     setupShareNote: 'İlk komutta Linux, ekranın paylaşılıp paylaşılmayacağını ve denetime izin verilip verilmeyeceğini sorar. Ekranı seçin ve ikisine de izin verin.',
     setupScreenTitle: 'Ekran Kaydına izin ver',

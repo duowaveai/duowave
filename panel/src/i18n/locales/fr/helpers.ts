@@ -27,6 +27,7 @@ const fr: PartialTranslation<typeof ru> = {
     placeOwn: 'mon serveur',
     placeCloud: 'nuage',
     thisComputer: 'cet ordinateur',
+    thisComputer__mac: 'ce Mac',
     stateHere: 'travaille ici même',
     stateUp: (time) => `en ligne depuis ${time}`,
     stateUpNow: 'en ligne',
@@ -116,13 +117,13 @@ const fr: PartialTranslation<typeof ru> = {
     addListed: (name) => `Ce Turbo est déjà dans la liste : « ${name} ».`,
     repairKeeps: (name) => `« ${name} » garde son nom, sa place dans la liste et « Ne rien prendre chez lui… » : seule la connexion est rétablie.`,
     repairDoorAbout:
-        'Une nouvelle clé se crée sur l’ordinateur : Paramètres → Personnes et accès → Clés d’accès, avec le droit « Utiliser les modèles de cet ordinateur ». Sans clé, l’ancienne reste ; le nom, la place dans la liste et « Ne rien prendre chez lui… » ne changent pas.',
+        'Une nouvelle clé se crée sur l’ordinateur : « Paramètres » → « Personnes et accès » → « Plus » → « Clés d’accès », avec le droit « Utiliser les modèles de cet ordinateur ». Sans clé, l’ancienne reste ; le nom, la place dans la liste et « Ne rien prendre chez lui… » ne changent pas.',
     repairDoorKey: 'Une clé de l’ordinateur commence par vgw_ — une clé de connexion ne convient pas ici.',
     repaired: (name) => `« ${name} » est de nouveau connecté.`,
     awayTitle: 'Ce qui peut quitter la maison',
     awayHome: 'Rien',
-    awayHomeLine: 'Sans Turbo à la maison, seule l’enceinte répond, si le mode le permet.',
-    awayHomeLineComputer: 'Seuls cet ordinateur et les Turbos de la maison travaillent.',
+    awayHomeLine: 'Seuls les modèles de votre maison travaillent. S’il n’y en a pas, l’enceinte répond quand le mode le permet.',
+    awayHomeLineComputer: 'Seuls les modèles de votre maison travaillent.',
     awayMine: 'Seulement vers mon cloud',
     awayMineLine: 'Votre serveur et votre DuoWave auto-hébergé, mais aucun service tiers.',
     awayAny: 'Vers n’importe quel cloud',
@@ -132,6 +133,7 @@ const fr: PartialTranslation<typeof ru> = {
     whereTitle: 'Où maintenant',
     whereHereStation: 'l’enceinte elle-même',
     whereHereComputer: 'Cet ordinateur',
+    whereHereComputer__mac: 'Ce Mac',
     whereCloud: (name) => (name ? `nuage ${name}` : 'nuage'),
     whereYandex: 'Nuage de l’enceinte',
     whereAliceVoice: 'Voix de l’enceinte',
@@ -143,10 +145,12 @@ const fr: PartialTranslation<typeof ru> = {
     thisComputerOpen: 'Ouvrir le tableau de bord de l’ordinateur',
     openHome: 'Ouvrir',
     computerTitle: 'Cet ordinateur',
+    computerTitle__mac: 'Ce Mac',
     computerSub: 'mes pouvoirs et qui j’aide',
     sideTitle: 'Qui j’aide',
     sideAbout: 'Les enceintes et les autres ordinateurs prennent chez lui les grosses tâches. Un Turbo ne garde ni mémoire ni personnages : ils restent avec le hub.',
     seenAs: (name) => `Les maisons voient cet ordinateur comme « ${name} »`,
+    seenAs__mac: (name) => `Les maisons voient ce Mac comme « ${name} »`,
     gives: 'Je donne',
     givesNothing: 'Rien pour l’instant : ni ouïe, ni voix, ni modèle sur cet ordinateur.',
     helps: 'Maisons et enceintes',
@@ -167,19 +171,22 @@ const fr: PartialTranslation<typeof ru> = {
     clientRemove: 'Déconnecter',
     clientRemoveTitle: (name) => `Déconnecter « ${name} » ?`,
     clientRemoveText: 'La maison de ce foyer cessera de prendre chez l’ordinateur l’ouïe, la voix et le reste. Pour la ramener : une nouvelle clé de connexion.',
+    clientRemoveText__mac: 'La maison de ce foyer cessera de prendre chez le Mac l’ouïe, la voix et le reste. Pour la ramener : une nouvelle clé de connexion.',
     keyTitle: 'Clé de connexion',
     connect: 'Connecter une maison',
     connectAbout: 'Pour une enceinte ou un autre ordinateur : texte et QR code.',
-    keyAdminOnly: 'Seul un administrateur voit la clé de connexion.',
+    keyAdminOnly: 'Seul le propriétaire voit la clé de connexion.',
     keySheetTitle: 'Connecter une maison',
-    keySheetAbout: 'Dans le tableau de bord de la maison, ouvrez Paramètres → Appareils → Ajouter un appareil → Deuxième ordinateur → Connecter par adresse et clé, puis collez ce texte ou photographiez le QR code.',
+    keySheetAbout: 'Dans le tableau de bord de la maison, ouvrez Paramètres → Appareils → Ajouter → Deuxième ordinateur → Connecter par adresse et clé, puis collez ce texte ou photographiez le QR code.',
     keyCare: 'Quiconque a l’adresse et la clé peut connecter sa maison à cet ordinateur. Ne le montrez qu’à vos proches.',
+    keyCare__mac: 'Quiconque a l’adresse et la clé peut connecter sa maison à ce Mac. Ne le montrez qu’à vos proches.',
     keyQr: 'QR code de connexion',
     keyText: 'Texte de connexion',
     keyAddress: 'Adresse',
     keyAddressPick: 'Adresse pour la connexion',
     keyKey: 'Clé',
     keyNoAddress: 'Cet ordinateur ne connaît pas son adresse de connexion — comme il arrive dans Docker. Dans le tableau de bord de la maison, saisissez l’adresse de cet ordinateur avec le port de connexion (https://adresse:port) et cette clé — ou définissez Adresse extérieure ci-dessous.',
+    keyNoAddress__mac: 'Ce Mac ne connaît pas son adresse de connexion — comme il arrive dans Docker. Dans le tableau de bord de la maison, saisissez l’adresse de ce Mac avec le port de connexion (https://adresse:port) et cette clé — ou définissez Adresse extérieure ci-dessous.',
     keyChanges: 'La clé est à usage unique : dès qu’une maison se connecte, une nouvelle apparaît ici pour la suivante.',
     keyRotate: 'Changer la clé',
     keyRotateTitle: 'Changer la clé de connexion ?',
@@ -194,6 +201,8 @@ const fr: PartialTranslation<typeof ru> = {
     keyOutside: 'Adresse extérieure',
     keyOutsideAbout:
         'Si cet ordinateur est accessible depuis internet — votre propre domaine via un proxy ou un tunnel, ou le port de connexion redirigé. Derrière un proxy ou un tunnel, les maisons ne peuvent se connecter qu’une fois cette adresse définie : elle entre alors dans le texte et le QR code. Par exemple : https://helper.example.com.',
+    keyOutsideAbout__mac:
+        'Si ce Mac est accessible depuis internet — votre propre domaine via un proxy ou un tunnel, ou le port de connexion redirigé. Derrière un proxy ou un tunnel, les maisons ne peuvent se connecter qu’une fois cette adresse définie : elle entre alors dans le texte et le QR code. Par exemple : https://helper.example.com.',
     keyOutsideSave: 'Enregistrer l’adresse',
     notHelper: 'Cet appareil n’est pas un Turbo : seul un ordinateur a une clé de connexion.',
     brainHelperOffline: 'hors ligne',
@@ -221,11 +230,11 @@ const fr: PartialTranslation<typeof ru> = {
     abilitiesSwitchLabel: (name) => `Que prendre chez « ${name} »`,
     fallTitle: 'Si le Turbo s’endort',
     fallSub: 'bascule tout seul et revient tout seul',
-    fallTitleBuiltin: 'Si le Turbo n’arrive pas à suivre',
+    fallTitleBuiltin: 'Si vos propres modèles ne répondent pas',
     fallSubBuiltin: 'le serveur de modèles s’est fermé, par exemple',
-    fallTitleNone: 'Tant qu’il n’y a pas de Turbo',
-    fallSubNone: 'change tout seul dès qu’un Turbo apparaît',
-    fallThinksSub: 'Le modèle de secours répond tant que celui du Turbo se tait',
+    fallTitleNone: 'Tant qu’aucun ordinateur n’aide',
+    fallSubNone: 'change tout seul dès qu’il y en a un',
+    fallThinksSub: 'Le modèle de secours répond tant que le principal se tait',
     fallThinksSubNone: 'Le modèle se choisit sur la page « Réflexion ». S’il ne répond pas, le modèle de secours prend le relais',
     fallCloudEar: 'ouïe du nuage sur votre clé',
     fallCloudVoice: 'voix du nuage sur votre clé',
@@ -253,35 +262,52 @@ const fr: PartialTranslation<typeof ru> = {
     hubCloudLine: 'Le hub tourne dans le nuage de DuoWave.',
     hubNotLet: 'Le régulateur « Ce qui peut quitter la maison » ne laisse pas le hub être là où il est maintenant. Déplacez le hub ou choisissez un régulateur plus large.',
     hubPaused: 'Le hub est en cours de déplacement. Les changements attendent la fin.',
-    hubAdminOnly: 'Seul l’administrateur de la maison peut changer cela.',
+    hubAdminOnly: 'Seul le propriétaire de la maison peut changer cela.',
     makeHub: 'Faire de lui le hub',
     makeHubSub: 'la maison déménage sur cet ordinateur',
+    makeHubSub__mac: 'la maison déménage sur ce Mac',
     makeHubHelpOff: 'Activez d’abord « Aider le hub » sur cet ordinateur. Le hub pourra ensuite y être déplacé.',
+    makeHubHelpOff__mac: 'Activez d’abord « Aider le hub » sur ce Mac. Le hub pourra ensuite y être déplacé.',
     makeHubOtherHome:
         'Le hub ne peut pas venir ici : cet ordinateur aide seulement la maison et a sa propre maison. Mettez DuoWave à jour dessus, retirez-le de la maison et reconnectez-le avec « Rejoindre la maison ».',
+    makeHubOtherHome__mac:
+        'Le hub ne peut pas venir ici : ce Mac aide seulement la maison et a sa propre maison. Mettez DuoWave à jour dessus, retirez-le de la maison et reconnectez-le avec « Rejoindre la maison ».',
     makeHubAsk: (name: string) => `Faire de « ${name} » le hub ?`,
     hubOnStation: (station: string) =>
-        `Le hub de cette maison est sur l’enceinte « ${station} ». Pour le déplacer, ramenez d’abord le hub sur cet ordinateur : « Ramener le hub sur l’ordinateur » dans la fenêtre de l’enceinte. Puis « Faire de lui le hub » l’emmènera plus loin.`,
+        `Le hub de cette maison est sur l’enceinte « ${station} ». Pour le déplacer, ramenez d’abord le hub sur cet ordinateur : ouvrez la page de l’enceinte, appuyez sur « Choisir un autre hub », puis sur « Le hub peut passer de l’enceinte à l’ordinateur ». Ensuite, « Faire de lui le hub » l’emmènera plus loin.`,
+    hubOnStation__mac: (station: string) =>
+        `Le hub de cette maison est sur l’enceinte « ${station} ». Pour le déplacer, ramenez d’abord le hub sur ce Mac : ouvrez la page de l’enceinte, appuyez sur « Choisir un autre hub », puis sur « Le hub peut passer de l’enceinte au Mac ». Ensuite, « Faire de lui le hub » l’emmènera plus loin.`,
     makeHubAlice: (names: string[]) =>
         names.length === 1
             ? `L’enceinte « ${names[0]} » envoie sa voix vers cet ordinateur. Après le déménagement, elle répondra comme l’enceinte habituelle tant que cet ordinateur est allumé.`
             : `Les enceintes ${names.map((name) => `« ${name} »`).join(', ')} envoient leur voix vers cet ordinateur. Après le déménagement, elles répondront comme l’enceinte habituelle tant que cet ordinateur est allumé.`,
+    makeHubAlice__mac: (names: string[]) =>
+        names.length === 1
+            ? `L’enceinte « ${names[0]} » envoie sa voix vers ce Mac. Après le déménagement, elle répondra comme l’enceinte habituelle tant que ce Mac est allumé.`
+            : `Les enceintes ${names.map((name) => `« ${name} »`).join(', ')} envoient leur voix vers ce Mac. Après le déménagement, elles répondront comme l’enceinte habituelle tant que ce Mac est allumé.`,
     makeHubQuiet: (names: string[]) =>
         names.length === 1
             ? `L’enceinte « ${names[0]} » est en mode « Votre IA » et ne parle jamais à Yandex. Après le déménagement, elle se taira.`
             : `Les enceintes ${names.map((name) => `« ${name} »`).join(', ')} sont en mode « Votre IA » et ne parlent jamais à Yandex. Après le déménagement, elles se tairont.`,
     makeHubText:
         'Les paramètres de la maison, les personnes, les clés, les compétences, les applications et leurs données, et les travaux avec leurs fichiers déménagent. Les dossiers avec les fichiers des personnes et ce qui est branché à cet ordinateur restent ici. Cet ordinateur devient ensuite un Turbo du nouveau hub, et le tableau de bord de la maison s’ouvre là-bas.',
+    makeHubText__mac:
+        'Les paramètres de la maison, les personnes, les clés, les compétences, les applications et leurs données, et les travaux avec leurs fichiers déménagent. Les dossiers avec les fichiers des personnes et ce qui est branché à ce Mac restent ici. Ce Mac devient ensuite un Turbo du nouveau hub, et le tableau de bord de la maison s’ouvre là-bas.',
     makeHubMeanwhile: (stations: boolean): string =>
         stations
             ? 'Pendant le déménagement de la maison, aucun changement n’est pris. Ce que les personnes disent à une enceinte entre-temps et les résultats des travaux déjà en cours restent sur cet ordinateur. Ils n’atteignent pas le nouveau hub.'
             : 'Pendant le déménagement de la maison, aucun changement n’est pris. Les résultats des travaux déjà en cours restent sur cet ordinateur. Ils n’atteignent pas le nouveau hub.',
+    makeHubMeanwhile__mac: (stations: boolean): string =>
+        stations
+            ? 'Pendant le déménagement de la maison, aucun changement n’est pris. Ce que les personnes disent à une enceinte entre-temps et les résultats des travaux déjà en cours restent sur ce Mac. Ils n’atteignent pas le nouveau hub.'
+            : 'Pendant le déménagement de la maison, aucun changement n’est pris. Les résultats des travaux déjà en cours restent sur ce Mac. Ils n’atteignent pas le nouveau hub.',
     makeHubOk: 'Déplacer le hub',
     moveAsking: 'Interrogation du Turbo…',
     movePacking: 'Préparation de la maison…',
     moveSending: (sent: number, count: number) => `Déménagement de la maison : ${sent} sur ${count}`,
     moveCommitting: 'Le nouveau hub reçoit la maison…',
     moveCommitted: 'Le nouveau hub met la maison en place. Cet ordinateur redémarre et devient son Turbo.',
+    moveCommitted__mac: 'Le nouveau hub met la maison en place. Ce Mac redémarre et devient son Turbo.',
     moveFailed: (why: string) => `Le hub n’a pas déménagé : ${why}`,
     moveFailedPlain: 'Le hub n’a pas déménagé.',
     moveAborted: 'Le déménagement a été arrêté. Le hub reste ici.',
@@ -291,6 +317,8 @@ const fr: PartialTranslation<typeof ru> = {
     moveStayAsk: 'Rester le hub ici ?',
     moveStayText:
         'Cet ordinateur redevient le hub et redémarre. Si le nouveau hub finit par démarrer, les appareils de la maison ne l’accepteront pas. Ce qui y a été changé ne vient pas ici.',
+    moveStayText__mac:
+        'Ce Mac redevient le hub et redémarre. Si le nouveau hub finit par démarrer, les appareils de la maison ne l’accepteront pas. Ce qui y a été changé ne vient pas ici.',
     moveStayOk: 'Rester',
     keptTitle: 'Anciennes copies de la maison',
     keptLine: (count: number, size: string) =>
@@ -298,6 +326,8 @@ const fr: PartialTranslation<typeof ru> = {
     keptAsk: 'Supprimer les anciennes copies de la maison ?',
     keptText:
         'Ce sont des copies de la base et des dossiers qu’un déménagement du hub a laissées sur cet ordinateur. La maison fonctionne sans elles et ne changera pas. Une fois supprimées, les copies ne pourront pas revenir.',
+    keptText__mac:
+        'Ce sont des copies de la base et des dossiers qu’un déménagement du hub a laissées sur ce Mac. La maison fonctionne sans elles et ne changera pas. Une fois supprimées, les copies ne pourront pas revenir.',
     keptOk: 'Supprimer',
 };
 

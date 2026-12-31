@@ -7,7 +7,8 @@ import { useEffect, useState } from 'preact/hooks';
 
 import {
     type AsrCard,
-    type CloudService,
+    type CloudPart,
+    type CloudServiceView,
     type CloudSpeechView,
     type ModelsView,
     type TtsCard,
@@ -17,11 +18,13 @@ import {
     talkSpeech,
 } from '../../api';
 import { useAudio } from '../../audio';
-import { tr } from '../../i18n';
+import { formatList, tr } from '../../i18n';
 import { KCheck, KDownload, KPause, KPlay } from '../../kit/icons';
 import { Button, Input, Progress } from '../../kit/parts';
+import { connectService, serviceByKey, servicesOf, voiceTitle } from '../cloud-services';
+import { phraseBy, useCloudVoices, whereItGoes } from '../cloud-speech';
 import { useVariants } from '../variants';
-import { cloudVoicesShown, voiceTitle } from './cloud-voices';
+import { cloudVoicesShown, duowaveVoicesShown } from './cloud-voices';
 import '../../ui/onb-mind.css';
 
 type Variants = ReturnType<typeof useVariants>;
@@ -80,6 +83,18 @@ function Play({ id, label, load }: { id: string; label: string; load: () => Prom
 /** A phrase in a voice of this computer, or in the voice that answers now. */
 const phraseIn = (voice?: { modelId: string; voiceId?: string }) => () => talkSpeech(tr.setVoice.samplePhrase, undefined, voice);
 
+/**
+ * The key pasted here goes to the service it belongs to, and the service answers it at once: one that refuses takes no
+ * part. What was wrong, in words; null, it is connected.
+ */
+async function connectBy(view: CloudSpeechView, part: CloudPart, raw: string): Promise<string | null> {
+    const service = serviceByKey(servicesOf(view, part), raw);
+    return service ? connectService(api, view, part, service, raw) : tr.onbBrain.step.keyUnknown;
+}
+
+/** Whose keys fit here, for the line above the field: the first few, by their names. */
+const known = (services: CloudServiceView[]): string => formatList(services.slice(0, 3).map((service) => service.title), 'disjunction');
+
 /** The short list of «Сменить» at «Слух»: three models of the language and hearing through the internet. */
 export function HearingList({ view, variants, onDone }: { view: VariantsView; variants: Variants; onDone: () => void }) {
     const s = tr.onbBrain.step;
@@ -88,6 +103,9 @@ export function HearingList({ view, variants, onDone }: { view: VariantsView; va
     const [problem, setProblem] = useState<string | null>(null);
     const [keyOpen, setKeyOpen] = useState(false);
     const [key, setKey] = useState('');
+    const speech = useCloudSpeech();
+    const services = speech ? servicesOf(speech, 'hearing') : [];
+    const typed = serviceByKey(services, key);
     const cloudNow = view.hearing.side === 'cloud' && !view.bridge.on;
     const pick = async (id: string) => {
         setBusy(id);
@@ -107,14 +125,9 @@ export function HearingList({ view, variants, onDone }: { view: VariantsView; va
         setBusy('cloud');
         setProblem(null);
         try {
-            if (keyOpen) {
-                const raw = key.trim();
-                const service: CloudService | null = /^gsk_/.test(raw) ? 'groq' : /^sk-/.test(raw) ? 'openai' : null;
-                if (!service) {
-                    setProblem(s.hearKeyUnknown);
-                    return;
-                }
-                await api.setCloudSpeech({ part: 'hearing', service, key: raw });
+            if (keyOpen && speech) {
+                const refused = await connectBy(speech, 'hearing', key);
+                if (refused) return setProblem(refused);
             }
             variants.set(await api.setVariant({ hearing: 'cloud' }));
             onDone();
@@ -146,7 +159,8 @@ export function HearingList({ view, variants, onDone }: { view: VariantsView; va
             <div class="onb-opt is-static">
                 <span class="onb-opt-t">
                     <b>{s.hearCloud}</b>
-                    <span class="k-sub">{s.hearCloudSub}</span>
+                    {/* DuoWave by subscription hears at this tap, with no key: where the sound goes is said before it. */}
+                    <span class="k-sub">{view.duowave?.hearing ? tr.setVoice.duowaveHears : s.keyOfService(known(services))}</span>
                 </span>
                 {cloudNow ? (
                     <KCheck size={16} />
@@ -166,12 +180,14 @@ export function HearingList({ view, variants, onDone }: { view: VariantsView; va
                         if (key.trim()) void cloud();
                     }}
                 >
-                    <Input type="password" autocomplete="off" aria-label={s.hearKey} placeholder={s.hearKey} value={key} onInput={(e) => setKey((e.target as HTMLInputElement).value)} />
+                    <Input type="password" autocomplete="off" aria-label={s.serviceKey} placeholder={s.serviceKey} value={key} onInput={(e) => setKey((e.target as HTMLInputElement).value)} />
                     <Button type="submit" size="sm" kind="dark" busy={busy === 'cloud'} disabled={!key.trim()}>
                         {s.connect}
                     </Button>
                 </form>
             )}
+            {/* The key tells whose it is: where the sound will go is said before the press. */}
+            {keyOpen && !cloudNow && typed && <p class="k-sub onb-pop-note">{whereItGoes(typed, 'hearing')}</p>}
             {problem && (
                 <p class="k-sub onb-problem" role="alert">
                     {problem}
@@ -181,15 +197,9 @@ export function HearingList({ view, variants, onDone }: { view: VariantsView; va
     );
 }
 
-/** The short list of «Сменить» at «Голос»: the language's voices with ▶; more voices are in the settings. */
-export function VoiceList({ view, variants, onDone }: { view: VariantsView; variants: Variants; onDone: () => void }) {
-    const s = tr.onbBrain.step;
-    const tv = tr.variants;
-    const [busy, setBusy] = useState<string | null>(null);
-    const [problem, setProblem] = useState<string | null>(null);
+/** What the hub hears and speaks with through the internet; null while it is read, and where nobody may see it. */
+function useCloudSpeech(): CloudSpeechView | null {
     const [cloud, setCloud] = useState<CloudSpeechView | null>(null);
-    const [keyOpen, setKeyOpen] = useState(false);
-    const [key, setKey] = useState('');
     useEffect(() => {
         let alive = true;
         api.cloudSpeech()
@@ -199,6 +209,18 @@ export function VoiceList({ view, variants, onDone }: { view: VariantsView; vari
             alive = false;
         };
     }, []);
+    return cloud;
+}
+
+/** The short list of «Сменить» at «Голос»: the language's voices with ▶; more voices are in the settings. */
+export function VoiceList({ view, variants, onDone }: { view: VariantsView; variants: Variants; onDone: () => void }) {
+    const s = tr.onbBrain.step;
+    const tv = tr.variants;
+    const [busy, setBusy] = useState<string | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    const cloud = useCloudSpeech();
+    const [keyOpen, setKeyOpen] = useState(false);
+    const [key, setKey] = useState('');
     const here = view.voice.side !== 'cloud';
     const pick = async (modelId: string, voiceId: string) => {
         setBusy(voiceId);
@@ -214,34 +236,50 @@ export function VoiceList({ view, variants, onDone }: { view: VariantsView; vari
             setBusy(null);
         }
     };
-    // The internet's voices: OpenAI's, when its key is in the gateway (the brain's key counts); else one line that
-    // asks for the key right here, as «Через интернет» at «Слух».
-    const keyThere = !!cloud && cloud.voice.service !== 'custom' && (cloud.voice.keySet || (cloud.hearing.service === 'openai' && cloud.hearing.keySet));
-    const current = !here ? cloud?.voice.voice || cloud?.defaults.openaiVoice : undefined;
-    const names = cloud ? cloudVoicesShown(cloud.defaults.openaiVoices, current) : [];
-    const pickCloud = async (voice: string, given?: string) => {
-        setBusy(`cloud:${voice}`);
+    // The internet's voices: of the service that speaks, else of the first one whose key is in the gateway (the brain's
+    // key counts); else one line that asks for a key right here, as «Через интернет» at «Слух».
+    const byDuowave = cloud?.voice.service === 'duowave';
+    const services = cloud ? servicesOf(cloud, 'voice') : [];
+    const speaks = services.find((service) => service.id === cloud?.voice.service);
+    const keyed = cloud?.voice.service === 'custom' ? undefined : speaks?.keySet ? speaks : services.find((service) => service.keySet);
+    const typed = serviceByKey(services, key);
+    const { voices: named } = useCloudVoices(cloud, keyed, '', keyed?.keySet);
+    const current = !here && keyed && keyed.id === speaks?.id ? cloud?.voice.voice || keyed.voice?.voice : undefined;
+    // DuoWave's voices by subscription (docs/plans/cloud-subscription.md, stage 5): no key and no download.
+    const given = cloud?.duowave?.voice.offered ? cloud.duowave : undefined;
+    const duowaveNow = !here && byDuowave ? cloud?.voice.voice || given?.defaultVoice : undefined;
+    const pickDuowave = async (voice: string) => {
+        setBusy(`duowave:${voice}`);
         setProblem(null);
         try {
-            await api.setCloudSpeech({ part: 'voice', service: 'openai', voice, ...(given ? { key: given } : {}) });
+            await api.setCloudSpeech({ part: 'voice', service: 'duowave', voice });
             variants.set(await api.setVariant({ voice: 'cloud' }));
             onDone();
         } catch (error) {
-            // No key yet: its field opens right here.
-            if (!given && !keyOpen) setKeyOpen(true);
-            else setProblem(problemOf(error));
+            setProblem(problemOf(error));
         } finally {
             setBusy(null);
         }
     };
-    const withKey = () => {
-        const raw = key.trim();
-        if (!/^sk-/.test(raw)) {
-            setProblem(s.voiceKeyUnknown);
-            return;
+    const throughCloud = async (mark: string, first: () => Promise<string | null>) => {
+        setBusy(`cloud:${mark}`);
+        setProblem(null);
+        try {
+            const refused = await first();
+            if (refused) return setProblem(refused);
+            variants.set(await api.setVariant({ voice: 'cloud' }));
+            onDone();
+        } catch (error) {
+            setProblem(problemOf(error));
+        } finally {
+            setBusy(null);
         }
-        void pickCloud(cloud?.defaults.openaiVoice ?? 'marin', raw);
     };
+    const pickCloud = (service: CloudServiceView, voice: string) =>
+        throughCloud(voice, async () => {
+            await api.setCloudSpeech({ part: 'voice', service: service.id, voice });
+            return null;
+        });
     const local = view.voices.slice(0, 4).map((chip) => {
         const on = chip.active && here;
         return (
@@ -268,22 +306,42 @@ export function VoiceList({ view, variants, onDone }: { view: VariantsView; vari
             </div>
         );
     });
+    const subscribed = given && given.voices.length > 0 && (
+        <>
+            <p class="k-sub onb-pop-head">{s.voiceDuowaveHead}</p>
+            {duowaveVoicesShown(given.voices, (view.language ?? '').split('-')[0], duowaveNow).map((voice) => {
+                const on = voice.id === duowaveNow;
+                return (
+                    <div key={voice.id} class="onb-opt is-voice">
+                        {voice.sampleUrl && <Play id={`onb-voice:duowave:${voice.id}`} label={voice.title} load={() => api.cloudVoiceSample(voice.id)} />}
+                        <button type="button" class="onb-opt-pick" aria-pressed={on} disabled={!!busy} onClick={() => void pickDuowave(voice.id)}>
+                            <span class="onb-opt-t">
+                                <b>{voice.title}</b>
+                            </span>
+                            {busy === `duowave:${voice.id}` ? <span class="k-spinner" aria-hidden="true" /> : on && <KCheck size={16} />}
+                        </button>
+                    </div>
+                );
+            })}
+            <p class="k-sub onb-pop-note">{tr.cloudSpeech.duowaveVoiceGoes}</p>
+        </>
+    );
     const online =
-        keyThere ? (
+        keyed ? (
             <>
                 <p class="k-sub onb-pop-head">{s.voiceCloudHead}</p>
-                {names.map((name) => {
-                    const on = !here && name === current;
+                {cloudVoicesShown(named, current).map(({ id, title: name }) => {
+                    const on = !here && id === current;
                     const title = voiceTitle(name);
                     return (
-                        <div key={name} class="onb-opt is-voice">
-                            <Play id={`onb-voice:cloud:${name}`} label={title} load={() => talkSpeech(tr.setVoice.samplePhrase, undefined, { cloud: name })} />
-                            <button type="button" class="onb-opt-pick" aria-pressed={on} disabled={!!busy} onClick={() => void pickCloud(name)}>
+                        <div key={id} class="onb-opt is-voice">
+                            <Play id={`onb-voice:cloud:${id}`} label={title} load={phraseBy(keyed.id, id)} />
+                            <button type="button" class="onb-opt-pick" aria-pressed={on} disabled={!!busy} onClick={() => void pickCloud(keyed, id)}>
                                 <span class="onb-opt-t">
                                     <b>{title}</b>
-                                    <span class="k-sub">{s.voiceCloudSub}</span>
+                                    <span class="k-sub">{s.voiceBy(keyed.title)}</span>
                                 </span>
-                                {busy === `cloud:${name}` ? <span class="k-spinner" aria-hidden="true" /> : on && <KCheck size={16} />}
+                                {busy === `cloud:${id}` ? <span class="k-spinner" aria-hidden="true" /> : on && <KCheck size={16} />}
                             </button>
                         </div>
                     );
@@ -295,7 +353,7 @@ export function VoiceList({ view, variants, onDone }: { view: VariantsView; vari
                     <div class="onb-opt is-static">
                         <span class="onb-opt-t">
                             <b>{s.voiceCloud}</b>
-                            <span class="k-sub">{s.voiceCloudKey}</span>
+                            <span class="k-sub">{s.keyOfService(known(services))}</span>
                         </span>
                         {!keyOpen && (
                             <Button size="sm" disabled={!!busy} onClick={() => setKeyOpen(true)}>
@@ -308,15 +366,16 @@ export function VoiceList({ view, variants, onDone }: { view: VariantsView; vari
                             class="onb-pop-key"
                             onSubmit={(e) => {
                                 e.preventDefault();
-                                if (key.trim()) withKey();
+                                if (key.trim()) void throughCloud('key', () => connectBy(cloud, 'voice', key));
                             }}
                         >
-                            <Input type="password" autocomplete="off" aria-label={s.voiceKey} placeholder={s.voiceKey} value={key} onInput={(e) => setKey((e.target as HTMLInputElement).value)} />
+                            <Input type="password" autocomplete="off" aria-label={s.serviceKey} placeholder={s.serviceKey} value={key} onInput={(e) => setKey((e.target as HTMLInputElement).value)} />
                             <Button type="submit" size="sm" kind="dark" busy={!!busy?.startsWith('cloud:')} disabled={!key.trim()}>
                                 {s.connect}
                             </Button>
                         </form>
                     )}
+                    {keyOpen && typed && <p class="k-sub onb-pop-note">{whereItGoes(typed, 'voice')}</p>}
                 </>
             )
         );
@@ -325,10 +384,12 @@ export function VoiceList({ view, variants, onDone }: { view: VariantsView; vari
             {here ? (
                 <>
                     {local}
+                    {subscribed}
                     {online}
                 </>
             ) : (
                 <>
+                    {subscribed}
                     {online}
                     {local}
                 </>

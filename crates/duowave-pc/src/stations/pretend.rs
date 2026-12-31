@@ -1,7 +1,7 @@
 //! Pretend stations — the computer's part, added to «Уши»'s `stations::pretend` under its name: a pretend station's
 //! answer to the station search and its SSH greeting, and where a pretend gateway's search asks.
 
-pub use duowave_ears::stations::pretend::*;
+pub use duowave_yandex_station::stations::pretend::*;
 
 use std::collections::BTreeMap;
 use std::net::{SocketAddr, SocketAddrV4};

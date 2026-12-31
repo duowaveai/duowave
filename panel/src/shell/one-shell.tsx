@@ -17,7 +17,7 @@ import { Badge, IconButton } from '../kit/parts';
 import { useUpdatesCount } from '../magicplace/widget';
 import { recordingSupport } from '../recorder';
 import { useStationOffer } from '../screens/desk-widgets';
-import { DeviceLine } from '../screens/device-window';
+import { DeviceLine } from '../screens/device-line';
 import { moves, useSetupRunning } from '../screens/now';
 import { QuickSettings } from '../screens/quick-settings';
 import { useOfferedVersion } from '../updates';

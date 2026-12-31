@@ -28,6 +28,9 @@ use crate::core::identity::{Principal, PrincipalKind};
 use crate::course::{self, kinds, Event, How};
 use crate::ear::command::new_timer_id;
 use crate::ear::state::DeviceState;
+use crate::ear::timers::KeptTimers;
+/// How a timer is shown and who rings one: the ear contract's (ear/timers.rs), so that an ear needs no skill for them.
+pub use crate::ear::timers::{Ringer, TimerView};
 use crate::ear::{Command, TimerSpec};
 use crate::skills::capabilities::{CapabilityName, Intent};
 use crate::skills::commands;
@@ -58,36 +61,6 @@ pub struct StoredTimer {
     /// Unix ms when it began to ring (a timer the gateway keeps): `RINGING_MS` later it stops by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rang_at: Option<u64>,
-}
-
-/// A timer as the panel shows it: ours (with its name), the station's own, or one the gateway keeps on the computer.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TimerView {
-    pub id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    /// Seconds in all.
-    pub seconds: u64,
-    /// Seconds left now.
-    pub left: u64,
-    pub paused: bool,
-    /// Unix ms when it rings (a paused one: if resumed now; a ringing one: when it came due).
-    pub ends_at: u64,
-    /// `own` — set through us, `station` — the station's own (Yandex set it), `computer` — the gateway keeps and
-    /// rings it on the computer.
-    pub source: &'static str,
-    /// It rings now: a timer the gateway keeps, until it is stopped.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub ringing: bool,
-}
-
-/// Rings the timers the gateway keeps (`kept`): the computer's voice channel, once it stands on the app's sound.
-pub trait Ringer: Send + Sync {
-    /// The device's timers now, the ringing ones marked: what the pill shows; the ring sounds while one rings.
-    fn timers(&self, device: &str, timers: Vec<TimerView>);
-    /// A timer came due just now: its line is said once (`line`, in the timer's language).
-    fn rang(&self, device: &str, timer: &TimerView, line: &str);
 }
 
 /// The devices whose timers the gateway keeps and rings itself: the computer, which has no clock of its own for them.
@@ -186,6 +159,13 @@ pub fn rang_line(timer: &StoredTimer) -> String {
     match &timer.name {
         Some(name) => commands::say(&language, "timers.rang_named", &[("name", name)]),
         None => commands::say(&language, "timers.rang", &[("duration", &say_seconds(&language, timer.seconds, true))]),
+    }
+}
+
+/// The computer's own «Стоп» of what rings on it (the pill's button).
+impl KeptTimers for TimersSkill {
+    fn hush(&self, device: &str, speaker: Option<&Principal>, now: u64) -> usize {
+        TimersSkill::hush(self, device, speaker, now)
     }
 }
 

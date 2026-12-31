@@ -56,6 +56,7 @@ const en: Translation<typeof ru> = {
     weatherCity: 'City',
     weatherCityPlaceholderSpeaker: 'Empty: the city by the speaker’s time zone',
     weatherCityPlaceholderOwn: 'Empty: the city by the computer’s time zone',
+    weatherCityPlaceholderOwn__mac: 'Empty: the city by the Mac’s time zone',
     check: 'Check',
     checkedOk: (ago: string, text: string) => `Checked ${ago}: ${text}`,
     checkedFail: (ago: string, text: string) => `Not working: ${text}. Checked ${ago}.`,
@@ -157,6 +158,7 @@ const en: Translation<typeof ru> = {
     systemReady: 'ready',
     systemNotReady: 'not ready',
     systemsAbout: 'Besides DuoWave, other systems on this computer can do works, for example bb and T3 Code. DuoWave finds them by itself when they are installed.',
+    systemsAbout__mac: 'Besides DuoWave, other systems on this Mac can do works, for example bb and T3 Code. DuoWave finds them by itself when they are installed.',
     systemCanTitle: 'What it can',
     systemCan: (list: string) => `It can ${list}.`,
     toolReady: 'ready',
@@ -226,6 +228,13 @@ const en: Translation<typeof ru> = {
     byHandInstall: 'Install the plugin',
     byHandRemove: 'Remove the plugin',
     byHandElsewhere: (title: string, path: string) => `${title} already knows another DuoWave plugin, from the folder ${path}. Remove it first with the «Remove the plugin» commands, then install this one.`,
+    byHandElsewhereLine: 'Connected to another DuoWave',
+    byHandElsewhereAbout: (title: string) =>
+        `There is one more DuoWave on this computer, and ${title} tells that one of its sessions now. They are not heard here: you cannot add to a task, answer a question or stop a session.`,
+    byHandElsewhereAbout__mac: (title: string) =>
+        `There is one more DuoWave on this Mac, and ${title} tells that one of its sessions now. They are not heard here: you cannot add to a task, answer a question or stop a session.`,
+    byHandMove: 'Connect here',
+    byHandMoved: (title: string) => `Done. DuoWave hears the ${title} sessions started after this.`,
     byHandOldLine: 'The DuoWave plugin needs an update',
     byHandOld: (title: string, heard: string, need: string) =>
         `The DuoWave plugin for ${title} is out of date: version ${heard} is installed, ${need} is needed. Until it is updated, DuoWave does not see the steps of terminal sessions and cannot stop a dangerous step before it runs.`,

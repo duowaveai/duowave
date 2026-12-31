@@ -1,8 +1,9 @@
 {
-  "_": "The gateway's floors, bottom up (docs/ARCHITECTURE.md, Floors; docs/plans/modular-gateway.md). A module of gateway/src may use its own floor and those below; scripts/check-layers.mjs (CI) fails on a link up a floor that is not in \"exceptions\". Since 24.11.2026 there are none (step 6 of the plan): what a module needs from a floor above comes down as a word, a small trait or a hook. A line added on purpose says why in its commit; a line no longer needed fails too (--update strikes it off). `lib`: the crate root's own items (VERSION).",
+  "_": "The gateway's floors, bottom up (docs/ARCHITECTURE.md, Floors; docs/plans/modular-gateway.md). A module of gateway/src may use its own floor and those below; scripts/check-layers.mjs (CI) fails on a link up a floor that is not in \"exceptions\". Since 24.11.2026 there are none (step 6 of the plan): what a module needs from a floor above comes down as a word, a small trait or a hook. A line added on purpose says why in its commit; a line no longer needed fails too (--update strikes it off). `lib`: the crate root's own items (VERSION). The speech core's `audio` goes by the hearing core's module of the same name.",
   "floors": [
     { "name": "desktop-screen", "title": "Экран компьютера", "modules": ["atspi", "entries", "keys", "linux", "names", "nowhere", "outline", "outline_windows", "outline_x11", "own_windows", "process", "reader", "windows"] },
-    { "name": "hearing", "title": "Ядро слуха", "modules": ["audio", "edition", "endpoint", "heard", "language", "level", "local", "packs", "recognizer", "says", "signed", "sources", "vad", "voices", "field", "gesture", "insertion", "joining", "keyboard", "pieces", "session", "alignment", "devices", "failure", "intake", "microphone", "recording", "resampler", "samples", "sounds", "system_sound", "tracks", "checkpoints", "echo", "meeting", "meeting_index", "ogg", "summaries", "transcript", "turn"] },
+    { "name": "hearing", "title": "Ядро слуха", "modules": ["audio", "edition", "endpoint", "heard", "language", "level", "line", "local", "packs", "recognizer", "says", "signed", "sources", "vad", "voices", "field", "gesture", "insertion", "joining", "keyboard", "pieces", "session", "alignment", "devices", "failure", "intake", "microphone", "recording", "resampler", "samples", "sounds", "system_sound", "tracks", "checkpoints", "echo", "meeting", "meeting_index", "ogg", "summaries", "transcript", "turn"] },
+    { "name": "speech-core", "title": "Ядро речи", "modules": ["asr", "languages", "program", "services", "test_audio", "tts"] },
     { "name": "door", "title": "Дверь", "modules": ["door"] },
     { "name": "base", "title": "Основание", "modules": ["config", "storage", "secrets", "utils", "locale", "platform", "core", "course", "settings", "operations", "lib"] },
     { "name": "files", "title": "Файлы", "modules": ["files"] },
@@ -10,8 +11,10 @@
     { "name": "rights", "title": "Права", "modules": ["rights", "access"] },
     { "name": "search", "title": "Поиск", "modules": ["search"] },
     { "name": "voice", "title": "Голос", "modules": ["speech", "voice_lab", "models", "ear"] },
+    { "name": "ears", "title": "Уши", "modules": ["channel"] },
     { "name": "brain", "title": "Мышление", "modules": ["language_packs", "dialog", "router", "oauth", "courses", "talk", "thinking", "memory", "characters", "skills", "tasks", "sleep", "inbox", "clock", "outbox", "first", "first_tests"] },
-    { "name": "ears", "title": "Уши", "modules": ["gateway", "stations", "activator", "live", "requests", "channel"] },
+    { "name": "request-logs", "title": "Журнал запросов", "modules": ["requests", "live"] },
+    { "name": "yandex-station", "title": "Колонка Яндекса", "modules": ["gateway", "stations", "activator"] },
     { "name": "apps", "title": "Приложения", "modules": ["plugins", "agents", "agent_skills", "sets", "apps", "bus", "capabilities", "client", "connectors", "icons", "mcp", "screen", "midi"] },
     { "name": "home", "title": "Дом", "modules": ["placement", "helpers", "home", "home_server", "egress", "updates", "health_status"] },
     { "name": "pc", "title": "Только компьютер", "modules": ["calls", "works", "permissions", "own_agent", "dictation", "meetings", "touch", "machine"] },

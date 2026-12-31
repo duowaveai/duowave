@@ -1,5 +1,4 @@
 // Vietnamese: a draft by scripts/i18n/draft-panel.mjs from en/setFeatures.ts (a person who checked it writes «// checked» here).
-// (screens/set/features.tsx, screens/dictation.tsx, meetings.tsx, touch.tsx).
 import type { PartialTranslation } from '../../types';
 import type ru from '../ru/setFeatures';
 
@@ -8,14 +7,15 @@ const words: PartialTranslation<typeof ru> = {
     dictation: 'Nói, và văn bản sẽ vào nơi có con trỏ.',
     meetings: 'Ghi âm cuộc gọi và viết lại những gì đã thống nhất.',
     touch: 'Bấm và gõ trên màn hình theo lời bạn.',
-    recordings: (n: number): string => (n > 0 ? `Bản ghi âm: ${n}` : 'Chưa có bản ghi âm'),
     needsAccess: 'Cần cấp quyền',
     unfit: 'Không dành cho máy tính này',
-    apps: 'Ứng dụng có cài đặt riêng',
+    unfit__mac: 'Không dành cho máy Mac này',
+    recordings: (n: number): string => (n > 0 ? `Bản ghi âm: ${n}` : 'Chưa có bản ghi âm'),
 
     // What a feature hears with
     auto: 'Tự động',
     thisComputer: 'Trên máy tính này',
+    thisComputer__mac: 'Trên máy Mac này',
     openPage: (page: string) => `Mở “${page}”`,
 
     // Dictation
@@ -26,6 +26,7 @@ const words: PartialTranslation<typeof ru> = {
 
     // Meeting notes
     moreMeetings: 'Âm thanh máy tính, ngôn ngữ, micrô, kiểu ghi chú',
+    moreMeetings__mac: 'Âm thanh máy Mac, ngôn ngữ, micrô, kiểu ghi chú',
     recent: 'Gần đây',
     all: (n: number) => `Tất cả ${n}`,
     fewer: 'Thu gọn',

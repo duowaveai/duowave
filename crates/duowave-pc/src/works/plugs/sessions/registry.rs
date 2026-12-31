@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::card::SessionsCard;
 use super::{locked, Course, Program, SessionSystem, CLAUDE_BY_HAND};
+use crate::talk::system::WorkSystem;
 use crate::talk::systems::Systems;
 use crate::works::plugs::cards::{CardBlock, ProgramOf};
 
@@ -17,6 +18,8 @@ pub struct SessionSystems {
     program_of: ProgramOf,
     /// The folders of DuoWave's own runs: no session under them is the person's.
     ours: Vec<PathBuf>,
+    /// The works' folder: the plugins are written beside it (`plugin::dir_of`).
+    works_dir: PathBuf,
     course: Course,
     claude: Arc<SessionSystem>,
     /// The systems made of installed cards, with the block each was made of.
@@ -30,12 +33,14 @@ impl SessionSystems {
         claude: Program,
         program_of: ProgramOf,
         ours: Vec<PathBuf>,
+        works_dir: PathBuf,
         course: Course,
     ) -> Arc<SessionSystems> {
         let made = Arc::new(SessionSystems {
             systems: Arc::downgrade(systems),
             program_of,
             ours,
+            works_dir,
             course,
             claude: SessionSystem::claude_code(claude),
             made: Mutex::new(HashMap::new()),
@@ -49,6 +54,7 @@ impl SessionSystems {
         for dir in &self.ours {
             system.ours_under(dir.clone());
         }
+        system.plugin_at(super::plugin::dir_of(&self.works_dir, &WorkSystem::id(system)));
         system.attach(self.course.clone());
     }
 

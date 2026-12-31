@@ -43,6 +43,7 @@ const en: Translation<typeof ru> = {
     byAddressOpen: 'A hub on a server or in another network',
     byAddressLabel: 'The hub’s address',
     byAddressNote: 'For example 100.101.102.103 or a name in a private network. No port is needed unless it was changed. This computer and the hub must be in one network: the home one or a private one.',
+    byAddressNote__mac: 'For example 100.101.102.103 or a name in a private network. No port is needed unless it was changed. This Mac and the hub must be in one network: the home one or a private one.',
     byAddressWrong: 'That is not an address. Example: 100.101.102.103:7780',
     byAddressGo: 'Connect',
     whereComputer: 'hub: this computer',
@@ -91,6 +92,7 @@ const en: Translation<typeof ru> = {
 
     helperTitle: (name: string) => `The home is here already: its hub is the speaker “${name}”`,
     helperAbout: 'This computer becomes Turbo: it helps the hub while it is on. It won’t have a home of its own. The characters, the memory and the people stay on the hub.',
+    helperAbout__mac: 'This Mac becomes Turbo: it helps the hub while it is on. It won’t have a home of its own. The characters, the memory and the people stay on the hub.',
     helperVoice: 'Speaks the answers',
     helperVoiceSub: 'the answers sound in the character’s voice',
     helperEar: 'Recognises speech',
@@ -98,6 +100,7 @@ const en: Translation<typeof ru> = {
     helperHeavy: 'Takes heavy tasks',
     helperHeavySub: 'a model on the computer, widgets and games on request',
     helperStays: 'Memory, characters, apps and settings stay on the hub, shared by the whole home. If this computer goes to sleep, the hub keeps working.',
+    helperStays__mac: 'Memory, characters, apps and settings stay on the hub, shared by the whole home. If this Mac goes to sleep, the hub keeps working.',
     helperPassword: (name: string) => `Panel password of the hub “${name}”`,
     helperPasswordHint: 'the one you set on the hub',
     helperLinkNote: 'The computer and the hub talk only inside your network. To disconnect, go to “Settings” → “Devices”.',
@@ -131,8 +134,10 @@ const en: Translation<typeof ru> = {
     helperByCode: 'With a code',
     // “What this computer gives” (onb/turbo.tsx)
     turboTitle: (name: string) => `What this computer gives the home “${name}”`,
+    turboTitle__mac: (name: string) => `What this Mac gives the home “${name}”`,
     turboAbout:
         'While the computer is on, it recognizes speech for the speaker, speaks in the character’s voice and runs the model. Switch off what you don’t need. The speaker will use the cloud or its own voice instead.',
+    turboAbout__mac: 'While the Mac is on, it recognizes speech for the speaker, speaks in the character’s voice and runs the model. Switch off what you don’t need. The speaker will use the cloud or its own voice instead.',
     turboLink: (name: string) => `Link with the speaker “${name}”`,
     turboLinkUp: 'The speaker can see the computer, helping works.',
     turboLinkDown: 'The speaker can’t see the computer. Allow DuoWave in the firewall and check that both are on the same network.',
@@ -195,7 +200,6 @@ const en: Translation<typeof ru> = {
     moveAlready: 'Already done: DuoWave runs the way you chose.',
     moveNoStation: 'Connect the speaker first: go one step back.',
     moveRoom: 'If the speaker lacks room, DuoWave stays on the computer and the speaker connects to it. That works too.',
-    moveLater: 'You can do this later in “Settings” → “Home” → “Hub”.',
 
     characterTitle: 'Who will talk to you?',
     characterAbout: 'A character is a manner and a voice. The model stays the same. Change it any time: “Character” in the dock.',
